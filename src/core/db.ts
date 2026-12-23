@@ -16,20 +16,40 @@ export interface FileRec {
   uploaded: boolean;
 }
 
+/** 드롭박스 업무위키 폴더에 있는 문서와 기록의 사본 */
+export interface WikiFile {
+  /** 업무위키 폴더 안의 경로를 소문자로 바꾼 것 */
+  key: string;
+  /** 업무위키 폴더 안의 경로 */
+  path: string;
+  rev: string;
+  /** 이력 문서는 열어볼 때 받는다 */
+  text: string | null;
+}
+
 interface Schema extends DBSchema {
   notes: { key: string; value: Rec };
   files: { key: string; value: FileRec };
   kv: { key: string; value: unknown };
+  wiki: { key: string; value: WikiFile };
 }
 
 let dbp: Promise<IDBPDatabase<Schema>> | null = null;
 
 export function db() {
-  return (dbp ??= openDB<Schema>('rememo', 1, {
-    upgrade(d) {
-      d.createObjectStore('notes', { keyPath: 'id' });
-      d.createObjectStore('files', { keyPath: 'id' });
-      d.createObjectStore('kv');
+  return (dbp ??= openDB<Schema>('rememo', 2, {
+    upgrade(d, from) {
+      if (from < 1) {
+        d.createObjectStore('notes', { keyPath: 'id' });
+        d.createObjectStore('files', { keyPath: 'id' });
+        d.createObjectStore('kv');
+      }
+      if (from < 2) d.createObjectStore('wiki', { keyPath: 'key' });
+    },
+    // 다른 탭에 옛 화면이 열려 있어도 새 화면이 멈추지 않게 자리를 비켜 준다
+    blocking(_cur, _next, e) {
+      (e.target as IDBDatabase).close();
+      globalThis.location?.reload();
     }
   }));
 }
@@ -92,3 +112,14 @@ export async function markFilesPending() {
   }
   await tx.done;
 }
+
+export const allWiki = async () => (await db()).getAll('wiki');
+export const putWiki = async (f: WikiFile) => {
+  await (await db()).put('wiki', f);
+};
+export const dropWiki = async (key: string) => {
+  await (await db()).delete('wiki', key);
+};
+export const clearWiki = async () => {
+  await (await db()).clear('wiki');
+};

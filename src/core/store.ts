@@ -1,12 +1,15 @@
 import type { JSONContent } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
-import { allRecs, dropFile, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, type Rec } from './db';
+import { allRecs, allWiki, dropFile, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, type Rec, type WikiFile } from './db';
 import { AuthLostError, Dropbox, type Auth } from './dropbox';
-import { docAttachmentIds, docText, emptyMeta, isBlank, newNote, uid, type Attachment, type ColorId, type Meta, type Note } from './model';
+import {
+  docAttachmentIds, docText, emptyMeta, fileIdsOf, isBlank, newNote, PAPER, uid, type Attachment, type ColorId, type Derived, type Meta, type Note
+} from './model';
 import { isNative, Native, nativeAuth, nativeItems } from './native';
 import { nextDue, settle } from './reminders';
-import { editMeta, filePath, forgetRemote, loadMeta, queueDelete, syncOnce } from './sync';
+import { editMeta, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
 import { changePassword, createVault, openVault, seal, sealBlob, unseal, unsealBlob } from './vault';
+import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
 export type ViewMode = 'cards' | 'list' | 'split';
 export type SortKey = 'edited' | 'created' | 'title';
@@ -35,6 +38,11 @@ export interface State {
   auth: Auth | null;
   sync: SyncState;
   unlocked: boolean;
+  wiki: {
+    /** null: 아직 확인하지 못함, false: 드롭박스에 업무위키 폴더가 없음 */
+    found: boolean | null;
+    files: WikiFile[];
+  };
 }
 
 let state: State = {
@@ -44,7 +52,8 @@ let state: State = {
   settings: DEFAULTS,
   auth: null,
   sync: { status: 'off', at: null, message: '' },
-  unlocked: false
+  unlocked: false,
+  wiki: { found: null, files: [] }
 };
 const subs = new Set<() => void>();
 const set = (p: Partial<State>) => {
@@ -71,8 +80,13 @@ export const toast = (text: string, action?: Toast['action']) => toastFn({ text,
 
 /* ---------- 탭 사이 공유 ---------- */
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('rememo');
-channel?.addEventListener('message', () => void reload());
+channel?.addEventListener('message', (e) => void (e.data === 'wiki' ? loadWiki() : reload()));
 const announce = () => channel?.postMessage(1);
+
+async function loadWiki() {
+  const [files, found] = await Promise.all([allWiki(), kvGet<boolean | null>('wikiFound')]);
+  set({ wiki: { found: found ?? null, files } });
+}
 
 /** 진행 중인 쓰기의 수와, 쓰기가 시작되거나 끝날 때마다 올라가는 번호 */
 let writes = 0;
@@ -161,7 +175,7 @@ export async function setContent(id: string, content: JSONContent) {
 
 /** 입력을 저장하기 직전에 다른 기기의 수정이 들어와 있으면, 덮어쓰기 전에 사본으로 남긴다 */
 export const forkCopy = (n: Note) =>
-  addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null });
+  addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null });
 
 export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { color });
 export const setPinned = (ids: string[], pinned: boolean) =>
@@ -204,8 +218,11 @@ export async function deleteForever(ids: string[]) {
     const paths: string[] = [];
     for (const n of gone) {
       await updateRec(n.id, () => null);
-      paths.push(`/notes/${n.id}.json`);
-      paths.push(...(await releaseFiles(n.attachments.map((a) => a.id))));
+      paths.push(notePath(n.id));
+      paths.push(...(await releaseFiles(n.attachments.flatMap(fileIdsOf))));
+      // 아직 정리되지 않은 업무 기록도 함께 거둔다. 여러 메모를 묶은 파일이면 남긴다.
+      const file = n.record?.file;
+      if (file && !state.notes.some((x) => x.record?.file === file)) paths.push(`${WIKI}/${INBOX}${file}.md`);
     }
     await queueDelete(paths);
   });
@@ -216,7 +233,7 @@ export async function deleteForever(ids: string[]) {
 
 /** 다른 메모(겹친 수정본 등)가 아직 쓰는 첨부는 남긴다 */
 async function releaseFiles(ids: string[]): Promise<string[]> {
-  const used = new Set(state.notes.flatMap((n) => n.attachments.map((a) => a.id)));
+  const used = new Set(state.notes.flatMap((n) => n.attachments.flatMap(fileIdsOf)));
   const free = ids.filter((id) => !used.has(id));
   for (const id of free) await dropFile(id);
   return free.map(filePath);
@@ -233,7 +250,7 @@ export async function finishEditing(id: string, isNew: boolean) {
   const extra = n.attachments.filter((a) => !used.has(a.id));
   if (!extra.length) return;
   await mutate(id, (x) => ({ ...x, attachments: x.attachments.filter((a) => used.has(a.id)) }));
-  await queueDelete(await releaseFiles(extra.map((a) => a.id)));
+  await queueDelete(await releaseFiles(extra.flatMap(fileIdsOf)));
 }
 
 /* ---------- 알림 ---------- */
@@ -378,6 +395,49 @@ export async function attach(noteId: string, blob: Blob, name: string): Promise<
   return a;
 }
 
+/** 파일 없이 필기만 하는 종이를 붙인다 */
+export async function addPaper(noteId: string): Promise<Attachment> {
+  const a: Attachment = { id: `${uid()}.paper`, name: '필기', mime: PAPER, size: 0, ...(findNote(noteId)?.locked ? { enc: true } : {}) };
+  await mutate(noteId, (x) => ({ ...x, attachments: [...x.attachments, a] }));
+  return a;
+}
+
+/** 필기를 새 파일로 저장하고 첨부에 연결한다. ink가 null이면 필기를 뺀다. */
+export async function saveInk(noteId: string, attId: string, ink: Blob | null): Promise<void> {
+  const a = findNote(noteId)?.attachments.find((x) => x.id === attId);
+  if (!a) throw new Error('메모에서 빠진 첨부라 필기를 저장하지 못했습니다');
+  if (a.enc && !key) throw new Error('잠금을 먼저 풀어 주세요');
+  const id = ink ? `${uid()}.ink` : undefined;
+  if (ink && id) await putFile({ id, blob: a.enc ? await sealBlob(key!, ink) : ink, uploaded: false });
+  await mutate(noteId, (n) => ({
+    ...n,
+    editedAt: Date.now(),
+    attachments: n.attachments.map((x) => {
+      if (x.id !== attId) return x;
+      const { ink: _old, ...rest } = x;
+      return id ? { ...rest, ink: id } : rest;
+    })
+  }));
+  if (a.ink) await queueDelete(await releaseFiles([a.ink]));
+}
+export async function readInk(a: Attachment): Promise<string | null> {
+  if (!a.ink) return null;
+  const raw = await rawFile(a.ink);
+  if (!a.enc) return raw.text();
+  if (!key) throw new Error('잠금을 먼저 풀어 주세요');
+  return (await unsealBlob(key, raw, 'application/json')).text();
+}
+
+/** 첨부에서 읽어낸 것을 적는다. 사용자가 고친 것이 아니므로 고친 시각은 바꾸지 않는다. */
+export async function setDerived(noteId: string, attId: string, p: Partial<Derived>) {
+  const n = findNote(noteId);
+  if (!n || n.locked || !n.attachments.some((a) => a.id === attId)) return;
+  await mutate(noteId, (x) => (x.locked ? x : { ...x, derived: { ...x.derived, [attId]: { ...x.derived?.[attId], ...p, at: Date.now() } } }), false);
+}
+
+/** 이 첨부를 인터넷 없이 바로 읽을 수 있는지 */
+export const hasFile = async (id: string) => !!(await getFile(id));
+
 const inflight = new Map<string, Promise<Blob>>();
 async function rawFile(id: string): Promise<Blob> {
   const f = await getFile(id);
@@ -463,11 +523,20 @@ export async function setLocked(id: string, locked: boolean) {
   const body = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text };
   const ids = new Map<string, string>();
   const attachments: Attachment[] = [];
+  const store = async (ext: string, plain: Blob) => {
+    const id = `${uid()}.${ext}`;
+    await putFile({ id, blob: locked ? await sealBlob(k, plain) : plain, uploaded: false });
+    return id;
+  };
   for (const a of n.attachments) {
-    const plain = await readAttachment(a);
-    const { enc: _drop, ...rest } = a;
-    const b: Attachment = { ...rest, id: `${uid()}.${extOf(a.name)}`, ...(locked ? { enc: true } : {}) };
-    await putFile({ id: b.id, blob: locked ? await sealBlob(k, plain) : plain, uploaded: false });
+    const { enc: _drop, ink: _ink, ...rest } = a;
+    const strokes = await readInk(a);
+    const b: Attachment = {
+      ...rest,
+      id: a.mime === PAPER ? `${uid()}.paper` : await store(extOf(a.name), await readAttachment(a)),
+      ...(strokes !== null ? { ink: await store('ink', new Blob([strokes])) } : {}),
+      ...(locked ? { enc: true } : {})
+    };
     ids.set(a.id, b.id);
     attachments.push(b);
   }
@@ -480,9 +549,11 @@ export async function setLocked(id: string, locked: boolean) {
     content: locked ? null : content,
     text: locked ? '' : body.text,
     attachments,
+    // 읽어낸 글자와 미리보기는 잠그면 버리고, 잠금을 풀면 다시 만든다
+    derived: undefined,
     editedAt: Date.now()
   }));
-  await queueDelete(await releaseFiles([...ids.keys()]));
+  await queueDelete(await releaseFiles(n.attachments.flatMap(fileIdsOf)));
 }
 
 /* ---------- 설정 ---------- */
@@ -513,6 +584,7 @@ export async function disconnect() {
   await forgetRemote();
   await markFilesPending();
   if (isNative) await nativeAuth(null);
+  await loadWiki();
   set({ auth: null, sync: { status: 'off', at: null, message: '' } });
 }
 
@@ -522,8 +594,11 @@ function syncSoon() {
   soon = setTimeout(() => void syncNow(), 2000);
 }
 
-export function syncNow(): Promise<void> {
+let flushRecords = false;
+/** all: 방금 쓴 메모까지 기다리지 않고 업무 기록으로 내보낸다 */
+export function syncNow(all = false): Promise<void> {
   if (!dbx) return Promise.resolve();
+  flushRecords ||= all;
   if (running) {
     again = true;
     return running;
@@ -541,6 +616,10 @@ export function syncNow(): Promise<void> {
   return running;
 }
 
+/** 새로 받은 첨부에서 글자를 읽는 일 등, 동기화가 끝난 뒤 이어서 할 일 */
+let onSynced: () => void = () => {};
+export const setSyncedHandler = (f: () => void) => (onSynced = f);
+
 async function runSync() {
   const client = dbx;
   if (!client) return;
@@ -549,26 +628,49 @@ async function runSync() {
   try {
     // 탭을 여러 개 열어도 동기화는 한 번에 하나만 한다
     const locks = globalThis.navigator?.locks;
-    if (locks) await locks.request('rememo-sync', () => syncOnce(client));
-    else await syncOnce(client);
+    const all = flushRecords;
+    flushRecords = false;
+    const wiki = locks ? await locks.request('rememo-sync', () => syncOnce(client, all)) : await syncOnce(client, all);
     await reload();
     announce();
+    if (wiki) {
+      await loadWiki();
+      channel?.postMessage('wiki');
+    }
     await settleAll();
     pushNativeSoon();
     set({ sync: { status: 'idle', at: Date.now(), message: '' } });
+    onSynced();
   } catch (e) {
-    await reload();
+    await Promise.all([reload(), loadWiki()]);
     const message = e instanceof Error ? e.message : String(e);
     const status = e instanceof AuthLostError ? 'lost' : e instanceof TypeError ? 'offline' : 'error';
     set({ sync: { ...state.sync, status, message } });
   }
 }
 
+/* ---------- 업무위키 ---------- */
+const online = () => {
+  if (!dbx) throw new Error('드롭박스에 연결되어 있어야 합니다');
+  return dbx;
+};
+export async function openWiki(f: WikiFile): Promise<string> {
+  const text = await (f.text !== null ? f.text : fetchWiki(online(), f));
+  if (f.text === null) await loadWiki();
+  return text;
+}
+export async function editWiki(f: WikiFile, text: string) {
+  await saveWiki(online(), f, text);
+  await loadWiki();
+  channel?.postMessage('wiki');
+  syncSoon();
+}
+
 /* ---------- 시작 ---------- */
 export async function init() {
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
   set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null });
-  await reload();
+  await Promise.all([reload(), loadWiki()]);
   await settleAll();
   await takeNativeActions();
   set({ ready: true });

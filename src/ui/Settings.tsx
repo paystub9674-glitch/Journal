@@ -1,5 +1,6 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { loadRoutine, routinePage, storeRoutine, type Routine } from '../core/routine';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { isNative, Native, type NativeStatus } from '../core/native';
@@ -19,6 +20,7 @@ export function Settings({ close }: { close: () => void }) {
         </div>
         <div className="settings-scroll">
           <DropboxPart />
+          <WikiPart />
           <NotifyPart />
           <KeepPart />
           <VaultPart />
@@ -97,11 +99,11 @@ function DropboxPart() {
         <summary>처음 한 번만: 앱 키 만들기</summary>
         <ol>
           <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener noreferrer">드롭박스 앱 만들기</a>를 열고 로그인합니다.</li>
-          <li><b>Scoped access</b>, <b>App folder</b>를 고르고 원하는 이름을 적은 뒤 <b>Create app</b>을 누릅니다.</li>
+          <li><b>Scoped access</b>, <b>Full Dropbox</b>를 고르고 원하는 이름을 적은 뒤 <b>Create app</b>을 누릅니다.</li>
           <li><b>Permissions</b> 탭에서 {SCOPES.map((s, i) => <span key={s}>{i > 0 && ', '}<code>{s}</code></span>)}를 켜고 <b>Submit</b>을 누릅니다.</li>
           <li><b>Settings</b> 탭의 <b>App key</b>를 복사해 아래에 붙여 넣습니다.</li>
         </ol>
-        <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다.</p>
+        <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다. Full Dropbox를 고르는 것은 이미 만들어 둔 <b>업무위키</b> 폴더를 함께 쓰기 위해서입니다. 리메모는 드롭박스의 <b>리메모</b>와 <b>업무위키</b> 두 폴더만 읽고 씁니다.</p>
       </details>
       <div className="field-row">
         <input value={appKey} onChange={(e) => { setAppKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -117,6 +119,46 @@ function DropboxPart() {
         </>
       )}
       {msg && <p className="error">{msg}</p>}
+    </section>
+  );
+}
+
+function WikiPart() {
+  const found = useStore((s) => s.wiki.found);
+  const [r, setR] = useState<Routine>({ url: '', token: '' });
+  const [saved, setSaved] = useState(true);
+  useEffect(() => void loadRoutine().then(setR), []);
+  const edit = (p: Partial<Routine>) => { setR({ ...r, ...p }); setSaved(false); };
+  const save = async () => {
+    await storeRoutine({ url: r.url.trim(), token: r.token.trim() });
+    setSaved(true);
+    toast('저장했습니다');
+  };
+  return (
+    <section>
+      <h3>업무위키 정리</h3>
+      <p>잠근 메모를 뺀 모든 메모가 업무 기록으로 모이고, Claude 예약 작업이 사흘에 한 번 업무 내용을 골라 위키, 매뉴얼, 체크리스트, 인수인계서로 정리합니다.</p>
+      {found === false && <p className="warn">드롭박스에서 업무위키 폴더를 찾지 못했습니다. 앱 키를 Full Dropbox로 만들었는지 확인해 주세요.</p>}
+      {isNative ? (
+        <>
+          <details>
+            <summary>‘지금 정리’를 이 기기에서 바로 시작하려면</summary>
+            <ol>
+              <li><a href={routinePage(r)} target="_blank" rel="noopener noreferrer">Claude 예약 작업</a>에서 <b>업무위키 사흘 정리</b>를 엽니다.</li>
+              <li>이름 옆 메뉴의 <b>Edit</b>에서 Trigger 줄의 <b>+</b>를 누르고 <b>API</b>를 고릅니다.</li>
+              <li>나온 주소를 복사해 아래에 넣고, <b>Generate token</b>으로 만든 토큰도 넣습니다. 토큰은 한 번만 보입니다.</li>
+            </ol>
+            <p className="dim">토큰은 이 기기에만 저장하며 드롭박스로 보내지 않습니다.</p>
+          </details>
+          <div className="field-row"><input value={r.url} onChange={(e) => edit({ url: e.target.value })} placeholder="예약 작업 주소" aria-label="예약 작업 주소" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></div>
+          <div className="field-row">
+            <input type="password" value={r.token} onChange={(e) => edit({ token: e.target.value })} placeholder="토큰" aria-label="예약 작업 토큰" autoComplete="off" />
+            <button type="button" className="btn" disabled={saved} onClick={() => void save()}>저장</button>
+          </div>
+        </>
+      ) : (
+        <p className="dim">PC에서 ‘지금 정리’를 누르면 기록을 모두 보낸 뒤 예약 작업 화면을 엽니다. 휴대폰과 태블릿 앱에서는 토큰을 넣어 버튼 한 번으로 시작할 수 있습니다.</p>
+      )}
     </section>
   );
 }
@@ -221,7 +263,7 @@ function VaultPart() {
   return (
     <section>
       <h3>메모 잠금</h3>
-      <p className="dim">잠근 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다.</p>
+      <p className="dim">잠근 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다.</p>
       {!vault ? (
         <VaultForm />
       ) : changing ? (

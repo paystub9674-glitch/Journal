@@ -82,8 +82,8 @@ try {
   const rows = await page.locator('article').count();
   ok('메모가 많아도 나눠서 그린다', rows <= 180, String(rows));
 
-  for (let i = 0; i < 40 && [...mock.files.keys()].filter((k) => k.startsWith('/notes/')).length < 604; i++) await page.waitForTimeout(250);
-  ok('가져온 메모가 모두 드롭박스에 올라간다', [...mock.files.keys()].filter((k) => k.startsWith('/notes/')).length === 604);
+  for (let i = 0; i < 40 && [...mock.files.keys()].filter((k) => k.startsWith('/리메모/notes/')).length < 604; i++) await page.waitForTimeout(250);
+  ok('가져온 메모가 모두 드롭박스에 올라간다', [...mock.files.keys()].filter((k) => k.startsWith('/리메모/notes/')).length === 604);
   await page.reload();
   await page.locator('article').first().waitFor();
   ok('파일을 다시 열어도 메모와 연결이 남아 있다', (await page.locator('button.sync').count()) === 1);

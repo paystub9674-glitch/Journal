@@ -9,22 +9,45 @@ export async function startMock(port = 0) {
   let n = 0;
   const state = { failNext: 0, pageSize: 7, token: 'refresh-ok' };
   const rev = () => (++n).toString(16).padStart(9, '0');
-  const put = (path, data) => {
-    const f = { rev: rev(), data };
-    files.set(path, f);
-    log.push({ '.tag': 'file', path_lower: path, rev: f.rev });
+  const entry = (f) => ({ '.tag': 'file', path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev });
+  const put = (path, body) => {
+    const f = { path, rev: rev(), data: Buffer.isBuffer(body) ? body : Buffer.from(body) };
+    files.set(path.toLowerCase(), f);
+    log.push(entry(f));
     return f;
   };
+  /** 폴더 하나를 지웠다고만 알리는 경우까지 흉내 낸다 */
+  const removePath = (path, onlyTop = false) => {
+    const low = path.toLowerCase();
+    let hit = folders.delete(low);
+    for (const k of [...files.keys()])
+      if (k === low || k.startsWith(`${low}/`)) {
+        files.delete(k);
+        hit = true;
+        if (!onlyTop) log.push({ '.tag': 'deleted', path_lower: k, path_display: k });
+      }
+    if (onlyTop) log.push({ '.tag': 'deleted', path_lower: low, path_display: path });
+    return hit;
+  };
+  const move = (from, to) => {
+    const f = files.get(from.toLowerCase());
+    removePath(from);
+    put(to, f.data);
+  };
+  const under = (dir) => (e) => e.path_lower.startsWith(`${dir.toLowerCase()}/`);
+  const exists = (dir) => folders.has(dir.toLowerCase()) || [...files.keys()].some((k) => k.startsWith(`${dir.toLowerCase()}/`));
   const err = (res, status, summary) => send(res, status, { error_summary: summary, error: {} });
   const send = (res, status, body, headers = {}) => {
     const raw = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
     res.end(raw);
   };
-  const commit = (path, mode, data) => {
-    const cur = files.get(path);
-    if (cur && cur.data.equals(data)) return cur;
+  const folders = new Set();
+  const commit = (path, mode, data, strict) => {
+    const cur = files.get(path.toLowerCase());
     const tag = typeof mode === 'string' ? mode : mode['.tag'];
+    if (strict && tag === 'update' && cur?.rev !== mode.update) return null;
+    if (cur && cur.data.equals(data)) return cur;
     if (tag === 'add' && cur) return null;
     if (tag === 'update' && cur && cur.rev !== mode.update) return null;
     return put(path, data);
@@ -57,35 +80,39 @@ export async function startMock(port = 0) {
     }
     const arg = req.headers['dropbox-api-arg'] ? JSON.parse(req.headers['dropbox-api-arg']) : body.length && url.startsWith('/2/files/') && req.headers['content-type'] === 'application/json' ? JSON.parse(body) : {};
 
-    if (url === '/2/files/list_folder') {
-      const all = [...files].map(([path, f]) => ({ '.tag': 'file', path_lower: path, rev: f.rev }));
-      const at = log.length;
-      const page = all.slice(0, state.pageSize);
-      state.rest = all.slice(state.pageSize);
-      return send(res, 200, { entries: page, cursor: state.rest.length ? `P:${at}:${state.pageSize}` : `L:${at}`, has_more: state.rest.length > 0 });
-    }
-    if (url === '/2/files/list_folder/continue') {
-      if (arg.cursor.startsWith('P:')) {
-        const [, at, skip] = arg.cursor.split(':').map(Number);
-        const all = [...files].map(([path, f]) => ({ '.tag': 'file', path_lower: path, rev: f.rev }));
-        const page = all.slice(skip, skip + state.pageSize);
-        const more = all.length > skip + state.pageSize;
-        return send(res, 200, { entries: page, cursor: more ? `P:${at}:${skip + state.pageSize}` : `L:${at}`, has_more: more });
+    if (url === '/2/files/list_folder' || url === '/2/files/list_folder/continue') {
+      const [kind, dir, at, skip] = arg.cursor ? arg.cursor.split('|') : ['P', arg.path, log.length, 0];
+      if (!arg.cursor && !exists(dir)) return err(res, 409, 'path/not_found/..');
+      if (kind === 'P') {
+        const all = [...files.values()].map(entry).filter(under(dir));
+        const next = Number(skip) + state.pageSize;
+        const more = all.length > next;
+        return send(res, 200, { entries: all.slice(Number(skip), next), cursor: more ? `P|${dir}|${at}|${next}` : `L|${dir}|${at}`, has_more: more });
       }
-      const at = Number(arg.cursor.slice(2));
       if (state.resetCursor) {
         state.resetCursor = false;
         return err(res, 409, 'reset/..');
       }
-      return send(res, 200, { entries: log.slice(at), cursor: `L:${log.length}`, has_more: false });
+      return send(res, 200, { entries: log.slice(Number(at)).filter(under(dir)), cursor: `L|${dir}|${log.length}`, has_more: false });
+    }
+    if (url === '/2/files/create_folder_v2') {
+      if (exists(arg.path)) return err(res, 409, 'path/conflict/folder/..');
+      folders.add(arg.path.toLowerCase());
+      return send(res, 200, { metadata: {} });
+    }
+    if (url === '/2/files/copy_v2') {
+      const f = files.get(arg.from_path.toLowerCase());
+      if (!f) return err(res, 409, 'from_lookup/not_found/..');
+      put(arg.to_path, f.data);
+      return send(res, 200, { metadata: {} });
     }
     if (url === '/2/files/download') {
-      const f = files.get(arg.path);
+      const f = files.get(arg.path.toLowerCase());
       if (!f) return err(res, 409, 'path/not_found/..');
       return send(res, 200, f.data, { 'Dropbox-API-Result': JSON.stringify({ rev: f.rev }), 'Content-Type': 'application/octet-stream' });
     }
     if (url === '/2/files/upload') {
-      const f = commit(arg.path, arg.mode, body);
+      const f = commit(arg.path, arg.mode, body, arg.strict_conflict);
       return f ? send(res, 200, { rev: f.rev }) : err(res, 409, 'path/conflict/file/..');
     }
     if (url === '/2/files/upload_session/start') {
@@ -104,13 +131,12 @@ export async function startMock(port = 0) {
       });
     }
     if (url === '/2/files/delete_v2') {
-      if (!files.delete(arg.path)) return err(res, 409, 'path_lookup/not_found/..');
-      log.push({ '.tag': 'deleted', path_lower: arg.path });
+      if (!removePath(arg.path)) return err(res, 409, 'path_lookup/not_found/..');
       return send(res, 200, { metadata: {} });
     }
     return err(res, 404, 'unknown');
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, files, calls, state, put, json: (p) => files.has(p) && JSON.parse(files.get(p).data), close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.address().port}`, files, calls, state, put, move, removePath, text: (p) => files.get(p.toLowerCase())?.data.toString(), json: (p) => files.has(p) && JSON.parse(files.get(p).data), close: () => server.close() };
 }
 

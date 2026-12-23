@@ -1,4 +1,4 @@
-import type { Meta, Note } from './model';
+import type { Derived, Meta, Note } from './model';
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -27,6 +27,29 @@ export interface MergeResult {
   loser: Note | null;
 }
 
+/** 항목마다 바뀐 쪽을 고르고, 둘 다 바뀌었으면 나중에 만든 것을 쓴다 */
+function mergeDerived(base: Note | null, local: Note, remote: Note, keep: Set<string>): Note['derived'] {
+  const out: Record<string, Derived> = {};
+  for (const id of new Set([...Object.keys(local.derived ?? {}), ...Object.keys(remote.derived ?? {})])) {
+    if (!keep.has(id)) continue;
+    const [b, l, r] = [base?.derived?.[id], local.derived?.[id], remote.derived?.[id]];
+    if (!l || !r) {
+      out[id] = (l ?? r)!;
+      continue;
+    }
+    const x = { ...r } as Record<string, unknown>;
+    for (const k of new Set([...Object.keys(l), ...Object.keys(r)]) as Set<keyof Derived>) {
+      const lc = !eq(l[k], b?.[k]);
+      const rc = !eq(r[k], b?.[k]);
+      if (lc && (!rc || l.at > r.at)) x[k] = l[k];
+    }
+    x.at = Math.max(l.at, r.at);
+    for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k];
+    out[id] = x as unknown as Derived;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다 */
 export function mergeNote(base: Note | null, local: Note, remote: Note): MergeResult {
   const localNewer = local.updatedAt > remote.updatedAt;
@@ -53,6 +76,15 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
     take(out, win, CONTENT);
     loser = win === local ? remote : local;
   } else if (lc && !rc) take(out, local, CONTENT);
+
+  const derived = mergeDerived(base, local, remote, new Set(out.attachments.map((a) => a.id)));
+  if (derived) out.derived = derived;
+  else delete out.derived;
+  const [lr, rr] = [local.record, remote.record];
+  if (lr && rr) {
+    const [a, b] = lr.at > rr.at ? [lr, rr] : [rr, lr];
+    out.record = { ...a, ids: [...new Set([...a.ids, ...b.ids])] };
+  } else if (lr) out.record = lr;
 
   out.createdAt = Math.min(local.createdAt, remote.createdAt);
   out.updatedAt = Math.max(local.updatedAt, remote.updatedAt);

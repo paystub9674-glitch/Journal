@@ -153,7 +153,7 @@ await step('폴더와 태그', async () => {
   ok('끌어다 놓으면 태그가 붙는다', await card(P, '주간 회의').locator('.chip', { hasText: '#급함' }).count() === 1);
   await drag(side('집안일'), side('업무'));
   ok('폴더를 폴더 안으로 끌어 넣는다', await P.locator('.side-item', { hasText: '집안일' }).evaluate((e) => parseInt(e.style.paddingLeft)) === 16);
-  await P.locator('.side-item', { hasText: '업무' }).locator('.side-link').click();
+  await side('업무').locator('.side-link').click();
   ok('폴더를 누르면 그 메모만 보인다', await P.locator('article').count() === 1);
   await P.getByRole('button', { name: /전체 메모/ }).click();
 });
@@ -226,7 +226,7 @@ await step('핵심: 시간이 되면 보관함에서 나온다', async () => {
   await synced(P);
   ok('PC: 보관했던 메모가 맨 위에 나타난다', (await P.locator('article').first().innerText()).includes('장보기'));
   await pc.shot('07-pc-fired');
-  const remote = [...mock.files.keys()].filter((k) => k.startsWith('/notes/')).map((k) => mock.json(k)).find((n) => n.title === '장보기');
+  const remote = [...mock.files.keys()].filter((k) => k.startsWith('/리메모/notes/')).map((k) => mock.json(k)).find((n) => n.title === '장보기');
   ok('드롭박스에도 보관 해제로 저장된다', remote.archived === false && remote.firedAt > 0);
   ok('메모가 겹쳐 생기지 않는다', await P.locator('article', { hasText: '장보기' }).count() === 1);
   await card(P, '장보기').getByRole('button', { name: '알림 처리' }).click();
@@ -276,7 +276,7 @@ await step('잠금', async () => {
   await P.waitForTimeout(300);
   ok('카드에는 내용이 보이지 않는다', !(await card(P, '주간 회의').innerText()).includes('도면'));
   await synced(P);
-  const raw = [...mock.files].filter(([k]) => k.startsWith('/notes/') || k.startsWith('/files/')).map(([, f]) => f.data.toString()).join();
+  const raw = [...mock.files].filter(([k]) => k.startsWith('/리메모/notes/') || k.startsWith('/리메모/files/')).map(([, f]) => f.data.toString()).join();
   ok('드롭박스에 본문과 첨부가 평문으로 남지 않는다', !raw.includes('도면 검토') && !raw.includes('AC1032'));
   await synced(M);
   await card(M, '주간 회의').click();

@@ -12,6 +12,7 @@ export interface Auth {
 export interface Entry {
   '.tag': 'file' | 'folder' | 'deleted';
   path_lower: string;
+  path_display?: string;
   rev?: string;
 }
 
@@ -151,12 +152,12 @@ export class Dropbox {
     return (await r.json()) as T;
   }
 
-  /** cursor가 없으면 전체 목록을 받는다 */
-  async list(cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
+  /** cursor가 없으면 폴더 안 전체 목록을 받는다 */
+  async list(path: string, cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
     type Page = { entries: Entry[]; cursor: string; has_more: boolean };
     let page = cursor
       ? await this.rpc<Page>('files/list_folder/continue', { cursor })
-      : await this.rpc<Page>('files/list_folder', { path: '', recursive: true, include_deleted: false, limit: 2000 });
+      : await this.rpc<Page>('files/list_folder', { path, recursive: true, include_deleted: false, limit: 2000 });
     const entries = [...page.entries];
     while (page.has_more) {
       page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
@@ -171,11 +172,12 @@ export class Dropbox {
     return { blob: await r.blob(), rev: meta.rev };
   }
 
-  async upload(path: string, body: Blob | string, mode: WriteMode): Promise<string> {
+  /** strict: 원본이 옮겨졌거나 지워졌으면 새로 만들지 않고 충돌로 알린다 */
+  async upload(path: string, body: Blob | string, mode: WriteMode, strict = false): Promise<string> {
     const r = await this.send(`${CONTENT}/2/files/upload`, {
       headers: {
         'Content-Type': 'application/octet-stream',
-        'Dropbox-API-Arg': headerJson({ path, mode, autorename: false, mute: true })
+        'Dropbox-API-Arg': headerJson({ path, mode, autorename: false, mute: true, strict_conflict: strict })
       },
       body: typeof body === 'string' ? new Blob([body]) : body
     });
@@ -200,6 +202,18 @@ export class Dropbox {
       }))
     });
     return res.entries.map((e) => (e['.tag'] === 'success' ? e.rev : new DbxError(409, JSON.stringify(e.failure))));
+  }
+
+  async createFolder(path: string): Promise<void> {
+    try {
+      await this.rpc('files/create_folder_v2', { path, autorename: false });
+    } catch (e) {
+      if (!(e instanceof DbxError && e.conflict)) throw e;
+    }
+  }
+
+  async copy(from: string, to: string): Promise<void> {
+    await this.rpc('files/copy_v2', { from_path: from, to_path: to, autorename: true });
   }
 
   async remove(path: string): Promise<void> {

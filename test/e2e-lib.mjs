@@ -1,0 +1,67 @@
+// 새 화면 시험들이 함께 쓰는 준비 과정
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { build, preview } from 'vite';
+import { startMock } from './mock-dropbox.mjs';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+export { devices };
+
+export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
+  mkdirSync(out, { recursive: true });
+  const mock = await startMock(port);
+  mock.state.pageSize = 100;
+  process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
+  const outDir = `dist-e2e-${name}`;
+  await build({ logLevel: 'error', build: { outDir } });
+  const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port: port + 1, strictPort: true } });
+  const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+  const errors = [];
+  let failed = 0;
+  const ok = (what, cond, extra = '') => {
+    if (!cond) failed++;
+    console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${cond ? '' : ` ${extra}`}`);
+  };
+  return {
+    mock, ok,
+    step: async (what, f) => {
+      try {
+        await f();
+      } catch (e) {
+        ok(what, false, e.message.split('\n').slice(0, 4).join(' | '));
+      }
+    },
+    async device(opts) {
+      const ctx = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts });
+      ctx.setDefaultTimeout(4000);
+      const page = await ctx.newPage();
+      page.on('pageerror', (e) => errors.push(`pageerror ${e.message}`));
+      page.on('console', (m) => m.type() === 'error' && !m.text().includes('status of 4') && errors.push(m.text()));
+      page.on('dialog', (d) => d.accept());
+      await page.goto(`http://localhost:${port + 1}/`);
+      return { ctx, page, shot: (n) => page.screenshot({ path: `${out}/${n}.png` }) };
+    },
+    async connect(page) {
+      await page.evaluate(() => { window.open = () => null; });
+      await page.getByRole('button', { name: '드롭박스 연결' }).first().click();
+      await page.getByLabel('App key').fill('testkey');
+      await page.getByRole('button', { name: '코드 받기' }).click();
+      await page.getByLabel('드롭박스 코드').fill('good-code');
+      await page.getByRole('button', { name: '연결', exact: true }).click();
+      await page.getByText('연결됨').waitFor();
+      await page.getByRole('button', { name: '닫기' }).click();
+    },
+    async synced(page) {
+      await page.locator('button.sync').click();
+      await page.waitForTimeout(300);
+      await page.locator('button.sync.idle').waitFor();
+    },
+    async finish() {
+      ok('화면 오류 없음', errors.length === 0, [...new Set(errors)].slice(0, 5).join(' || '));
+      await browser.close();
+      await srv.close();
+      mock.close();
+      console.log(failed ? `\n실패 ${failed}건` : '\n모두 통과');
+      process.exit(failed ? 1 : 0);
+    }
+  };
+}

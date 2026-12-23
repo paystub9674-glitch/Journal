@@ -1,19 +1,23 @@
-import { allRecs, dropFile, getFile, getRec, kvGet, kvSet, kvUpdate, pendingFileIds, putFile, updateRec, type Rec } from './db';
+import { allRecs, clearWiki, dropFile, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
-import { emptyMeta, uid, type Meta, type Note } from './model';
+import { emptyMeta, fileIdsOf, uid, type Meta, type Note } from './model';
 import { settle } from './reminders';
+import { exportRecords, syncWiki } from './wiki';
 
 /*
- * 드롭박스 앱 폴더 구조
- *   /notes/{메모 id}.json   메모 하나에 파일 하나
- *   /meta.json              폴더, 태그, 잠금 정보
- *   /files/{첨부 id}        사진, 그림, 첨부 파일
+ * 드롭박스 폴더 구조
+ *   /리메모/notes/{메모 id}.json   메모 하나에 파일 하나
+ *   /리메모/meta.json              폴더, 태그, 잠금 정보
+ *   /리메모/files/{첨부 id}        사진, 도면, 필기, 첨부 파일
+ *   /업무위키/…                    wiki.ts에서 다룬다
  */
-const notePath = (id: string) => `/notes/${id}.json`;
-const META = '/meta.json';
-export const filePath = (id: string) => `/files/${id}`;
-const noteIdOf = (path: string) => /^\/notes\/(.+)\.json$/.exec(path)?.[1] ?? null;
+export const ROOT = '/리메모';
+const NOTES = `${ROOT}/notes/`;
+export const notePath = (id: string) => `${NOTES}${id}.json`;
+const META = `${ROOT}/meta.json`;
+export const filePath = (id: string) => `${ROOT}/files/${id}`;
+const noteIdOf = (path: string) => (path.startsWith(NOTES) && path.endsWith('.json') ? path.slice(NOTES.length, -5) : null);
 
 interface MetaRec {
   meta: Meta;
@@ -51,6 +55,7 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
       reminder: null,
       snoozeAt: null,
       firedAt: null,
+      record: null,
       updatedAt: Date.now()
     };
     await updateRec(copy.id, () => ({ id: copy.id, note: copy, base: null, rev: null, dirty: true }));
@@ -68,11 +73,17 @@ async function pull(dbx: Dropbox) {
   let cursor = (await kvGet<string>('cursor')) ?? null;
   let page: { entries: Entry[]; cursor: string };
   try {
-    page = await dbx.list(cursor);
+    page = await dbx.list(ROOT, cursor);
   } catch (e) {
-    if (!(e instanceof DbxError && e.reset)) throw e;
+    if (!(e instanceof DbxError && (e.reset || e.notFound))) throw e;
+    if (e.notFound) {
+      // 처음 연결했거나 폴더가 통째로 사라졌다. 이 기기의 메모를 '지워진 메모'로 보지 않고 다시 올린다.
+      await dbx.createFolder(ROOT);
+      await forgetRemote();
+      await markFilesPending();
+    }
     cursor = null;
-    page = await dbx.list(null);
+    page = await dbx.list(ROOT, null);
   }
 
   const queued = new Set((await kvGet<string[]>('deletes')) ?? []);
@@ -81,6 +92,11 @@ async function pull(dbx: Dropbox) {
   for (const e of page.entries) latest.set(e.path_lower, e);
 
   if (!cursor) {
+    // 메모가 하나도 없으면 하나씩 지운 것이 아니라 폴더째 비워진 것이다. 이 기기의 메모를 다시 올린다.
+    if (![...latest.keys()].some(noteIdOf) && (await allRecs()).some((r) => r.rev)) {
+      await forgetRemote();
+      await markFilesPending();
+    }
     // 전체 목록에 없는데 전에 올린 적이 있는 메모는 다른 기기에서 지운 것이다
     for (const r of await allRecs())
       if (r.rev && !latest.has(notePath(r.id))) latest.set(notePath(r.id), { '.tag': 'deleted', path_lower: notePath(r.id) });
@@ -114,7 +130,7 @@ async function pull(dbx: Dropbox) {
         gone = r;
         return null;
       });
-      if (gone) for (const a of (gone as Rec).note.attachments) await dropFile(a.id);
+      if (gone) for (const f of (gone as Rec).note.attachments.flatMap(fileIdsOf)) await dropFile(f);
     }
   });
   await kvSet('cursor', page.cursor);
@@ -202,18 +218,31 @@ async function pushDeletes(dbx: Dropbox) {
   }
 }
 
-/** 받기 → 올리기. 첨부를 메모보다 먼저 올려 다른 기기에서 빈 사진이 보이지 않게 한다. */
-export async function syncOnce(dbx: Dropbox) {
+/**
+ * 받기 → 올리기. 첨부를 메모보다 먼저 올려 다른 기기에서 빈 사진이 보이지 않게 한다.
+ * now: 방금 고친 메모도 기다리지 않고 업무 기록으로 내보낸다.
+ * @returns 업무위키 문서가 바뀌었는지
+ */
+export async function syncOnce(dbx: Dropbox, now = false): Promise<boolean> {
   await pull(dbx);
   await pushMeta(dbx);
   await pushFiles(dbx);
   await pushNotes(dbx);
   await pushDeletes(dbx);
+  let changed = await syncWiki(dbx);
+  if (await exportRecords(dbx, (await loadMeta()).meta, now)) {
+    changed = true;
+    await pushNotes(dbx);
+  }
+  return changed;
 }
 
 /** 다른 계정에 연결해도 이 기기의 메모가 '지워진 메모'로 취급되지 않도록 동기화 기록을 비운다 */
 export async function forgetRemote() {
   await kvSet('cursor', null);
+  await kvSet('wikiCursor', null);
+  await kvSet('wikiFound', null);
+  await clearWiki();
   await kvSet('deletes', []);
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
   for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });

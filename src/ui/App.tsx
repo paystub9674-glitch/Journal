@@ -5,13 +5,14 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { COLORS, type Folder as FolderT, type Note } from '../core/model';
+import { COLORS, derivedText, type Folder as FolderT, type Note } from '../core/model';
 import { isNative } from '../core/native';
 import { nextDue } from '../core/reminders';
 import {
   addNote, deleteForever, moveToFolder, onToast, setArchived, setColor, setFiredHandler, setOpenHandler, setPinned, setSettings, setTrashed,
   syncNow, useStore, type SortKey, type Toast, type ViewMode
 } from '../core/store';
+import { entries, searchDocs } from '../core/wikiDocs';
 import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
 import { ColorMenu, FolderMenu, TagMenu } from './menus';
 import { announceFired } from './notify';
@@ -19,6 +20,7 @@ import { NoteCard, NoteRow } from './NoteView';
 import { PopButton } from './Popover';
 import { Settings } from './Settings';
 import { dropNotes, Sidebar, type Section } from './Sidebar';
+import { RecordPopup, WikiHits, WikiPane, type WikiNav } from './Wiki';
 
 const VIEWS: [ViewMode, typeof LayoutGrid, string][] = [
   ['cards', LayoutGrid, '카드형'],
@@ -59,8 +61,11 @@ export function App() {
   const [showSide, setShowSide] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [record, setRecord] = useState<string | null>(null);
 
-  const view: ViewMode = phone && settings.view === 'split' ? 'list' : settings.view;
+  /** 찾는 중이면 어느 화면에서든 찾기 결과를 보여 준다 */
+  const wiki = section.k === 'wiki' && !q.trim() ? section : null;
+  const view: ViewMode = (phone || section.k === 'wiki') && settings.view === 'split' ? 'list' : settings.view;
 
   useEffect(() => {
     let n = 0;
@@ -99,11 +104,13 @@ export function App() {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     else if (document.querySelector('.zoom')) document.querySelector<HTMLElement>('.zoom')!.click();
     else if (document.querySelector('.draw')) document.querySelector<HTMLElement>('.draw .btn.ghost')!.click();
+    else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
     else if (showSettings) setShowSettings(false);
     else if (open && view !== 'split') setOpen(null);
     else if (drawer) setDrawer(false);
     else if (picked.size) setPicked(new Set());
     else if (q) setQ('');
+    else if (wiki?.doc && phone) setSection({ k: 'wiki', id: wiki.id });
     else return false;
     return true;
   };
@@ -129,8 +136,9 @@ export function App() {
     const inSection = (n: Note) => {
       if (needle) {
         if (section.k === 'trash' ? !n.trashed : n.trashed) return false;
+        const read = derivedText(n).toLowerCase();
         return needle.split(/\s+/).every(
-          (w) => n.title.toLowerCase().includes(w) || n.text.toLowerCase().includes(w) || n.tags.some((t) => tagNames.get(t)?.includes(w))
+          (w) => n.title.toLowerCase().includes(w) || n.text.toLowerCase().includes(w) || read.includes(w) || n.tags.some((t) => tagNames.get(t)?.includes(w))
         );
       }
       if (n.trashed) return section.k === 'trash';
@@ -171,6 +179,15 @@ export function App() {
     return g.filter((x) => x.notes.length);
   }, [notes, meta, section, q, settings.sort]);
 
+  const words = useMemo(() => q.trim().toLowerCase().split(/\s+/).filter(Boolean), [q]);
+  const found = useMemo(() => {
+    if (!words.length || section.k === 'trash') return null;
+    const docs = searchDocs(s.wiki.files, words);
+    // 메모에서 나온 기록은 메모로 찾아지므로, 웹이나 대화창에서 남긴 기록만 더한다
+    const recs = entries(s.wiki.files, notes).filter((r) => !r.note && words.every((w) => `${r.title}\n${r.body}\n${r.category}`.toLowerCase().includes(w)));
+    return docs.length || recs.length ? { docs, recs } : null;
+  }, [s.wiki.files, notes, words, section.k]);
+
   const total = groups.reduce((n, g) => n + g.notes.length, 0);
   const openNote = open && notes.find((n) => n.id === open.id);
 
@@ -180,7 +197,7 @@ export function App() {
       tags: section.k === 'tag' ? [section.id] : [],
       ...(section.k === 'color' ? { color: section.id as Note['color'] } : {})
     });
-    if (['archive', 'trash', 'reminders'].includes(section.k)) setSection({ k: 'inbox' });
+    if (['archive', 'trash', 'reminders', 'wiki'].includes(section.k)) setSection({ k: 'inbox' });
     setQ('');
     setOpen({ id: n.id, isNew: true, startWith });
   };
@@ -222,14 +239,16 @@ export function App() {
     : section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? '폴더')
     : section.k === 'tag' ? `#${meta.tags.find((t) => t.id === section.id)?.name ?? ''}`
     : section.k === 'color' ? `${COLORS.find((c) => c.id === section.id)?.name} 메모`
-    : { inbox: '전체 메모', reminders: '알림', archive: '보관함', trash: '휴지통' }[section.k];
+    : { inbox: '전체 메모', reminders: '알림', archive: '보관함', trash: '휴지통', wiki: '업무위키' }[section.k];
 
   const trash = section.k === 'trash';
-  const canCreate = !trash && section.k !== 'archive';
+  const canCreate = !trash && section.k !== 'archive' && !wiki;
+  const goWiki = (n: WikiNav) => go({ k: 'wiki', id: n.tab, doc: n.doc });
   const showFolder = section.k !== 'folder' || !!q;
 
   const listing = (
-    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} click={click} press={press} showFolder={showFolder} resetKey={`${JSON.stringify(section)}${q}`} />
+    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} click={click} press={press} showFolder={showFolder} resetKey={`${JSON.stringify(section)}${q}`}
+      extra={found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
   return (
@@ -238,15 +257,15 @@ export function App() {
         <button type="button" className="icon" onClick={() => (phone ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title="메뉴"><Burger size={22} /></button>
         <label className="search">
           <Search size={18} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목, 내용, #태그 찾기" aria-label="메모 찾기" enterKeyHint="search" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="메모와 문서 찾기" aria-label="메모 찾기" enterKeyHint="search" />
           {q && <button type="button" className="icon small" onClick={() => setQ('')} aria-label="찾기 지우기"><X size={16} /></button>}
         </label>
-        <div className="view-switch" role="group" aria-label="보기 방식">
+        {!wiki && <div className="view-switch" role="group" aria-label="보기 방식">
           {VIEWS.filter(([v]) => !(phone && v === 'split')).map(([v, I, label]) => (
             <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => void setSettings({ view: v })} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>
           ))}
-        </div>
-        <PopButton label="정렬" icon={<ArrowUpDown size={19} />}>
+        </div>}
+        {!wiki && <PopButton label="정렬" icon={<ArrowUpDown size={19} />}>
           {(close) => (
             <div className="menu">
               {(Object.keys(SORTS) as SortKey[]).map((k) => (
@@ -254,7 +273,7 @@ export function App() {
               ))}
             </div>
           )}
-        </PopButton>
+        </PopButton>}
         <SyncButton openSettings={() => setShowSettings(true)} />
       </header>
 
@@ -263,6 +282,11 @@ export function App() {
         <Sidebar section={section} go={go} openSettings={() => { setShowSettings(true); setDrawer(false); }} />
       </aside>
 
+      {wiki ? (
+        <main className={`main wiki${phone || wiki.id === 'records' ? '' : ' split'}`}>
+          <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={(id) => setOpen({ id, isNew: false })} openSettings={() => setShowSettings(true)} />
+        </main>
+      ) : (
       <main className={`main ${view}`}>
         <div className="list-pane">
           {picked.size > 0 ? (
@@ -285,7 +309,7 @@ export function App() {
               )}
             </div>
           )}
-          {s.ready && total === 0 ? <Empty section={section} q={q} /> : listing}
+          {s.ready && total === 0 && !found ? <Empty section={section} q={q} /> : listing}
         </div>
         {view === 'split' && (
           <div className="edit-pane">
@@ -293,6 +317,7 @@ export function App() {
           </div>
         )}
       </main>
+      )}
 
       {phone && canCreate && !picked.size && !openNote && (
         <div className="fab-row">
@@ -307,6 +332,7 @@ export function App() {
           <NoteEditor key={openNote.id} note={openNote} isNew={open.isNew} startWith={open.startWith} onClose={() => setOpen(null)} />
         </div>
       )}
+      {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => setRecord(null)} openNote={(id) => setOpen({ id, isNew: false })} />}
       {showSettings && <Settings close={() => setShowSettings(false)} />}
       <DragGhost />
       <div className="toasts" role="status">
@@ -394,9 +420,11 @@ interface ListProps {
   press: (e: React.PointerEvent, n: Note) => void;
   showFolder: boolean;
   resetKey: string;
+  /** 메모 위에 먼저 보여 줄 것 */
+  extra?: React.ReactNode;
 }
 
-function NoteList({ groups, view, picked, active, click, press, showFolder, resetKey }: ListProps) {
+function NoteList({ groups, view, picked, active, click, press, showFolder, resetKey, extra }: ListProps) {
   const box = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(2);
@@ -444,6 +472,7 @@ function NoteList({ groups, view, picked, active, click, press, showFolder, rese
 
   return (
     <div className={`notes ${view}`} ref={box}>
+      {extra}
       {groups.map((g) => {
         if (left <= 0) return null;
         const part = g.notes.slice(0, left);

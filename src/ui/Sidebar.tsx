@@ -1,5 +1,6 @@
 import {
-  Archive, Bell, ChevronDown, ChevronRight, Folder as FolderIcon, FolderPlus, Lightbulb, MoreVertical, Plus, Settings as Gear, Tag as TagIcon, Trash2
+  Archive, Bell, BookOpen, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderPlus, GraduationCap, History, Lightbulb, ListTree,
+  MoreVertical, NotebookPen, Plus, Settings as Gear, Tag as TagIcon, Trash2
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { COLORS } from '../core/model';
@@ -8,13 +9,18 @@ import {
   addFolder, addTag, canNest, getState, moveToFolder, nestFolder, removeFolder, removeTag, renameFolder, renameTag, setArchived, setColor, setTrashed,
   tagNotes, useStore
 } from '../core/store';
+import { isPending } from '../core/wiki';
+import { TABS, type WikiTab } from '../core/wikiDocs';
 import { clickSuppressed, pressStart, useDrag } from './dnd';
 import { flatFolders } from './menus';
 import { PopButton } from './Popover';
 
 export type Section =
   | { k: 'inbox' } | { k: 'reminders' } | { k: 'archive' } | { k: 'trash' }
-  | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'color'; id: string };
+  | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'color'; id: string }
+  | { k: 'wiki'; id: WikiTab; doc?: string };
+const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
+
 export const sameSection = (a: Section, b: Section) => a.k === b.k && ('id' in a ? a.id : '') === ('id' in b ? b.id : '');
 
 /** 끌어온 메모를 놓은 곳에 따라 분류한다 */
@@ -52,6 +58,7 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
 export function Sidebar({ section, go, openSettings }: { section: Section; go: (s: Section) => void; openSettings: () => void }) {
   const notes = useStore((s) => s.notes);
   const meta = useStore((s) => s.meta);
+  const waiting = useStore((s) => s.wiki.files.filter((f) => isPending(f.path)).length);
   const over = useDrag((d) => d?.over ?? null);
   const dragging = useDrag((d) => d?.kind ?? null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -95,6 +102,12 @@ export function Sidebar({ section, go, openSettings }: { section: Section; go: (
     <nav className="side-scroll" aria-label="메모 분류">
       {item({ k: 'inbox' }, <Lightbulb size={19} />, '전체 메모', 'inbox', undefined, count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, '알림', undefined, undefined, count.reminders)}
+
+      <div className="side-head"><span className="grow">업무위키</span></div>
+      {TABS.map((t) => {
+        const I = WIKI_ICONS[t.id];
+        return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, undefined, t.id === 'records' ? waiting : 0);
+      })}
 
       <div className="side-head">
         <span className="grow">폴더</span>

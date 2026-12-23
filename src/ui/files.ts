@@ -31,7 +31,7 @@ export function useAttachmentUrl(a: Attachment | undefined): { url: string | nul
   return s;
 }
 
-const toBase64 = (b: Blob) =>
+export const toBase64 = (b: Blob) =>
   new Promise<string>((ok, no) => {
     const r = new FileReader();
     r.onload = () => ok((r.result as string).split(',')[1]);
@@ -40,21 +40,24 @@ const toBase64 = (b: Blob) =>
   });
 
 /** 웹에서는 내려받고, 휴대폰에서는 다른 앱으로 열거나 저장할 수 있게 공유 창을 띄운다 */
+export async function saveBlob(blob: Blob, name: string) {
+  const clean = name.replace(/[\\/:*?"<>|]/g, '_');
+  if (isNative) {
+    const { uri } = await Filesystem.writeFile({ path: `open/${Date.now().toString(36)}/${clean}`, data: await toBase64(blob), directory: Directory.Cache, recursive: true });
+    await Share.share({ title: name, files: [uri] }).catch(() => {});
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = clean;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export async function openAttachment(a: Attachment) {
   try {
-    const blob = await readAttachment(a);
-    if (isNative) {
-      const path = `open/${a.id.slice(0, 8)}/${a.name.replace(/[\\/:*?"<>|]/g, '_')}`;
-      const { uri } = await Filesystem.writeFile({ path, data: await toBase64(blob), directory: Directory.Cache, recursive: true });
-      await Share.share({ title: a.name, files: [uri] }).catch(() => {});
-      return;
-    }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = a.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    await saveBlob(await readAttachment(a), a.name);
   } catch (e) {
     toast(e instanceof Error ? e.message : '파일을 열지 못했습니다');
   }

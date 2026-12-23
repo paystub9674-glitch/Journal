@@ -46,7 +46,7 @@ describe('여러 기기 동기화', () => {
     expect(await phone.note(n.id)).toEqual(n);
 
     await phone.db.updateRec(n.id, () => null);
-    await phone.sync.queueDelete([`/notes/${n.id}.json`]);
+    await phone.sync.queueDelete([`/리메모/notes/${n.id}.json`]);
     await phone.run();
     await pc.run();
     expect(await pc.all()).toEqual([]);
@@ -153,7 +153,7 @@ describe('여러 기기 동기화', () => {
     await pc.run();
     await phone.run();
     await pc.db.updateRec(a.id, () => null);
-    await pc.sync.queueDelete([`/notes/${a.id}.json`]);
+    await pc.sync.queueDelete([`/리메모/notes/${a.id}.json`]);
     await pc.run();
     mock.state.resetCursor = true;
     await phone.run();
@@ -168,7 +168,7 @@ describe('여러 기기 동기화', () => {
     await pc.run();
     await phone.run();
     await pc.db.updateRec(n.id, () => null);
-    await pc.sync.queueDelete([`/notes/${n.id}.json`]);
+    await pc.sync.queueDelete([`/리메모/notes/${n.id}.json`]);
     await pc.run();
     await phone.edit(n.id, { title: '고침' });
     await phone.run();
@@ -185,7 +185,7 @@ describe('여러 기기 동기화', () => {
     mock.files.clear();
     await pc.run();
     expect(await pc.all()).toHaveLength(1);
-    expect(mock.json(`/notes/${n.id}.json`).title).toBe('남아야 함');
+    expect(mock.json(`/리메모/notes/${n.id}.json`).title).toBe('남아야 함');
   });
 
   it('같은 계정에 다시 연결해도 사본이 생기지 않는다', async () => {
@@ -215,7 +215,7 @@ describe('여러 기기 동기화', () => {
     const pc = await device();
     await pc.db.putFile({ id: 'a.png', blob: new Blob(['그림']), uploaded: false });
     await pc.run();
-    expect(mock.files.get('/files/a.png').data.toString()).toBe('그림');
+    expect(mock.files.get('/리메모/files/a.png').data.toString()).toBe('그림');
     expect(await pc.db.pendingFileIds()).toEqual([]);
   });
 });

@@ -33,7 +33,9 @@ import org.json.JSONObject;
  * 알림에 필요한 것만 읽고, 드롭박스에는 아무것도 쓰지 않는다.
  */
 public class SyncWorker extends Worker {
-    private static final Pattern NOTE = Pattern.compile("^/notes/(.+)\\.json$");
+    /** src/core/sync.ts의 ROOT와 같아야 한다 */
+    private static final String NOTES = "/리메모/notes/";
+    private static final Pattern NOTE = Pattern.compile("^" + NOTES + "(.+)\\.json$");
     @VisibleForTesting static String api = "https://api.dropboxapi.com";
     @VisibleForTesting static String content = "https://content.dropboxapi.com";
 
@@ -109,7 +111,7 @@ public class SyncWorker extends Worker {
             if (dirty.contains(id)) continue;
             JSONObject item = null;
             if (e.getValue().getString(".tag").equals("file")) {
-                Reply r = post(content + "/2/files/download", token, null, new JSONObject().put("path", "/notes/" + id + ".json").toString(), "");
+                Reply r = post(content + "/2/files/download", token, null, ascii(new JSONObject().put("path", NOTES + id + ".json").toString()), "");
                 if (r.code != 409) {
                     r.check();
                     item = toItem(new JSONObject(r.body));
@@ -141,6 +143,13 @@ public class SyncWorker extends Worker {
             .put("repeat", r == null ? "none" : r.getString("repeat"))
             .put("snoozeAt", snooze)
             .put("firedAt", fired);
+    }
+
+    /** 요청 머리글에는 ASCII만 쓸 수 있어 한글을 이스케이프한다 */
+    private static String ascii(String json) {
+        StringBuilder b = new StringBuilder();
+        for (char c : json.toCharArray()) b.append(c < 0x7f ? String.valueOf(c) : String.format("\\u%04x", (int) c));
+        return b.toString();
     }
 
     private static String enc(String s) throws IOException {
