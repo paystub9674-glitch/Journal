@@ -1,20 +1,28 @@
 import type { JSONContent } from '@tiptap/core';
-import { BellRing, Clock, Folder as FolderIcon, Lock, Paperclip, Pin } from 'lucide-react';
+import { BellRing, Clock, FileText, Folder as FolderIcon, Lock, Paperclip, Pin } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import type { Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
 import { setContent, useStore } from '../core/store';
+import { sheetKind } from '../sheet/kind';
 import { useAttachmentUrl } from './files';
 import { reminderLabel, SnoozeMenu } from './menus';
 import { PopButton } from './Popover';
 
 function Thumb({ note, attId }: { note: Note; attId: string }) {
-  const { url } = useAttachmentUrl(note.attachments.find((a) => a.id === attId));
+  const a = note.attachments.find((x) => x.id === attId);
+  const made = a && (sheetKind(a) !== 'image' || a.ink) ? note.derived?.[attId]?.thumb : '';
+  const { url } = useAttachmentUrl(made ? undefined : a);
+  if (made) return <img src={made} alt="" draggable={false} className="sheet-thumb" />;
   return url ? <img src={url} alt="" draggable={false} /> : <span className="thumb-wait" />;
 }
 
 const collect = (doc: JSONContent | null, type: string): JSONContent[] =>
   !doc ? [] : [...(doc.type === type ? [doc] : []), ...(doc.content ?? []).flatMap((c) => collect(c, type))];
+
+/** 카드 위에 그림으로 보여 줄 첨부. 도면과 종이는 미리보기가 만들어진 뒤에 나온다. */
+const pictures = (note: Note): string[] =>
+  [...collect(note.content, 'photo'), ...collect(note.content, 'sheet').filter((s) => note.derived?.[s.attrs?.attId]?.thumb)].map((p) => p.attrs?.attId as string).filter(Boolean);
 
 const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
   if (!path.length) return { ...doc, attrs: { ...doc.attrs, checked: !doc.attrs?.checked } };
@@ -79,6 +87,9 @@ function Body({ note }: { note: Note }) {
       case 'fileChip':
         budget--;
         return <p key={key} className="mini-file"><Paperclip size={14} /> {n.attrs?.name}</p>;
+      case 'sheet':
+        budget--;
+        return n.attrs?.name ? <p key={key} className="mini-file"><FileText size={14} /> {n.attrs.name}</p> : null;
       case 'horizontalRule':
         return <hr key={key} />;
       case 'taskList':
@@ -111,7 +122,7 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
 }
 
 export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Note; showFolder: boolean }) {
-  const photos = collect(note.content, 'photo').map((p) => p.attrs?.attId as string).filter(Boolean);
+  const photos = pictures(note);
   return (
     <>
       {photos.length > 0 && (
@@ -128,9 +139,9 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
 });
 
 export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note: Note; showFolder: boolean; dense: boolean }) {
-  const photo = collect(note.content, 'photo')[0]?.attrs?.attId as string | undefined;
+  const photo = pictures(note)[0];
   const lines = note.text.split('\n').filter((l) => l.trim());
-  const title = note.title || lines.shift() || (photo ? '사진' : '빈 메모');
+  const title = note.title || lines.shift() || (photo ? (collect(note.content, 'photo').length ? '사진' : '필기') : '빈 메모');
   return (
     <>
       <div className="row-main">

@@ -1,0 +1,241 @@
+import {
+  ArrowLeft, Download, Eraser, FileDown, Hand, Highlighter, Maximize, MoreHorizontal, Pen, Redo2, Trash2, Undo2
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { kvGet, kvSet } from '../core/db';
+import { getState, readAttachment, saveInk, toast, useStore } from '../core/store';
+import { openAttachment, saveBlob } from '../ui/files';
+import { PopButton } from '../ui/Popover';
+import { Board, PEN_DEFAULTS, type BoardInfo, type PenSettings, type Tool } from './board';
+import { deriveAll, loadInk } from './derive';
+import { inkCount, type InkDoc, type Pattern } from './ink';
+import { sheetKind } from './kind';
+import { openSource, type PageSource } from './source';
+
+const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
+const MARKS = ['#ffd400', '#7bd15a', '#5cc7f2', '#ff8fb5', '#ffa64d'];
+const SIZES = [1.5, 2.5, 4, 7, 12];
+const MARK_SIZES = [10, 16, 26];
+const RUBS = [8, 14, 28];
+const PATTERNS: [Pattern, string][] = [['blank', '무늬 없음'], ['grid', '모눈'], ['lines', '줄']];
+
+interface Draft { of: string | null; doc: InkDoc }
+const lastUsed = (d: InkDoc) => Math.max(-1, ...Object.keys(d.pages).filter((k) => d.pages[+k]?.length).map(Number));
+
+/** 다른 기기에서 필기가 바뀐 사이 저장되지 않은 획이 남아 있으면 버리지 않고 합친다 */
+function join(cur: InkDoc, draft: InkDoc): InkDoc {
+  const pages = { ...cur.pages };
+  for (const [k, list] of Object.entries(draft.pages)) {
+    const have = new Set((pages[+k] ?? []).map((s) => s.id));
+    pages[+k] = [...(pages[+k] ?? []), ...list.filter((s) => !have.has(s.id))];
+  }
+  return { ...draft, ...cur, pages };
+}
+
+/** 도면·PDF·사진·종이를 전체 화면으로 보고 그 위에 쓴다 */
+export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: string; onClose: (blank: boolean) => void }) {
+  const note = useStore((s) => s.notes.find((n) => n.id === noteId));
+  const a = note?.attachments.find((x) => x.id === attId);
+  const kind = a ? sheetKind(a) : null;
+  const readOnly = !!note?.trashed;
+  const host = useRef<HTMLDivElement>(null);
+  const board = useRef<Board | null>(null);
+  const source = useRef<PageSource | null>(null);
+  const doc = useRef<InkDoc | null>(null);
+  const dirty = useRef(false);
+  const drafting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [state, setState] = useState<'loading' | 'ready' | string>('loading');
+  const [info, setInfo] = useState<BoardInfo>({ page: 0, pages: 1, zoom: 100, undo: false, redo: false });
+  const [o, setO] = useState<PenSettings>(PEN_DEFAULTS);
+  const [exporting, setExporting] = useState(false);
+  const [, bump] = useState(0);
+  const draftKey = `draft:${attId}`;
+
+  const set = useCallback((p: Partial<PenSettings>) => {
+    setO((x) => {
+      const n = { ...x, ...p };
+      if (board.current) board.current.o = n;
+      void kvSet('pen', n);
+      return n;
+    });
+  }, []);
+
+  const save = useCallback(async () => {
+    clearTimeout(drafting.current);
+    const d = doc.current;
+    if (!d || !dirty.current) return;
+    dirty.current = false;
+    const paper = !!d.size;
+    const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : d;
+    const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank');
+    try {
+      await saveInk(noteId, attId, worth ? new Blob([JSON.stringify(out)], { type: 'application/json' }) : null);
+      await kvSet(draftKey, null);
+      void deriveAll();
+    } catch (e) {
+      dirty.current = true;
+      toast(e instanceof Error ? e.message : '필기를 저장하지 못했습니다');
+    }
+  }, [noteId, attId, draftKey]);
+
+  useEffect(() => {
+    if (!a || !kind) return;
+    let live = true;
+    void (async () => {
+      try {
+        const [pen, ink, draft, blob] = await Promise.all([
+          kvGet<PenSettings>('pen'), loadInk(a), kvGet<Draft | null>(draftKey), kind === 'paper' ? null : readAttachment(a)
+        ]);
+        if (draft && !a.enc) {
+          Object.assign(ink, draft.of === (a.ink ?? null) ? draft.doc : join(ink, draft.doc));
+          dirty.current = true;
+        }
+        if (kind === 'paper') ink.n = lastUsed(ink) + 2;
+        const src = await openSource(kind, blob, ink);
+        if (!live || !host.current) return src.close();
+        if (src.frame) ink.frame ??= src.frame;
+        const settings: PenSettings = { ...PEN_DEFAULTS, ...pen };
+        // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
+        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (settings.tool === 'hand' ? 'pen' : settings.tool) : 'hand';
+        source.current = src;
+        doc.current = ink;
+        setO(settings);
+        board.current = new Board(host.current, src, ink, settings, readOnly, {
+          info: setInfo,
+          tool: (tool) => set({ tool }),
+          changed: () => {
+            dirty.current = true;
+            clearTimeout(drafting.current);
+            // 갑자기 꺼져도 남도록 잠깐 뒤 이 기기에 적어 둔다. 잠긴 메모는 풀린 내용을 남기지 않는다.
+            if (!a.enc) drafting.current = setTimeout(() => void kvSet(draftKey, { of: getInk() ?? null, doc: doc.current } satisfies { of: string | null; doc: InkDoc | null }), 1200);
+          }
+        });
+        setState('ready');
+        if (src.notice) toast(src.notice);
+      } catch (e) {
+        if (live) setState(e instanceof Error ? e.message : '열지 못했습니다');
+      }
+    })();
+    const getInk = () => getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId)?.ink;
+    const hide = () => { if (document.visibilityState === 'hidden') void save(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', hide);
+      board.current?.destroy();
+      board.current = null;
+      void save().then(() => source.current?.close());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' || k === 'y') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (k === 'y' || e.shiftKey) board.current?.redo();
+        else board.current?.undo();
+      }
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, []);
+
+  if (!a || !kind) return null;
+  const ready = state === 'ready';
+
+  const exportIt = async () => {
+    setExporting(true);
+    try {
+      const { exportPdf } = await import('./export');
+      const blob = await exportPdf(source.current!, kind === 'pdf' ? await readAttachment(a) : null, doc.current!);
+      await saveBlob(blob, `${(kind === 'paper' ? note?.title : a.name.replace(/\.[^.]+$/, '')) || '필기'}${kind === 'paper' ? '' : '_필기'}.pdf`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'PDF로 만들지 못했습니다');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const T = (t: Tool, I: typeof Pen, label: string) => (
+    <button type="button" className={`icon${o.tool === t ? ' on' : ''}`} onClick={() => set({ tool: t })} aria-label={label} aria-pressed={o.tool === t} title={label}><I size={20} /></button>
+  );
+  const dot = (n: number, on: boolean, label: string, pick: () => void) => (
+    <button type="button" key={n} className={`icon${on ? ' on' : ''}`} onClick={pick} aria-label={label} title={label}><i className="dot" style={{ width: Math.min(22, n + 3), height: Math.min(22, n + 3) }} /></button>
+  );
+  const mark = o.tool === 'mark';
+
+  return (
+    <div className="sheet" role="dialog" aria-label={`${a.name} 보기`}>
+      <div className="sheet-bar">
+        <button type="button" className="icon" onClick={() => onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current))} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
+        <b className="sheet-name">{kind === 'paper' ? (note?.title || '필기') : a.name}</b>
+        {ready && !readOnly && (
+          <div className="sheet-tools">
+            {T('hand', Hand, '이동')}
+            {T('pen', Pen, '펜')}
+            {T('mark', Highlighter, '형광펜')}
+            {T('erase', Eraser, '지우개')}
+            {o.tool !== 'hand' && <span className="sep" />}
+            {o.tool === 'erase' ? (
+              <>
+                {RUBS.map((n) => dot(n * 0.7, o.eraser === n, `지우개 크기 ${n}`, () => set({ eraser: n })))}
+                <button type="button" className={`btn ghost${o.whole ? '' : ' on'}`} onClick={() => set({ whole: !o.whole })}>{o.whole ? '획 전체' : '닿은 만큼'}</button>
+              </>
+            ) : o.tool !== 'hand' && (
+              <>
+                {(mark ? MARKS : INKS).map((c) => (
+                  <button type="button" key={c} className={`ink${(mark ? o.markInk : o.ink) === c ? ' on' : ''}`} style={{ background: c }} onClick={() => set(mark ? { markInk: c } : { ink: c })} aria-label={`색 ${c}`} />
+                ))}
+                <span className="sep" />
+                {mark
+                  ? MARK_SIZES.map((n) => dot(n * 0.7, o.markSize === n, `굵기 ${n}`, () => set({ markSize: n })))
+                  : SIZES.map((n) => dot(n, o.size === n, `굵기 ${n}`, () => set({ size: n })))}
+              </>
+            )}
+          </div>
+        )}
+        {ready && (
+          <div className="sheet-side">
+            {!readOnly && <button type="button" className="icon" disabled={!info.undo} onClick={() => board.current?.undo()} aria-label="필기 되돌리기" title="되돌리기"><Undo2 size={20} /></button>}
+            {!readOnly && <button type="button" className="icon" disabled={!info.redo} onClick={() => board.current?.redo()} aria-label="필기 다시 실행" title="다시 실행"><Redo2 size={20} /></button>}
+            <button type="button" className="icon" onClick={() => board.current?.fit()} aria-label="화면에 맞추기" title="화면에 맞추기"><Maximize size={18} /></button>
+            <PopButton label="더 보기" icon={<MoreHorizontal size={20} />}>
+              {(close) => (
+                <div className="menu">
+                  <button type="button" className="menu-item" disabled={exporting} onClick={() => { close(); void exportIt(); }}><FileDown size={17} /> {kind === 'paper' ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
+                  {kind !== 'paper' && <button type="button" className="menu-item" onClick={() => { close(); void openAttachment(a); }}><Download size={17} /> 원본 파일 저장</button>}
+                  {!readOnly && (
+                    <>
+                      <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(info.page); }}><Trash2 size={17} /> 이 쪽의 필기 모두 지우기</button>
+                      <hr />
+                      <label className="menu-item"><input type="checkbox" checked={o.snap} onChange={(e) => set({ snap: e.target.checked })} /> 펜을 떼지 않고 기다리면 반듯하게</label>
+                      <label className="menu-item"><input type="checkbox" checked={o.finger} onChange={(e) => set({ finger: e.target.checked })} /> 손가락으로도 쓰기</label>
+                      {kind === 'paper' && (
+                        <>
+                          <hr />
+                          {PATTERNS.map(([id, label]) => (
+                            <button type="button" key={id} className={`menu-item${doc.current?.bg === id ? ' on' : ''}`} onClick={() => { board.current?.setPattern(id); bump((n) => n + 1); }}>종이: {label}</button>
+                          ))}
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </PopButton>
+          </div>
+        )}
+      </div>
+      <div className="board" ref={host}>
+        {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
+        {!ready && state !== 'loading' && kind !== 'paper' && <button type="button" className="btn board-save" onClick={() => void openAttachment(a)}>원본 파일 저장</button>}
+        {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
+        {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
+      </div>
+    </div>
+  );
+}

@@ -28,6 +28,8 @@ export const PAPER = 'application/x-rememo-paper';
 export interface Derived {
   /** 첫 쪽 미리보기(data URL) */
   thumb?: string;
+  /** thumb에 함께 그린 필기 파일. 필기가 없으면 빈 글자 */
+  thumbOf?: string;
   pages?: number;
   /** 파일에 들어 있거나 사진에서 읽은 글자. 빈 글자도 '읽어 봤지만 없음'을 뜻한다. */
   text?: string;

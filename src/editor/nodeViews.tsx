@@ -1,35 +1,39 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { Download, FileText, PenLine, X } from 'lucide-react';
+import { Download, FileText, PenLine, Ruler, X } from 'lucide-react';
 import { createContext, useContext } from 'react';
-import type { Attachment } from '../core/model';
+import type { Attachment, Derived } from '../core/model';
+import { sheetKind } from '../sheet/kind';
 import { openAttachment, useAttachmentUrl } from '../ui/files';
 
 export interface EditorCtx {
   attachments: Attachment[];
+  derived: Record<string, Derived>;
+  /** 1.0에서 그린 그림을 종이로 바꿔 연다 */
   editDrawing: (pos: number, strokesId: string) => void;
-  zoom: (a: Attachment) => void;
+  open: (a: Attachment) => void;
 }
-export const EditorContext = createContext<EditorCtx>({ attachments: [], editDrawing: () => {}, zoom: () => {} });
+export const EditorContext = createContext<EditorCtx>({ attachments: [], derived: {}, editDrawing: () => {}, open: () => {} });
 
 export function PhotoView({ node, deleteNode, getPos, selected, editor }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
   const { url, error } = useAttachmentUrl(a);
   const strokesId: string | null = node.attrs.strokesId;
+  // 사진 위에 쓴 것이 있으면 함께 그려 둔 그림을 보여 준다
+  const inked = a?.ink ? ctx.derived[a.id]?.thumb : '';
+  const open = () => (strokesId && editor.isEditable ? ctx.editDrawing(getPos() ?? 0, strokesId) : a && ctx.open(a));
   return (
     <NodeViewWrapper className={`photo${selected ? ' selected' : ''}`} data-drag-handle>
       {url ? (
-        <img src={url} alt={strokesId ? '그림' : (a?.name ?? '사진')} onClick={() => a && ctx.zoom(a)} />
+        <img src={inked || url} alt={strokesId ? '그림' : (a?.name ?? '사진')} onClick={open} />
       ) : (
         <div className="photo-wait">{error ?? '사진을 불러오는 중…'}</div>
       )}
       {editor.isEditable && (
         <div className="photo-tools" contentEditable={false}>
-          {strokesId && (
-            <button type="button" onClick={() => ctx.editDrawing(getPos() ?? 0, strokesId)} aria-label="그림 고치기" title="그림 고치기">
-              <PenLine size={16} />
-            </button>
-          )}
+          <button type="button" onClick={open} aria-label={strokesId ? '그림 고치기' : '사진에 쓰기'} title={strokesId ? '그림 고치기' : '사진에 쓰기'}>
+            <PenLine size={16} />
+          </button>
           <button type="button" onClick={deleteNode} aria-label="빼기" title="빼기">
             <X size={16} />
           </button>
@@ -48,7 +52,11 @@ export function FileChipView({ node, deleteNode, selected, editor }: NodeViewPro
   return (
     <NodeViewWrapper className={`file-chip${selected ? ' selected' : ''}`} data-drag-handle>
       <FileText size={18} />
-      <span className="file-name">{a?.name ?? node.attrs.name}</span>
+      {a && sheetKind(a) ? (
+        <button type="button" className="file-name wide" onClick={() => ctx.open(a)}>{a.name}</button>
+      ) : (
+        <span className="file-name">{a?.name ?? node.attrs.name}</span>
+      )}
       {a && <span className="file-size">{fileSize(a.size)}</span>}
       {a && (
         <button type="button" onClick={() => void openAttachment(a)} aria-label="파일 열기" title="파일 열기">
@@ -60,6 +68,35 @@ export function FileChipView({ node, deleteNode, selected, editor }: NodeViewPro
           <X size={16} />
         </button>
       )}
+    </NodeViewWrapper>
+  );
+}
+
+export function SheetBox({ node, deleteNode, selected, editor }: NodeViewProps) {
+  const ctx = useContext(EditorContext);
+  const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
+  const kind = a && sheetKind(a);
+  const d = a && ctx.derived[a.id];
+  const paper = kind === 'paper';
+  const label = paper ? '필기' : (a?.name ?? node.attrs.name);
+  return (
+    <NodeViewWrapper className={`sheet-box${selected ? ' selected' : ''}`} data-drag-handle>
+      <button type="button" className="sheet-open" onClick={() => a && ctx.open(a)} aria-label={`${label} 열기`} disabled={!a}>
+        {d?.thumb ? <img src={d.thumb} alt="" draggable={false} /> : (
+          <span className="sheet-blank">
+            {kind === 'dwg' || kind === 'dxf' ? <Ruler size={30} /> : paper ? <PenLine size={30} /> : <FileText size={30} />}
+            {!a ? '첨부를 받는 중…' : a.enc ? '눌러서 열기' : d?.thumb === '' ? '미리보기를 만들지 못했습니다' : '미리보기를 만드는 중…'}
+          </span>
+        )}
+      </button>
+      <div className="sheet-foot" contentEditable={false}>
+        <span className="file-name">{label}</span>
+        {(d?.pages ?? 1) > 1 && <span className="file-size">{d!.pages}쪽</span>}
+        {a && !paper && <span className="file-size">{fileSize(a.size)}</span>}
+        <span className="grow" />
+        {a && !paper && <button type="button" onClick={() => void openAttachment(a)} aria-label="원본 파일 저장" title="원본 파일 저장"><Download size={16} /></button>}
+        {editor.isEditable && <button type="button" onClick={deleteNode} aria-label="빼기" title="빼기"><X size={16} /></button>}
+      </div>
     </NodeViewWrapper>
   );
 }

@@ -36,6 +36,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(`pageerror ${e.message}`));
       page.on('console', (m) => m.type() === 'error' && !m.text().includes('status of 4') && errors.push(m.text()));
+      page.on('console', (m) => m.type() === 'warning' && process.env.WARN && console.log(`     ${m.text()}`));
       page.on('dialog', (d) => d.accept());
       await page.goto(`http://localhost:${port + 1}/`);
       return { ctx, page, shot: (n) => page.screenshot({ path: `${out}/${n}.png` }) };

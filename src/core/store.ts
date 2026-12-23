@@ -243,10 +243,11 @@ async function releaseFiles(ids: string[]): Promise<string[]> {
 export async function finishEditing(id: string, isNew: boolean) {
   const n = findNote(id);
   if (!n) return;
-  if (isNew && isBlank(n)) return deleteForever([id]);
   const doc = n.locked ? (key && n.enc ? (await unseal(key, n.enc)).content : undefined) : n.content;
   if (doc === undefined) return;
   const used = docAttachmentIds(doc);
+  // 넣었다가 뺀 첨부만 남은 새 메모도 빈 메모다
+  if (isNew && isBlank({ ...n, attachments: n.attachments.filter((a) => used.has(a.id)) })) return deleteForever([id]);
   const extra = n.attachments.filter((a) => !used.has(a.id));
   if (!extra.length) return;
   await mutate(id, (x) => ({ ...x, attachments: x.attachments.filter((a) => used.has(a.id)) }));

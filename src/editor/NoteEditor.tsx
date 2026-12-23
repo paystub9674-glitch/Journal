@@ -6,17 +6,20 @@ import {
   Tag, Trash2, Underline as UnderlineIcon, Undo2, X
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Attachment, Note } from '../core/model';
+import type { Note } from '../core/model';
 import {
-  attach, finishEditing, forkCopy, getState, moveToFolder, patchNotes, readAttachment, readSecret, setArchived, setColor, setContent,
-  setLocked, setPinned, setTitle, setTrashed, toast, useStore
+  addPaper, attach, finishEditing, forkCopy, getState, moveToFolder, patchNotes, readAttachment, readSecret, saveInk, setArchived, setColor,
+  setContent, setLocked, setPinned, setTitle, setTrashed, toast, useStore
 } from '../core/store';
-import { pickFiles, useAttachmentUrl } from '../ui/files';
+import { deriveAll } from '../sheet/derive';
+import { fromDrawing, type OldDrawing } from '../sheet/ink';
+import { isSheet } from '../sheet/kind';
+import { SheetView } from '../sheet/SheetView';
+import { pickFiles } from '../ui/files';
 import { ColorMenu, FolderMenu, ReminderMenu, TagMenu } from '../ui/menus';
 import { Chips } from '../ui/NoteView';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
-import { DrawPad, type Strokes } from './DrawPad';
 import { extensions } from './extensions';
 import { EditorContext, type EditorCtx } from './nodeViews';
 
@@ -61,8 +64,8 @@ function Loaded(p: Parameters<typeof NoteEditor>[0]) {
 function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<typeof NoteEditor>[0] & { initial: JSONContent }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
-  const [draw, setDraw] = useState<{ pos: number | null; strokes: Strokes | null } | null>(startWith === 'draw' ? { pos: null, strokes: null } : null);
-  const [zoomed, setZoomed] = useState<Attachment | null>(null);
+  /** 전체 화면으로 펼친 첨부 */
+  const [sheet, setSheet] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   /** 저장소에 있는 본문으로 마지막에 확인한 값. 다른 기기의 변경이 들어왔는지 가리는 기준 */
@@ -96,7 +99,9 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
     try {
       for (const f of files) {
         const a = await attach(id, f, f.name || (f.type.startsWith('image/') ? '사진.png' : '파일'));
-        const node = f.type.startsWith('image/')
+        const node = isSheet(a)
+          ? { type: 'sheet', attrs: { attId: a.id, name: a.name } }
+          : f.type.startsWith('image/')
           ? { type: 'photo', attrs: { attId: a.id } }
           : { type: 'fileChip', attrs: { attId: a.id, name: a.name } };
         const ed = editorRef.current;
@@ -108,6 +113,20 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
       toast(e instanceof Error ? e.message : '첨부하지 못했습니다');
     } finally {
       setBusy(false);
+      void deriveAll();
+    }
+  }, [id]);
+
+  const addDrawing = useCallback(async () => {
+    try {
+      const a = await addPaper(id);
+      const ed = editorRef.current;
+      // 새 그림 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
+      if (ed?.isEmpty) ed.commands.setContent({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] }, { emitUpdate: true });
+      else ed?.chain().focus().insertContent([{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]).run();
+      setSheet(a.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '종이를 만들지 못했습니다');
     }
   }, [id]);
 
@@ -170,31 +189,43 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
 
   const started = useRef(false);
   useEffect(() => {
-    if (startWith !== 'photo' || started.current) return;
+    if (started.current || !editor) return;
     started.current = true;
-    void pickFiles('image/*').then(addFiles);
-  }, [startWith, addFiles]);
+    if (startWith === 'photo') void pickFiles('image/*').then(addFiles);
+    if (startWith === 'draw') void addDrawing();
+  }, [startWith, addFiles, addDrawing, editor]);
 
   const ctx = useMemo<EditorCtx>(
     () => ({
       attachments: note.attachments,
-      zoom: setZoomed,
+      derived: note.derived ?? {},
+      open: (a) => setSheet(a.id),
       editDrawing: (pos, strokesId) => {
         const a = note.attachments.find((x) => x.id === strokesId);
-        if (a) void readAttachment(a).then(async (b) => setDraw({ pos, strokes: JSON.parse(await b.text()) }), (e: Error) => toast(e.message));
+        if (!a) return;
+        void (async () => {
+          const old = JSON.parse(await (await readAttachment(a)).text()) as OldDrawing;
+          const paper = await addPaper(id);
+          await saveInk(id, paper.id, new Blob([JSON.stringify(fromDrawing(old))], { type: 'application/json' }));
+          const ed = editorRef.current;
+          ed?.view.dispatch(ed.state.tr.setNodeMarkup(pos, ed.schema.nodes.sheet, { attId: paper.id, name: '' }));
+          setSheet(paper.id);
+        })().catch((e: Error) => toast(e.message));
       }
     }),
-    [note.attachments]
+    [id, note.attachments, note.derived]
   );
 
-  const saveDrawing = async (png: Blob, s: Strokes) => {
-    const pos = draw?.pos ?? null;
-    setDraw(null);
-    const pic = await attach(id, png, '그림.png');
-    const raw = await attach(id, new Blob([JSON.stringify(s)], { type: 'application/json' }), '그림.json');
-    const attrs = { attId: pic.id, strokesId: raw.id };
-    if (pos !== null) editor?.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, attrs));
-    else editor?.chain().focus('end').insertContent([{ type: 'photo', attrs }, { type: 'paragraph' }]).run();
+  /** 아무것도 쓰지 않은 종이는 메모에 남기지 않는다 */
+  const closeSheet = (blank: boolean) => {
+    const attId = sheet;
+    setSheet(null);
+    if (!blank || !editor) return;
+    editor.state.doc.descendants((n, pos) => {
+      if (n.type.name !== 'sheet' || n.attrs.attId !== attId) return;
+      editor.view.dispatch(editor.state.tr.delete(pos, pos + n.nodeSize));
+      return false;
+    });
   };
 
   const leave = async (act: () => Promise<unknown>) => {
@@ -205,7 +236,7 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
 
   return (
     <EditorContext.Provider value={ctx}>
-      <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집">
+      <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={onClose} aria-label="닫기" title="닫기">{inline ? <X size={20} /> : <ArrowLeft size={20} />}</button>
           <input
@@ -225,25 +256,15 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
             </button>
           )}
         </div>
-        {editor && !note.trashed && <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setDraw({ pos: null, strokes: null })} />}
+        {editor && !note.trashed && <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} />}
         <div className="editor-scroll" onClick={(e) => e.target === e.currentTarget && editor?.commands.focus('end')}>
           <EditorContent editor={editor} />
           <Chips note={note} />
         </div>
         <Footer note={note} leave={leave} flush={flush} />
       </div>
-      {draw && <DrawPad initial={draw.strokes} onCancel={() => setDraw(null)} onSave={(b, s) => void saveDrawing(b, s)} />}
-      {zoomed && <Zoom a={zoomed} close={() => setZoomed(null)} />}
+      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} onClose={closeSheet} />}
     </EditorContext.Provider>
-  );
-}
-
-function Zoom({ a, close }: { a: Attachment; close: () => void }) {
-  const { url } = useAttachmentUrl(a);
-  return (
-    <button type="button" className="zoom" onClick={close} aria-label="사진 닫기">
-      {url && <img src={url} alt={a.name} />}
-    </button>
   );
 }
 
@@ -288,8 +309,8 @@ function Toolbar({ editor, busy, addFiles, draw }: { editor: Editor; busy: boole
     <div className="toolbar" role="toolbar" aria-label="서식">
       {B('체크리스트', <ListChecks size={z} />, () => run().toggleTaskList().run(), s.task)}
       {B('사진', <ImagePlus size={z} />, () => void pickFiles('image/*').then(addFiles), false, busy)}
-      {B('그리기', <Brush size={z} />, draw)}
-      {B('파일 첨부', <Paperclip size={z} />, () => void pickFiles('').then(addFiles), false, busy)}
+      {B('필기와 그림', <Brush size={z} />, draw)}
+      {B('파일 첨부 (PDF·DWG 포함)', <Paperclip size={z} />, () => void pickFiles('').then(addFiles), false, busy)}
       <PopButton label="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
         {(close) => (
           <div className="menu">

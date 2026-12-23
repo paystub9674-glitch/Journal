@@ -1,0 +1,50 @@
+import dwgWasm from 'heavy:dwg';
+import { gunzipSync } from 'fflate';
+import { loadBin } from '../bin';
+import type { Box } from '../ink';
+import { stopped, TEXT_LIMIT, type PageSource } from '../source';
+import { paintDrawing, type Drawing } from './drawing';
+import CadWorker from './worker?worker&inline';
+
+/** 쪽의 긴 변 길이 */
+const LONG = 1600;
+
+async function parse(blob: Blob, type: 'dwg' | 'dxf'): Promise<Drawing> {
+  const [bytes, wasm] = await Promise.all([blob.arrayBuffer(), type === 'dwg' ? loadBin(dwgWasm).then((b) => gunzipSync(b)) : null]);
+  const w = new CadWorker();
+  try {
+    return await new Promise<Drawing>((ok, no) => {
+      w.onmessage = (e: MessageEvent<{ d?: Drawing; error?: string }>) =>
+        e.data.d ? ok(e.data.d) : no(new Error('도면을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다', { cause: e.data.error }));
+      w.onerror = (e) => no(new Error('도면을 읽다가 멈췄습니다. 파일이 너무 클 수 있습니다', { cause: e.message }));
+      w.postMessage({ bytes, type, wasm: wasm?.buffer ?? null }, [bytes, ...(wasm ? [wasm.buffer as ArrayBuffer] : [])]);
+    });
+  } finally {
+    w.terminate();
+  }
+}
+
+export async function openCad(blob: Blob, type: 'dwg' | 'dxf', frame?: Drawing['box']): Promise<PageSource> {
+  const d = await parse(blob, type);
+  const f = frame ?? d.box;
+  const s = LONG / Math.max(f[2] - f[0], f[3] - f[1]);
+  const px = (q: Drawing['box']): Box => [(q[0] - f[0]) * s, (f[3] - q[3]) * s, (q[2] - f[0]) * s, (f[3] - q[1]) * s];
+  return {
+    kind: type,
+    pages: [{ w: (f[2] - f[0]) * s, h: (f[3] - f[1]) * s }],
+    home: px(d.home),
+    frame: f,
+    notice: !d.items.length ? '모형 공간에 그려진 것이 없는 도면입니다'
+      : d.damaged ? '파일 일부를 읽지 못해 빠진 것이 있을 수 있습니다'
+      : d.skipped ? `객체 ${d.skipped.toLocaleString('ko-KR')}개는 그리지 못했습니다` : undefined,
+    async render(_p, c, at, dpr, signal) {
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      const done = await paintDrawing(g, d, { k: at.k * s, x: f[0] + at.x / s, y: f[3] - at.y / s, w: c.width, h: c.height, hair: Math.max(1, dpr * 0.8) }, () => signal.aborted);
+      if (!done) throw stopped();
+    },
+    text: async () => ({ text: d.text.slice(0, TEXT_LIMIT), scan: false }),
+    close() {}
+  };
+}

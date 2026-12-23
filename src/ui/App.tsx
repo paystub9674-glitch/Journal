@@ -13,6 +13,7 @@ import {
   syncNow, useStore, type SortKey, type Toast, type ViewMode
 } from '../core/store';
 import { entries, searchDocs } from '../core/wikiDocs';
+import { sheetKind } from '../sheet/kind';
 import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
 import { ColorMenu, FolderMenu, TagMenu } from './menus';
 import { announceFired } from './notify';
@@ -102,8 +103,7 @@ export function App() {
   const back = useRef<() => boolean>(() => false);
   back.current = () => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    else if (document.querySelector('.zoom')) document.querySelector<HTMLElement>('.zoom')!.click();
-    else if (document.querySelector('.draw')) document.querySelector<HTMLElement>('.draw .btn.ghost')!.click();
+    else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
     else if (showSettings) setShowSettings(false);
     else if (open && view !== 'split') setOpen(null);
@@ -408,7 +408,7 @@ function SelectionBar({ ids, trash, clear }: { ids: string[]; trash: boolean; cl
 
 const weight = (n: Note) => {
   const lines = n.text.split('\n').slice(0, 14).reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0);
-  return 50 + Math.min(lines, 14) * 20 + (n.title ? 26 : 0) + (n.attachments.some((a) => a.mime.startsWith('image/')) ? 150 : 0) + (n.tags.length || n.folderId || n.reminder ? 32 : 0);
+  return 50 + Math.min(lines, 14) * 20 + (n.title ? 26 : 0) + (n.attachments.some((a) => sheetKind(a)) ? 150 : 0) + (n.tags.length || n.folderId || n.reminder ? 32 : 0);
 };
 
 interface ListProps {

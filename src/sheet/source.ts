@@ -1,0 +1,73 @@
+import type { Box, InkDoc } from './ink';
+import { paintPattern } from './ink';
+import type { SheetKind } from './kind';
+
+/** 그릴 자리. 쪽 좌표 1이 k px이고, 쪽의 (x, y)가 캔버스 왼쪽 위에 온다. */
+export interface Spot { k: number; x: number; y: number }
+
+/** 필기의 바탕이 되는 것(PDF, 도면, 사진, 종이) */
+export interface PageSource {
+  kind: SheetKind;
+  pages: { w: number; h: number }[];
+  /** 처음 볼 자리(쪽 좌표) */
+  home?: Box;
+  /** 도면 좌표에서 쪽이 차지하는 자리 */
+  frame?: [number, number, number, number];
+  /** 캔버스 크기만큼 그린다. signal이 꺼지면 멈추고 던진다. dpr은 선 굵기를 정하는 데 쓴다. */
+  render(page: number, c: HTMLCanvasElement, at: Spot, dpr: number, signal: AbortSignal): Promise<void>;
+  /** 들어 있는 글자. scan이면 글자 정보 없이 그림만 있는 문서다. */
+  text(): Promise<{ text: string; scan: boolean }>;
+  /** 일부를 그리지 못했을 때 알릴 말 */
+  notice?: string;
+  close(): void;
+}
+
+export const TEXT_LIMIT = 60_000;
+export const stopped = () => new DOMException('stopped', 'AbortError');
+
+export async function openSource(kind: SheetKind, blob: Blob | null, ink: InkDoc): Promise<PageSource> {
+  if (kind === 'paper') return paper(ink);
+  if (!blob) throw new Error('파일이 없습니다');
+  if (kind === 'pdf') return (await import('./pdf')).openPdf(blob);
+  if (kind === 'image') return image(blob);
+  return (await import('./cad')).openCad(blob, kind, ink.frame);
+}
+
+/** 쪽 수와 무늬는 필기 문서에 들어 있어 쓰는 동안 바뀔 수 있다 */
+function paper(ink: InkDoc): PageSource {
+  const [w, h] = ink.size!;
+  return {
+    kind: 'paper',
+    get pages() {
+      return Array.from({ length: ink.n ?? 1 }, () => ({ w, h }));
+    },
+    async render(_p, c, at) {
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.setTransform(at.k, 0, 0, at.k, -at.x * at.k, -at.y * at.k);
+      paintPattern(g, ink.bg ?? 'blank', w, h);
+    },
+    text: async () => ({ text: '', scan: false }),
+    close() {}
+  };
+}
+
+async function image(blob: Blob): Promise<PageSource> {
+  const bmp = await createImageBitmap(blob).catch(() => { throw new Error('사진을 열지 못했습니다'); });
+  const [w, h] = [bmp.width, bmp.height];
+  return {
+    kind: 'image',
+    pages: [{ w, h }],
+    async render(_p, c, at) {
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.imageSmoothingQuality = 'high';
+      g.setTransform(at.k, 0, 0, at.k, -at.x * at.k, -at.y * at.k);
+      g.drawImage(bmp, 0, 0);
+    },
+    text: async () => ({ text: '', scan: true }),
+    close: () => bmp.close()
+  };
+}

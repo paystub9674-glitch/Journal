@@ -160,30 +160,28 @@ await step('폴더와 태그', async () => {
 
 await step('그리기', async () => {
   await P.getByRole('button', { name: '새 그림' }).click();
-  const c = await P.locator('.draw canvas').boundingBox();
-  await P.mouse.move(c.x + 200, c.y + 200);
+  await P.locator('.sheet').getByRole('button', { name: '펜', exact: true }).waitFor();
+  const c = await P.locator('.board').boundingBox();
+  await P.mouse.move(c.x + 500, c.y + 200);
   await P.mouse.down();
-  for (let i = 0; i < 40; i++) await P.mouse.move(c.x + 200 + i * 10, c.y + 250 + Math.sin(i / 4) * 80);
+  for (let i = 0; i < 40; i++) await P.mouse.move(c.x + 500 + i * 6, c.y + 250 + Math.sin(i / 4) * 80);
   await P.mouse.up();
   await pc.shot('03-pc-draw');
-  await P.getByRole('button', { name: '그림 넣기' }).click();
-  await P.locator('.photo img').waitFor();
+  await P.getByRole('button', { name: '필기 닫기' }).click();
+  await P.locator('.sheet-open img').waitFor();
   await P.getByLabel('제목', { exact: true }).fill('배치 스케치');
   await P.waitForTimeout(600);
-  await P.getByRole('button', { name: '그림 고치기' }).click();
-  await P.locator('.draw canvas').waitFor();
-  ok('저장한 그림을 다시 고칠 수 있다', await P.getByRole('button', { name: '실행 취소' }).last().isEnabled());
-  await P.locator('.draw').getByRole('button', { name: '취소', exact: true }).click();
   await P.keyboard.press('Escape');
+  ok('그린 것이 카드에 보인다', await card(P, '배치 스케치').locator('.sheet-thumb').count() === 1);
 });
 
 await step('파일 첨부', async () => {
   await card(P, '주간 회의').click();
   const [fc] = await Promise.all([P.waitForEvent('filechooser'), P.getByRole('button', { name: '파일 첨부' }).click()]);
-  await fc.setFiles({ name: '평면도 1층.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('AC1032 test') });
+  await fc.setFiles({ name: '견적 1층.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('test') });
   await P.locator('.file-chip').waitFor();
   const [dl] = await Promise.all([P.waitForEvent('download'), P.getByRole('button', { name: '파일 열기' }).click()]);
-  ok('첨부 파일을 원래 이름으로 내려받는다', dl.suggestedFilename() === '평면도 1층.dwg');
+  ok('첨부 파일을 원래 이름으로 내려받는다', dl.suggestedFilename() === '견적 1층.xlsx');
   await P.waitForTimeout(500);
   await P.keyboard.press('Escape');
 });
@@ -318,8 +316,8 @@ await step('찾기와 휴지통', async () => {
   await P.getByRole('button', { name: '휴지통 비우기' }).click();
   await P.waitForTimeout(200);
   await synced(P);
-  // 메모 2개와 그림 파일 2개(그림, 다시 고치기용 획)
-  ok('완전히 지우면 드롭박스의 메모와 그림 파일도 지워진다', [...mock.files.keys()].length === n - 4, `${n} -> ${[...mock.files.keys()].length}`);
+  // 먼저 버린 메모까지 메모 2개와 필기 파일 1개
+  ok('완전히 지우면 드롭박스의 메모와 그림 파일도 지워진다', [...mock.files.keys()].length === n - 3, `${n} -> ${[...mock.files.keys()].length}`);
 });
 
 await step('어두운 화면', async () => {

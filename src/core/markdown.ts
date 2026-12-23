@@ -45,7 +45,7 @@ export function docMarkdown(doc: JSONContent | null): string {
       }
       case 'fileChip':
       case 'sheet':
-        return [`[첨부: ${n.attrs?.name ?? '파일'}]`];
+        return [n.attrs?.name ? `[첨부: ${n.attrs.name}]` : '[필기]'];
       case 'photo':
         return ['[사진]'];
       default:

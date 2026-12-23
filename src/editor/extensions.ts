@@ -5,9 +5,9 @@ import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
-import { FileChipView, PhotoView } from './nodeViews';
+import { FileChipView, PhotoView, SheetBox } from './nodeViews';
 
-/** 사진과 그림. 파일은 따로 저장하고 본문에는 id만 둔다. strokesId가 있으면 다시 그릴 수 있는 그림이다. */
+/** 사진. 파일은 따로 저장하고 본문에는 id만 둔다. strokesId는 1.0에서 그린 그림에만 있다. */
 export const Photo = Node.create({
   name: 'photo',
   group: 'block',
@@ -30,6 +30,18 @@ export const FileChip = Node.create({
   addNodeView: () => ReactNodeViewRenderer(FileChipView)
 });
 
+/** 도면·PDF·종이. 첫 쪽 그림을 보여 주고 누르면 전체 화면으로 열린다. */
+export const Sheet = Node.create({
+  name: 'sheet',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () => ({ attId: { default: null }, name: { default: '' } }),
+  parseHTML: () => [{ tag: 'div[data-sheet]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-sheet': '' })],
+  addNodeView: () => ReactNodeViewRenderer(SheetBox)
+});
+
 export const extensions = (): Extensions => [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
@@ -43,5 +55,6 @@ export const extensions = (): Extensions => [
   TableKit.configure({ table: { resizable: true } }),
   Placeholder.configure({ placeholder: '메모 작성…' }),
   Photo,
-  FileChip
+  FileChip,
+  Sheet
 ];

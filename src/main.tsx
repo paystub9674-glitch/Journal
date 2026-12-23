@@ -1,11 +1,14 @@
 import { createRoot } from 'react-dom/client';
 import { isNative } from './core/native';
-import { init } from './core/store';
+import { init, setSyncedHandler } from './core/store';
+import { deriveAll } from './sheet/derive';
 import './styles.css';
 import { App } from './ui/App';
 
 createRoot(document.getElementById('root')!).render(<App />);
-void init();
+// 다른 기기나 휴대폰 알림에서 들어온 첨부도 미리보기와 찾을 글자를 만든다
+setSyncedHandler(() => void deriveAll());
+void init().then(deriveAll);
 
 if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator)
   void navigator.serviceWorker.register('./sw.js');
