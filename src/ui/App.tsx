@@ -1,0 +1,480 @@
+import { App as CapApp } from '@capacitor/app';
+import {
+  Archive, ArchiveRestore, ArrowUpDown, Bell, Brush, CloudOff, Columns2, Folder, ImagePlus, LayoutGrid, ListChecks, Menu as Burger, Palette, Pin,
+  Plus, RefreshCw, Rows3, Search, Tag, Trash2, TriangleAlert, X
+} from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { NoteEditor, type StartWith } from '../editor/NoteEditor';
+import { COLORS, type Folder as FolderT, type Note } from '../core/model';
+import { isNative } from '../core/native';
+import { nextDue } from '../core/reminders';
+import {
+  addNote, deleteForever, moveToFolder, onToast, setArchived, setColor, setFiredHandler, setOpenHandler, setPinned, setSettings, setTrashed,
+  syncNow, useStore, type SortKey, type Toast, type ViewMode
+} from '../core/store';
+import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
+import { ColorMenu, FolderMenu, TagMenu } from './menus';
+import { announceFired } from './notify';
+import { NoteCard, NoteRow } from './NoteView';
+import { PopButton } from './Popover';
+import { Settings } from './Settings';
+import { dropNotes, Sidebar, type Section } from './Sidebar';
+
+const VIEWS: [ViewMode, typeof LayoutGrid, string][] = [
+  ['cards', LayoutGrid, '카드형'],
+  ['list', Rows3, '목록형'],
+  ['split', Columns2, '목록과 본문 나란히']
+];
+const SORTS: Record<SortKey, string> = { edited: '최근 수정순', created: '최근 작성순', title: '제목순' };
+
+const useMedia = (q: string) => {
+  const [m, setM] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const l = matchMedia(q);
+    const f = () => setM(l.matches);
+    l.addEventListener('change', f);
+    return () => l.removeEventListener('change', f);
+  }, [q]);
+  return m;
+};
+
+function withChildren(folders: FolderT[], id: string): Set<string> {
+  const out = new Set([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const f of folders) if (!f.deleted && f.parentId && out.has(f.parentId) && !out.has(f.id)) grew = !!out.add(f.id);
+  }
+  return out;
+}
+
+export function App() {
+  const s = useStore((x) => x);
+  const { notes, meta, settings } = s;
+  const phone = useMedia('(max-width: 760px)');
+  const [section, setSection] = useState<Section>({ k: 'inbox' });
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<{ id: string; isNew: boolean; startWith?: StartWith } | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [showSide, setShowSide] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const view: ViewMode = phone && settings.view === 'split' ? 'list' : settings.view;
+
+  useEffect(() => {
+    let n = 0;
+    onToast((t) => {
+      const id = ++n;
+      setToasts([{ ...t, id }]);
+      setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 6000);
+    });
+    const show = (id: string) => setOpen({ id, isNew: false });
+    setOpenHandler(show);
+    setFiredHandler((f) => announceFired(f, show));
+  }, []);
+
+  useEffect(() => {
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const f = () => {
+      const on = settings.theme === 'dark' || (settings.theme === 'system' && dark.matches);
+      document.documentElement.dataset.theme = on ? 'dark' : 'light';
+      document.querySelector('meta[name=theme-color]')?.setAttribute('content', on ? '#171b1a' : '#f4f6f5');
+    };
+    f();
+    dark.addEventListener('change', f);
+    return () => dark.removeEventListener('change', f);
+  }, [settings.theme]);
+
+  const go = useCallback((x: Section) => {
+    setSection(x);
+    setPicked(new Set());
+    setDrawer(false);
+    setQ('');
+  }, []);
+
+  /** 뒤로 가기: 맨 위에 떠 있는 것부터 하나씩 닫는다. 닫을 것이 없으면 false */
+  const back = useRef<() => boolean>(() => false);
+  back.current = () => {
+    if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    else if (document.querySelector('.zoom')) document.querySelector<HTMLElement>('.zoom')!.click();
+    else if (document.querySelector('.draw')) document.querySelector<HTMLElement>('.draw .btn.ghost')!.click();
+    else if (showSettings) setShowSettings(false);
+    else if (open && view !== 'split') setOpen(null);
+    else if (drawer) setDrawer(false);
+    else if (picked.size) setPicked(new Set());
+    else if (q) setQ('');
+    else return false;
+    return true;
+  };
+  useEffect(() => {
+    // 편집기가 Esc를 먼저 처리해 defaultPrevented가 되므로 그 값으로 가리지 않는다. 한글 조합 취소는 제외한다.
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.isTrusted && !e.isComposing && back.current();
+    window.addEventListener('keydown', esc);
+    if (isNative)
+      void CapApp.addListener('backButton', () => {
+        if (back.current()) return;
+        setSection((x) => {
+          if (x.k === 'inbox') void CapApp.minimizeApp();
+          return { k: 'inbox' };
+        });
+      });
+    return () => window.removeEventListener('keydown', esc);
+  }, []);
+
+  const groups = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const folderSet = section.k === 'folder' ? withChildren(meta.folders, section.id) : null;
+    const tagNames = new Map(meta.tags.filter((t) => !t.deleted).map((t) => [t.id, `#${t.name.toLowerCase()}`]));
+    const inSection = (n: Note) => {
+      if (needle) {
+        if (section.k === 'trash' ? !n.trashed : n.trashed) return false;
+        return needle.split(/\s+/).every(
+          (w) => n.title.toLowerCase().includes(w) || n.text.toLowerCase().includes(w) || n.tags.some((t) => tagNames.get(t)?.includes(w))
+        );
+      }
+      if (n.trashed) return section.k === 'trash';
+      switch (section.k) {
+        case 'trash': return false;
+        case 'archive': return n.archived;
+        case 'reminders': return nextDue(n) !== null || n.firedAt !== null;
+        case 'folder': return !!n.folderId && folderSet!.has(n.folderId);
+        case 'tag': return n.tags.includes(section.id);
+        case 'color': return n.color === section.id && !n.archived;
+        default: return !n.archived;
+      }
+    };
+    const cmp = (a: Note, b: Note) =>
+      settings.sort === 'title' ? (a.title || a.text).localeCompare(b.title || b.text, 'ko')
+      : settings.sort === 'created' ? b.createdAt - a.createdAt
+      : b.editedAt - a.editedAt;
+    const list = notes.filter(inSection).sort(cmp);
+    if (section.k === 'trash') return [{ title: '', notes: list }];
+    if (section.k === 'archive' && !needle) return [{ title: '', notes: list }];
+    if (section.k === 'reminders' && !needle) {
+      const due = list.filter((n) => nextDue(n) !== null && !n.firedAt).sort((a, b) => nextDue(a)! - nextDue(b)!);
+      return [
+        { title: '확인할 알림', notes: list.filter((n) => n.firedAt).sort((a, b) => b.firedAt! - a.firedAt!) },
+        { title: '예정', notes: due }
+      ].filter((g) => g.notes.length);
+    }
+    const fired = list.filter((n) => n.firedAt && !n.archived).sort((a, b) => b.firedAt! - a.firedAt!);
+    const pinned = list.filter((n) => !n.firedAt && n.pinned && !n.archived);
+    const rest = list.filter((n) => !n.firedAt && !n.pinned && !n.archived);
+    const arch = list.filter((n) => n.archived);
+    const g = [
+      { title: '알림이 온 메모', notes: fired },
+      { title: '고정됨', notes: pinned },
+      { title: fired.length || pinned.length || arch.length ? '메모' : '', notes: rest },
+      { title: '보관됨', notes: arch }
+    ];
+    return g.filter((x) => x.notes.length);
+  }, [notes, meta, section, q, settings.sort]);
+
+  const total = groups.reduce((n, g) => n + g.notes.length, 0);
+  const openNote = open && notes.find((n) => n.id === open.id);
+
+  const create = async (startWith: StartWith) => {
+    const n = await addNote({
+      folderId: section.k === 'folder' ? section.id : null,
+      tags: section.k === 'tag' ? [section.id] : [],
+      ...(section.k === 'color' ? { color: section.id as Note['color'] } : {})
+    });
+    if (['archive', 'trash', 'reminders'].includes(section.k)) setSection({ k: 'inbox' });
+    setQ('');
+    setOpen({ id: n.id, isNew: true, startWith });
+  };
+
+  const toggle = useCallback((id: string) => {
+    setPicked((p) => {
+      const n = new Set(p);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  }, []);
+  const click = (e: React.MouseEvent, id: string) => {
+    if (clickSuppressed()) return;
+    if (picked.size || e.ctrlKey || e.metaKey) toggle(id);
+    else setOpen({ id, isNew: false });
+  };
+  const press = (e: React.PointerEvent, n: Note) => {
+    const ids = () => (picked.has(n.id) ? [...picked] : [n.id]);
+    pressStart(e, {
+      kind: 'note',
+      ids,
+      label: () => (ids().length > 1 ? `메모 ${ids().length}개` : n.title || n.text.split('\n')[0].slice(0, 30) || '메모'),
+      onHold: () => setPicked((p) => new Set(p).add(n.id)),
+      onStart: () => {
+        if (phone) setDrawer(true);
+        else setShowSide(true);
+      },
+      accepts: () => true,
+      onDrop: (t, x) => {
+        dropNotes(t, x);
+        setPicked(new Set());
+        setDrawer(false);
+      }
+    });
+  };
+
+  const heading =
+    q ? `‘${q}’ 찾기`
+    : section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? '폴더')
+    : section.k === 'tag' ? `#${meta.tags.find((t) => t.id === section.id)?.name ?? ''}`
+    : section.k === 'color' ? `${COLORS.find((c) => c.id === section.id)?.name} 메모`
+    : { inbox: '전체 메모', reminders: '알림', archive: '보관함', trash: '휴지통' }[section.k];
+
+  const trash = section.k === 'trash';
+  const canCreate = !trash && section.k !== 'archive';
+  const showFolder = section.k !== 'folder' || !!q;
+
+  const listing = (
+    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} click={click} press={press} showFolder={showFolder} resetKey={`${JSON.stringify(section)}${q}`} />
+  );
+
+  return (
+    <div className={`app${showSide ? '' : ' no-side'}`}>
+      <header className="topbar">
+        <button type="button" className="icon" onClick={() => (phone ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title="메뉴"><Burger size={22} /></button>
+        <label className="search">
+          <Search size={18} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목, 내용, #태그 찾기" aria-label="메모 찾기" enterKeyHint="search" />
+          {q && <button type="button" className="icon small" onClick={() => setQ('')} aria-label="찾기 지우기"><X size={16} /></button>}
+        </label>
+        <div className="view-switch" role="group" aria-label="보기 방식">
+          {VIEWS.filter(([v]) => !(phone && v === 'split')).map(([v, I, label]) => (
+            <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => void setSettings({ view: v })} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>
+          ))}
+        </div>
+        <PopButton label="정렬" icon={<ArrowUpDown size={19} />}>
+          {(close) => (
+            <div className="menu">
+              {(Object.keys(SORTS) as SortKey[]).map((k) => (
+                <button type="button" key={k} className={`menu-item${settings.sort === k ? ' on' : ''}`} onClick={() => { void setSettings({ sort: k }); close(); }}>{SORTS[k]}</button>
+              ))}
+            </div>
+          )}
+        </PopButton>
+        <SyncButton openSettings={() => setShowSettings(true)} />
+      </header>
+
+      {phone && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
+      <aside className={`side${phone ? ' drawer' : ''}${drawer ? ' open' : ''}`} inert={phone && !drawer}>
+        <Sidebar section={section} go={go} openSettings={() => { setShowSettings(true); setDrawer(false); }} />
+      </aside>
+
+      <main className={`main ${view}`}>
+        <div className="list-pane">
+          {picked.size > 0 ? (
+            <SelectionBar ids={[...picked]} trash={trash} clear={() => setPicked(new Set())} />
+          ) : (
+            <div className="head">
+              <h1>{heading}</h1>
+              <span className="count">{total}</span>
+              <span className="grow" />
+              {trash && total > 0 && (
+                <button type="button" className="btn ghost" onClick={() => window.confirm(`휴지통의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>휴지통 비우기</button>
+              )}
+              {canCreate && !phone && (
+                <div className="create">
+                  <button type="button" className="btn" onClick={() => void create('text')}><Plus size={18} /> 새 메모</button>
+                  <button type="button" className="icon" onClick={() => void create('checklist')} aria-label="새 체크리스트" title="새 체크리스트"><ListChecks size={20} /></button>
+                  <button type="button" className="icon" onClick={() => void create('draw')} aria-label="새 그림" title="새 그림"><Brush size={20} /></button>
+                  <button type="button" className="icon" onClick={() => void create('photo')} aria-label="새 사진 메모" title="새 사진 메모"><ImagePlus size={20} /></button>
+                </div>
+              )}
+            </div>
+          )}
+          {s.ready && total === 0 ? <Empty section={section} q={q} /> : listing}
+        </div>
+        {view === 'split' && (
+          <div className="edit-pane">
+            {openNote ? <NoteEditor key={openNote.id} note={openNote} isNew={open.isNew} startWith={open.startWith} onClose={() => setOpen(null)} inline /> : <p className="edit-empty">왼쪽에서 메모를 고르세요</p>}
+          </div>
+        )}
+      </main>
+
+      {phone && canCreate && !picked.size && !openNote && (
+        <div className="fab-row">
+          <button type="button" className="fab small" onClick={() => void create('checklist')} aria-label="새 체크리스트"><ListChecks size={20} /></button>
+          <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 그림"><Brush size={20} /></button>
+          <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모"><Plus size={26} /></button>
+        </div>
+      )}
+
+      {view !== 'split' && openNote && (
+        <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && setOpen(null)}>
+          <NoteEditor key={openNote.id} note={openNote} isNew={open.isNew} startWith={open.startWith} onClose={() => setOpen(null)} />
+        </div>
+      )}
+      {showSettings && <Settings close={() => setShowSettings(false)} />}
+      <DragGhost />
+      <div className="toasts" role="status">
+        {toasts.map((t) => (
+          <div className="toast" key={t.id}>
+            <span className="grow">{t.text}</span>
+            {t.action && <button type="button" onClick={() => { t.action!.run(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>{t.action.label}</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Empty({ section, q }: { section: Section; q: string }) {
+  const text =
+    q ? '찾는 메모가 없습니다'
+    : section.k === 'archive' ? '보관한 메모가 없습니다. 알림이 있는 메모는 보관해도 시간이 되면 다시 나타납니다'
+    : section.k === 'trash' ? '휴지통이 비어 있습니다'
+    : section.k === 'reminders' ? '예정된 알림이 없습니다. 메모를 열고 종 모양 버튼을 눌러 만드세요'
+    : section.k === 'folder' ? '비어 있는 폴더입니다. 메모를 끌어다 놓거나 여기서 새로 만드세요'
+    : '첫 메모를 적어 보세요';
+  return <p className="empty">{text}</p>;
+}
+
+function SyncButton({ openSettings }: { openSettings: () => void }) {
+  const { status, at, message } = useStore((s) => s.sync);
+  if (status === 'off')
+    return <button type="button" className="btn ghost" onClick={openSettings} aria-label="드롭박스 연결" title="드롭박스 연결"><CloudOff size={17} /> <span className="wide">드롭박스 연결</span></button>;
+  const bad = status === 'error' || status === 'lost';
+  const label =
+    status === 'busy' ? '동기화하는 중'
+    : status === 'offline' ? '인터넷에 연결되면 동기화합니다'
+    : status === 'lost' ? '드롭박스를 다시 연결해 주세요'
+    : status === 'error' ? `동기화하지 못했습니다: ${message}`
+    : `동기화됨${at ? ` · ${new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}` : ''}`;
+  return (
+    <button type="button" className={`icon sync ${status}${bad ? ' bad' : ''}`} onClick={() => (bad ? openSettings() : void syncNow())} aria-label={label} title={label}>
+      {bad ? <TriangleAlert size={19} /> : status === 'offline' ? <CloudOff size={19} /> : <RefreshCw size={19} />}
+    </button>
+  );
+}
+
+function SelectionBar({ ids, trash, clear }: { ids: string[]; trash: boolean; clear: () => void }) {
+  const notes = useStore((s) => s.notes);
+  const sel = notes.filter((n) => ids.includes(n.id));
+  const act = (f: () => Promise<unknown>) => () => { void f(); clear(); };
+  const allArchived = sel.every((n) => n.archived);
+  const allPinned = sel.every((n) => n.pinned);
+  return (
+    <div className="head select">
+      <button type="button" className="icon" onClick={clear} aria-label="선택 끝내기"><X size={20} /></button>
+      <b>{ids.length}개 선택</b>
+      <span className="grow" />
+      {trash ? (
+        <>
+          <button type="button" className="btn ghost" onClick={act(() => setTrashed(ids, false))}>되살리기</button>
+          <button type="button" className="btn ghost" onClick={() => { if (window.confirm(`메모 ${ids.length}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`)) act(() => deleteForever(ids))(); }}>완전히 지우기</button>
+        </>
+      ) : (
+        <>
+          <button type="button" className="icon" onClick={act(() => setPinned(ids, !allPinned))} aria-label={allPinned ? '고정 해제' : '고정'} title={allPinned ? '고정 해제' : '고정'}><Pin size={19} /></button>
+          <PopButton label="색상" icon={<Palette size={19} />}>{(close) => <ColorMenu value={null} onPick={(c) => { close(); act(() => setColor(ids, c))(); }} />}</PopButton>
+          <PopButton label="폴더" icon={<Folder size={19} />}>{(close) => <FolderMenu value={sel.every((n) => n.folderId === sel[0]?.folderId) ? (sel[0]?.folderId ?? null) : ''} onPick={(f) => { close(); act(() => moveToFolder(ids, f))(); }} />}</PopButton>
+          <PopButton label="태그" icon={<Tag size={19} />}>{() => <TagMenu notes={sel} />}</PopButton>
+          <button type="button" className="icon" onClick={act(() => setArchived(ids, !allArchived))} aria-label={allArchived ? '보관함에서 꺼내기' : '보관'} title={allArchived ? '보관함에서 꺼내기' : '보관'}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
+          <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} aria-label="휴지통으로" title="휴지통으로"><Trash2 size={19} /></button>
+        </>
+      )}
+    </div>
+  );
+}
+
+const weight = (n: Note) => {
+  const lines = n.text.split('\n').slice(0, 14).reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0);
+  return 50 + Math.min(lines, 14) * 20 + (n.title ? 26 : 0) + (n.attachments.some((a) => a.mime.startsWith('image/')) ? 150 : 0) + (n.tags.length || n.folderId || n.reminder ? 32 : 0);
+};
+
+interface ListProps {
+  groups: { title: string; notes: Note[] }[];
+  view: ViewMode;
+  picked: Set<string>;
+  active?: string;
+  click: (e: React.MouseEvent, id: string) => void;
+  press: (e: React.PointerEvent, n: Note) => void;
+  showFolder: boolean;
+  resetKey: string;
+}
+
+function NoteList({ groups, view, picked, active, click, press, showFolder, resetKey }: ListProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState(2);
+  const [limit, setLimit] = useState(60);
+  const dragged = useDrag((d) => (d?.kind === 'note' ? d.ids.join() : ''));
+
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const f = () => {
+      const w = el.clientWidth;
+      setCols(w < 560 ? Math.max(1, Math.floor(w / 158)) : Math.floor(w / 236));
+    };
+    f();
+    const ro = new ResizeObserver(f);
+    ro.observe(el);
+    const off = installTouchGuard(el);
+    return () => { ro.disconnect(); off(); };
+  }, []);
+  useEffect(() => {
+    setLimit(60);
+    box.current?.scrollTo(0, 0);
+  }, [resetKey]);
+  const total = groups.reduce((n, g) => n + g.notes.length, 0);
+  useEffect(() => {
+    if (!more.current) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && setLimit((n) => n + 60), { root: box.current, rootMargin: '800px' });
+    io.observe(more.current);
+    return () => io.disconnect();
+  }, [limit, total]);
+
+  let left = limit;
+  const render = (n: Note) => {
+    const on = picked.has(n.id);
+    const cls = `${view === 'cards' ? 'card' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.includes(n.id) ? ' dragged' : ''}${n.archived ? ' faded' : ''}`;
+    return (
+      <article key={n.id} className={cls} data-color={n.color} data-id={n.id} tabIndex={0} aria-label={n.title || n.text.slice(0, 40) || '메모'}
+        onClick={(e) => click(e, n.id)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) click(e as unknown as React.MouseEvent, n.id); }}
+        onPointerDown={(e) => press(e, n)}
+        onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
+        {view === 'cards' ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense={view === 'split'} />}
+      </article>
+    );
+  };
+
+  return (
+    <div className={`notes ${view}`} ref={box}>
+      {groups.map((g) => {
+        if (left <= 0) return null;
+        const part = g.notes.slice(0, left);
+        left -= part.length;
+        const columns: Note[][] = Array.from({ length: cols }, () => []);
+        const h = new Array(cols).fill(0);
+        if (view === 'cards')
+          for (const n of part) {
+            const k = h.indexOf(Math.min(...h));
+            columns[k].push(n);
+            h[k] += weight(n);
+          }
+        return (
+          <section key={g.title}>
+            {g.title && <h2>{g.title === '알림이 온 메모' && <Bell size={14} />}{g.title}</h2>}
+            {view === 'cards' ? (
+              <div className="masonry">{columns.map((c, i) => <div className="col" key={i}>{c.map(render)}</div>)}</div>
+            ) : (
+              <div className="rows">{part.map(render)}</div>
+            )}
+          </section>
+        );
+      })}
+      {total > limit && <div ref={more} className="more" />}
+    </div>
+  );
+}
+
+function DragGhost() {
+  const d = useDrag((x) => x);
+  if (!d) return null;
+  return <div className={`ghost-chip${d.over ? ' ok' : ''}`} style={{ transform: `translate(${d.x + 12}px, ${d.y + 12}px)` }}>{d.label}</div>;
+}
+

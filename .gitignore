@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-single
+dist-e2e*
+test-shots
+release
+*.keystore
+*.jks
+keystore.properties
+local.properties

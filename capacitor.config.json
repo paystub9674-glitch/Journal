@@ -1,0 +1,7 @@
+{
+  "appId": "com.rememo.app",
+  "appName": "리메모",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#F4F6F5" },
+  "plugins": { "SystemBars": { "insetsHandling": "css" } }
+}

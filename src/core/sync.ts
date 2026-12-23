@@ -1,0 +1,220 @@
+import { allRecs, dropFile, getFile, getRec, kvGet, kvSet, kvUpdate, pendingFileIds, putFile, updateRec, type Rec } from './db';
+import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
+import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
+import { emptyMeta, uid, type Meta, type Note } from './model';
+import { settle } from './reminders';
+
+/*
+ * 드롭박스 앱 폴더 구조
+ *   /notes/{메모 id}.json   메모 하나에 파일 하나
+ *   /meta.json              폴더, 태그, 잠금 정보
+ *   /files/{첨부 id}        사진, 그림, 첨부 파일
+ */
+const notePath = (id: string) => `/notes/${id}.json`;
+const META = '/meta.json';
+export const filePath = (id: string) => `/files/${id}`;
+const noteIdOf = (path: string) => /^\/notes\/(.+)\.json$/.exec(path)?.[1] ?? null;
+
+interface MetaRec {
+  meta: Meta;
+  rev: string | null;
+  dirty: boolean;
+}
+const noMeta = (): MetaRec => ({ meta: emptyMeta(), rev: null, dirty: false });
+export const loadMeta = async () => (await kvGet<MetaRec>('meta')) ?? noMeta();
+export const editMeta = (fn: (m: Meta) => Meta) =>
+  kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, meta: fn(r.meta), dirty: true }));
+
+export const queueDelete = (paths: string[]) => kvUpdate<string[]>('deletes', [], (d) => [...new Set([...d, ...paths])]);
+
+const parse = async (b: Blob) => JSON.parse(await b.text());
+
+/** 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다. */
+async function absorb(id: string, remote: Note, rev: string): Promise<void> {
+  let loser: Note | null = null;
+  await updateRec(id, (r) => {
+    loser = null;
+    if (!r) return { id, note: remote, base: remote, rev, dirty: false };
+    if (r.rev === rev) return undefined;
+    if (!r.dirty) return { ...r, note: remote, base: remote, rev };
+    const m = mergeNote(r.base, r.note, remote);
+    loser = m.loser;
+    const note = settle(m.note, Date.now()) ?? m.note;
+    return { id, note, base: remote, rev, dirty: !sameNote(note, remote) };
+  });
+  if (loser) {
+    const l: Note = loser;
+    const copy: Note = {
+      ...l,
+      id: uid(),
+      title: `${l.title || '제목 없음'} (겹친 수정본)`,
+      reminder: null,
+      snoozeAt: null,
+      firedAt: null,
+      updatedAt: Date.now()
+    };
+    await updateRec(copy.id, () => ({ id: copy.id, note: copy, base: null, rev: null, dirty: true }));
+  }
+}
+
+async function absorbMeta(remote: Meta, rev: string) {
+  await kvUpdate<MetaRec>('meta', noMeta(), (r) => {
+    const meta = mergeMeta(r.meta, remote);
+    return { meta, rev, dirty: !sameMeta(meta, remote) };
+  });
+}
+
+async function pull(dbx: Dropbox) {
+  let cursor = (await kvGet<string>('cursor')) ?? null;
+  let page: { entries: Entry[]; cursor: string };
+  try {
+    page = await dbx.list(cursor);
+  } catch (e) {
+    if (!(e instanceof DbxError && e.reset)) throw e;
+    cursor = null;
+    page = await dbx.list(null);
+  }
+
+  const queued = new Set((await kvGet<string[]>('deletes')) ?? []);
+  // 같은 경로가 여러 번 나오면 마지막 것이 현재 상태다
+  const latest = new Map<string, Entry>();
+  for (const e of page.entries) latest.set(e.path_lower, e);
+
+  if (!cursor) {
+    // 전체 목록에 없는데 전에 올린 적이 있는 메모는 다른 기기에서 지운 것이다
+    for (const r of await allRecs())
+      if (r.rev && !latest.has(notePath(r.id))) latest.set(notePath(r.id), { '.tag': 'deleted', path_lower: notePath(r.id) });
+  }
+
+  await pool([...latest.values()], 8, async (e) => {
+    if (queued.has(e.path_lower)) return;
+    if (e.path_lower === META && e['.tag'] === 'file') {
+      if ((await loadMeta()).rev === e.rev) return;
+      const d = await dbx.download(META);
+      return absorbMeta(await parse(d.blob), d.rev);
+    }
+    const id = noteIdOf(e.path_lower);
+    if (!id) return;
+    if (e['.tag'] === 'file') {
+      if ((await getRec(id))?.rev === e.rev) return;
+      try {
+        const d = await dbx.download(notePath(id));
+        await absorb(id, await parse(d.blob), d.rev);
+      } catch (err) {
+        // 목록을 받은 뒤 지워졌다면 다음 변경분에서 처리된다
+        if (!(err instanceof DbxError && err.notFound)) throw err;
+      }
+    } else if (e['.tag'] === 'deleted') {
+      let gone: Rec | null = null;
+      await updateRec(id, (r) => {
+        gone = null;
+        if (!r || !r.rev) return undefined;
+        // 지워진 뒤 이 기기에서 고친 내용이 있으면 살린다
+        if (r.dirty) return { ...r, base: null, rev: null };
+        gone = r;
+        return null;
+      });
+      if (gone) for (const a of (gone as Rec).note.attachments) await dropFile(a.id);
+    }
+  });
+  await kvSet('cursor', page.cursor);
+}
+
+const modeFor = (rev: string | null): WriteMode => (rev ? { '.tag': 'update', update: rev } : 'add');
+
+/** 올리는 동안 사용자가 또 고쳤을 수 있으므로, 올린 내용과 지금 내용을 비교해 남은 변경을 판단한다 */
+const uploaded = (id: string, sent: Note, rev: string) =>
+  updateRec(id, (r) => r && { ...r, base: sent, rev, dirty: !sameNote(r.note, sent) });
+
+async function pushNotes(dbx: Dropbox) {
+  for (let round = 0; round < 4; round++) {
+    const dirty = (await allRecs()).filter((r) => r.dirty);
+    if (!dirty.length) return;
+    let conflicts = 0;
+    const resolve = async (id: string) => {
+      conflicts++;
+      try {
+        const d = await dbx.download(notePath(id));
+        await absorb(id, await parse(d.blob), d.rev);
+      } catch (e) {
+        if (!(e instanceof DbxError && e.notFound)) throw e;
+        await updateRec(id, (r) => r && { ...r, base: null, rev: null });
+      }
+    };
+    for (let i = 0; i < dirty.length; i += 200) {
+      const chunk = dirty.slice(i, i + 200);
+      if (chunk.length > 4) {
+        const res = await dbx.uploadMany(
+          chunk.map((r) => ({ path: notePath(r.id), body: JSON.stringify(r.note), mode: modeFor(r.rev) }))
+        );
+        for (let k = 0; k < chunk.length; k++) {
+          const x = res[k];
+          if (typeof x === 'string') await uploaded(chunk[k].id, chunk[k].note, x);
+          else if (x.conflict) await resolve(chunk[k].id);
+          else if (!x.summary.includes('too_many_write_operations')) throw x;
+          else conflicts++;
+        }
+      } else {
+        for (const r of chunk) {
+          try {
+            await uploaded(r.id, r.note, await dbx.upload(notePath(r.id), JSON.stringify(r.note), modeFor(r.rev)));
+          } catch (e) {
+            if (!(e instanceof DbxError && e.conflict)) throw e;
+            await resolve(r.id);
+          }
+        }
+      }
+    }
+    if (!conflicts) return;
+  }
+}
+
+async function pushMeta(dbx: Dropbox) {
+  for (let i = 0; i < 4; i++) {
+    const r = await loadMeta();
+    if (!r.dirty) return;
+    try {
+      const rev = await dbx.upload(META, JSON.stringify(r.meta), modeFor(r.rev));
+      await kvUpdate<MetaRec>('meta', noMeta(), (c) => ({ ...c, rev, dirty: !sameMeta(c.meta, r.meta) }));
+      return;
+    } catch (e) {
+      if (!(e instanceof DbxError && e.conflict)) throw e;
+      const d = await dbx.download(META);
+      await absorbMeta(await parse(d.blob), d.rev);
+    }
+  }
+}
+
+async function pushFiles(dbx: Dropbox) {
+  for (const id of await pendingFileIds()) {
+    const f = await getFile(id);
+    if (!f) continue;
+    await dbx.upload(filePath(id), f.blob, 'overwrite');
+    const now = await getFile(id);
+    if (now) await putFile({ ...now, uploaded: true });
+  }
+}
+
+async function pushDeletes(dbx: Dropbox) {
+  for (const p of (await kvGet<string[]>('deletes')) ?? []) {
+    await dbx.remove(p);
+    await kvUpdate<string[]>('deletes', [], (d) => d.filter((x) => x !== p));
+  }
+}
+
+/** 받기 → 올리기. 첨부를 메모보다 먼저 올려 다른 기기에서 빈 사진이 보이지 않게 한다. */
+export async function syncOnce(dbx: Dropbox) {
+  await pull(dbx);
+  await pushMeta(dbx);
+  await pushFiles(dbx);
+  await pushNotes(dbx);
+  await pushDeletes(dbx);
+}
+
+/** 다른 계정에 연결해도 이 기기의 메모가 '지워진 메모'로 취급되지 않도록 동기화 기록을 비운다 */
+export async function forgetRemote() {
+  await kvSet('cursor', null);
+  await kvSet('deletes', []);
+  await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
+  for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });
+}

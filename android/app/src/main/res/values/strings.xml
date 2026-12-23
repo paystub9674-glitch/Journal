@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">리메모</string>
+    <string name="title_activity_main">리메모</string>
+    <string name="package_name">com.rememo.app</string>
+    <string name="custom_url_scheme">com.rememo.app</string>
+    <string name="channel_reminders">메모 알림</string>
+    <string name="action_done">확인</string>
+    <string name="action_snooze">1시간 뒤</string>
+</resources>

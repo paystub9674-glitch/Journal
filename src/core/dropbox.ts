@@ -1,0 +1,227 @@
+/** 필요한 기능만 담은 드롭박스 API 클라이언트. 토큰은 이 기기에만 저장된다. */
+
+const API = import.meta.env?.VITE_DBX_API ?? 'https://api.dropboxapi.com';
+const CONTENT = import.meta.env?.VITE_DBX_CONTENT ?? 'https://content.dropboxapi.com';
+
+export interface Auth {
+  appKey: string;
+  refreshToken: string;
+  account: string;
+}
+
+export interface Entry {
+  '.tag': 'file' | 'folder' | 'deleted';
+  path_lower: string;
+  rev?: string;
+}
+
+/** 설정하면서 흔히 하는 실수는 무엇을 고치면 되는지 알려준다 */
+function explain(status: number, summary: string): string {
+  if (summary.includes('invalid_client')) return '앱 키가 맞지 않습니다. 드롭박스 앱의 Settings 탭에서 App key를 다시 복사해 주세요.';
+  if (summary.includes('invalid_grant') || summary.includes("code doesn't exist")) return '코드가 맞지 않거나 만료되었습니다. 코드를 다시 받아 주세요.';
+  if (summary.includes('missing_scope'))
+    return '드롭박스 앱의 권한이 빠져 있습니다. Permissions 탭에서 안내된 권한을 켜고 Submit을 누른 뒤, 연결을 끊고 다시 연결해 주세요.';
+  if (summary.includes('insufficient_space')) return '드롭박스 저장 공간이 부족합니다.';
+  return `드롭박스 오류 ${status}: ${summary}`;
+}
+
+export class DbxError extends Error {
+  constructor(
+    readonly status: number,
+    readonly summary: string
+  ) {
+    super(explain(status, summary));
+  }
+  get conflict() {
+    return this.status === 409 && this.summary.includes('conflict');
+  }
+  get notFound() {
+    return this.status === 409 && this.summary.includes('not_found');
+  }
+  get reset() {
+    return this.status === 409 && this.summary.startsWith('reset');
+  }
+}
+
+/** 드롭박스 연결이 해지되어 다시 연결해야 하는 상태 */
+export class AuthLostError extends Error {}
+
+const b64url = (b: Uint8Array) =>
+  btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export async function beginAuth(appKey: string): Promise<{ url: string; verifier: string }> {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const q = new URLSearchParams({
+    client_id: appKey,
+    response_type: 'code',
+    code_challenge: b64url(new Uint8Array(hash)),
+    code_challenge_method: 'S256',
+    token_access_type: 'offline'
+  });
+  return { url: `https://www.dropbox.com/oauth2/authorize?${q}`, verifier };
+}
+
+export async function finishAuth(appKey: string, verifier: string, code: string): Promise<Auth> {
+  const r = await fetch(`${API}/oauth2/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: code.trim(),
+      client_id: appKey,
+      code_verifier: verifier
+    })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.refresh_token) throw new DbxError(r.status, j.error_description ?? j.error ?? '연결하지 못했습니다');
+  return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '' };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** 헤더에는 ASCII만 쓸 수 있다 */
+const headerJson = (v: unknown) =>
+  JSON.stringify(v).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+export type WriteMode = 'add' | 'overwrite' | { '.tag': 'update'; update: string };
+
+export class Dropbox {
+  private token: string | null = null;
+  private expires = 0;
+  private refreshing: Promise<string> | null = null;
+
+  constructor(readonly auth: Auth) {}
+
+  private async access(): Promise<string> {
+    if (this.token && Date.now() < this.expires) return this.token;
+    return (this.refreshing ??= (async () => {
+      try {
+        const r = await fetch(`${API}/oauth2/token`, {
+          method: 'POST',
+          body: new URLSearchParams({
+            grant_type: 'refresh_token',
+            refresh_token: this.auth.refreshToken,
+            client_id: this.auth.appKey
+          })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 400 || r.status === 401) throw new AuthLostError(j.error_description ?? '연결이 해지되었습니다');
+        if (!r.ok) throw new DbxError(r.status, 'token');
+        this.expires = Date.now() + (j.expires_in - 300) * 1000;
+        return (this.token = j.access_token as string);
+      } finally {
+        this.refreshing = null;
+      }
+    })());
+  }
+
+  private async send(url: string, init: { headers: Record<string, string>; body?: BodyInit }): Promise<Response> {
+    for (let i = 0; ; i++) {
+      const token = await this.access();
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, ...init.headers },
+        body: init.body
+      });
+      if (r.ok) return r;
+      const text = await r.text();
+      let summary = text;
+      try {
+        summary = JSON.parse(text).error_summary ?? text;
+      } catch {
+        /* 본문이 JSON이 아닌 오류도 있다 */
+      }
+      if (r.status === 401 && i < 2) {
+        this.token = null;
+        continue;
+      }
+      const busy = r.status === 429 || r.status >= 500 || summary.includes('too_many_write_operations');
+      if (busy && i < 6) {
+        await sleep(Math.max(Number(r.headers.get('Retry-After') ?? 0) * 1000, 500 * 2 ** i));
+        continue;
+      }
+      throw new DbxError(r.status, summary);
+    }
+  }
+
+  private async rpc<T>(path: string, arg: unknown): Promise<T> {
+    const r = await this.send(`${API}/2/${path}`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(arg)
+    });
+    return (await r.json()) as T;
+  }
+
+  /** cursor가 없으면 전체 목록을 받는다 */
+  async list(cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
+    type Page = { entries: Entry[]; cursor: string; has_more: boolean };
+    let page = cursor
+      ? await this.rpc<Page>('files/list_folder/continue', { cursor })
+      : await this.rpc<Page>('files/list_folder', { path: '', recursive: true, include_deleted: false, limit: 2000 });
+    const entries = [...page.entries];
+    while (page.has_more) {
+      page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
+      entries.push(...page.entries);
+    }
+    return { entries, cursor: page.cursor };
+  }
+
+  async download(path: string): Promise<{ blob: Blob; rev: string }> {
+    const r = await this.send(`${CONTENT}/2/files/download`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) } });
+    const meta = JSON.parse(r.headers.get('dropbox-api-result') ?? '{}');
+    return { blob: await r.blob(), rev: meta.rev };
+  }
+
+  async upload(path: string, body: Blob | string, mode: WriteMode): Promise<string> {
+    const r = await this.send(`${CONTENT}/2/files/upload`, {
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Dropbox-API-Arg': headerJson({ path, mode, autorename: false, mute: true })
+      },
+      body: typeof body === 'string' ? new Blob([body]) : body
+    });
+    return (await r.json()).rev;
+  }
+
+  /** 여러 파일을 한 번에 저장한다. 킵에서 옮겨온 메모 수백 개를 올릴 때 쓴다. */
+  async uploadMany(items: { path: string; body: string; mode: WriteMode }[]): Promise<(string | DbxError)[]> {
+    const cursors = await pool(items, 6, async (it) => {
+      const blob = new Blob([it.body]);
+      const r = await this.send(`${CONTENT}/2/files/upload_session/start`, {
+        headers: { 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': headerJson({ close: true }) },
+        body: blob
+      });
+      return { session_id: (await r.json()).session_id as string, offset: blob.size };
+    });
+    type Result = { '.tag': 'success'; rev: string } | { '.tag': 'failure'; failure: unknown };
+    const res = await this.rpc<{ entries: Result[] }>('files/upload_session/finish_batch_v2', {
+      entries: items.map((it, i) => ({
+        cursor: cursors[i],
+        commit: { path: it.path, mode: it.mode, autorename: false, mute: true }
+      }))
+    });
+    return res.entries.map((e) => (e['.tag'] === 'success' ? e.rev : new DbxError(409, JSON.stringify(e.failure))));
+  }
+
+  async remove(path: string): Promise<void> {
+    try {
+      await this.rpc('files/delete_v2', { path });
+    } catch (e) {
+      if (!(e instanceof DbxError && e.notFound)) throw e;
+    }
+  }
+}
+
+/** 동시에 n개씩 처리하고 결과는 원래 순서로 돌려준다 */
+export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (i < items.length) {
+        const k = i++;
+        out[k] = await fn(items[k]);
+      }
+    })
+  );
+  return out;
+}

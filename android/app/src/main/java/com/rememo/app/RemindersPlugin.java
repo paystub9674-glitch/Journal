@@ -1,0 +1,157 @@
+package com.rememo.app;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import androidx.core.app.NotificationManagerCompat;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.lang.ref.WeakReference;
+import java.util.HashSet;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
+
+@CapacitorPlugin(name = "Reminders", permissions = @Permission(alias = "notifications", strings = Manifest.permission.POST_NOTIFICATIONS))
+public class RemindersPlugin extends Plugin {
+    private static WeakReference<RemindersPlugin> live = new WeakReference<>(null);
+    private String openId;
+
+    @Override
+    public void load() {
+        live = new WeakReference<>(this);
+        readIntent(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        if (readIntent(intent)) wake();
+    }
+
+    private boolean readIntent(Intent i) {
+        String id = i == null ? null : i.getStringExtra(Reminders.EXTRA_ID);
+        if (id == null) return false;
+        i.removeExtra(Reminders.EXTRA_ID);
+        openId = id;
+        return true;
+    }
+
+    /** 앱 화면이 떠 있으면 알림창에서 누른 동작을 바로 가져가게 한다. */
+    static void wake() {
+        RemindersPlugin p = live.get();
+        if (p != null) p.notifyListeners("wake", new JSObject());
+    }
+
+    @PluginMethod
+    public void setAll(PluginCall call) {
+        try {
+            JSArray items = call.getArray("items");
+            JSArray dirty = call.getArray("dirty");
+            Set<String> d = new HashSet<>();
+            for (int i = 0; i < dirty.length(); i++) d.add(dirty.getString(i));
+            SharedPreferences.Editor e = Reminders.prefs(getContext()).edit().putStringSet("dirty", d);
+            String cursor = call.getString("cursor");
+            if (cursor == null) e.remove("cursor");
+            else e.putString("cursor", cursor);
+            synchronized (Reminders.class) {
+                e.commit();
+                Reminders.replaceAll(getContext(), items);
+            }
+            call.resolve();
+        } catch (JSONException e) {
+            call.reject("알림 목록을 읽지 못했습니다", e);
+        }
+    }
+
+    @PluginMethod
+    public void setAuth(PluginCall call) {
+        Reminders.prefs(getContext()).edit()
+            .putString("appKey", call.getString("appKey"))
+            .putString("refreshToken", call.getString("refreshToken"))
+            .commit();
+        SyncWorker.start(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearAuth(PluginCall call) {
+        Reminders.prefs(getContext()).edit().remove("appKey").remove("refreshToken").remove("cursor").commit();
+        SyncWorker.stop(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void takeActions(PluginCall call) {
+        JSONArray a = Reminders.takeActions(getContext());
+        JSObject r = new JSObject();
+        r.put("actions", a);
+        r.put("openId", openId);
+        openId = null;
+        call.resolve(r);
+    }
+
+    private JSObject state() {
+        PowerManager pm = getContext().getSystemService(PowerManager.class);
+        JSObject r = new JSObject();
+        r.put("notifications", NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        r.put("exactAlarm", Reminders.canExact(getContext()));
+        r.put("batteryFree", pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        return r;
+    }
+
+    @PluginMethod
+    public void status(PluginCall call) {
+        call.resolve(state());
+    }
+
+    @PluginMethod
+    public void askNotifications(PluginCall call) {
+        boolean on = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
+        if (!on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState("notifications") != PermissionState.DENIED) {
+            requestPermissionForAlias("notifications", call, "asked");
+            return;
+        }
+        // 이미 거절한 뒤에는 시스템이 다시 묻지 않으므로 설정 화면을 연다
+        if (!on) open(new Intent("android.settings.APP_NOTIFICATION_SETTINGS")
+            .putExtra("android.provider.extra.APP_PACKAGE", getContext().getPackageName()));
+        call.resolve(state());
+    }
+
+    @PermissionCallback
+    private void asked(PluginCall call) {
+        call.resolve(state());
+    }
+
+    @PluginMethod
+    public void askExactAlarm(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) open(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, self()));
+        call.resolve();
+    }
+
+    @SuppressLint("BatteryLife")
+    @PluginMethod
+    public void askBattery(PluginCall call) {
+        open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, self()));
+        call.resolve();
+    }
+
+    private Uri self() {
+        return Uri.parse("package:" + getContext().getPackageName());
+    }
+
+    private void open(Intent i) {
+        getActivity().startActivity(i);
+    }
+}

@@ -1,0 +1,149 @@
+import type { JSONContent } from '@tiptap/core';
+import { BellRing, Clock, Folder as FolderIcon, Lock, Paperclip, Pin } from 'lucide-react';
+import { memo, type ReactNode } from 'react';
+import type { Note } from '../core/model';
+import { formatWhen } from '../core/reminders';
+import { setContent, useStore } from '../core/store';
+import { useAttachmentUrl } from './files';
+import { reminderLabel, SnoozeMenu } from './menus';
+import { PopButton } from './Popover';
+
+function Thumb({ note, attId }: { note: Note; attId: string }) {
+  const { url } = useAttachmentUrl(note.attachments.find((a) => a.id === attId));
+  return url ? <img src={url} alt="" draggable={false} /> : <span className="thumb-wait" />;
+}
+
+const collect = (doc: JSONContent | null, type: string): JSONContent[] =>
+  !doc ? [] : [...(doc.type === type ? [doc] : []), ...(doc.content ?? []).flatMap((c) => collect(c, type))];
+
+const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
+  if (!path.length) return { ...doc, attrs: { ...doc.attrs, checked: !doc.attrs?.checked } };
+  const [i, ...rest] = path;
+  return { ...doc, content: doc.content!.map((c, k) => (k === i ? toggleAt(c, rest) : c)) };
+};
+
+const inline = (n: JSONContent, k: number): ReactNode => {
+  if (n.type === 'hardBreak') return <br key={k} />;
+  let out: ReactNode = n.text;
+  for (const m of n.marks ?? []) {
+    if (m.type === 'bold') out = <b>{out}</b>;
+    else if (m.type === 'italic') out = <i>{out}</i>;
+    else if (m.type === 'strike') out = <s>{out}</s>;
+    else if (m.type === 'underline') out = <u>{out}</u>;
+    else if (m.type === 'highlight') out = <mark>{out}</mark>;
+    else if (m.type === 'code') out = <code>{out}</code>;
+    else if (m.type === 'link') out = <span className="linky">{out}</span>;
+  }
+  return <span key={k}>{out}</span>;
+};
+
+/** 카드에 보이는 본문. 편집기를 메모마다 띄우지 않고 가볍게 그린다. */
+function Body({ note }: { note: Note }) {
+  let budget = 24;
+  const block = (n: JSONContent, path: number[]): ReactNode => {
+    if (budget <= 0) return null;
+    const key = path.join('.');
+    const kids = () => (n.content ?? []).map((c, i) => block(c, [...path, i]));
+    switch (n.type) {
+      case 'paragraph':
+      case 'codeBlock':
+        budget--;
+        return <p key={key}>{n.content?.map(inline) ?? <br />}</p>;
+      case 'heading':
+        budget--;
+        return <p key={key} className="h">{n.content?.map(inline)}</p>;
+      case 'taskItem':
+        return (
+          <div key={key} className={`task${n.attrs?.checked ? ' done' : ''}`}>
+            <input type="checkbox" checked={!!n.attrs?.checked} aria-label={n.attrs?.checked ? '완료 해제' : '완료'}
+              onClick={(e) => e.stopPropagation()} onChange={() => void setContent(note.id, toggleAt(note.content!, path))} />
+            <div>{kids()}</div>
+          </div>
+        );
+      case 'bulletList':
+        return <ul key={key}>{kids()}</ul>;
+      case 'orderedList':
+        return <ol key={key} start={n.attrs?.start}>{kids()}</ol>;
+      case 'listItem':
+        return <li key={key}>{kids()}</li>;
+      case 'blockquote':
+        return <blockquote key={key}>{kids()}</blockquote>;
+      case 'table':
+        return <table key={key}><tbody>{kids()}</tbody></table>;
+      case 'tableRow':
+        return <tr key={key}>{kids()}</tr>;
+      case 'tableHeader':
+        return <th key={key}>{kids()}</th>;
+      case 'tableCell':
+        return <td key={key}>{kids()}</td>;
+      case 'fileChip':
+        budget--;
+        return <p key={key} className="mini-file"><Paperclip size={14} /> {n.attrs?.name}</p>;
+      case 'horizontalRule':
+        return <hr key={key} />;
+      case 'taskList':
+        return <div key={key}>{kids()}</div>;
+      default:
+        return null;
+    }
+  };
+  return <div className="card-body">{note.content?.content?.map((c, i) => block(c, [i]))}</div>;
+}
+
+export function Chips({ note, showFolder = true }: { note: Note; showFolder?: boolean }) {
+  const meta = useStore((s) => s.meta);
+  const folder = showFolder && meta.folders.find((f) => f.id === note.folderId && !f.deleted);
+  const tags = meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id));
+  const when = reminderLabel(note);
+  if (!folder && !tags.length && !when && !note.firedAt) return null;
+  return (
+    <div className="chips">
+      {note.firedAt && (
+        <PopButton label="알림 처리" className="chip fired" icon={<><BellRing size={13} /> {formatWhen(note.firedAt)}</>}>
+          {(close) => <SnoozeMenu note={note} close={close} />}
+        </PopButton>
+      )}
+      {when && <span className="chip"><Clock size={13} /> {when}</span>}
+      {folder && <span className="chip"><FolderIcon size={13} /> {folder.name}</span>}
+      {tags.map((t) => <span className="chip" key={t.id}>#{t.name}</span>)}
+    </div>
+  );
+}
+
+export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Note; showFolder: boolean }) {
+  const photos = collect(note.content, 'photo').map((p) => p.attrs?.attId as string).filter(Boolean);
+  return (
+    <>
+      {photos.length > 0 && (
+        <div className={`thumbs n${Math.min(photos.length, 3)}`}>
+          {photos.slice(0, 3).map((id) => <Thumb key={id} note={note} attId={id} />)}
+        </div>
+      )}
+      {note.pinned && <Pin size={16} className="pin-mark" aria-label="고정됨" />}
+      {note.title && <h3>{note.title}</h3>}
+      {note.locked ? <p className="locked-line"><Lock size={15} /> 잠긴 메모</p> : <Body note={note} />}
+      <Chips note={note} showFolder={showFolder} />
+    </>
+  );
+});
+
+export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note: Note; showFolder: boolean; dense: boolean }) {
+  const photo = collect(note.content, 'photo')[0]?.attrs?.attId as string | undefined;
+  const lines = note.text.split('\n').filter((l) => l.trim());
+  const title = note.title || lines.shift() || (photo ? '사진' : '빈 메모');
+  return (
+    <>
+      <div className="row-main">
+        <h3>
+          {note.pinned && <Pin size={14} aria-label="고정됨" />}
+          {note.locked && <Lock size={14} aria-label="잠김" />}
+          <span>{title}</span>
+        </h3>
+        {!note.locked && lines.length > 0 && <p className="snippet">{lines.join(' ')}</p>}
+        <Chips note={note} showFolder={showFolder && !dense} />
+      </div>
+      {photo && <div className="row-thumb"><Thumb note={note} attId={photo} /></div>}
+      <time>{formatWhen(note.editedAt).replace(/^(오늘) /, '')}</time>
+    </>
+  );
+});

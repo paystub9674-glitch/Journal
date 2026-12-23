@@ -1,0 +1,36 @@
+import type { Note } from '../core/model';
+import { isNative, Native } from '../core/native';
+import { toast } from '../core/store';
+
+/** 처음 알림을 만들 때 한 번만 권한을 묻는다 */
+export async function ensureNotifications() {
+  if (isNative) {
+    const s = await Native.status();
+    if (!s.notifications && !(await Native.askNotifications()).notifications)
+      toast('알림이 꺼져 있습니다. 설정에서 켤 수 있습니다');
+    return;
+  }
+  if (!('Notification' in window)) return;
+  if (Notification.permission === 'default') await Notification.requestPermission();
+  if (Notification.permission === 'denied') toast('브라우저 알림이 꺼져 있어 이 PC에서는 화면 안에서만 알려 드립니다');
+}
+
+/** 휴대폰에서는 시스템 알람이 직접 울리므로 웹에서만 알림창을 띄운다 */
+export function announceFired(notes: Note[], open: (id: string) => void) {
+  for (const n of notes.slice(0, 5)) {
+    const title = n.title || (n.locked ? '잠긴 메모' : n.text.split('\n')[0].slice(0, 60)) || '메모 알림';
+    toast(`알림: ${title}`, { label: '열기', run: () => open(n.id) });
+    if (isNative || !('Notification' in window) || Notification.permission !== 'granted') continue;
+    if (Date.now() - (n.firedAt ?? 0) > 12 * 3600_000) continue;
+    try {
+      const x = new Notification(title, { body: n.locked ? '' : n.text.slice(0, 200), tag: n.id, icon: './icon-192.png' });
+      x.onclick = () => {
+        window.focus();
+        open(n.id);
+        x.close();
+      };
+    } catch {
+      /* 알림창을 지원하지 않는 브라우저에서는 화면 안 알림만 쓴다 */
+    }
+  }
+}
