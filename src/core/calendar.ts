@@ -20,6 +20,8 @@ export interface CalItem {
   todo?: Todo;
   hit?: DateHit;
   suggestion?: Suggestion;
+  /** 알림이면 울리는 시각과 종류. fired: 울렸고 아직 확인하지 않음, snooze: 다시 알림, next: 앞으로 울릴 것 */
+  bell?: { at: number; kind: 'fired' | 'snooze' | 'next' };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -42,13 +44,13 @@ export function calendarItems(notes: Note[], todos: Suggestion[], from: string, 
     if (n.trashed) continue;
     const name = nameOf(n);
     if (n.diary && inside(n.diary)) out.push({ key: `${n.id}:diary`, kind: 'diary', date: n.diary, title: n.locked ? '잠겨진 일기' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80) || '일기', note: n, done: null });
-    const bell = (ms: number, k: string) => ms >= start && ms <= end && out.push({ key: `${n.id}:${k}`, kind: 'reminder', ...at(ms), title: name, note: n, done: null });
+    const bell = (ms: number, kind: 'fired' | 'snooze' | 'next') => ms >= start && ms <= end && out.push({ key: `${n.id}:${kind === 'next' ? `r${ms}` : kind}`, kind: 'reminder', ...at(ms), title: name, note: n, done: null, bell: { at: ms, kind } });
     if (n.firedAt) bell(n.firedAt, 'fired');
     if (n.snoozeAt) bell(n.snoozeAt, 'snooze');
     if (n.reminder) {
       let k = 0;
       for (let t: number | null = n.reminder.at; t !== null && t <= end && k < 400; k++) {
-        bell(t, `r${t}`);
+        bell(t, 'next');
         t = nextAfter(n.reminder, t);
       }
     }

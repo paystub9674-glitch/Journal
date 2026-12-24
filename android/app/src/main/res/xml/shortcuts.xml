@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Journal 아이콘을 길게 누르면 나오는 것. 끌어서 홈 화면에 따로 놓을 수 있다. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/quick_icon"
+        android:shortcutId="quick"
+        android:shortcutShortLabel="@string/quick">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.journal.personal.QuickActivity"
+            android:targetPackage="app.journal.personal" />
+    </shortcut>
+</shortcuts>

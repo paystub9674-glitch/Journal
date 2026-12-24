@@ -31,6 +31,7 @@ function fakeAndroid() {
       doneShared: async (o) => { C.done.push(o); },
       setWidget: async (o) => { C.widget.push(structuredClone(o)); },
       pinWidget: async (o) => { C.pin.push(o.kind); return { ok: P.pinnable }; },
+      pinQuick: async () => { C.quick = (C.quick ?? 0) + 1; return { ok: false }; },
       showKeyboard: async () => { C.keyboard++; }
     },
     Lock: {

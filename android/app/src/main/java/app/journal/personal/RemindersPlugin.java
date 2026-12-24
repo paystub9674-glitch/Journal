@@ -157,6 +157,11 @@ public class RemindersPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void pinQuick(PluginCall call) {
+        call.resolve(new JSObject().put("ok", QuickActivity.pin(getContext())));
+    }
+
+    @PluginMethod
     public void showKeyboard(PluginCall call) {
         View page = getBridge().getWebView();
         page.post(() -> {

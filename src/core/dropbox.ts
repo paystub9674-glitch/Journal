@@ -52,27 +52,31 @@ export class AuthLostError extends Error {}
 const b64url = (b: Uint8Array) =>
   btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export async function beginAuth(appKey: string): Promise<{ url: string; verifier: string }> {
+/** @param back 로그인한 뒤 돌아올 주소. 없으면 드롭박스 화면에 코드가 나온다. */
+export async function beginAuth(appKey: string, back?: string): Promise<{ url: string; verifier: string; state: string }> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   const q = new URLSearchParams({
     client_id: appKey,
     response_type: 'code',
     code_challenge: b64url(new Uint8Array(hash)),
     code_challenge_method: 'S256',
-    token_access_type: 'offline'
+    token_access_type: 'offline',
+    ...(back && { redirect_uri: back, state })
   });
-  return { url: `https://www.dropbox.com/oauth2/authorize?${q}`, verifier };
+  return { url: `https://www.dropbox.com/oauth2/authorize?${q}`, verifier, state };
 }
 
-export async function finishAuth(appKey: string, verifier: string, code: string): Promise<Auth> {
+export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth> {
   const r = await fetch(`${API}/oauth2/token`, {
     method: 'POST',
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code: code.trim(),
       client_id: appKey,
-      code_verifier: verifier
+      code_verifier: verifier,
+      ...(back && { redirect_uri: back })
     })
   });
   const j = await r.json().catch(() => ({}));

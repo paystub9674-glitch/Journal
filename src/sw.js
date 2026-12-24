@@ -37,7 +37,8 @@ self.addEventListener('fetch', (e) => {
       if (hit && url.pathname.includes('/assets/')) return hit;
       try {
         const res = await fetch(e.request);
-        if (res.ok) await cache.put(e.request, res.clone());
+        // 로그인하고 돌아온 주소에는 코드가 붙어 있으므로 보관하지 않는다
+        if (res.ok && !url.search) await cache.put(e.request, res.clone());
         return res;
       } catch (err) {
         const page = hit ?? (e.request.mode === 'navigate' ? await cache.match('./') : undefined);

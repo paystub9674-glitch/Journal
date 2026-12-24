@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { COLORS, folderPath, inDiary, type Note } from '../core/model';
 import { duplicate, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
 import { ColorMenu, FolderMenu, TagMenu } from '../ui/menus';
+import { isPhone } from '../ui/device';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
 import { findState, setFind } from './find';
@@ -52,7 +53,7 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
         {page === 'lock' && <div className="menu pad"><VaultForm onDone={() => void lock()} /></div>}
       </>
     );
-  const phone = matchMedia('(max-width: 760px)').matches;
+  const phone = isPhone();
   const item = (icon: ReactNode, label: string, run: () => void, value?: string, more = false, danger = false) => (
     <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={run}>
       {icon}<span className="grow">{label}</span>{value && <span className="dim menu-value">{value}</span>}{more && <ChevronRight size={16} className="dim" />}

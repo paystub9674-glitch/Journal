@@ -14,7 +14,6 @@ import android.content.Context;
 import android.content.Intent;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,7 +89,7 @@ public class RemindersTest {
         assertNotNull(n);
         assertEquals("제목 a", n.extras.getString(Notification.EXTRA_TITLE));
         assertEquals(2, n.actions.length);
-        assertEquals(Long.valueOf(Repeats.occurrence(at, "daily", 1)), alarmAt());
+        assertEquals(Long.valueOf(Repeats.nextAfter(at, "daily", null, at)), alarmAt());
         assertEquals(at, stored("a").getLong("firedAt"));
     }
 
@@ -141,18 +140,42 @@ public class RemindersTest {
         assertNull(shown("a"));
     }
 
+    /** 화면 쪽과 같은 정답표로 검사한다 */
     @Test
-    public void 반복_계산은_화면_쪽과_같다() {
-        Calendar k = Calendar.getInstance();
-        k.set(2027, Calendar.JANUARY, 31, 8, 0, 0);
-        k.set(Calendar.MILLISECOND, 0);
-        long s = k.getTimeInMillis();
-        k.set(2027, Calendar.FEBRUARY, 28);
-        assertEquals(k.getTimeInMillis(), Repeats.occurrence(s, "monthly", 1));
-        long feb = k.getTimeInMillis();
-        k.set(2027, Calendar.MARCH, 31);
-        assertEquals(k.getTimeInMillis(), Repeats.nextAfter(s, "monthly", feb));
-        assertEquals(0, Repeats.nextAfter(s, "none", feb));
+    public void 반복_계산은_화면_쪽과_같다() throws Exception {
+        String text = new String(java.nio.file.Files.readAllBytes(new java.io.File("../../test/fixtures/repeats.json").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US);
+        JSONArray table = new JSONArray(text);
+        assertTrue(table.length() > 20);
+        for (int i = 0; i < table.length(); i++) {
+            JSONObject r = table.getJSONObject(i);
+            JSONObject rule = r.getJSONObject("rule");
+            for (String k : new String[] {"skip", "extra"}) {
+                if (!rule.has(k)) continue;
+                JSONArray ms = new JSONArray();
+                for (int j = 0; j < rule.getJSONArray(k).length(); j++) ms.put(f.parse(rule.getJSONArray(k).getString(j)).getTime());
+                rule.put(k, ms);
+            }
+            long x = f.parse(r.getString("after")).getTime();
+            JSONArray next = r.getJSONArray("next");
+            for (int j = 0; j < next.length(); j++) {
+                x = Repeats.nextAfter(f.parse(r.getString("start")).getTime(), r.getString("repeat"), rule, x);
+                assertEquals(r.getString("name") + " " + j, next.isNull(j) ? 0 : f.parse(next.getString(j)).getTime(), x);
+            }
+        }
+        assertEquals(0, Repeats.nextAfter(1, "none", null, 2));
+        assertEquals(0, Repeats.nextAfter(1, "모르는 반복", null, 2));
+    }
+
+    @Test
+    public void 규칙이_있는_반복은_규칙대로_다시_울린다() throws Exception {
+        long at = System.currentTimeMillis() + 10 * MIN;
+        JSONObject rule = new JSONObject().put("every", 3);
+        Reminders.replaceAll(c, new JSONArray().put(item("a", at, "daily").put("rule", rule)));
+        assertEquals(Long.valueOf(at), alarmAt());
+        assertEquals(at + 3 * 24 * 60 * MIN, Repeats.nextAfter(at, "daily", Reminders.items(c).getJSONObject("a").getJSONObject("rule"), at));
+        JSONObject n = SyncWorker.toItem(new JSONObject().put("id", "a").put("title", "").put("reminder", new JSONObject().put("start", at).put("at", at).put("repeat", "daily").put("rule", rule)));
+        assertEquals(3, n.getJSONObject("rule").getInt("every"));
     }
 
     @Test

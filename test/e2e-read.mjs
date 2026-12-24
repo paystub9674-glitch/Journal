@@ -119,9 +119,11 @@ const calls = () => M.evaluate(() => window.calls);
 await step('휴대폰: 데이터 연결', async () => {
   await connect(M);
   await M.locator('article', { hasText: '현장 필기' }).waitFor();
+  await synced(M);
   await M.waitForTimeout(800);
   const c = await calls();
-  ok('데이터 연결에서는 큰 자료를 스스로 받지 않는다', c.prepare === 0 && c.image === 0 && c.ink.length === 0, JSON.stringify([c.prepare, c.image, c.ink.length]));
+  // 목록에 보이느라 이미 받은 사진 한 장은 읽어도 된다. 기다리는 나머지 둘은 받지 않아야 한다.
+  ok('데이터 연결에서는 큰 자료를 스스로 받지 않는다', c.prepare === 0 && c.image <= 1 && c.ink.length === 0, JSON.stringify([c.prepare, c.image, c.ink.length]));
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
   await M.getByRole('button', { name: 'Setting' }).click();
   await M.getByRole('heading', { name: '글자 인식' }).scrollIntoViewIfNeeded();

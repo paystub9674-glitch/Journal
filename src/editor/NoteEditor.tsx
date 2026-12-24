@@ -353,27 +353,28 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)">{inline ? <X size={20} /> : <ArrowLeft size={20} />}</button>
+          {!term && !note.trashed && <Place note={note} phone={phone} />}
           {onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>}
           <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
           {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : <span className="grow" />}
-          {bar && !sheet && !page && !past ? createPortal(actions, bar) : actions}
+          {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
         </div>
-        <div className="title-row"><input
-          className="title-input"
-          value={title}
-          placeholder="제목"
-          aria-label="제목"
-          readOnly={fixed}
-          onFocus={() => (titleFocus.current = true)}
-          onBlur={() => (titleFocus.current = false)}
-          onChange={(e) => void rename(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
-        /></div>
-        {!note.trashed && !term && <Place note={note} />}
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} />}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
+          {!term && <Marks note={note} />}
+          <div className="title-row"><input
+            className="title-input"
+            value={title}
+            placeholder="제목"
+            aria-label="제목"
+            readOnly={fixed}
+            onFocus={() => (titleFocus.current = true)}
+            onBlur={() => (titleFocus.current = false)}
+            onChange={(e) => void rename(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
+          /></div>
           <EditorContent editor={editor} />
           <WebCards note={note} web={web} open={setPage} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
@@ -412,33 +413,37 @@ function Status({ note }: { note: Note }) {
   );
 }
 
-/** 제목 아래의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
-function Place({ note, term }: { note: Note; term?: boolean }) {
+/** 뒤로 가기 단추 옆의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
+function Place({ note, term, phone }: { note: Note; term?: boolean; phone?: boolean }) {
   const folders = useStore((s) => s.meta.folders);
   const path = folderPath(folders, note.folderId);
   if (inDiary(note)) {
     const where = note.diary ? '일기' : '가계부';
     if (term) return <span className="ps">~/{note.trashed ? 'Deleted' : `Diary/${where}`}</span>;
-    return <div className="place-row"><span className="place"><NotebookPen size={15} /><span>Diary / {where}</span></span>{note.heard && <span className="dim">{note.heard.app} 알림</span>}{note.locked && <span className="dim lock-note"><Lock size={14} /> 잠겨진 노트</span>}{note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}</div>;
+    return <span className="place"><NotebookPen size={15} /><span>{phone ? where : `Diary / ${where}`}</span></span>;
   }
-  const pick = (
-    <PopButton label="폴더 고르기" title="폴더 고르기 (Ctrl+M)" className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : <Inbox size={15} />}<span>{path ? path.replaceAll('/', ' / ') : 'Inbox'}</span><ChevronDown size={14} /></>}>
+  if (term && note.trashed) return <span className="ps">~/Deleted</span>;
+  // 휴대폰에서는 자리가 좁아 마지막 폴더 이름만 보여 준다
+  const name = !path ? 'Inbox' : phone ? path.split('/').at(-1) : path.replaceAll('/', ' / ');
+  return (
+    <PopButton label="폴더 고르기" title={`폴더 고르기 (Ctrl+M)${path ? `: ${path}` : ''}`} className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : <Inbox size={15} />}<span>{name}</span><ChevronDown size={15} /></>}>
       {(close) => <FolderMenu value={path ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || note.archived || note.surfaced) void moveToFolder([note.id], f); }} />}
     </PopButton>
   );
-  if (term) return note.trashed ? <span className="ps">~/Deleted</span> : pick;
-  return (
-    <div className="place-row">
-      {pick}
-      {note.locked && <span className="dim lock-note"><Lock size={14} /> 잠겨진 노트</span>}
-      {note.archived && <span className="dim">Archive에 있음</span>}
-      {note.heard && <span className="dim">{note.heard.app} 알림</span>}
-      {note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}
-    </div>
-  );
 }
 
-/** 가계부 내역이면 제목 아래에 금액과 분류를 보여 주고 바로 고치게 한다 */
+/** 제목 위에 작게 적는 노트의 상태 */
+function Marks({ note }: { note: Note }) {
+  const list = [
+    note.locked && <span key="lock" className="lock-note"><Lock size={14} /> 잠겨진 노트</span>,
+    note.archived && !inDiary(note) && <span key="away">Archive에 있음</span>,
+    note.heard && <span key="heard">{note.heard.app} 알림</span>,
+    note.readOnly && <span key="read" className="lock-note"><BookOpenText size={14} /> 읽기 모드</span>
+  ].filter(Boolean);
+  return list.length ? <div className="place-row dim">{list}</div> : null;
+}
+
+/** 가계부 내역이면 제목 위에 금액과 분류를 보여 주고 바로 고치게 한다 */
 function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
   const notes = useStore((s) => s.notes);
   const f = useMemo(() => filler(notes)(ledger), [notes, ledger]);

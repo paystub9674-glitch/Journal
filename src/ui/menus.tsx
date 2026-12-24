@@ -1,13 +1,13 @@
-import { CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, FolderPlus, Inbox, KeyRound, Plus, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderPlus, Inbox, KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { dayKey, dayOf } from '../core/dates';
-import { COLORS, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note, type Repeat, type Todo } from '../core/model';
-import { formatWhen, nextDue, REPEAT_LABEL } from '../core/reminders';
+import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note, type Todo } from '../core/model';
+import { formatWhen, nextDue, repeatLabel } from '../core/reminders';
 import {
-  acknowledge, addFolder, addKeywords, addTag, addTodo, clearReminder, editTodo, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
+  acknowledge, addFolder, addKeywords, addTag, addTodo, editTodo, putAway, removeKeyword, snooze, tagNotes, useStore
 } from '../core/store';
+import { AlarmMenu, presets } from './AlarmMenu';
 import { DateField } from './DateField';
-import { ensureNotifications } from './notify';
 
 export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c: ColorId) => void }) {
   return (
@@ -21,24 +21,6 @@ export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c
   );
 }
 
-const atHour = (days: number, h: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  d.setHours(h, 0, 0, 0);
-  return d.getTime();
-};
-const nextMonday = () => atHour(((8 - new Date().getDay()) % 7) || 7, 9);
-const presets = () =>
-  [
-    { label: '1시간 뒤', at: Math.ceil((Date.now() + 3600_000) / 60_000) * 60_000 },
-    { label: '오늘 저녁', at: atHour(0, 18) },
-    { label: '내일 아침', at: atHour(1, 9) },
-    { label: '다음 주 월요일', at: nextMonday() }
-  ].filter((p) => p.at > Date.now());
-
-const p2 = (n: number) => String(n).padStart(2, '0');
-const timeStr = (d: Date) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
-
 export function ReminderMenu({ note, close }: { note: Note; close: () => void }) {
   const [todo, setTodo] = useState(false);
   if (!todo) return <AlarmMenu note={note} close={close} more={() => setTodo(true)} />;
@@ -47,50 +29,6 @@ export function ReminderMenu({ note, close }: { note: Note; close: () => void })
       <button type="button" className="menu-back" onClick={() => setTodo(false)}><ChevronLeft size={17} /> 할 일 날짜</button>
       <TodoMenu note={note} />
     </>
-  );
-}
-
-function AlarmMenu({ note, close, more }: { note: Note; close: () => void; more: () => void }) {
-  const init = new Date(note.reminder?.at ?? atHour(1, 9));
-  const [date, setDate] = useState(dayKey(init));
-  const [time, setTime] = useState(timeStr(init));
-  const [repeat, setRepeat] = useState<Repeat>(note.reminder?.repeat ?? 'none');
-  const at = new Date(`${date}T${time}`).getTime();
-  const past = !(at > Date.now());
-
-  const save = async (when: number) => {
-    close();
-    await setReminder(note.id, when, repeat);
-    await ensureNotifications();
-  };
-  return (
-    <div className="menu reminder-menu">
-      {presets().map((p) => (
-        <button type="button" key={p.label} className="menu-item" onClick={() => void save(p.at)}>
-          <span className="grow">{p.label}</span>
-          <span className="dim">{formatWhen(p.at)}</span>
-        </button>
-      ))}
-      <hr />
-      <div className="field-row">
-        <DateField value={date} onChange={setDate} label="날짜" />
-        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="시간" />
-      </div>
-      <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} aria-label="반복">
-        {(Object.keys(REPEAT_LABEL) as Repeat[]).map((r) => (
-          <option key={r} value={r}>{REPEAT_LABEL[r]}</option>
-        ))}
-      </select>
-      {past && <p className="warn">지난 시각입니다. 앞으로 올 시각을 골라 주세요.</p>}
-      <div className="field-row end">
-        {(note.reminder || note.snoozeAt || note.firedAt) && (
-          <button type="button" className="btn ghost" onClick={() => { void clearReminder(note.id); close(); }}>알림 지우기</button>
-        )}
-        <button type="button" className="btn" disabled={past} onClick={() => void save(at)}>저장</button>
-      </div>
-      <hr />
-      <button type="button" className="menu-item" onClick={more}><CalendarPlus size={17} /><span className="grow">Calendar에 할 일로 올리기</span>{!!note.todos?.length && <span className="dim">{note.todos.length}</span>}</button>
-    </div>
   );
 }
 
@@ -113,7 +51,7 @@ export function SnoozeMenu({ note, close }: { note: Note; close: () => void }) {
 export const reminderLabel = (n: Note) => {
   const due = nextDue(n);
   if (due === null) return null;
-  return `${formatWhen(due)}${n.reminder && n.reminder.repeat !== 'none' ? ` · ${REPEAT_LABEL[n.reminder.repeat]}` : ''}`;
+  return `${formatWhen(due)}${n.reminder && n.reminder.repeat !== 'none' ? ` · ${repeatLabel(n.reminder)}` : ''}`;
 };
 
 /** 부모 아래 자식이 오도록 펼친 폴더 목록. To do와 Notes가 맨 위에 있다. */
@@ -125,7 +63,7 @@ export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
   const walk = (parent: string | null, depth: number) => {
     live
       .filter((f) => (f.parentId && ids.has(f.parentId) ? f.parentId : null) === parent)
-      .sort((a, b) => (parent === null ? 0 : a.name.localeCompare(b.name, 'ko', { numeric: true })))
+      .sort((a, b) => (parent === null ? 0 : folderOrder(a, b)))
       .forEach((f) => {
         if (seen.has(f.id)) return;
         seen.add(f.id);

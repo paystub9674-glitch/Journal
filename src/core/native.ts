@@ -5,7 +5,7 @@ import { isLedger } from './diary';
 import type { Auth } from './dropbox';
 import type { FeedEvent } from './ics';
 import { knownOf, type Known } from './learn';
-import { allKeywords, derivedText, type Note } from './model';
+import { allKeywords, derivedText, type Note, type Rule } from './model';
 import { hash } from './records';
 import { nextDue } from './reminders';
 
@@ -16,6 +16,7 @@ export interface NativeItem {
   start: number;
   at: number;
   repeat: string;
+  rule?: Rule;
   snoozeAt: number;
   firedAt: number;
 }
@@ -103,6 +104,8 @@ interface RemindersPlugin {
   /** 홈 화면 위젯에 보일 것. 알림은 setAll로 넘긴 것을 쓴다. */
   setWidget(o: WidgetData): Promise<void>;
   /** 위젯을 홈 화면에 놓을지 휴대폰이 묻게 한다. 그렇게 할 수 없는 홈 화면이면 ok가 false다. */
+  /** 빠른 노트 바로가기를 홈 화면에 놓을지 묻는다 */
+  pinQuick(): Promise<{ ok: boolean }>;
   pinWidget(o: { kind: 'all' | 'today' | 'plan' | 'pins' }): Promise<{ ok: boolean }>;
   addListener(event: 'wake', fn: () => void): Promise<PluginListenerHandle>;
 }
@@ -160,6 +163,7 @@ export function nativeItems(notes: Note[]): NativeItem[] {
       start: n.reminder?.start ?? 0,
       at: n.reminder?.at ?? 0,
       repeat: n.reminder?.repeat ?? 'none',
+      ...(n.reminder?.rule ? { rule: n.reminder.rule } : {}),
       snoozeAt: n.snoozeAt ?? 0,
       firedAt: n.firedAt ?? 0
     }));

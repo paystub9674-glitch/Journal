@@ -8,6 +8,28 @@ export interface Reminder {
   /** 다음에 울릴 시각 */
   at: number;
   repeat: Repeat;
+  /** 매일, 매주, 매월, 매년만으로 나타낼 수 없는 것. 이 값을 모르는 옛 앱은 repeat만 보고 울린다. */
+  rule?: Rule;
+}
+
+export interface Rule {
+  /** 몇 번에 한 번. 2이고 repeat가 weekly면 2주마다 */
+  every?: number;
+  /** 매주 울릴 요일들. 1이 월요일, 7이 일요일 */
+  days?: number[];
+  /** 매월 몇 번째 요일. n이 -1이면 마지막 */
+  nth?: { n: number; day: number };
+  /** 매월 마지막 날 */
+  last?: boolean;
+  /** 토요일과 일요일에 걸리면 그 앞 금요일로 */
+  early?: boolean;
+  /** 이날(YYYY-MM-DD)까지만 */
+  until?: string;
+  /** 모두 이만큼만. start부터 센다. */
+  count?: number;
+  /** 한 번만 다른 날로 옮긴 것: 빼는 시각과 더하는 시각 */
+  skip?: number[];
+  extra?: number[];
 }
 
 export interface Attachment {
@@ -203,6 +225,8 @@ export interface Folder {
   id: string;
   name: string;
   parentId: string | null;
+  /** 직접 정한 순서. 작을수록 위에 온다. 없으면 정한 것들 뒤에 이름순으로 놓인다. */
+  rank?: number;
   updatedAt: number;
   deleted?: boolean;
 }
@@ -276,6 +300,9 @@ export function folderTree(folders: Folder[]): Folder[] {
   }
   return [...ROOTS, ...live.map((f) => (up.get(f.id) === f.parentId ? f : { ...f, parentId: up.get(f.id)! }))];
 }
+
+/** 같은 자리에 있는 폴더의 차례 */
+export const folderOrder = (a: Folder, b: Folder) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.name.localeCompare(b.name, 'ko', { numeric: true });
 
 /** 'To do/2층 공사'처럼 적은 자리 */
 export function folderPath(folders: Folder[], id: string | null): string {

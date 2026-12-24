@@ -1,7 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { isNative } from './core/native';
+import { finishLogin, takeReply } from './core/login';
 import { followTidy } from './core/routine';
-import { addAutoKeywords, getState, init, setSyncedHandler } from './core/store';
+import { addAutoKeywords, connect, getState, init, setSyncedHandler, toast } from './core/store';
 import { readSuggestions } from './core/suggest';
 import { deriveAll } from './sheet/derive';
 import './sheet/read';
@@ -12,6 +13,7 @@ import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';
 import { listenExtension } from './web/grab';
 
+const reply = takeReply();
 createRoot(document.getElementById('root')!).render(<App />);
 /** 정리할 때 Claude가 고른 키워드를 메모에 붙인다 */
 async function applyKeywords() {
@@ -27,7 +29,18 @@ const follow = () => {
   void followTidy();
 };
 setSyncedHandler(follow);
+async function endLogin(q: URLSearchParams) {
+  try {
+    const auth = await finishLogin(q);
+    if (!auth) return toast('로그인을 취소했습니다');
+    await connect(auth);
+    toast('드롭박스에 연결했습니다');
+  } catch (e) {
+    toast(e instanceof TypeError ? '인터넷 연결을 확인하고 다시 로그인해 주세요' : (e as Error).message);
+  }
+}
 void init().then(() => {
+  if (reply) void endLogin(reply);
   follow();
   listenExtension(() => {
     webSoon();

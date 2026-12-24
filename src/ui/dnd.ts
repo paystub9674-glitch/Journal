@@ -5,7 +5,8 @@ import { useSyncExternalStore } from 'react';
  * 놓을 수 있는 곳은 data-drop="종류:id" 속성으로 표시한다. data-drag-scroll이 있는 목록은 끝으로 끌면 저절로 굴러간다.
  */
 export interface Drag {
-  kind: 'note' | 'folder';
+  /** bell은 달력의 알림이나 할 일 */
+  kind: 'note' | 'folder' | 'bell';
   ids: string[];
   label: string;
   x: number;
@@ -101,6 +102,30 @@ export function marqueeStart(e: React.PointerEvent, box: HTMLElement, o: { onHit
   for (const k of ['pointerup', 'pointercancel', 'keydown']) window.addEventListener(k, end);
 }
 
+/** 움직이지 않고 길게 누르면 부른다. 손가락과 마우스 모두 된다. */
+export function holdStart(e: React.PointerEvent, run: () => void) {
+  if (e.button !== 0 || drag) return;
+  const { clientX: x0, clientY: y0, pointerId } = e;
+  const end = () => {
+    clearTimeout(t);
+    window.removeEventListener('pointermove', move);
+    for (const k of ['pointerup', 'pointercancel']) window.removeEventListener(k, stop);
+  };
+  const move = (ev: PointerEvent) => { if (ev.pointerId === pointerId && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) end(); };
+  const stop = (ev: Event) => { if ((ev as PointerEvent).pointerId === pointerId) end(); };
+  const t = setTimeout(() => {
+    end();
+    navigator.vibrate?.(15);
+    // 손을 뗄 때 따라오는 클릭으로 뒤의 것이 눌리지 않게 한다
+    const off = () => { suppressUntil = Date.now() + 400; };
+    suppressUntil = Infinity;
+    for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, off, { once: true, capture: true });
+    run();
+  }, 550);
+  window.addEventListener('pointermove', move);
+  for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, stop);
+}
+
 export interface Source {
   kind: Drag['kind'];
   ids: () => string[];
@@ -119,6 +144,10 @@ export function pressStart(e: React.PointerEvent, src: Source) {
   const touch = e.pointerType === 'touch';
   let scroll = 0;
   armed = false;
+  // 끄는 동안 목록이 다시 그려져 누른 것이 사라져도 화면이 굴러가지 않게, 누른 것에 직접 건다
+  const el0 = e.target as HTMLElement;
+  const still = (ev: TouchEvent) => { if (armed && ev.cancelable) ev.preventDefault(); };
+  if (touch) el0.addEventListener('touchmove', still, { passive: false });
 
   const hold = touch
     ? setTimeout(() => {
@@ -147,6 +176,14 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       const b = el.getBoundingClientRect();
       t += ev.clientY < b.top + b.height / 2 ? ':up' : ':down';
     }
+    // 폴더를 끌 때 다른 폴더의 위아래 끝을 가리키면 그 사이에, 가운데를 가리키면 그 안에 넣는다
+    if (el && drag.kind === 'folder' && el.dataset.order) {
+      const b = el.getBoundingClientRect();
+      const y = (ev.clientY - b.top) / b.height;
+      const half = y < 0.3 ? 'up' : y > 0.7 && el.dataset.order === 'both' ? 'down' : null;
+      const side = half && `order:${el.dataset.drop!.slice(7)}:${half}`;
+      if (side && src.accepts(side)) t = side;
+    }
     emit({ ...drag, x: ev.clientX, y: ev.clientY, over: t && src.accepts(t) ? t : null });
     src.onMove?.(ev.clientX);
   };
@@ -164,6 +201,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
 
   const end = () => {
     clearTimeout(hold);
+    el0.removeEventListener('touchmove', still);
     cancelAnimationFrame(scroll);
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);

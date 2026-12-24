@@ -45,6 +45,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 휴대폰의 검색(삼성 Finder)이 노트를 찾고 여는 곳 -->
@@ -90,6 +91,33 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- 쓰던 앱 위에 뜨는 작은 입력창 -->
+        <activity
+            android:name=".QuickActivity"
+            android:label="@string/quick"
+            android:icon="@drawable/quick_icon"
+            android:theme="@style/AppTheme.Quick"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|navigation|density"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:exported="true" />
+        <!-- One Hand Operation +처럼 앱을 골라 여는 곳에서 고를 수 있게 따로 아이콘을 둔다 -->
+        <activity-alias
+            android:name=".QuickNote"
+            android:targetActivity=".QuickActivity"
+            android:label="@string/quick"
+            android:icon="@drawable/quick_icon"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
         <!-- 위젯의 사진 단추 -->
         <activity
             android:name=".SnapActivity"

@@ -153,11 +153,12 @@ await step('폴더와 태그', async () => {
   await drag(card(P, '주간 회의'), side('업무'), '02-pc-drag');
   ok('폴더에 넣으면 Inbox에서 빠진다', await card(P, '주간 회의').count() === 0 && await side('업무').locator('.count').innerText() === '1');
   await drag(side('집안일'), side('업무'));
+  ok('폴더 안으로 들어간 폴더는 접혀 보이지 않는다', await P.locator('.side-item', { hasText: '집안일' }).count() === 0);
   await side('업무').locator('.side-link').click();
+  await P.getByRole('button', { name: '업무 펼치기' }).click();
   ok('폴더를 폴더 안으로 끌어 넣는다', await P.locator('.side-item', { hasText: '집안일' }).evaluate((e) => parseInt(e.style.paddingLeft)) === 14);
   ok('폴더를 누르면 그 메모만 보인다', await P.locator('article').count() === 1);
-  ok('폴더 안에 메모 제목이 보인다', await P.locator('.side-note', { hasText: '주간 회의' }).count() === 1);
-  await drag(P.locator('.side-note', { hasText: '주간 회의' }), side('집안일'));
+  await drag(card(P, '주간 회의'), side('집안일'));
   ok('폴더 안의 메모를 끌어 하위 폴더로 옮긴다', await side('집안일').locator('.count').innerText() === '1' && await side('업무').locator('.count').innerText() === '1');
   await drag(card(P, '주간 회의'), side('Inbox'));
   await P.getByRole('button', { name: /^Inbox/ }).click();
@@ -307,7 +308,8 @@ await step('보기 방식', async () => {
   await P.waitForTimeout(200);
   await pc.shot('11-pc-split');
   await synced(P);
-  await P.locator('.side-note', { hasText: '배치 스케치' }).locator('.side-link').click();
+  await P.locator('.side-item[data-drop]', { hasText: '업무' }).first().locator('.side-link').click();
+  await P.locator('article', { hasText: '배치 스케치' }).click();
   await P.waitForTimeout(300);
   ok('나란히 보기에서 다른 메모로 바뀐다', await P.getByLabel('제목', { exact: true }).inputValue() === '배치 스케치');
 });
@@ -318,7 +320,8 @@ await step('찾기와 Deleted', async () => {
   ok('본문으로 찾는다', await P.locator('article').count() === 1);
   await P.getByLabel('찾기 지우기').click();
   const n = [...mock.files.keys()].length;
-  await P.locator('.side-note', { hasText: '배치 스케치' }).locator('.side-link').click();
+  await P.locator('.side-item[data-drop]', { hasText: '업무' }).first().locator('.side-link').click();
+  await P.locator('article', { hasText: '배치 스케치' }).click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
   await P.getByRole('button', { name: '노트 삭제' }).click();
   await P.locator('.side-item', { hasText: 'Deleted' }).locator('.side-link').click();

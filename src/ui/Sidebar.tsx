@@ -1,14 +1,13 @@
 import {
-  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
-  Clock, History, Inbox, ListChecks, ListTree, Lock, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2, Wallet
+  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
+  Clock, History, Inbox, ListChecks, ListTree, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { nameOf } from '../core/calendar';
-import { isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
+import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
-  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
+  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, orderFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
   setTrashed, tagNotes, useStore, type SortKey
 } from '../core/store';
 import { isPending } from '../core/wiki';
@@ -45,9 +44,7 @@ export const compareNotes = (sort: SortKey) => (a: Note, b: Note) =>
   : sort === 'manual' ? rankOf(b) - rankOf(a) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)
   : b.editedAt - a.editedAt;
 
-/** 폴더 하나에 처음 보여 줄 메모 수 */
-const PAGE = 50;
-/** 접힌 폴더 위에 끌고 이만큼 머물면 펼친다 */
+/** 접힌 폴더 위에 끌고 이만큼 머물면 잠깐 펼친다 */
 const HOVER_MS = 650;
 
 function NameInput({ initial = '', placeholder, onDone }: { initial?: string; placeholder: string; onDone: (name: string | null) => void }) {
@@ -69,21 +66,15 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
   );
 }
 
-export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSettings }: {
+export function Sidebar({ section, go, away, openSettings }: {
   section: Section;
   go: (s: Section) => void;
-  openNote: (id: string) => void;
-  /** 편집 중인 메모. 폴더 안에서 표시한다. */
-  openIds: string[];
-  drop: (target: string, ids: string[]) => void;
-  /** 메모 두 개를 띄워 둔 동안에는 폴더를 눌러도 화면을 바꾸지 않고 펼치기만 한다 */
-  treeOnly: boolean;
+  /** 휴대폰에서 목록이 옆으로 들어가 보이지 않는지 */
+  away: boolean;
   openSettings: () => void;
 }) {
   const notes = useStore((s) => s.notes);
   const meta = useStore((s) => s.meta);
-  const sort = useStore((s) => s.settings.sort);
-  const openFolders = useStore((s) => s.settings.openFolders);
   const closedGroups = useStore((s) => s.settings.closedGroups);
   const waiting = useStore((s) => s.wiki.files.filter((f) => isPending(f.path)).length);
   /** Claude가 찾은 제안과, 시킨 일 가운데 확인해야 하는 것 */
@@ -92,32 +83,46 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   const dragging = useDrag((d) => d?.kind ?? null);
   const [adding, setAdding] = useState<{ kind: 'folder'; parent: string } | { kind: 'tag' } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [limits, setLimits] = useState<Record<string, number>>({});
+  /** 화살표를 눌러 펼친 폴더. 앱을 다시 열거나 휴대폰에서 목록을 닫으면 다시 접혀 있다. */
+  const [wide, setWide] = useState<string[]>([]);
+  /** 노트나 폴더를 끌어다 대고 있어 잠깐 펼친 폴더 */
+  const [peek, setPeek] = useState<string[]>([]);
   const box = useRef<HTMLElement>(null);
   useEffect(() => installTouchGuard(box.current!), []);
   const term = useTerm();
   useTree(box, term);
 
-  // To do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 펼친 것을 기억한다.
-  const opened = useMemo(() => new Set([...openFolders, ...[TODO, NOTES].filter((x) => !closedGroups.includes(x))]), [openFolders, closedGroups]);
+  // To do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 접혀 있는 것이 기본이다.
+  const opened = useMemo(() => new Set([...wide, ...peek, ...[TODO, NOTES].filter((x) => !closedGroups.includes(x))]), [wide, peek, closedGroups]);
   const setFolderOpen = (id: string, on: boolean) => {
-    const s = getState().settings;
-    const [k, want] = isRoot(id) ? (['closedGroups', !on] as const) : (['openFolders', on] as const);
-    if (s[k].includes(id) !== want) void setSettings({ [k]: want ? [...s[k], id] : s[k].filter((x) => x !== id) });
+    if (isRoot(id)) {
+      const have = getState().settings.closedGroups;
+      if (have.includes(id) === on) void setSettings({ closedGroups: on ? have.filter((x) => x !== id) : [...have, id] });
+    // 접으면 그 안의 폴더도 모두 접는다
+    } else setWide((w) => (on ? [...new Set([...w, id])] : w.filter((x) => canNest(getState().meta.folders, id, x))));
   };
+  useEffect(() => { if (away) setWide([]); }, [away]);
   const groupOpen = (id: string) => !closedGroups.includes(id);
   const toggleGroup = (id: string) => void setSettings({ closedGroups: groupOpen(id) ? [...closedGroups, id] : closedGroups.filter((x) => x !== id) });
 
+  /** 끌어다 댄 폴더. 줄의 끝을 가리키면 그 폴더가 놓인 자리로 본다. */
+  const [, near, edge] = /^(?:folder|order):([^:]+)(?::(up|down))?$/.exec(over ?? '') ?? [];
   useEffect(() => {
-    if (!over?.startsWith('folder:')) return;
-    const t = setTimeout(() => setFolderOpen(over.slice(7), true), HOVER_MS);
+    if (!dragging) return setPeek([]);
+    if (!over) return;
+    // 가리킨 폴더와 그 위의 폴더만 펼쳐 두고, 앞서 잠깐 펼친 것은 다시 접는다
+    const t = setTimeout(() => {
+      const all = getState().meta.folders;
+      const chain: string[] = [];
+      for (let id = edge ? all.find((f) => f.id === near)?.parentId : near; id && chain.length < 20; id = all.find((f) => f.id === id)?.parentId) chain.push(id);
+      setPeek((p) => (p.join() === chain.join() ? p : chain));
+    }, HOVER_MS);
     return () => clearTimeout(t);
-  }, [over]);
+  }, [over, near, edge, dragging]);
 
   const folders = useMemo(() => flatFolders(meta.folders), [meta.folders]);
-  const { count, inside } = useMemo(() => {
+  const count = useMemo(() => {
     const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0 };
-    const inside = new Map<string, Note[]>();
     const live = new Set(folders.map(({ f }) => f.id));
     const add = (k: string, n = 1) => (c[k] = (c[k] ?? 0) + n);
     for (const n of notes) {
@@ -126,18 +131,13 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
       if (nextDue(n) !== null || n.firedAt) c.reminders++;
       if (place === 'archive') { c.archive++; continue; }
       if (place === 'inbox') c.inbox++;
-      else if (place === 'folder') inside.set(n.folderId!, [...(inside.get(n.folderId!) ?? []), n]);
+      else if (place === 'folder') add(n.folderId!);
       for (const t of n.tags) add(t);
-    }
-    const by = compareNotes(sort);
-    for (const [id, list] of inside) {
-      list.sort(by);
-      add(id, list.length);
     }
     // 하위 폴더의 메모까지 센다. 깊은 폴더부터 위로 더한다.
     for (const { f } of [...folders].reverse()) if (f.parentId && c[f.id]) add(f.parentId, c[f.id]);
-    return { count: c, inside };
-  }, [notes, folders, sort]);
+    return c;
+  }, [notes, folders]);
 
   const item = (s: Section, icon: ReactNode, label: string, drop?: string, badge?: number, depth = 0) => (
     <div className={`side-item${sameSection(section, s) ? ' on' : ''}${drop && over === drop ? ' over' : ''}`} data-drop={drop} data-depth={depth} key={label}>
@@ -166,56 +166,26 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   /** To do와 Notes는 제목 줄이므로 그 아래 폴더부터 들여쓰기를 센다 */
   const indent = (depth: number) => ({ paddingLeft: Math.min(Math.max(depth - 1, 0), 10) * 14 });
 
-  const noteRows = (folder: string, depth: number) => {
-    const list = inside.get(folder) ?? [];
-    const max = limits[folder] ?? PAGE;
-    return (
-      <>
-        {list.slice(0, max).map((n) => {
-          const name = nameOf(n);
-          return (
-            <div key={n.id} className={`side-item side-note${openIds.includes(n.id) ? ' on' : ''}`} data-drop={`folder:${folder}`} data-depth={depth} style={indent(depth)}>
-              <button type="button" className="side-link" data-drag-ok data-id={n.id} title={name} onClick={() => !clickSuppressed() && openNote(n.id)}
-                onContextMenu={(e) => e.preventDefault()}
-                onPointerDown={(e) => pressStart(e, { kind: 'note', ids: () => [n.id], label: () => name, accepts: () => true, onDrop: drop })}>
-                {n.locked ? <Lock size={14} /> : <FileText size={14} />}
-                <span className="grow">{name}</span>
-              </button>
-            </div>
-          );
-        })}
-        {list.length > max && (
-          <div className="side-item side-note" style={indent(depth)} data-depth={depth} data-drop={`folder:${folder}`}>
-            <button type="button" className="side-link dim" onClick={() => setLimits({ ...limits, [folder]: max + 200 })}>{list.length - max}개 더 보기</button>
-          </div>
-        )}
-      </>
-    );
+  /** 같은 자리에서 바로 위(-1)나 아래(1)에 있는 폴더 */
+  const beside = (id: string, d: number) => {
+    const row = folders.filter((x) => x.f.parentId === folders.find((y) => y.f.id === id)?.f.parentId).map((x) => x.f).sort(folderOrder);
+    return row[row.findIndex((f) => f.id === id) + d]?.id;
   };
 
-  /** 폴더를 그린 차례대로, 하위 폴더를 모두 그린 다음에 그 폴더의 메모를 놓는다 */
   const tree: ReactNode[] = [];
-  const pendingNotes: { id: string; depth: number }[] = [];
-  const closeUntil = (depth: number) => {
-    while (pendingNotes.length && pendingNotes.at(-1)!.depth >= depth) {
-      const p = pendingNotes.pop()!;
-      tree.push(<div key={`n:${p.id}`}>{noteRows(p.id, p.depth + 1)}</div>);
-    }
-  };
   for (const { f, depth } of folders) {
     if (hidden.has(f.id)) continue;
-    closeUntil(depth);
     const on = opened.has(f.id);
-    const kids = !!inside.get(f.id)?.length || folders.some((x) => x.f.parentId === f.id);
+    const kids = folders.some((x) => x.f.parentId === f.id);
     const target = `folder:${f.id}`;
     if (isRoot(f.id))
       tree.push(
         <div key={f.id}>
-          <div className={`side-head root${section.k === 'folder' && section.id === f.id && !treeOnly ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target} data-depth={0}>
+          <div className={`side-head root${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target} data-depth={0}>
             <button type="button" className="twist" aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
-            <button type="button" className="side-fold" onClick={() => (clickSuppressed() ? undefined : treeOnly ? setFolderOpen(f.id, !on) : go({ k: 'folder', id: f.id }))}>
+            <button type="button" className="side-fold" onClick={() => !clickSuppressed() && go({ k: 'folder', id: f.id })}>
               {f.id === TODO ? <ListChecks size={17} /> : <NotebookText size={17} />}
               <span className="grow">{f.name}</span>
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
@@ -223,29 +193,31 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
             <button type="button" className="icon small" onClick={() => { setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }} data-t="+폴더" aria-label={`${f.name}에 새 폴더`} title="새 폴더"><FolderPlus size={17} /></button>
           </div>
           {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
-          {on && !kids && !adding && <p className="side-empty">폴더를 만들고 메모를 끌어다 놓으세요</p>}
+          {on && !kids && !adding && <p className="side-empty">폴더를 만들고 노트를 끌어다 놓으세요</p>}
         </div>
       );
     else if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
     else
       tree.push(
         <div key={f.id}>
-          <div className={`side-item${section.k === 'folder' && section.id === f.id && !treeOnly ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target} data-depth={depth} style={indent(depth)}>
+          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-order={on && kids ? 'up' : 'both'} data-depth={depth} style={indent(depth)}>
             <button type="button" className={`twist${kids ? '' : ' none'}`} aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} tabIndex={kids ? 0 : -1} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
             <button type="button" className="side-link" data-drag-ok
-              onClick={() => {
-                if (clickSuppressed()) return;
-                if (treeOnly) return setFolderOpen(f.id, !on);
-                setFolderOpen(f.id, true);
-                go({ k: 'folder', id: f.id });
-              }}
+              onClick={() => !clickSuppressed() && go({ k: 'folder', id: f.id })}
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => pressStart(e, {
                 kind: 'folder', ids: () => [f.id], label: () => f.name,
-                accepts: (t) => t.startsWith('folder:') && canNest(getState().meta.folders, f.id, t.slice(7)),
-                onDrop: (t) => void nestFolder(f.id, t.slice(7))
+                accepts: (t) => {
+                  const all = getState().meta.folders;
+                  const [kind, id] = t.split(':');
+                  return kind === 'folder' ? canNest(all, f.id, id) : kind === 'order' && id !== f.id && canNest(all, f.id, all.find((x) => x.id === id)?.parentId ?? null);
+                },
+                onDrop: (t) => {
+                  const [kind, id, half] = t.split(':');
+                  void (kind === 'order' ? orderFolder(f.id, id, half === 'down') : nestFolder(f.id, id));
+                }
               })}>
               {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
               <span className="grow">{f.name}</span>
@@ -256,6 +228,10 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }}>하위 폴더 만들기</button>
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
+                  {([[-1, '한 칸 위로'], [1, '한 칸 아래로']] as const).map(([d, label]) => {
+                    const to = beside(f.id, d);
+                    return <button type="button" key={label} className="menu-item" disabled={!to} onClick={() => { close(); if (to) void orderFolder(f.id, to, d > 0); }}>{label}</button>;
+                  })}
                   <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`'${f.name}' 폴더를 지울까요? 안에 있는 메모와 하위 폴더는 지워지지 않고 한 단계 위로 올라갑니다.`, () => { void removeFolder(f.id); if (section.k === 'folder' && section.id === f.id) go({ k: 'inbox' }); }); }}>폴더 지우기</button>
                 </div>
               )}
@@ -264,9 +240,7 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
           {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="하위 폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
         </div>
       );
-    if (on) pendingNotes.push({ id: f.id, depth });
   }
-  closeUntil(0);
 
   return (
     <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>

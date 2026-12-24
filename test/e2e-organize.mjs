@@ -11,7 +11,6 @@ await P.clock.install({ time: NOW });
 await P.reload();
 const side = (t) => P.locator('.side-item', { hasText: t }).first();
 const link = (t) => side(t).locator('.side-link').click();
-const tree = (t) => P.locator('.side-note', { hasText: t }).locator('.side-link');
 const write = async (title, body, stay = false) => {
   await P.getByRole('button', { name: '새 메모' }).first().click();
   // 새 메모는 커서를 본문에 두므로 그 뒤에 적는다
@@ -70,16 +69,20 @@ await step('폴더 안의 폴더', async () => {
   ok('접으면 아래가 모두 숨는다', await side('회의실').count() === 0);
   const drop = await drag(P.locator('article', { hasText: '현장 실측' }), () => side('공사'), 900);
   ok('접힌 폴더 위에 머물면 펼쳐진다', await side('2층').count() === 1);
-  const b = await side('가벽').boundingBox();
-  await P.mouse.move(b.x + 80, b.y + b.height / 2, { steps: 5 });
-  await P.waitForTimeout(100);
+  for (const name of ['2층', '회의실', '가벽']) {
+    const b = await side(name).boundingBox();
+    await P.mouse.move(b.x + 80, b.y + b.height / 2, { steps: 5 });
+    await P.waitForTimeout(name === '가벽' ? 100 : 800);
+  }
   await pc.shot('80-tree-drag');
   await drop();
-  ok('끌어서 깊은 폴더에 넣는다', await side('가벽').locator('.count').innerText() === '1' && await side('공사').locator('.count').innerText() === '1');
-  await P.getByRole('button', { name: '가벽 펼치기' }).click();
-  ok('펼치면 메모 제목이 보인다', await tree('현장 실측').count() === 1);
-  await (await drag(tree('현장 실측'), () => side('2층')))();
-  ok('트리 안에서 끌어 다른 폴더로 옮긴다', await side('가벽').locator('.count').count() === 0 && await side('2층').locator('.count').innerText() === '1');
+  ok('놓으면 잠깐 펼쳤던 폴더가 다시 접힌다', await side('가벽').count() === 0 && await side('2층').count() === 0 && await side('공사').locator('.count').innerText() === '1');
+  for (const name of ['공사', '2층', '회의실']) await P.getByRole('button', { name: `${name} 펼치기` }).click();
+  ok('끌어서 깊은 폴더에 넣는다', await side('가벽').locator('.count').innerText() === '1');
+  await link('가벽');
+  ok('왼쪽에는 폴더만 보이고 노트는 오른쪽 목록에 보인다', await P.locator('.side', { hasText: '현장 실측' }).count() === 0 && await P.locator('article', { hasText: '현장 실측' }).count() === 1);
+  await (await drag(P.locator('article', { hasText: '현장 실측' }), () => side('2층')))();
+  ok('목록에서 끌어 다른 폴더로 옮긴다', await side('가벽').locator('.count').count() === 0 && await side('2층').locator('.count').innerText() === '1');
 });
 
 await step('알림과 원래 폴더', async () => {
@@ -92,6 +95,8 @@ await step('알림과 원래 폴더', async () => {
   await P.clock.setSystemTime(new Date('2026-12-25T09:01:00+09:00'));
   await P.reload();
   await P.locator('article').first().waitFor();
+  ok('다시 열면 하위 폴더는 접혀 있다', await side('공사').count() === 1 && await side('2층').count() === 0);
+  await P.getByRole('button', { name: '공사 펼치기' }).click();
   ok('알림이 울리면 폴더에서 Inbox 맨 위로 나온다', (await P.locator('article').first().innerText()).includes('현장 실측') && await side('2층').locator('.count').count() === 0);
   await pc.shot('81-surfaced');
   await P.locator('article').first().click();
@@ -125,7 +130,7 @@ await step('Calendar', async () => {
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
-  await P.getByRole('button', { name: 'Calendar에 할 일로 올리기' }).click();
+  await P.getByRole('button', { name: '할 일로 올리기' }).click();
   await P.getByLabel('할 일', { exact: true }).fill('영수증 정리');
   await P.getByRole('button', { name: /할 날짜/ }).click();
   await P.getByRole('button', { name: '2026년 12월 29일' }).click();
@@ -179,15 +184,15 @@ await step('Claude 제안', async () => {
   await P.locator('.cal-row.suggest').getByRole('button', { name: '올리기' }).click();
   await P.waitForTimeout(200);
   ok('누르면 할 일이 된다', await P.locator('.cal-item.todo', { hasText: '전화' }).count() === 1 && await P.locator('.cal-item.suggest').count() === 0);
-  await P.getByRole('button', { name: '자료 펼치기' }).click();
-  await tree('단가표').click();
+  await link('자료');
+  await P.locator('article', { hasText: '단가표' }).click();
   ok('비슷한 키워드를 저절로 붙인다', (await P.locator('.chip.word.auto').allInnerTexts()).join() === '석고보드,내장재');
   ok('이어진 메모가 아래에 보인다', await P.locator('.related-row', { hasText: '현장 실측' }).count() === 1);
   await P.getByRole('button', { name: '키워드 내장재 빼기' }).click();
   await P.keyboard.press('Escape');
   await synced(P);
   await synced(P);
-  await tree('단가표').click();
+  await P.locator('article', { hasText: '단가표' }).click();
   ok('뺀 키워드는 다시 붙지 않는다', (await P.locator('.chip.word.auto').allInnerTexts()).join() === '석고보드');
   await P.keyboard.press('Escape');
 });
@@ -210,15 +215,12 @@ await step('두 메모 나란히', async () => {
   await pc.shot('84-dual');
   await synced(P);
   ok('두 메모를 번갈아 고쳐도 각각 저장된다', notes().find((n) => n.title === '업체 연락처').text.endsWith('왼쪽') && notes().find((n) => n.title === '단가표').text.endsWith('오른쪽'));
-  await tree('현장 실측').click();
-  ok('폴더에서 누르면 마지막에 만진 쪽에 열린다', await title(0) === '업체 연락처' && await title(1) === '현장 실측');
-  // 되돌리기 안내가 왼쪽 목록 끝을 가리고 있다
-  await P.locator('.toast').waitFor({ state: 'detached', timeout: 8000 });
-  await (await drag(tree('단가표'), () => pane(0)))();
-  ok('왼쪽 칸에 끌어다 놓아 연다', await title(0) === '단가표' && await title(1) === '현장 실측', `${await title(0)} / ${await title(1)}`);
+  await link('2층');
+  await P.locator('article', { hasText: '현장 실측' }).click();
+  ok('폴더에서 고르면 마지막에 만진 쪽에 열린다', await title(0) === '업체 연락처' && await title(1) === '현장 실측');
   await link('Inbox');
   await P.getByRole('button', { name: '두 메모로 돌아가기' }).click();
-  ok('목록을 보고 와도 두 메모가 그대로다', await title(0) === '단가표' && await title(1) === '현장 실측');
+  ok('목록을 보고 와도 두 메모가 그대로다', await title(0) === '업체 연락처' && await title(1) === '현장 실측');
   await P.setViewportSize({ width: 800, height: 1100 });
   await P.waitForTimeout(200);
   ok('세로로 돌리면 만지던 메모만 보인다', await P.locator('.editor').count() === 1);
@@ -272,7 +274,7 @@ await step('휴대폰', async () => {
   await M.getByLabel('새 폴더 이름').fill('탕비실');
   await M.getByRole('button', { name: '폴더 만들기' }).click();
   await M.waitForTimeout(250);
-  ok('휴대폰에서 메뉴로 폴더를 고르고 하위 폴더도 만든다', (await M.locator('.place').innerText()).includes('공사 / 2층 / 탕비실'));
+  ok('휴대폰에서 메뉴로 폴더를 고르고 하위 폴더도 만든다', (await M.locator('.place').innerText()).trim() === '탕비실' && (await M.locator('.place').getAttribute('title')).endsWith('공사/2층/탕비실'), await M.locator('.place').innerText());
   ok('좁은 화면에는 나란히 보기 버튼이 없다', await M.getByRole('button', { name: '옆에 다른 메모 열기' }).count() === 0);
   await m.shot('86-phone-editor');
   await M.getByRole('button', { name: '닫기' }).click();

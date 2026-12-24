@@ -206,12 +206,12 @@ await step('리마인더 달력', async () => {
   await link('Inbox');
   await P.locator('article', { hasText: '넷 내용' }).click();
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
-  await P.getByRole('button', { name: '날짜', exact: true }).click();
   ok('리마인더의 달력도 월요일부터 시작한다', (await P.locator('.mini-grid span').allInnerTexts()).join('') === '월화수목금토일');
   await pc.shot('98-reminder');
   await P.getByRole('button', { name: '2026년 12월 30일' }).click();
-  await P.getByLabel('시간').fill('08:30');
-  await P.locator('.reminder-menu').getByRole('button', { name: '저장' }).click();
+  for (const k of '0830') await P.locator('.keypad').getByRole('button', { name: k, exact: true }).click();
+  ok('숫자 단추로 시각을 넣는다', await P.locator('.clock').getAttribute('data-value') === '08:30');
+  await P.locator('.reminder-menu').getByRole('button', { name: '확인' }).click();
   await close();
   await synced(P);
   ok('고른 날짜와 시각으로 저장된다', notes().find((n) => n.title === '넷').reminder.at === new Date('2026-12-30T08:30:00+09:00').getTime());

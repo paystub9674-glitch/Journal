@@ -169,6 +169,7 @@ public class SyncWorker extends Worker {
             .put("start", r == null ? 0 : r.getLong("start"))
             .put("at", r == null ? 0 : r.getLong("at"))
             .put("repeat", r == null ? "none" : r.getString("repeat"))
+            .put("rule", r == null ? null : r.optJSONObject("rule"))
             .put("snoozeAt", snooze)
             .put("firedAt", fired);
     }

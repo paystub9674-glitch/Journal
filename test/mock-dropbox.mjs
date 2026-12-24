@@ -72,7 +72,14 @@ export async function startMock(port = 0) {
     if (url === '/oauth2/token') {
       const q = new URLSearchParams(body.toString());
       if (q.get('grant_type') === 'authorization_code') {
-        if (q.get('code') !== 'good-code' || !q.get('code_verifier')) return send(res, 400, { error: 'invalid_grant', error_description: "code doesn't exist or has expired" });
+        // 돌아올 주소를 쓴 로그인은 처음에 보낸 것과 주소와 확인 글자가 모두 맞아야 한다
+        const asked = state.asked;
+        if (q.get('code') === 'login-code' && asked) {
+          state.asked = null;
+          const same = createHash('sha256').update(q.get('code_verifier') ?? '').digest('base64url') === asked.code_challenge && q.get('redirect_uri') === asked.redirect_uri && q.get('client_id') === asked.client_id;
+          return same ? send(res, 200, { access_token: 'access-1', refresh_token: state.token, expires_in: 14400, account_id: 'dbid:test' }) : send(res, 400, { error: 'invalid_grant', error_description: 'redirect_uri mismatch' });
+        }
+        if (q.get('code') !== 'good-code' || !q.get('code_verifier') || q.has('redirect_uri')) return send(res, 400, { error: 'invalid_grant', error_description: "code doesn't exist or has expired" });
         return send(res, 200, { access_token: 'access-1', refresh_token: state.token, expires_in: 14400, account_id: 'dbid:test' });
       }
       if (q.get('refresh_token') !== state.token) return send(res, 400, { error: 'invalid_grant' });

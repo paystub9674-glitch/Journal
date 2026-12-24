@@ -15,13 +15,14 @@ import type { Made, Opened, Progress, Restored } from './backup';
 import { extend, markdownDoc, rewrite } from './fromMarkdown';
 import { dropHistory, heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
 import {
-  barePath, docAttachmentIds, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
-  type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Tidy, type Todo, type WebPage
+  barePath, docAttachmentIds, folderOrder, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
+  type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type Todo, type WebPage
 } from './model';
 import { feedEvents, type FeedEvent } from './ics';
 import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned, widgetData, type Go } from './native';
 import { ranksFor } from './rank';
-import { nextDue, settle } from './reminders';
+import { joinNotes, whyNotJoin } from './join';
+import { formatWhen, makeReminder, moveOnce, moveRest, nextDue, settle } from './reminders';
 import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { urlsOf } from './urls';
@@ -33,11 +34,10 @@ export type CalView = 'month' | 1 | 2 | 3 | 4;
 export type Theme = 'system' | 'light' | 'dark' | 'terminal';
 
 export interface Settings {
+  /** 휴대폰과 태블릿에서는 세워서 볼 때의 보기 방식. 눕히면 언제나 계층 보기로 시작한다. */
   view: ViewMode;
   sort: SortKey;
   theme: Theme;
-  /** 왼쪽에서 펼쳐 둔 폴더 */
-  openFolders: string[];
   /** 왼쪽에서 접어 둔 묶음 */
   closedGroups: string[];
   /** 캘린더에 한 번에 보여 줄 기간. 숫자는 몇 주인지 */
@@ -53,7 +53,7 @@ export interface Settings {
   /** 이 기기에서 마지막으로 백업한 때 */
   backupAt?: number;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], calView: 'month', calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
+const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', closedGroups: [], calView: 'month', calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -523,11 +523,28 @@ export async function finishEditing(id: string, isNew: boolean) {
 }
 
 /* ---------- 알림 ---------- */
-export const setReminder = (id: string, at: number, repeat: NonNullable<Note['reminder']>['repeat']) =>
-  mutate(id, (n) => ({ ...n, reminder: { start: at, at, repeat }, snoozeAt: null, firedAt: null }));
+export const setReminder = (id: string, reminder: Reminder) => mutate(id, (n) => ({ ...n, reminder, snoozeAt: null, firedAt: null }));
+/** Claude가 시킨 알림. 시각이 지났거나 규칙에 맞는 때가 더 없으면 적힌 시각에 울린 것으로 본다. */
+const bellFor = (o: { at?: number | null; repeat: Repeat; rule?: Rule }): Reminder | null =>
+  o.at ? (makeReminder(o.at, o.repeat, o.rule, Date.now()) ?? { start: o.at, at: o.at, repeat: 'none' }) : null;
 export const clearReminder = (id: string) => mutate(id, (n) => ({ ...n, reminder: null, snoozeAt: null, firedAt: null }));
 export const acknowledge = (id: string) => mutate(id, (n) => ({ ...n, firedAt: null }));
 export const snooze = (id: string, at: number) => mutate(id, (n) => ({ ...n, firedAt: null, snoozeAt: at }));
+
+/** 달력에서 알림을 다른 날로 옮긴다. 반복 알림이면 rest에 따라 이번 것만, 또는 이후 것을 모두 옮긴다. */
+export async function moveBell(id: string, bell: { at: number; kind: 'fired' | 'snooze' | 'next' }, to: number, rest = false) {
+  const n = findNote(id);
+  if (!n) return;
+  const once: Reminder = { start: to, at: to, repeat: 'none' };
+  const r = n.reminder;
+  const p: Partial<Note> =
+    bell.kind === 'next' && r ? { reminder: r.repeat === 'none' ? once : (rest ? moveRest : moveOnce)(r, bell.at, to, Date.now()) }
+    : bell.kind === 'fired' && !r ? { reminder: once, firedAt: null }
+    : { snoozeAt: to, ...(bell.kind === 'fired' ? { firedAt: null } : {}) };
+  const was = keep(n, 'reminder', 'snoozeAt', 'firedAt');
+  await mutate(id, (x) => ({ ...x, ...p }));
+  toast(`알림을 ${formatWhen(to)}으로 옮겼습니다`, { label: '되돌리기', run: () => void patchNotes([id], was) });
+}
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 function armTimer() {
@@ -705,6 +722,21 @@ export function canNest(folders: Meta['folders'], id: string, into: string | nul
 }
 export async function nestFolder(id: string, parentId: string) {
   if (canNest(state.meta.folders, id, parentId)) await editFolder(id, { parentId });
+}
+/** 폴더를 anchor 폴더의 바로 위나 아래로 옮긴다. 다른 폴더 안에 있었으면 그 자리로 꺼내 온다. */
+export async function orderFolder(id: string, anchor: string, after: boolean) {
+  const all = state.meta.folders;
+  const parentId = all.find((f) => f.id === anchor)?.parentId;
+  if (id === anchor || !parentId || !canNest(all, id, parentId)) return;
+  const row = all.filter((f) => !f.deleted && f.parentId === parentId && f.id !== id).sort(folderOrder);
+  const at = row.findIndex((f) => f.id === anchor) + (after ? 1 : 0);
+  const [up, down] = [row[at - 1]?.rank, row[at]?.rank];
+  const mid = row.some((f) => f.rank === undefined) ? undefined : up === undefined ? down! - 1 : down === undefined ? up + 1 : (up + down) / 2;
+  if (mid !== undefined && mid !== up && mid !== down) return editFolder(id, { parentId, rank: mid });
+  // 아직 순서를 정한 적이 없거나 사이가 다 찼으면 이 자리의 폴더에 모두 새로 매긴다
+  const ids = row.map((f) => f.id);
+  ids.splice(at, 0, id);
+  await changeMeta((m) => ({ ...m, folders: m.folders.map((f) => (ids.includes(f.id) ? { ...f, rank: ids.indexOf(f.id) + 1, ...(f.id === id ? { parentId } : {}), updatedAt: Date.now() } : f)) }));
 }
 /** 폴더를 지워도 메모는 지우지 않는다. 안의 메모와 하위 폴더는 한 단계 위로 올라간다. */
 export async function removeFolder(id: string) {
@@ -904,6 +936,28 @@ export const unlinkNotes = (a: string, b: string) =>
 
 export const answer = (id: string) => changeMeta((m) => ({ ...m, answered: [...(m.answered ?? []).filter((x) => x.id !== id), { id, updatedAt: Date.now() }] }));
 
+/** 노트를 차례대로 이어 하나로 만들고 원래 노트는 Deleted로 옮긴다. @returns 새 노트의 id */
+export async function mergeNotes(ids: string[]): Promise<string | null> {
+  const list = ids.map(findNote).filter((n) => !!n && !n.trashed) as Note[];
+  const why = whyNotJoin(list);
+  if (why) return toast(why), null;
+  const { note, moved } = joinNotes(list);
+  const made = await addNote(note);
+  const now = Date.now();
+  await Promise.all(list.map((n) => mutate(n.id, (x) => ({ ...x, trashed: true, trashedAt: now, firedAt: null }))));
+  toast(`노트 ${list.length}개를 하나로 병합했습니다. 원래 노트는 Deleted에 30일 동안 있습니다${moved ? `. 알림은 가장 이른 것만 남기고 ${moved}개는 할 일로 바꿨습니다` : ''}`, {
+    label: '되돌리기',
+    run: () => void (async () => {
+      await Promise.all(list.map((n) => mutate(n.id, (x) => ({ ...x, trashed: false, trashedAt: null, firedAt: n.firedAt }))));
+      const cur = findNote(made.id);
+      // 병합한 뒤에 고친 것이 있으면 버리지 않고 Deleted에 남긴다
+      if (cur && JSON.stringify(cur.content) === JSON.stringify(made.content) && cur.title === made.title) await deleteForever([made.id]);
+      else if (cur) await mutate(made.id, (x) => ({ ...x, trashed: true, trashedAt: Date.now() }));
+    })()
+  });
+  return made.id;
+}
+
 /* ---------- Diary ---------- */
 /** 그날의 일기를 찾고, 없으면 만든다. isNew면 아무것도 쓰지 않고 닫을 때 지운다. */
 export async function openDiary(date: string): Promise<{ id: string; isNew: boolean }> {
@@ -963,7 +1017,7 @@ async function follow(o: Order): Promise<string[]> {
     const tags = await Promise.all(o.tags.map(addTag));
     const n = await addNote({
       title: o.title, content, text: docText(content), tags, folderId: o.folder ? await ensureFolder(o.folder) : null,
-      ...(o.at ? { reminder: { start: o.at, at: o.at, repeat: o.repeat } } : {})
+      reminder: bellFor(o)
     });
     await mutate(n.id, (x) => addAsked(x, { what: '새 노트를 만들었습니다', why, undo: { trashed: true, trashedAt: Date.now() } }), false);
     return [];
@@ -1002,7 +1056,7 @@ async function follow(o: Order): Promise<string[]> {
         else await did('보관했습니다', { archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, firedAt: null }, keep(n, ...PLACE));
         break;
       case 'remind':
-        await did(o.at ? '알림을 맞췄습니다' : '알림을 껐습니다', { reminder: o.at ? { start: o.at, at: o.at, repeat: o.repeat } : null, snoozeAt: null, firedAt: null }, keep(n, 'reminder', 'snoozeAt', 'firedAt'));
+        await did(o.at ? '알림을 맞췄습니다' : '알림을 껐습니다', { reminder: bellFor(o), snoozeAt: null, firedAt: null }, keep(n, 'reminder', 'snoozeAt', 'firedAt'));
         break;
       case 'todo':
         await did(`${o.date}${o.time ? ` ${o.time}` : ''} 할 일로 올렸습니다${o.text ? `: ${o.text}` : ''}`, { todos: [...(n.todos ?? []), { id: uid(), date: o.date, time: o.time, text: o.text, done: false }] }, { todos: n.todos ?? [] });

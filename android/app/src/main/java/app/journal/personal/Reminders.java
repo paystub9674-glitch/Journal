@@ -45,7 +45,7 @@ final class Reminders {
         }
     }
 
-    /** 이 기기가 알고 있는 알림. id마다 at, repeat, snoozeAt, firedAt */
+    /** 이 기기가 알고 있는 알림. id마다 at, repeat, rule, snoozeAt, firedAt */
     static JSONObject items(Context c) {
         return map(c, "items");
     }
@@ -118,10 +118,11 @@ final class Reminders {
                 }
                 if (at > 0 && at <= now) {
                     String repeat = it.optString("repeat", "none");
+                    JSONObject rule = it.optJSONObject("rule");
                     long last = at;
-                    long n = Repeats.nextAfter(it.optLong("start", at), repeat, now);
+                    long n = Repeats.nextAfter(it.optLong("start", at), repeat, rule, now);
                     // now 직전의 차례를 마지막으로 울린 시각으로 본다
-                    for (long x = at; x > 0 && x <= now; x = Repeats.nextAfter(it.optLong("start", at), repeat, x)) last = x;
+                    for (long x = at; x > 0 && x <= now; x = Repeats.nextAfter(it.optLong("start", at), repeat, rule, x)) last = x;
                     fired = Math.max(fired, last);
                     at = n;
                 }

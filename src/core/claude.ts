@@ -2,8 +2,9 @@ import { kvGet, kvSet, kvUpdate } from './db';
 import { filler, isLedger, LEDGER_KIND, money, monthLedger, totals } from './diary';
 import { claim } from './alerts';
 import { pool, type Dropbox, type Entry } from './dropbox';
-import { isBlank, type Ledger, type Meta, type Note, type Repeat } from './model';
+import { isBlank, type Ledger, type Meta, type Note, type Repeat, type Rule } from './model';
 import { categoryOf, hash, kst, recordBody } from './records';
+import { parseRepeat, repeatLabel } from './reminders';
 
 /*
  * 질문은 Claude 앱에서 하고, 앱과는 드롭박스 폴더 하나로 이어진다.
@@ -55,7 +56,7 @@ const GUIDE_TEXT = `# Journal 노트를 읽고 다루는 법
 \`\`\`
 
 - 필요한 것만 적는다. '노트'에는 목록에 있는 id를 그대로 쓴다. 본문은 마크다운이다.
-- '알림'의 시각을 빈 글로 두면 알림을 끈다. '반복'은 없음, 매일, 매주, 매월, 매년 가운데 하나다.
+- '알림'의 시각을 빈 글로 두면 알림을 끈다. '반복'은 없음, 매일, 매주, 매월, 매년 가운데 하나이거나, '매주 월·수·금', '매월 셋째 화요일', '매월 마지막 금요일', '매월 마지막 날', '2주마다 월요일'처럼 적는다. 뒤에 ' · 주말이면 금요일', ' · 2026-12-31까지', ' · 5번'을 붙일 수 있다.
 - '고치기'의 본문은 바뀐 부분만이 아니라 본문 전체다. [사진], [첨부: 이름], [필기]는 있던 자리에 그대로 둔다. 제목만 바꾸려면 본문을 뺀다.
 - 덧붙이기, 고치기, 지우기는 앱의 Proposal 화면에서 사용자가 확인해야 실제로 바뀐다. 나머지는 앱이 바로 한다.
 - 파일을 만든 다음에는 앱을 열면 반영된다고 알린다. 직접 바뀌었다고 말하지 않는다.
@@ -63,8 +64,6 @@ const GUIDE_TEXT = `# Journal 노트를 읽고 다루는 법
 
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').replace(/\|/g, '/').trim().slice(0, max);
 const when = (ms: number) => { const t = kst(ms); return `${t.date} ${t.time}`; };
-const REPEATS: Record<string, Repeat> = { 없음: 'none', 매일: 'daily', 매주: 'weekly', 매월: 'monthly', 매년: 'yearly' };
-const repeatName = (r: Repeat) => Object.keys(REPEATS).find((k) => REPEATS[k] === r) ?? '';
 
 const readable = (n: Note) => !n.locked && !n.trashed && !isBlank(n);
 
@@ -77,7 +76,7 @@ function noteText(n: Note, meta: Meta): string {
     ...(cat ? [`분류: ${cat}`] : []),
     ...(n.keywords?.length || n.autoKeywords?.length ? [`키워드: ${[...new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? [])])].join(', ')}`] : []),
     `만든 때: ${when(n.createdAt)}, 고친 때: ${when(n.editedAt)}${n.archived ? ', 보관함' : ''}`,
-    ...(n.reminder ? [`알림: ${when(n.reminder.at)}${n.reminder.repeat === 'none' ? '' : ` ${repeatName(n.reminder.repeat)}`}`] : []),
+    ...(n.reminder ? [`알림: ${when(n.reminder.at)}${n.reminder.repeat === 'none' ? '' : ` ${repeatLabel(n.reminder, true)}`}`] : []),
     ...(n.todos ?? []).map((t) => `할 일: ${t.date}${t.time ? ` ${t.time}` : ''} ${oneLine(t.text, 200)} (${t.done ? '끝냄' : '아직'})`),
     '',
     body.length > CHUNK ? `${body.slice(0, CHUNK)}\n(뒤는 줄임)` : body
@@ -208,10 +207,10 @@ export async function pushClaude(dbx: Dropbox, notes: Note[], meta: Meta, now = 
 
 /* ---------- 시킨 일 ---------- */
 export type Order = { why?: string } & (
-  | { do: 'new'; title: string; body: string; folder?: string; tags: string[]; at?: number; repeat: Repeat }
+  | { do: 'new'; title: string; body: string; folder?: string; tags: string[]; at?: number; repeat: Repeat; rule?: Rule }
   | { do: 'tag'; notes: string[]; add: string[]; drop: string[] }
   | { do: 'move'; notes: string[]; folder: string }
-  | { do: 'remind'; notes: string[]; at: number | null; repeat: Repeat }
+  | { do: 'remind'; notes: string[]; at: number | null; repeat: Repeat; rule?: Rule }
   | { do: 'todo'; notes: string[]; date: string; time?: string; text: string }
   | { do: 'archive'; notes: string[] }
   | { do: 'ledger'; ledger: Ledger; memo: string }
@@ -261,7 +260,7 @@ export function parseOrders(text: string): { orders: Order[]; bad: string[] } {
     if (!r || typeof r !== 'object') continue;
     const what = str(r['일'], 20).replace(/\s/g, '');
     const notes = words(r['노트']);
-    const repeat = REPEATS[str(r['반복'], 10)] ?? 'none';
+    const again = parseRepeat(str(r['반복'], 80));
     const why = str(r['까닭'], 500) || undefined;
     const no = (reason: string) => void bad.push(`${what || '알 수 없는 지시'}: ${reason}`);
     const folder = str(r['폴더'], 200).split('/').map((x) => x.trim()).filter(Boolean).slice(0, 8).join('/');
@@ -269,10 +268,14 @@ export function parseOrders(text: string): { orders: Order[]; bad: string[] } {
       no('어느 노트인지 적혀 있지 않습니다');
       continue;
     }
+    if (!again && (what === '새노트' || what === '알림')) {
+      no(`‘${str(r['반복'], 80)}’라는 반복을 알아듣지 못했습니다`);
+      continue;
+    }
     switch (what) {
       case '새노트': {
         const [title, body] = [str(r['제목'], 300).replace(/\s+/g, ' '), str(r['본문'])];
-        if (title || body) orders.push({ do: 'new', title, body, folder: folder || undefined, tags: words(r['태그']), at: timeOf(r['알림']), repeat, why });
+        if (title || body) orders.push({ do: 'new', title, body, folder: folder || undefined, tags: words(r['태그']), at: timeOf(r['알림']), ...again!, why });
         else no('제목과 본문이 비어 있습니다');
         break;
       }
@@ -281,7 +284,7 @@ export function parseOrders(text: string): { orders: Order[]; bad: string[] } {
       case '알림': {
         const at = str(r['시각']) ? timeOf(r['시각']) : null;
         if (at === undefined) no('시각을 읽지 못했습니다');
-        else orders.push({ do: 'remind', notes, at, repeat, why });
+        else orders.push({ do: 'remind', notes, at, ...again!, why });
         break;
       }
       case '할일': {

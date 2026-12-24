@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { beginAuth, finishAuth } from '../core/dropbox';
+import { APP_KEY, backTo, canLogin, login } from '../core/login';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type FinderState, type HeardApp, type HeardState, type NativeStatus } from '../core/native';
@@ -45,6 +46,7 @@ export function Settings({ keys, close }: { keys: boolean; close: () => void }) 
           {isNative && <HeardPart />}
           <AlertPart />
           <ClaudePart />
+          {isNative && <QuickPart />}
           {isNative && <WidgetPart />}
           {isNative && <FinderPart />}
           <WebPart />
@@ -237,7 +239,7 @@ function DropboxPart() {
   const sync = useStore((s) => s.sync);
   // 휴대폰에서는 브라우저로 나갔다 오는 사이 앱이 다시 시작될 수 있어 진행 상태를 남겨 둔다
   const saved = JSON.parse(localStorage.getItem(PENDING) ?? 'null') as { appKey: string; verifier: string } | null;
-  const [appKey, setAppKey] = useState(saved?.appKey ?? auth?.appKey ?? '');
+  const [appKey, setAppKey] = useState(APP_KEY || saved?.appKey || auth?.appKey || '');
   const [verifier, setVerifier] = useState(saved?.verifier ?? '');
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState('');
@@ -282,24 +284,9 @@ function DropboxPart() {
     }
   };
 
-  return (
-    <section>
-      <h3>드롭박스 동기화</h3>
-      {relink && <p className="warn">연결이 만료되었습니다. 다시 연결하면 이어서 동기화합니다.</p>}
-      <details open={!appKey}>
-        <summary>처음 한 번만: 앱 키 만들기</summary>
-        <ol>
-          <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener noreferrer">드롭박스 앱 만들기</a>를 열고 로그인합니다.</li>
-          <li><b>Scoped access</b>, <b>Full Dropbox</b>를 고르고 원하는 이름을 적은 뒤 <b>Create app</b>을 누릅니다.</li>
-          <li><b>Permissions</b> 탭에서 {SCOPES.map((s, i) => <span key={s}>{i > 0 && ', '}<code>{s}</code></span>)}를 켜고 <b>Submit</b>을 누릅니다.</li>
-          <li><b>Settings</b> 탭의 <b>App key</b>를 복사해 아래에 붙여 넣습니다.</li>
-        </ol>
-        <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다. Full Dropbox를 고르는 것은 이미 만들어 둔 <b>업무위키</b> 폴더를 함께 쓰기 위해서입니다. Journal은 드롭박스의 <b>Journal</b>과 <b>업무위키</b> 두 폴더만 읽고 씁니다.</p>
-      </details>
-      <div className="field-row">
-        <input value={appKey} onChange={(e) => { setAppKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        <button type="button" className="btn" disabled={!appKey.trim()} onClick={() => void start()}>코드 받기</button>
-      </div>
+  const byCode = (
+    <>
+      <div className="field-row"><button type="button" className="btn ghost" disabled={!appKey.trim()} onClick={() => void start()}>코드 받기</button></div>
       {verifier && (
         <>
           <p>열린 드롭박스 화면에서 <b>허용</b>을 누르고, 나온 코드를 붙여 넣으세요.</p>
@@ -307,6 +294,47 @@ function DropboxPart() {
             <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="드롭박스 코드" aria-label="드롭박스 코드" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
             <button type="button" className="btn" disabled={!code.trim() || busy} onClick={() => void finish()}>{busy ? '연결하는 중…' : '연결'}</button>
           </div>
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <section>
+      <h3>드롭박스 동기화</h3>
+      {relink && <p className="warn">연결이 만료되었습니다. 다시 연결하면 이어서 동기화합니다.</p>}
+      {!APP_KEY && (
+        <details open={!appKey}>
+          <summary>처음 한 번만: 앱 키 만들기</summary>
+          <ol>
+            <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener noreferrer">드롭박스 앱 만들기</a>를 열고 로그인합니다.</li>
+            <li><b>Scoped access</b>, <b>Full Dropbox</b>를 고르고 원하는 이름을 적은 뒤 <b>Create app</b>을 누릅니다.</li>
+            <li><b>Permissions</b> 탭에서 {SCOPES.map((s, i) => <span key={s}>{i > 0 && ', '}<code>{s}</code></span>)}를 켜고 <b>Submit</b>을 누릅니다.</li>
+            <li><b>Settings</b> 탭의 <b>App key</b>를 복사해 아래에 붙여 넣습니다.</li>
+            {canLogin && <li>같은 화면의 <b>OAuth 2</b> → <b>Redirect URIs</b>에 <code>{backTo()}</code>를 넣고 <b>Add</b>를 누릅니다. 그러면 코드를 옮겨 적지 않고 로그인할 수 있습니다.</li>}
+          </ol>
+          <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다. Full Dropbox를 고르는 것은 이미 만들어 둔 <b>업무위키</b> 폴더를 함께 쓰기 위해서입니다. Journal은 드롭박스의 <b>Journal</b>과 <b>업무위키</b> 두 폴더만 읽고 씁니다.</p>
+        </details>
+      )}
+      {APP_KEY && canLogin ? (
+        <>
+          <div className="field-row"><button type="button" className="btn" onClick={() => void login(APP_KEY)}>Dropbox로 로그인</button></div>
+          <p className="dim">아이디와 비밀번호, 2단계 인증 번호는 드롭박스 화면에만 적습니다. Journal에는 전해지지 않습니다.</p>
+          <details open={!!verifier || undefined}>
+            <summary>로그인이 되지 않을 때</summary>
+            <p>드롭박스 화면에 <b>redirect_uri</b> 오류가 나오면 <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noopener noreferrer">드롭박스 앱 설정</a>의 <b>OAuth 2</b> → <b>Redirect URIs</b>에 <code>{backTo()}</code>를 넣고 <b>Add</b>를 누릅니다. 코드를 받아 연결할 수도 있습니다.</p>
+            {byCode}
+          </details>
+        </>
+      ) : (
+        <>
+          {!APP_KEY && (
+            <div className="field-row">
+              <input value={appKey} onChange={(e) => { setAppKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+              {canLogin && <button type="button" className="btn" disabled={!appKey.trim()} onClick={() => void login(appKey.trim())}>Dropbox로 로그인</button>}
+            </div>
+          )}
+          {byCode}
         </>
       )}
       {msg && <p className="error">{msg}</p>}
@@ -507,6 +535,21 @@ function SamsungPart() {
           {res.bad.length > 0 && <p className="warn">PDF가 아닌 파일은 옮기지 않았습니다: {res.bad.join(', ')}</p>}
         </div>
       )}
+    </section>
+  );
+}
+
+function QuickPart() {
+  const [msg, setMsg] = useState('');
+  return (
+    <section>
+      <h3>빠른 노트</h3>
+      <p className="dim">쓰던 앱 위에 작은 입력창과 자판이 바로 뜨고, 저장하면 Inbox에 넣은 뒤 쓰던 앱으로 돌아갑니다. 앱 잠금을 켜 두었어도 적기만은 묻지 않고 됩니다. One Hand Operation +에서는 동작에 ‘앱 실행’을 고르고 앱 목록에서 ‘빠른 노트’를 고르세요.</p>
+      <div className="check-row">
+        <span className="grow"><b>바로가기</b> <span className="dim">Journal 아이콘을 길게 눌러도 나옵니다</span></span>
+        <button type="button" className="btn ghost" aria-label="빠른 노트 바로가기 놓기" onClick={() => void Native.pinQuick().then((r) => setMsg(r.ok ? '' : 'Journal 아이콘을 길게 누르고 ‘빠른 노트’를 끌어서 홈 화면에 놓아 주세요'))}>홈 화면에 놓기</button>
+      </div>
+      {msg && <p>{msg}</p>}
     </section>
   );
 }

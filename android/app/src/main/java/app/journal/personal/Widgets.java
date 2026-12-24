@@ -249,7 +249,8 @@ final class Widgets {
         long at = b.optLong("at"), snooze = b.optLong("snoozeAt");
         if (snooze > after && snooze < end) out.add(snooze);
         String repeat = b.optString("repeat", "none");
-        for (long t = at > after ? at : at > 0 ? Repeats.nextAfter(b.optLong("start", at), repeat, after) : 0; t > 0 && t < end; t = Repeats.nextAfter(b.optLong("start", at), repeat, t))
+        JSONObject rule = b.optJSONObject("rule");
+        for (long t = at > after ? at : at > 0 ? Repeats.nextAfter(b.optLong("start", at), repeat, rule, after) : 0; t > 0 && t < end; t = Repeats.nextAfter(b.optLong("start", at), repeat, rule, t))
             if (t != snooze) out.add(t);
         return out;
     }
