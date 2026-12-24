@@ -10,6 +10,10 @@ public class ActionReceiver extends BroadcastReceiver {
         String id = intent.getStringExtra(Reminders.EXTRA_ID);
         String action = intent.getAction();
         if (id == null || action == null) return;
+        if (action.startsWith(Bought.ACTION)) {
+            Bought.answered(context, id, intent);
+            return;
+        }
         Reminders.act(context, id, action.startsWith("snooze:"));
         RemindersPlugin.wake();
     }

@@ -253,7 +253,7 @@ describe('잠금', () => {
     await d.store.restoreVersion(list[0]);
     expect(d.note(id).locked).toBe(true);
     expect((await d.store.readSecret(d.note(id)))!.content!.content).toHaveLength(2);
-    // 잠금을 푼 뒤 잠근 버전으로 되돌려도 풀린 채로 있다
+    // 잠금을 푼 뒤 잠겨진 버전으로 되돌려도 풀린 채로 있다
     await d.store.setLocked(id, false);
     expect(d.note(id).text).toContain('첫 비밀');
     const second = (await d.store.listVersions(id))[0];

@@ -3,11 +3,10 @@ package app.journal.personal;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.os.Bundle;
-import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
-/** 다른 앱이 띄우는 알림을 듣는다. 고르고 적는 일은 Heard가 한다. */
+/** 다른 앱이 띄우는 알림을 듣는다. 결제를 고르고 적는 일은 Heard가 한다. */
 public class HeardService extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
@@ -41,15 +40,7 @@ public class HeardService extends NotificationListenerService {
         String text = str(b, Notification.EXTRA_TEXT);
         String big = str(b, Notification.EXTRA_BIG_TEXT);
         if (big.length() > text.length()) text = big;
-        String room = str(b, Notification.EXTRA_CONVERSATION_TITLE);
-        if (room.isEmpty()) room = str(b, Notification.EXTRA_SUB_TEXT);
-        Parcelable[] said = b.getParcelableArray(Notification.EXTRA_MESSAGES);
-        if (said != null && said.length > 0 && said[said.length - 1] instanceof Bundle) {
-            Bundle last = (Bundle) said[said.length - 1];
-            // 알림창에서 내가 한 답장
-            if (last.get("sender") == null && last.get("sender_person") == null) return;
-        }
-        Heard.add(this, n.getPackageName(), n.getKey(), str(b, Notification.EXTRA_TITLE), room, text, x.when > 0 && x.when <= n.getPostTime() ? x.when : n.getPostTime(), n.getPostTime());
+        Heard.add(this, n.getPackageName(), n.getKey(), str(b, Notification.EXTRA_TITLE), text, x.when > 0 && x.when <= n.getPostTime() ? x.when : n.getPostTime(), n.getPostTime());
     }
 
     private static String str(Bundle b, String key) {

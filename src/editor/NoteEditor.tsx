@@ -8,7 +8,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { nameOf } from '../core/calendar';
-import { categories, LEDGER_KIND, signed } from '../core/diary';
+import { filler, LEDGER_KIND, signed } from '../core/diary';
 import { dropDraft, keepDraft } from '../core/draft';
 import { allKeywords, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
 import { nextDue } from '../core/reminders';
@@ -69,7 +69,7 @@ export function NoteEditor(p: Props) {
       <div className={`editor${p.inline ? ' inline' : ''}`} data-color={note.color}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={p.onClose} aria-label="닫기"><ArrowLeft size={20} /></button>
-          <b className="grow">{note.title || '잠긴 메모'}</b>
+          <b className="grow">{note.title || '잠겨진 노트'}</b>
         </div>
         <div className="unlock-box">
           <Lock size={28} />
@@ -86,12 +86,12 @@ const mounted = new Map<string, number>();
 
 function Loaded(p: Props) {
   const [doc, setDoc] = useState<JSONContent | null>(p.note.locked ? null : (p.note.content ?? EMPTY));
-  /** 잠근 메모와 함께 감춰 둔 웹페이지 */
+  /** 잠겨진 노트와 함께 감춰 둔 웹페이지 */
   const [web, setWeb] = useState<Note['web']>();
   useEffect(() => {
     openedNote(p.note.id);
     if (!p.note.locked) return;
-    readSecret(p.note).then((c) => { setWeb(c?.web); setDoc(c?.content ?? EMPTY); }, () => toast('잠긴 내용을 풀지 못했습니다'));
+    readSecret(p.note).then((c) => { setWeb(c?.web); setDoc(c?.content ?? EMPTY); }, () => toast('잠겨진 내용을 풀지 못했습니다'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
@@ -154,7 +154,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
     return next;
   }, [put]);
 
-  /** 글자마다 초안을 적어 바로 꺼져도 잃지 않는다. 잠근 노트의 본문은 적지 않는다. */
+  /** 글자마다 초안을 적어 바로 꺼져도 잃지 않는다. 잠겨진 노트의 본문은 적지 않는다. */
   const draft = (ed: Editor | null) => keepDraft({
     id,
     at: Date.now(),
@@ -232,7 +232,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       if (pending.current) clearTimeout(pending.current);
       const now = Date.now();
       since.current ||= now;
-      // 잠근 노트는 초안을 남기지 않으므로 곧바로 암호화해 적는다
+      // 잠겨진 노트는 초안을 남기지 않으므로 곧바로 암호화해 적는다
       pending.current = setTimeout(() => void flush(), note.locked ? 0 : now - since.current > 2000 ? 0 : 400);
       draft(ed);
     }
@@ -419,7 +419,7 @@ function Place({ note, term }: { note: Note; term?: boolean }) {
   if (inDiary(note)) {
     const where = note.diary ? '일기' : '가계부';
     if (term) return <span className="ps">~/{note.trashed ? 'Deleted' : `Diary/${where}`}</span>;
-    return <div className="place-row"><span className="place"><NotebookPen size={15} /><span>Diary / {where}</span></span>{note.heard && <span className="dim">{note.heard.app} 알림</span>}{note.locked && <span className="dim lock-note"><Lock size={14} /> 잠긴 노트</span>}{note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}</div>;
+    return <div className="place-row"><span className="place"><NotebookPen size={15} /><span>Diary / {where}</span></span>{note.heard && <span className="dim">{note.heard.app} 알림</span>}{note.locked && <span className="dim lock-note"><Lock size={14} /> 잠겨진 노트</span>}{note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}</div>;
   }
   const pick = (
     <PopButton label="폴더 고르기" title="폴더 고르기 (Ctrl+M)" className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : <Inbox size={15} />}<span>{path ? path.replaceAll('/', ' / ') : 'Inbox'}</span><ChevronDown size={14} /></>}>
@@ -430,7 +430,7 @@ function Place({ note, term }: { note: Note; term?: boolean }) {
   return (
     <div className="place-row">
       {pick}
-      {note.locked && <span className="dim lock-note"><Lock size={14} /> 잠긴 노트</span>}
+      {note.locked && <span className="dim lock-note"><Lock size={14} /> 잠겨진 노트</span>}
       {note.archived && <span className="dim">Archive에 있음</span>}
       {note.heard && <span className="dim">{note.heard.app} 알림</span>}
       {note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}
@@ -441,7 +441,8 @@ function Place({ note, term }: { note: Note; term?: boolean }) {
 /** 가계부 내역이면 제목 아래에 금액과 분류를 보여 주고 바로 고치게 한다 */
 function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
   const notes = useStore((s) => s.notes);
-  const what = [`${ledger.date}${ledger.time ? ` ${ledger.time}` : ''}`, LEDGER_KIND[ledger.kind], categories(notes)(ledger), ledger.method].filter(Boolean).join(' · ');
+  const f = useMemo(() => filler(notes)(ledger), [notes, ledger]);
+  const what = [`${ledger.date}${ledger.time ? ` ${ledger.time}` : ''}`, LEDGER_KIND[ledger.kind], f.shop, f.item && `${f.item}${f.auto ? '(자동)' : ''}`, f.category, ledger.method].filter(Boolean).join(' · ');
   return (
     <div className="ledger-bar">
       <b>{signed(ledger)}</b>

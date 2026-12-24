@@ -164,15 +164,16 @@ await step('가계부', async () => {
   await P.getByRole('button', { name: '내역 추가' }).click();
   const f = P.locator('.ledger-form');
   await f.getByLabel('금액').pressSequentially('4500');
-  await f.getByLabel('내용').fill('스타벅스');
-  ok('내용을 보고 분류를 짐작한다', (await f.getByLabel('분류').inputValue()) === '카페·간식', await f.getByLabel('분류').inputValue());
+  await f.getByLabel('거래처').fill('스타벅스');
+  ok('거래처를 보고 분류를 짐작한다', (await f.getByLabel('분류').inputValue()) === '카페·간식', await f.getByLabel('분류').inputValue());
+  await f.getByLabel('구매 물품').fill('아메리카노');
   await f.getByLabel('메모').fill('회의 전 커피');
   await pc.shot('303-ledger-form');
   await f.getByRole('button', { name: '저장' }).click();
   await P.locator('.ledger-row', { hasText: '스타벅스' }).waitFor();
   await synced(P);
   const cafe = all().find((n) => n.ledger?.shop === '스타벅스');
-  ok('직접 적은 내역은 Archive에 들어간다', cafe?.archived && cafe.ledger.amount === 4500 && cafe.text === '회의 전 커피' && cafe.ledger.date === today, JSON.stringify(cafe?.ledger));
+  ok('직접 적은 내역은 Archive에 들어간다', cafe?.archived && cafe.ledger.amount === 4500 && cafe.ledger.item === '아메리카노' && cafe.text === '회의 전 커피' && cafe.ledger.date === today, JSON.stringify(cafe?.ledger));
   await P.locator('.ledger-row', { hasText: '김밥집' }).click();
   await f.getByLabel('분류').selectOption('직접 입력…');
   await f.getByLabel('분류 직접 입력').fill('현장 식대');
@@ -207,6 +208,58 @@ await step('가계부', async () => {
   await P.keyboard.press('Escape');
 });
 
+await step('가계부: 물품 적기와 배우기', async () => {
+  const made = (id, shop, amount, more = {}) => { const t = Date.now(); mock.put(`/Journal/notes/${id}.json`, JSON.stringify({ id, title: `${shop} ${amount.toLocaleString()}원`, content: { type: 'doc', content: [{ type: 'paragraph' }] }, text: '', color: 'default', pinned: false, archived: true, archivedAt: t, trashed: false, trashedAt: null, folderId: null, tags: [], reminder: null, snoozeAt: null, firedAt: null, locked: false, enc: null, attachments: [], createdAt: t, editedAt: t, updatedAt: t, heard: { app: '신한카드', at: t }, ledger: { date: today, time: '23:50', kind: 'out', amount, shop, method: '신한카드' }, ...more })); };
+  made('pay-a', '우아한형제들', 18000);
+  made('pay-b', '스타벅스', 5000);
+  await synced(P);
+  await side('가계부').click();
+  const row = (t) => P.locator('.ledger-row', { hasText: t });
+  await row('우아한형제들').waitFor();
+  ok('같은 거래처, 같은 금액이면 물품을 저절로 채운다', /스타벅스 아메리카노\s*자동/.test(await row('23:50').filter({ hasText: '스타벅스' }).innerText()), await row('스타벅스').allInnerTexts().then((x) => x.join(' / ')));
+  ok('돈을 옮긴 내역에는 물품을 묻지 않는다', !(await row('내 적금').innerText()).includes('물품 적기'));
+  ok('모르는 것은 적으라고 알린다', (await row('우아한형제들').innerText()).includes('물품 적기'));
+  await row('우아한형제들').click();
+  const f = P.locator('.ledger-form');
+  ok('물품 칸에 커서가 들어간다', await f.getByLabel('구매 물품').evaluate((e) => e === document.activeElement));
+  await f.getByLabel('거래처').fill('배달의민족');
+  await f.getByLabel('구매 물품').fill('김치찌개');
+  await pc.shot('314-item-form');
+  await f.getByRole('button', { name: '저장' }).click();
+  await synced(P);
+  const a = all().find((n) => n.id === 'pay-a');
+  ok('고친 거래처 이름과 원래 이름을 함께 적는다', a.ledger.shop === '배달의민족' && a.ledger.read === '우아한형제들' && a.title === '배달의민족 18,000원', JSON.stringify([a.title, a.ledger]));
+  made('pay-c', '(주)우아한형제들', 18000);
+  made('pay-d', '우아한형제들', 27000);
+  made('pay-e', '처음 간 곳', 900);
+  await synced(P);
+  await P.waitForFunction(() => [...document.querySelectorAll('.ledger-row')].filter((r) => r.textContent.includes('배달의민족')).length === 3);
+  ok('다음부터 고친 이름으로 바꾸고 물품도 채운다', (await row('18,000').allInnerTexts()).every((t) => t.includes('배달의민족') && t.includes('김치찌개')) && (await row('27,000').innerText()).includes('물품 적기'));
+  const before = await P.locator('.ledger-row').count();
+  await P.getByRole('button', { name: /물품이 빈 결제 \d+건 이어서 적기/ }).click();
+  const todo = await P.locator('.item-row').count();
+  ok('물품이 빈 결제만 모아 보여 준다', todo < before && todo === await P.locator('.ledger-row').count(), `${todo} / ${before}`);
+  await pc.shot('315-item-todo');
+  const pick = P.locator('.ledger-row', { hasText: '27,000' }).locator('xpath=following-sibling::form[1]');
+  await pick.getByRole('button', { name: '김치찌개' }).click();
+  await P.waitForFunction((n) => document.querySelectorAll('.item-row').length === n - 1, todo);
+  const first = P.locator('.item-row input').first();
+  await first.fill('볼펜');
+  await first.press('Enter');
+  await P.waitForFunction((n) => document.querySelectorAll('.item-row').length === n - 2, todo);
+  ok('적고 Enter를 누르면 다음 칸으로 간다', await P.evaluate(() => document.querySelectorAll('.item-row').length === 0 || document.activeElement?.matches('.item-row input')));
+  while (await P.locator('.item-row').count()) { const n = await P.locator('.item-row').count(); await P.locator('.item-row').first().getByRole('button', { name: '비워 두기' }).click(); await P.waitForFunction((k) => document.querySelectorAll('.item-row').length !== k, n); }
+  ok('모두 적으면 전체 목록으로 돌아온다', await P.locator('.ledger-row').count() === before);
+  await synced(P);
+  ok('눌러 고른 물품을 적는다', all().find((n) => n.id === 'pay-d').ledger.item === '김치찌개' && all().some((n) => n.ledger?.item === '볼펜'));
+  await P.keyboard.press('Control+Shift+F');
+  await P.keyboard.type('김치찌개');
+  await P.locator('article').first().waitFor();
+  await P.waitForTimeout(200);
+  ok('물품으로도 찾는다', await P.locator('article').count() === 3, String(await P.locator('article').count()));
+  await P.keyboard.press('Escape');
+});
+
 await step('Claude에게 묻기', async () => {
   await synced(P);
   await P.waitForTimeout(400);
@@ -234,7 +287,7 @@ await step('Claude에게 묻기', async () => {
   const files = [...mock.files.keys()].filter((k) => k.startsWith('/journal/claude/'));
   const body = files.map((k) => mock.text(k)).join('\n');
   ok('Claude가 읽을 자료를 드롭박스에 둔다', files.some((k) => k.endsWith('목록.md')) && files.some((k) => k.includes('/가계부/')) && body.includes('참석자 확인') && body.includes('현장 식대') && body.includes('눈이 왔다'), files.join());
-  ok('잠근 노트는 제목도 넣지 않는다', !body.includes('통장 비밀번호') && !body.includes('n-lock'));
+  ok('잠겨진 노트는 제목도 넣지 않는다', !body.includes('통장 비밀번호') && !body.includes('n-lock'));
 });
 
 await step('Claude에게 시키기', async () => {
@@ -253,7 +306,7 @@ await step('Claude에게 시키기', async () => {
   ok('새 노트는 바로 만든다', made?.content.content.some((b) => b.type === 'taskList') && made.tags.length === 1, JSON.stringify(made?.content));
   ok('태그는 바로 붙인다', note('n-tag').tags.length === 1);
   ok('본문은 확인하기 전에 바뀌지 않는다', note('n-edit').title === '회의 준비' && note('n-edit').text === '참석자 확인\n자료 만들기' && !note('n-trash').trashed);
-  ok('잠근 노트에는 손대지 못한다', note('n-lock').enc.data === 'y' && !note('n-lock').asked?.length);
+  ok('잠겨진 노트에는 손대지 못한다', note('n-lock').enc.data === 'y' && !note('n-lock').asked?.length);
   ok('못 한 일을 Inbox에 알린다', all().some((n) => n.alert && n.alert.source === 'Claude' && n.pinned));
   ok('지시 파일은 처리한 뒤 지운다', ![...mock.files.keys()].some((k) => k.includes('/지시/')));
   await folder('Proposal').click();

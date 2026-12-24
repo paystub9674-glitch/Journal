@@ -114,12 +114,11 @@ function AlertPart() {
   );
 }
 
-const HEARD_KIND: [HeardApp['kind'], string][] = [['money', '카드, 은행, 결제'], ['talk', '메신저, 문자, 메일'], ['other', '다른 앱']];
+const HEARD_KIND: [HeardApp['kind'], string][] = [['money', '카드, 은행, 간편결제'], ['talk', '문자, 카카오톡'], ['other', '다른 앱']];
 
-/** 다른 앱이 띄우는 알림에서 결제와 부탁을 골라 적는다 */
+/** 휴대폰에 온 카드와 간편결제 알림을 가계부에 적는다 */
 function HeardPart() {
   const [st, setSt] = useState<HeardState | null>(null);
-  const [key, setKey] = useState('');
   const auth = useStore((s) => s.auth);
   useEffect(() => {
     const f = () => { if (document.visibilityState === 'visible') void Native.heardState().then(setSt); };
@@ -131,9 +130,9 @@ function HeardPart() {
   const set = (o: Parameters<typeof Native.setHeard>[0]) => Native.setHeard(o).then(setSt, (e: Error) => toast(e.message));
   return (
     <section>
-      <h3>다른 앱 알림 받기</h3>
-      <p>카드 결제와 이체 알림은 가계부에 적고, 메신저·문자·메일로 온 지시나 부탁, 중요한 정보는 Inbox에 노트로 남깁니다. 두 기기에 같은 알림이 오면 하나만 적습니다.</p>
-      <label className="check-row"><input type="checkbox" checked={st.on} onChange={(e) => void set({ on: e.target.checked })} /><span className="grow">다른 앱 알림 받기</span></label>
+      <h3>결제 알림 받기</h3>
+      <p>카드와 간편결제 알림에서 날짜, 거래처, 금액을 읽어 가계부에 적습니다. 결제를 취소한 것도 적고, 이체와 입금, 다른 알림은 적지 않습니다. 두 기기에 같은 알림이 오면 하나만 적습니다.</p>
+      <label className="check-row"><input type="checkbox" checked={st.on} onChange={(e) => void set({ on: e.target.checked })} /><span className="grow">결제 알림 받기</span></label>
       {st.on && !auth && <p className="warn">먼저 위에서 드롭박스에 연결해 주세요. 두 기기에 같은 알림이 왔는지 드롭박스로 맞춥니다.</p>}
       {st.on && (
         <>
@@ -152,31 +151,21 @@ function HeardPart() {
               <button type="button" className="btn ghost" onClick={() => void Native.openHeardSettings({ page: 'app' })}>앱 정보 열기</button>
             </details>
           )}
-          <h4>메시지를 가려낼 Claude API 키</h4>
-          {st.key ? (
-            <div className="check-row"><span className="grow"><Check size={16} className="inline-ok" /> 키를 넣어 두었습니다</span><button type="button" className="btn ghost quiet" onClick={() => void set({ key: '' })}>키 지우기</button></div>
-          ) : (
-            <>
-              <p>키가 없으면 결제와 이체만 적습니다. <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">platform.claude.com</a>에서 키를 만들어 넣어 주세요. Claude 구독과 따로 쓴 만큼 요금이 나옵니다.</p>
-              <form className="field-row" onSubmit={(e) => { e.preventDefault(); void set({ key: key.trim() }).then(() => setKey('')); }}>
-                <input type="password" autoComplete="off" value={key} placeholder="sk-ant-…" aria-label="Claude API 키" onChange={(e) => setKey(e.target.value)} />
-                <button type="submit" className="btn" disabled={!key.trim()}>저장</button>
-              </form>
-            </>
-          )}
-          <p className="dim">메신저·문자·메일 알림의 글만 Claude API로 보내 가려냅니다. 카드·은행 알림은 휴대폰 안에서 규칙으로 읽고, 인증번호와 광고는 버립니다. 키는 이 기기에만 있고 드롭박스에 올리지 않으므로 태블릿에는 따로 넣어야 합니다.</p>
+          <label className="check-row"><input type="checkbox" checked={st.ask} onChange={(e) => void set({ ask: e.target.checked })} /><span className="grow">결제하면 산 물품을 알림으로 묻기</span></label>
+          <p className="dim">알림에서 답장하듯 바로 적습니다. 전에 적은 것으로 저절로 채운 결제는 묻지 않습니다. 태블릿처럼 묻지 않아도 되는 기기에서는 끄세요.</p>
           {HEARD_KIND.map(([k, name]) => {
             const list = st.apps.filter((a) => a.kind === k);
             return list.length > 0 && (
               <details key={k} className="key-group">
                 <summary>{name} <span className="dim">{list.filter((a) => a.on).length} / {list.length}</span></summary>
-                {k === 'other' && <p className="dim">켜면 메시지처럼 Claude가 가려냅니다. 카드사나 은행이 보낸 결제 알림이면 가계부에 적습니다.</p>}
+                {k === 'talk' && <p className="dim">카드사나 간편결제 회사가 보낸 결제 글만 읽습니다. 사람이 보낸 글은 적지 않습니다.</p>}
+                {k === 'other' && <p className="dim">위 목록에 없는 결제 앱이 있으면 여기에서 켜 주세요.</p>}
                 {list.map((a) => <label className="check-row" key={a.id}><input type="checkbox" checked={a.on} onChange={(e) => void set({ app: a.id, appOn: e.target.checked })} /><span className="grow">{a.name}</span></label>)}
               </details>
             );
           })}
-          {st.last > 0 && <p className="dim">마지막으로 적은 알림: {st.lastApp}, {new Date(st.last).toLocaleString('ko-KR')}</p>}
-          {st.error && <p className="error">{st.error}</p>}
+          <p className="dim">알림은 휴대폰 안에서만 읽습니다. 적은 결제는 다른 노트처럼 드롭박스에 저장합니다.</p>
+          {st.last > 0 && <p className="dim">마지막으로 적은 결제: {st.lastApp}, {new Date(st.last).toLocaleString('ko-KR')}</p>}
         </>
       )}
     </section>
@@ -189,14 +178,14 @@ function ClaudePart() {
   return (
     <section>
       <h3>Claude에게 묻기</h3>
-      <p>검색창의 말풍선 단추를 누르고 묻거나 시킬 말을 적으면 Claude 앱이 열립니다. Claude가 드롭박스의 노트를 읽어 답하고, 시킨 일은 Journal이 받아서 합니다. 본문을 고치거나 지우는 일은 Proposal에서 확인해야 바뀝니다.</p>
+      <p>검색창의 말풍선 단추를 누르고 묻거나 시킬 말을 적으면 Claude 앱이 열립니다. Claude가 드롭박스의 노트를 읽어 답하고, 시킨 일은 Journal이 받아서 합니다. 본문을 고치거나 지우는 일은 Proposal에서 확인해야 바뀝니다. 쓰시던 Claude 구독으로 동작하며 API 키나 추가 요금이 필요하지 않습니다.</p>
       <details>
         <summary>처음 한 번 준비하기</summary>
         <ol>
           <li>Claude의 <b>설정 → 커넥터</b>에서 <b>Dropbox</b>를 연결합니다. Journal과 같은 드롭박스 계정이어야 합니다.</li>
           <li>Claude가 파일을 읽거나 저장해도 되는지 물으면 허용합니다.</li>
         </ol>
-        <p className="dim">잠근 노트는 Claude가 읽을 수 없습니다. 노트를 고친 직후라면 드롭박스에 올라갈 때까지 몇 초 걸립니다.</p>
+        <p className="dim">잠겨진 노트는 Claude가 읽을 수 없습니다. 노트를 고친 직후라면 드롭박스에 올라갈 때까지 몇 초 걸립니다.</p>
       </details>
       {!isNative && (
         <div className="cycle">
@@ -223,7 +212,7 @@ function FinderPart() {
   return (
     <section>
       <h3>휴대폰 검색(Finder)</h3>
-      <p>갤럭시 앱 서랍의 검색창(Finder)에서 노트의 제목, 본문, 키워드, 첨부에서 읽은 글자를 찾습니다. 잠근 노트와 Deleted에 있는 노트는 나오지 않습니다.</p>
+      <p>갤럭시 앱 서랍의 검색창(Finder)에서 노트의 제목, 본문, 키워드, 첨부에서 읽은 글자를 찾습니다. 잠겨진 노트와 Deleted에 있는 노트는 나오지 않습니다.</p>
       <label className="check-row"><input type="checkbox" checked={on} onChange={(e) => void setFinder(e.target.checked).then(() => Native.finderState().then(setSt))} /><span className="grow">Finder에서 노트 찾기</span></label>
       {on && st && (
         <>
@@ -536,7 +525,7 @@ function VaultPart() {
   return (
     <section>
       <h3>메모 잠금</h3>
-      <p className="dim">잠근 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 Calendar에 남습니다.</p>
+      <p className="dim">잠겨진 노트는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 Calendar에 남습니다.</p>
       {!vault ? (
         <VaultForm quiet />
       ) : changing ? (

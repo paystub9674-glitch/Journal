@@ -62,7 +62,7 @@ describe('메모를 업무 기록으로 내보내기', () => {
     expect(inbox()).toHaveLength(1);
   });
 
-  it('잠근 메모, Deleted, 빈 메모, 방금 쓴 메모는 내보내지 않는다', async () => {
+  it('잠겨진 노트, Deleted, 빈 메모, 방금 쓴 메모는 내보내지 않는다', async () => {
     const pc = await device();
     await pc.add(memo('', { locked: true, title: '비밀', enc: { iv: '', ct: '' } }));
     await pc.add(memo('버림', { trashed: true }));

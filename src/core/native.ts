@@ -1,5 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { isLedger } from './diary';
 import type { Auth } from './dropbox';
+import { knownOf, type Known } from './learn';
 import { allKeywords, derivedText, type Note } from './model';
 import { hash } from './records';
 import { nextDue } from './reminders';
@@ -48,19 +50,18 @@ export interface NativeAlert {
   seen: string[];
 }
 
-/** 알림을 읽을 수 있는 다른 앱. money: 카드·은행, talk: 메신저·문자·메일 */
+/** 결제 알림을 읽을 앱. money: 카드·은행·간편결제, talk: 카드사가 글을 보내는 문자와 카카오톡 */
 export interface HeardApp { id: string; name: string; kind: 'money' | 'talk' | 'other'; on: boolean }
 export interface HeardState {
   on: boolean;
   /** 휴대폰 설정에서 알림 접근을 허용했는지 */
   access: boolean;
-  /** Claude API 키를 넣어 두었는지. 키 자체는 화면으로 넘기지 않는다. */
-  key: boolean;
+  /** 결제를 적은 다음 산 물품을 알림으로 물을지 */
+  ask: boolean;
   apps: HeardApp[];
-  /** 마지막으로 노트에 적은 때와 그 앱 */
+  /** 마지막으로 가계부에 적은 때와 그 앱 */
   last: number;
   lastApp: string;
-  error: string;
 }
 
 interface RemindersPlugin {
@@ -84,23 +85,25 @@ interface RemindersPlugin {
   /** Claude 앱에 글을 넘긴다. 앱이 없으면 브라우저로 연다. */
   openClaude(o: { text: string }): Promise<{ how: 'app' | 'web' }>;
   heardState(): Promise<HeardState>;
-  /** 준 것만 바꾼다. key가 빈 글이면 지운다. */
-  setHeard(o: { on?: boolean; key?: string; app?: string; appOn?: boolean }): Promise<HeardState>;
+  /** 준 것만 바꾼다 */
+  setHeard(o: { on?: boolean; ask?: boolean; app?: string; appOn?: boolean }): Promise<HeardState>;
   /** access: 알림 접근 허용 화면, app: 이 앱의 정보 화면(제한된 설정 허용이 있는 곳) */
   openHeardSettings(o: { page: 'access' | 'app' }): Promise<void>;
+  /** 앱이 닫혀 있어도 거래처와 물품을 채우고 물을 수 있게 전에 적은 것을 넘긴다. 물품을 적은 내역의 물음은 알림창에서 치운다. */
+  setLearned(o: { list: Known[] }): Promise<void>;
   addListener(event: 'wake', fn: () => void): Promise<PluginListenerHandle>;
 }
 
 export const isNative = Capacitor.isNativePlatform();
 export const Native = registerPlugin<RemindersPlugin>('Reminders');
 
-/** 휴대폰 알람에 넘길 목록. 잠긴 메모의 본문은 넘기지 않는다. */
+/** 휴대폰 알람에 넘길 목록. 잠겨진 노트의 본문은 넘기지 않는다. */
 export function nativeItems(notes: Note[]): NativeItem[] {
   return notes
     .filter((n) => !n.trashed && (nextDue(n) !== null || n.firedAt !== null))
     .map((n) => ({
       id: n.id,
-      title: n.title || (n.locked ? '잠긴 메모' : '메모 알림'),
+      title: n.title || (n.locked ? '잠겨진 노트' : '메모 알림'),
       body: n.locked ? '' : n.text.slice(0, 300),
       start: n.reminder?.start ?? 0,
       at: n.reminder?.at ?? 0,
@@ -113,16 +116,20 @@ export function nativeItems(notes: Note[]): NativeItem[] {
 export const nativeAlerts = (notes: Note[]): NativeAlert[] =>
   notes.filter((n) => n.alert && n.pinned && !n.archived && !n.trashed).map((n) => ({ id: n.id, key: n.alert!.key, seen: n.alert!.seen }));
 
+/** 앱이 닫힌 동안 배움의 근거로 쓸 내역. 오래된 것은 넘기지 않는다. */
+export const nativeLearned = (notes: Note[]): Known[] =>
+  notes.filter(isLedger).filter((n) => n.ledger.item !== undefined || n.ledger.read).map(knownOf).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 2000);
+
 const INDEX_MAX = 20_000;
 const memo = new WeakMap<Note, IndexItem>();
-/** SyncWorker.java의 toIndex와 같은 모양. 잠근 메모와 Deleted는 넣지 않는다. */
+/** SyncWorker.java의 toIndex와 같은 모양. 잠겨진 노트와 Deleted는 넣지 않는다. */
 export function indexItems(notes: Note[]): IndexItem[] {
   return notes
     .filter((n) => !n.trashed && !n.locked)
     .map((n) => {
       const had = memo.get(n);
       if (had) return had;
-      const body = [n.text, allKeywords(n).join(' '), derivedText(n)].filter(Boolean).join('\n').slice(0, INDEX_MAX);
+      const body = [n.text, n.ledger?.item, n.ledger?.read, allKeywords(n).join(' '), derivedText(n)].filter(Boolean).join('\n').slice(0, INDEX_MAX);
       const item = { id: n.id, title: n.title, body, mark: hash(`${n.title}\n${body}`), edited: n.editedAt };
       memo.set(n, item);
       return item;

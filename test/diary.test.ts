@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { askText, askUrl, claudeFiles, parseOrders } from '../src/core/claude';
-import { categories, diaryOf, guessCategory, ledgerCsv, ledgerTitle, monthLedger, MOVED, newDiary, totals } from '../src/core/diary';
+import cases from './fixtures/learn.json';
+import { diaryOf, filler, guessCategory, ledgerCsv, ledgerTitle, monthLedger, MOVED, needsItem, newDiary, totals } from '../src/core/diary';
 import { extend, markdownDoc, rewrite } from '../src/core/fromMarkdown';
+import { learner, type Known } from '../src/core/learn';
 import { docMarkdown } from '../src/core/markdown';
 import { docText, emptyMeta, newNote, placeOf, type Ledger, type Note } from '../src/core/model';
 
@@ -32,16 +34,16 @@ describe('가계부', () => {
     const list = monthLedger(all, '2026-12');
     expect(list).toHaveLength(6);
     expect(list[0].ledger.shop).toBe('김밥천국');
-    expect(totals(list, categories(all))).toEqual({ out: 15000, in: 2_000_000, by: [['식비', 10000], ['카페·간식', 5000]], foreign: [['USD', 12.99]] });
+    expect(totals(list, filler(all))).toEqual({ out: 15000, in: 2_000_000, by: [['식비', 10000], ['카페·간식', 5000]], foreign: [['USD', 12.99]] });
   });
   it('고친 분류를 같은 가게의 다른 내역에도 쓴다', () => {
     const all = [paid({ shop: '(주)동네상회' }), paid({ shop: '동네상회', category: '장보기' })];
-    expect(categories(all)(all[0].ledger!)).toBe('장보기');
+    expect(filler(all)(all[0].ledger!).category).toBe('장보기');
     expect(guessCategory({ kind: 'out', shop: '모르는 곳' })).toBe('기타');
     expect(guessCategory({ kind: 'out', shop: '김철수', transfer: true })).toBe('이체');
   });
   it('엑셀이 수식으로 읽을 글은 글로 내보낸다', () => {
-    const csv = ledgerCsv([paid({ shop: '=HYPERLINK("http://x")', kind: 'cancel' })], () => '기타');
+    const csv = ledgerCsv([paid({ shop: '=HYPERLINK("http://x")', kind: 'cancel' })], filler([]));
     expect(csv.startsWith('\ufeff날짜,')).toBe(true);
     expect(csv).toContain(`-1000,KRW,"'=HYPERLINK(""http://x"")"`);
   });
@@ -50,6 +52,32 @@ describe('가계부', () => {
     expect(ledgerTitle({ date: '', kind: 'cancel', amount: 5000, shop: '스타벅스' })).toBe('스타벅스 취소 5,000원');
     expect(ledgerTitle({ date: '', kind: 'out', amount: 7000, shop: '' })).toBe('지출 7,000원');
     expect(ledgerTitle({ date: '', kind: 'out', amount: 12.9, cur: 'USD', shop: 'NETFLIX.COM' })).toBe('NETFLIX.COM USD 12.90');
+  });
+});
+
+describe('전에 적은 것에서 배우기', () => {
+  // 휴대폰의 LearnTest.java도 같은 파일로 시험한다
+  it.each(cases as unknown as { name: string; known: Known[]; ask: Ledger; want: unknown }[])('$name', ({ known, ask, want }) => {
+    expect(learner(known)(ask)).toEqual(want);
+    expect(learner([...known].reverse())(ask)).toEqual(want);
+  });
+  it('직접 적은 것이 먼저이고, 비워 두기로 한 것은 다시 채우지 않는다', () => {
+    const [had, auto, own, none, other] = [paid({ item: '김밥', date: '2026-12-01' }), paid({}), paid({ item: '라면', date: '2026-12-30' }), paid({ item: '' }), paid({ amount: 7 })];
+    const fill = filler([had, auto, own, none, other]);
+    expect(fill(auto.ledger!)).toMatchObject({ item: '김밥', auto: true });
+    expect(fill(own.ledger!)).toMatchObject({ item: '라면', auto: false });
+    expect(fill(none.ledger!)).toMatchObject({ item: '', auto: false });
+    expect([auto, none, other].map((x) => needsItem(x.ledger!, fill(x.ledger!)))).toEqual([false, false, true]);
+  });
+  it('분류는 물품까지 같은 곳을 먼저 따르고, 처음 가는 곳에서는 물품을 보고 고른다', () => {
+    const all = [paid({ shop: '동네마트', amount: 1, item: '우유', category: '장보기' }), paid({ shop: '동네마트', amount: 2, item: '장갑', category: '업무' }, { editedAt: at + 1 })];
+    const fill = filler(all);
+    const c = (l: Partial<Ledger>) => fill({ date: '2026-12-25', kind: 'out', amount: 9, shop: '동네마트', ...l }).category;
+    expect([c({ item: '우유' }), c({}), c({ shop: '처음 간 곳', item: '장갑' }), c({ shop: '처음 간 곳' })]).toEqual(['장보기', '업무', '업무', '기타']);
+  });
+  it('CSV에는 채운 물품과 고친 거래처 이름이 들어간다', () => {
+    const all = [paid({ shop: '배민', read: '우아한형제들', item: '김밥', date: '2026-12-01' }), paid({ shop: '우아한형제들' })];
+    expect(ledgerCsv([all[1]], filler(all))).toContain('1000,KRW,배민,김밥,');
   });
 });
 
@@ -81,7 +109,7 @@ describe('Claude가 읽을 자료', () => {
   const all = [note({ id: 'a', title: '견적 | 회의' }, '도면 3장'), note({ id: 'b', title: '비밀', locked: true, text: '금고 번호', content: null }), note({ id: 'c', title: '버린 것', trashed: true }, '버린 글'), paid({ shop: '김밥천국', amount: 12000 }, { id: 'pay' })];
   const files = claudeFiles(all, emptyMeta());
   const text = [...files.values()].join('\n');
-  it('잠근 노트와 지운 노트는 넣지 않는다', () => {
+  it('잠겨진 노트와 지운 노트는 넣지 않는다', () => {
     expect(text).toContain('도면 3장');
     for (const s of ['비밀', '금고 번호', '버린']) expect(text).not.toContain(s);
     expect(files.get('목록.md')).toContain('견적 / 회의 | a | 노트/2026-12.md | Inbox');
@@ -93,7 +121,7 @@ describe('Claude가 읽을 자료', () => {
   it('같은 노트에서는 차례가 달라도 같은 글이 나온다', () => {
     expect([...claudeFiles([...all].reverse(), emptyMeta())].sort()).toEqual([...files].sort());
   });
-  it('잠근 노트는 질문에도 적지 않는다', () => {
+  it('잠겨진 노트는 질문에도 적지 않는다', () => {
     const q = askText('이번 주에 할 일은?', all);
     expect(q).toContain('[a]');
     expect(q).not.toContain('비밀');

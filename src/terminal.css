@@ -203,6 +203,8 @@
   .ledger-list h2 { background: none; &::before { content: '# '; color: var(--dim); } span:first-child { flex: 1; } }
   .ledger-list section { border-width: 1px 0 0; background: none; }
   .ledger-row { min-height: 34px; border-top-color: transparent; time { width: 6ch; } .grow { display: flex; gap: 2ch; } b { color: var(--accent); } &:hover { background: var(--hover); } }
+  .auto-mark { background: none; padding: 0; margin: 0; &::before { content: '['; } &::after { content: ']'; } }
+  .item-row { padding: 0 1ch 6px 8ch; }
   .ledger-sum > div { border-color: var(--line); }
   .ledger-form label > span { width: 5ch; }
   .diary .card { border-color: var(--line); }

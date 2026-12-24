@@ -15,7 +15,7 @@ import org.json.JSONObject;
 
 /**
  * 휴대폰의 검색(삼성 Finder)이 찾아볼 노트. 앱 화면의 저장소는 앱이 켜져 있을 때만 읽을 수 있어 따로 둔다.
- * 잠근 노트와 휴지통에 있는 노트는 넣지 않는다.
+ * 잠겨진 노트와 휴지통에 있는 노트는 넣지 않는다.
  */
 final class NoteIndex extends SQLiteOpenHelper {
     private static final int BODY_MAX = 20_000;
@@ -95,6 +95,8 @@ final class NoteIndex extends SQLiteOpenHelper {
             JSONArray a = n.optJSONArray(k);
             for (int i = 0; a != null && i < a.length(); i++) b.append(i == 0 ? '\n' : ' ').append(a.optString(i));
         }
+        JSONObject paid = n.optJSONObject("ledger");
+        if (paid != null) b.append('\n').append(paid.optString("item")).append('\n').append(paid.optString("read"));
         JSONArray files = n.optJSONArray("attachments");
         JSONObject derived = n.optJSONObject("derived");
         for (int i = 0; files != null && derived != null && i < files.length(); i++) {

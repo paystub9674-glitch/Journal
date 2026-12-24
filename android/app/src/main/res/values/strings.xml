@@ -6,6 +6,7 @@
     <string name="custom_url_scheme">app.journal.personal</string>
     <string name="channel_reminders">메모 알림</string>
     <string name="channel_alerts">프로그램 알림</string>
+    <string name="channel_bought">산 물품 묻기</string>
     <string name="search_hint">노트 검색</string>
     <string name="search_what">노트의 제목과 본문</string>
     <string name="channel_tidy">업무위키 정리</string>

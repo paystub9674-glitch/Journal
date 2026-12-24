@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** 카드 결제, 이체, 입출금 알림의 글을 규칙으로 읽는다. 이 글은 휴대폰 밖의 어떤 곳에도 물어보지 않는다. */
+/** 카드와 간편결제 알림의 글을 규칙으로 읽는다. 휴대폰 안에서만 하고 어디에도 물어보지 않는다. */
 final class Money {
     private static final String WON = "(?<![\\d,.])(\\d{1,3}(?:,\\d{3})+|\\d+)";
     private static final Pattern AMOUNT = Pattern.compile(WON + "\\s*원|(?:₩|\\\\|KRW)\\s*(\\d{1,3}(?:,\\d{3})+|\\d+)");
@@ -18,16 +18,17 @@ final class Money {
     /** 쓴 돈이 아니라 잔액이나 누적 금액 앞에 붙는 말 */
     private static final Pattern NOT_THIS = Pattern.compile("(?:" + REST + ")\\s*[:：]?\\s*[-(]?\\s*$");
     private static final Pattern NOT_THIS_AFTER = Pattern.compile("^\\s*(?:할인|적립|캐시백|쿠폰|누적|상당|이상|이하)");
-    private static final Pattern VERB = Pattern.compile("승인|결제|사용|출금|입금|이체|송금|인출|취소|환불|보냈|보냄|받았|받음|납부\\s*완료|납부되|충전|환급");
+    private static final Pattern PAID = Pattern.compile("승인|결제|일시불|할부|체크카드|환불|카드[\\s\\S]*사용|사용[\\s\\S]*카드");
+    /** 카드값이 빠져나간 것이나 현금을 찾은 것. 결제를 적은 뒤라 또 적으면 두 번이 된다. */
+    private static final Pattern NOT_BUYING = Pattern.compile("카드\\s*대금|카드\\s*값|(?:결제|이용)\\s*대금|현금\\s*(?:서비스|인출)|단기\\s*카드\\s*대출|카드론|ATM|급여");
+    private static final Pattern MOVED = Pattern.compile("이체|송금|입금|보냈|받았");
     private static final Pattern WHEN = Pattern.compile("(?:(20\\d\\d)[./-])?(\\d{1,2})(?:[./-]|월\\s*)(\\d{1,2})일?\\s*(?:\\(?[월화수목금토일]\\)?)?[\\s,]*(?:(오전|오후)\\s*)?(\\d{1,2}):(\\d{2})(?::\\d{2})?");
-    /** 거래가 끝났다는 알림이 아니다 */
+    /** 결제가 끝났다는 알림이 아니다 */
     private static final Pattern NOT_DONE = Pattern.compile("예정|청구|명세서|거절|실패|한도\\s*초과|잔액\\s*부족|요청|승인\\s*불가|결제\\s*불가");
     private static final Pattern TALKING = Pattern.compile("이벤트|응모|당첨|쿠폰|혜택|최대|받으세요|받아\\s*가|하세요|보세요|드려요|드립니다|드릴게요|주세요|주시기|놓치|마감|안내\\s*드|납부\\s*(?:기한|안내|하실)");
     private static final Pattern CANCEL = Pattern.compile("(?:취소|환불)(?!\\s*(?:하|문의|가능|시[ \\n]|방법|수수료|불가))");
     static final Pattern AD = Pattern.compile("\\(\\s*광고\\s*\\)|\\[\\s*광고\\s*\\]|무료\\s*수신\\s*거부|수신\\s*거부");
     static final Pattern CODE = Pattern.compile("인증\\s*(?:번호|코드)|보안\\s*(?:코드|문자)|확인\\s*코드|일회용|비밀번호는|OTP|(?i:verification code|security code|passcode|one[- ]time)");
-    /** 놓치면 곤란한 금융 안내 */
-    private static final Pattern NOTICE = Pattern.compile("연체|미납|만기|납부\\s*기한|(?:결제|출금|이체|납부)\\s*예정|잔액\\s*부족|(?:결제|출금|이체|승인)\\s*(?:실패|거절)|승인거절|한도\\s*초과|이용\\s*정지|거래\\s*정지|해외\\s*(?:로그인|접속)|새로운\\s*기기");
     private static final Pattern FIRM = Pattern.compile("카드|은행|뱅크|뱅킹|증권|저축|캐피탈|보험|금고|신협|우체국|페이(?![스지])|토스(?!트)|(?i:pay\\b|bank|card)");
     private static final Pattern FORMAL = Pattern.compile("승인|출금|입금|잔액|누적|일시불|이체|\\[Web발신\\]");
 
@@ -42,26 +43,13 @@ final class Money {
 
     private Money() {}
 
-    /** 돈을 다루는 회사가 보낸 알림인지. 사람이 보낸 "12,000원 송금했어"를 내 거래로 적지 않기 위해 가린다. */
+    /** 결제를 다루는 회사가 보낸 알림인지. 사람이 보낸 "12,000원 송금했어"를 내 거래로 적지 않기 위해 가린다. */
     static boolean firm(boolean moneyApp, String title, String text) {
         if (moneyApp) return true;
         boolean formal = FORMAL.matcher(text).find() && (AMOUNT.matcher(text).find() || BARE.matcher(text).find());
-        if (FIRM.matcher(title).find()) return formal || NOTICE.matcher(text).find();
+        if (FIRM.matcher(title).find()) return formal;
         String head = text.length() > 60 ? text.substring(0, 60) : text;
         return formal && (text.startsWith("[Web발신]") || head.startsWith("[")) && (issuer(head) != null || FIRM.matcher(head).find());
-    }
-
-    private static final Pattern SENDER = Pattern.compile("^\\S{0,12}(?:카드|은행|뱅크|뱅킹|증권|캐피탈|보험|생명|화재|페이|금고|신협|우체국|토스)(?:\\s*(?:고객센터|알림톡|공식))?$");
-
-    /** 내용이 무엇이든 휴대폰 밖으로 내보내지 않을 글. 금융사가 보냈거나 거래처럼 생긴 것이다. */
-    static boolean secret(String title, String text) {
-        String head = text.length() > 60 ? text.substring(0, 60) : text;
-        return SENDER.matcher(title.trim()).find()
-            || (text.contains("[Web발신]") && (FIRM.matcher(head).find() || issuer(head) != null || (FORMAL.matcher(text.replace("[Web발신]", "")).find() && (AMOUNT.matcher(text).find() || BARE.matcher(text).find()))));
-    }
-
-    static boolean notice(String all) {
-        return NOTICE.matcher(all).find() && !AD.matcher(all).find();
     }
 
     private static String[] issuer(String s) {
@@ -78,14 +66,15 @@ final class Money {
     }
 
     /**
-     * 거래 알림이면 src/core/model.ts의 Ledger와 같은 모양에 issuer를 더해 돌려주고, 아니면 null
+     * 카드나 간편결제로 산 것(취소한 것도)이면 src/core/model.ts의 Ledger와 같은 모양에 issuer를 더해 돌려주고, 아니면 null
      *
      * @param name 알림을 띄운 앱의 이름
      */
     static JSONObject parse(String name, boolean moneyApp, String title, String body, long at) throws JSONException {
         String text = body.replace("[Web발신]", " ").replace('，', ',').replace('：', ':').trim();
         String all = title.isEmpty() || text.startsWith(title) ? text : title + "\n" + text;
-        if (AD.matcher(all).find() || CODE.matcher(all).find() || NOT_DONE.matcher(all).find() || !VERB.matcher(all).find()) return null;
+        if (AD.matcher(all).find() || CODE.matcher(all).find() || NOT_DONE.matcher(all).find() || !PAID.matcher(all).find() || NOT_BUYING.matcher(all).find()) return null;
+        if (MOVED.matcher(all).find() && !Pattern.compile("승인|결제|체크카드|일시불").matcher(all).find()) return null;
         Matcher when = WHEN.matcher(text);
         boolean dated = when.find();
         if (!dated && TALKING.matcher(all).find()) return null;
@@ -118,9 +107,8 @@ final class Money {
         boolean came = Pattern.compile("입금|받았|받음|급여|환급|님(?:이|께서)[^\\n]*(?:보냈|송금|이체)").matcher(all).find();
         boolean went = Pattern.compile("출금|승인|결제|인출|납부").matcher(all).find();
         if (came && went) came = all.lastIndexOf("입금", spot) > Math.max(all.lastIndexOf("출금", spot), Math.max(all.lastIndexOf("승인", spot), all.lastIndexOf("결제", spot)));
-        String kind = CANCEL.matcher(all).find() ? "cancel" : came ? "in" : "out";
-        boolean card = Pattern.compile("승인|결제|카드|일시불").matcher(all).find();
-        boolean transfer = !card && Pattern.compile("이체|송금|입금|출금|보냈|받았|보냄|받음").matcher(all).find();
+        boolean cancel = CANCEL.matcher(all).find();
+        if (came && !cancel) return null;
 
         Calendar d = Calendar.getInstance();
         d.setTimeInMillis(at);
@@ -142,10 +130,9 @@ final class Money {
         JSONObject l = new JSONObject()
             .put("date", String.format(Locale.US, "%04d-%02d-%02d", d.get(Calendar.YEAR), d.get(Calendar.MONTH) + 1, d.get(Calendar.DATE)))
             .put("time", String.format(Locale.US, "%02d:%02d", d.get(Calendar.HOUR_OF_DAY), d.get(Calendar.MINUTE)))
-            .put("kind", kind).put("amount", amount == Math.rint(amount) ? (Object) (long) amount : (Object) amount).put("shop", shop)
+            .put("kind", cancel ? "cancel" : "out").put("amount", amount == Math.rint(amount) ? (Object) (long) amount : (Object) amount).put("shop", shop)
             .put("method", method).put("issuer", by != null ? by[0] : "x").put("at", d.getTimeInMillis());
         if (cur != null) l.put("cur", cur);
-        if (transfer) l.put("transfer", true);
         return l;
     }
 

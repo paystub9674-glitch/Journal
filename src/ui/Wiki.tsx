@@ -366,7 +366,7 @@ function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; op
             {past.length > limit && <button type="button" className="btn ghost" onClick={() => setLimit(limit + 200)}>더 보기</button>}
           </section>
         )}
-        {!all.length && <p className="empty">{sync === 'busy' ? '메모를 업무 기록으로 보내는 중…' : '메모를 쓰면 몇 분 뒤 여기에 업무 기록으로 모입니다. 잠근 메모는 보내지 않습니다'}</p>}
+        {!all.length && <p className="empty">{sync === 'busy' ? '메모를 업무 기록으로 보내는 중…' : '메모를 쓰면 몇 분 뒤 여기에 업무 기록으로 모입니다. 잠겨진 노트는 보내지 않습니다'}</p>}
       </div>
     </div>
   );

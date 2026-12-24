@@ -41,7 +41,7 @@ export function AskPanel({ q, open, pick, go }: { q: string; open: Note[]; pick:
   const seen = open.filter((n) => !n.locked && !n.trashed);
   return (
     <div className="finder ask" role="group" aria-label="Claude에게 묻기" onMouseDown={(e) => e.preventDefault()}>
-      <p>노트를 바탕으로 묻거나 시킬 말을 적고 Enter를 누르세요. Claude 앱이 열리고, Claude가 드롭박스에 있는 노트를 읽어 답합니다. 잠근 노트는 읽지 못합니다.</p>
+      <p>노트를 바탕으로 묻거나 시킬 말을 적고 Enter를 누르세요. Claude 앱이 열리고, Claude가 드롭박스에 있는 노트를 읽어 답합니다. 잠겨진 노트는 읽지 못합니다.</p>
       {seen.length > 0 && <p className="dim">열어 둔 노트도 함께 알려 줍니다: {seen.map((n) => n.title || '제목 없음').join(', ')}</p>}
       {q.trim() ? <button type="button" className="btn" onClick={go}><MessageCircleQuestion size={18} /> Claude에게 보내기</button> : (
         <div className="finder-chips">{EXAMPLES.map((x) => <button type="button" className="chip pick-chip" key={x} onClick={() => pick(x)}>{x}</button>)}</div>

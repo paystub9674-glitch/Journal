@@ -30,7 +30,7 @@ import org.json.JSONObject;
 
 /**
  * 앱이 닫혀 있는 동안 PC에서 만들거나 고친 알림을 받아온다.
- * 알림과 정리 주기에 필요한 것만 읽는다. 다른 앱 알림(Heard)과 정리 주기(Tidy)도 여기의 드롭박스 연결을 함께 쓴다.
+ * 알림과 정리 주기에 필요한 것만 읽는다. 결제 알림(Heard)과 정리 주기(Tidy)도 여기의 드롭박스 연결을 함께 쓴다.
  */
 public class SyncWorker extends Worker {
     /** src/core/sync.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
@@ -122,6 +122,8 @@ public class SyncWorker extends Worker {
             Reminders.upsert(c, id, note == null ? null : toItem(note));
             Alerts.note(c, id, note);
             NoteIndex.of(c).upsert(id, note);
+            Learn.upsert(c, id, note);
+            Bought.note(c, id, note);
         }
         // 다른 기기가 노트로 만든 것은 위에서 이미 띄웠고, 아직 아무도 가져가지 않은 것만 남아 있다
         for (JSONObject e : alerts.values()) {
@@ -158,7 +160,7 @@ public class SyncWorker extends Worker {
         String text = locked ? "" : n.optString("text");
         return new JSONObject()
             .put("id", n.getString("id"))
-            .put("title", !title.isEmpty() ? title : locked ? "잠긴 메모" : "메모 알림")
+            .put("title", !title.isEmpty() ? title : locked ? "잠겨진 노트" : "메모 알림")
             .put("body", text.length() > 300 ? text.substring(0, 300) : text)
             .put("start", r == null ? 0 : r.getLong("start"))
             .put("at", r == null ? 0 : r.getLong("at"))
@@ -220,30 +222,16 @@ public class SyncWorker extends Worker {
     }
 
     private static Reply post(String url, String token, String type, String arg, String body) throws IOException {
-        Map<String, String> head = new LinkedHashMap<>();
-        if (token != null) head.put("Authorization", "Bearer " + token);
-        // 내려받기 요청은 본문이 없으므로 종류를 application/octet-stream으로 둔다
-        head.put("Content-Type", type == null ? "application/octet-stream" : type);
-        if (arg != null) head.put("Dropbox-API-Arg", arg);
-        return request(url, head, body, 30_000);
-    }
-
-    /** Claude API에 묻는다 */
-    static Reply send(String url, Map<String, String> auth, String body) throws IOException {
-        Map<String, String> head = new LinkedHashMap<>(auth);
-        head.put("anthropic-version", "2023-06-01");
-        head.put("Content-Type", "application/json");
-        return request(url, head, body, 120_000);
-    }
-
-    private static Reply request(String url, Map<String, String> head, String body, int wait) throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         try {
             h.setRequestMethod("POST");
             h.setConnectTimeout(20_000);
-            h.setReadTimeout(wait);
+            h.setReadTimeout(30_000);
             h.setDoOutput(true);
-            for (Map.Entry<String, String> e : head.entrySet()) h.setRequestProperty(e.getKey(), e.getValue());
+            if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);
+            // 내려받기 요청은 본문이 없으므로 종류를 application/octet-stream으로 둔다
+            h.setRequestProperty("Content-Type", type == null ? "application/octet-stream" : type);
+            if (arg != null) h.setRequestProperty("Dropbox-API-Arg", arg);
             h.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
             int code = h.getResponseCode();
             InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream();

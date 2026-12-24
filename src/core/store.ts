@@ -15,7 +15,7 @@ import {
   barePath, docAttachmentIds, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
   type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Tidy, type Todo, type WebPage
 } from './model';
-import { indexItems, isNative, Native, nativeAlerts, nativeAuth, nativeItems } from './native';
+import { indexItems, isNative, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned } from './native';
 import { ranksFor } from './rank';
 import { nextDue, settle } from './reminders';
 import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
@@ -263,7 +263,7 @@ export async function listVersions(id: string): Promise<Version[]> {
   await keeping;
   return (await versionsOf(id)).reverse();
 }
-/** 잠근 버전이면 잠금을 풀어 둔 동안에만 내용을 볼 수 있다 */
+/** 잠겨진 버전이면 잠금을 풀어 둔 동안에만 내용을 볼 수 있다 */
 export async function readVersion(v: Version): Promise<VersionBody> {
   const b = await loadBody(v, dbx);
   if (!b.locked) return b;
@@ -557,7 +557,7 @@ function pushNativeSoon() {
     });
   }, 200);
   clearTimeout(finderTimer);
-  finderTimer = setTimeout(() => (indexing = indexing.then(pushFinder).catch(() => {})), 2500);
+  finderTimer = setTimeout(() => (indexing = indexing.then(pushFinder).catch(() => {}).then(pushLearned).catch(() => {})), 2500);
 }
 
 let finderTimer: ReturnType<typeof setTimeout>;
@@ -571,6 +571,15 @@ async function pushFinder() {
   const put = items.filter((x) => marks[x.id] !== x.mark);
   await Native.setFinder({ on, put: put.slice(0, 50), drop: Object.keys(marks).filter((id) => !keep.has(id)) });
   for (let i = 50; i < put.length; i += 50) await Native.setFinder({ on, put: put.slice(i, i + 50), drop: [] });
+}
+let learned = '';
+/** 가계부에서 배운 것이 바뀌었을 때만 휴대폰에 넘긴다 */
+async function pushLearned() {
+  const list = nativeLearned(state.notes);
+  const now = JSON.stringify(list);
+  if (now === learned) return;
+  await Native.setLearned({ list });
+  learned = now;
 }
 /** 휴대폰의 검색에 노트를 보여 줄지 */
 export async function setFinder(on: boolean) {
@@ -595,6 +604,8 @@ async function takeNativeActions() {
     else await snooze(a.id, a.at);
   }
   if (actions.length) await settleAll();
+  // 방금 휴대폰이 드롭박스에 올린 가계부 내역이면 아직 이 화면에 없다
+  if (openId && !findNote(openId)) await Promise.race([syncNow(true), new Promise((r) => setTimeout(r, 8000))]);
   if (openId) openHandler(openId);
   else if (query) searchHandler(query);
 }
@@ -871,7 +882,7 @@ export async function acceptAsked(note: string, id: string): Promise<void> {
   const n = findNote(note);
   const w = n?.asked?.find((a) => a.id === id)?.want;
   if (!n || !w) return;
-  if (n.locked) throw new Error('잠근 노트는 Claude가 바꿀 수 없습니다');
+  if (n.locked) throw new Error('잠겨진 노트는 Claude가 바꿀 수 없습니다');
   await clearAsked(note, id);
   if (w.trash) return setTrashed([note], true);
   beginEditing(note);

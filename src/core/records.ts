@@ -30,7 +30,7 @@ export function hash(s: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-/** 기록으로 내보낼 메모인지. 잠근 메모, Deleted, 프로그램이 보낸 알림은 내보내지 않는다. */
+/** 기록으로 내보낼 메모인지. 잠겨진 노트, Deleted, 프로그램이 보낸 알림은 내보내지 않는다. */
 export const exportable = (n: Note) => !n.locked && !n.trashed && !n.alert && !isBlank(n);
 
 /** 첨부 하나에서 기록에 옮길 글자 수. 도면집을 통째로 옮기지 않는다. */

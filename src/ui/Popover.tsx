@@ -45,6 +45,7 @@ export function Popover({ anchor, onClose, children, label, keyboard }: { anchor
 
   // 자리를 잡기 전에는 숨어 있어 커서를 받지 못한다
   const placed = !!pos;
+  useEffect(() => { if (placed) ref.current!.querySelector<HTMLElement>('[data-focus]')?.focus(); }, [placed]);
   useEffect(() => {
     if (!keyboard || !placed) return;
     const from = document.activeElement as HTMLElement | null;

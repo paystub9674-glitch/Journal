@@ -1,3 +1,4 @@
+import { knownOf, learner, shopKey } from './learn';
 import { diaryTitle, type Ledger, type Note } from './model';
 
 /* 일기와 가계부. 둘 다 보통 노트이고 diary나 ledger 값이 붙어 있을 뿐이라 찾기, 동기화, 이전 버전이 그대로 된다. */
@@ -41,13 +42,41 @@ export function guessCategory(l: Pick<Ledger, 'kind' | 'shop' | 'transfer'>): st
   return RULES.find(([re]) => re.test(l.shop))?.[1] ?? '기타';
 }
 
-const shopKey = (l: Ledger) => `${l.kind === 'in' ? 'in' : 'out'}:${l.shop.toLowerCase().replace(/\(주\)|주식회사|[^0-9a-z가-힣]/g, '')}`;
-/** 직접 고른 분류를 같은 가게의 다른 내역에도 쓴다. 가장 나중에 고친 것을 따른다. */
-export function categories(notes: Note[]): (l: Ledger) => string {
-  const learned = new Map<string, string>();
-  for (const n of notes.filter((x) => x.ledger?.category && x.ledger.shop && !x.trashed).sort((a, b) => a.editedAt - b.editedAt)) learned.set(shopKey(n.ledger!), n.ledger!.category!);
-  return (l) => l.category || learned.get(shopKey(l)) || guessCategory(l);
+/** 적지 않은 칸을 전에 적은 것에서 채운 내역 */
+export interface Filled {
+  shop: string;
+  item: string;
+  /** 물품을 앱이 채웠다 */
+  auto: boolean;
+  picks: string[];
+  category: string;
 }
+/** 거래처와 물품은 learn.ts가 채운다. 분류는 직접 고른 것을 거래처와 물품이 모두 같은 곳, 거래처가 같은 곳, 물품이 같은 곳의 차례로 따르고 가장 나중에 고친 것을 쓴다. */
+export function filler(notes: Note[]): (l: Ledger) => Filled {
+  const rows = notes.filter(isLedger);
+  const learn = learner(rows.filter((n) => n.ledger.item || n.ledger.read).map(knownOf));
+  const chosen = new Map<string, string>();
+  const keys = (l: Ledger, shop: string, item: string) => {
+    const [side, s, i] = [l.kind === 'in' ? 'in' : 'out', shopKey(shop), item.replace(/\s+/g, '').toLowerCase()];
+    return [s && i && `${side}|${s}|${i}`, s && `${side}|${s}|`, i && `${side}||${i}`].filter(Boolean);
+  };
+  for (const { ledger: l } of rows.filter((n) => n.ledger.category).sort((a, b) => a.editedAt - b.editedAt))
+    for (const k of keys(l, learn(l).shop, l.item ?? '')) chosen.set(k, l.category!);
+  const memo = new WeakMap<Ledger, Filled>();
+  return (l) => {
+    const had = memo.get(l);
+    if (had) return had;
+    const { shop, item: guess, picks } = learn(l);
+    const item = l.item ?? guess;
+    const known = keys(l, shop, item).map((k) => chosen.get(k)).find(Boolean);
+    const out = { shop, item, auto: l.item === undefined && !!guess, picks, category: l.category || known || guessCategory({ ...l, shop }) };
+    memo.set(l, out);
+    return out;
+  };
+}
+/** 물품을 적어야 하는 결제. 앱이 채운 것과 비워 두기로 한 것은 뺀다. */
+/** 산 것이 있는데 아직 적지 않은 내역. 돈을 옮긴 것은 산 것이 아니다. */
+export const needsItem = (l: Ledger, f: Filled) => l.kind === 'out' && l.item === undefined && !f.item && !l.transfer && f.category !== MOVED && f.category !== '이체';
 
 const comma = (n: number, digits = 0) => n.toLocaleString('ko-KR', { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, 2) });
 export const money = (n: number, cur?: string) => (cur ? `${cur} ${comma(n, 2)}` : `${comma(n)}원`);
@@ -56,7 +85,7 @@ export const signed = (l: Ledger) => `${l.kind === 'out' ? '-' : '+'}${money(l.a
 export const ledgerTitle = (l: Ledger) => `${l.shop || LEDGER_KIND[l.kind]} ${l.kind === 'cancel' ? '취소 ' : ''}${money(l.amount, l.cur)}`;
 /** 업무 기록과 Claude가 읽을 자료에 넣는 한 줄 */
 export const ledgerLine = (l: Ledger, category = l.category || guessCategory(l)) =>
-  `가계부: ${[`${l.date}${l.time ? ` ${l.time}` : ''}`, LEDGER_KIND[l.kind], money(l.amount, l.cur), l.shop, category, l.method].filter(Boolean).join(', ')}`;
+  `가계부: ${[`${l.date}${l.time ? ` ${l.time}` : ''}`, LEDGER_KIND[l.kind], money(l.amount, l.cur), l.shop, l.item && `물품 ${l.item}`, category, l.method].filter(Boolean).join(', ')}`;
 
 export type LedgerNote = Note & { ledger: Ledger };
 export const isLedger = (n: Note): n is LedgerNote => !!n.ledger && !n.trashed && !n.locked;
@@ -72,13 +101,13 @@ export interface Totals {
   /** 외화는 원화와 더할 수 없어 따로 모은다 */
   foreign: [string, number][];
 }
-export function totals(list: Note[], category: (l: Ledger) => string): Totals {
+export function totals(list: Note[], fill: (l: Ledger) => Filled): Totals {
   const [by, foreign] = [new Map<string, number>(), new Map<string, number>()];
   let [out, income] = [0, 0];
   const add = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   for (const { ledger: l } of list) {
     if (!l) continue;
-    const c = category(l);
+    const c = fill(l).category;
     if (c === MOVED) continue;
     if (l.cur) {
       if (l.kind !== 'in') add(foreign, l.cur, l.kind === 'out' ? l.amount : -l.amount);
@@ -99,10 +128,12 @@ const cell = (v: string | number | undefined) => {
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 /** 날짜가 이른 것부터. 엑셀이 한글을 제대로 읽도록 앞에 BOM을 붙인다. */
-export function ledgerCsv(list: Note[], category: (l: Ledger) => string): string {
+export function ledgerCsv(list: Note[], fill: (l: Ledger) => Filled): string {
   const rows = [...list].reverse().flatMap((n) => {
     const l = n.ledger;
-    return l ? [[l.date, l.time, LEDGER_KIND[l.kind], l.kind === 'out' ? l.amount : -l.amount, l.cur ?? 'KRW', l.shop, category(l), l.method, n.text]] : [];
+    if (!l) return [];
+    const f = fill(l);
+    return [[l.date, l.time, LEDGER_KIND[l.kind], l.kind === 'out' ? l.amount : -l.amount, l.cur ?? 'KRW', f.shop, f.item, f.category, l.method, n.text]];
   });
-  return `\ufeff${[['날짜', '시각', '구분', '금액(쓴 돈은 +)', '통화', '내용', '분류', '수단', '메모'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
+  return `\ufeff${[['날짜', '시각', '구분', '금액(쓴 돈은 +)', '통화', '거래처', '구매 물품', '분류', '수단', '메모'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }

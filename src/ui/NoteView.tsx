@@ -166,7 +166,8 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
         </span>
       )}
       {note.title && <h3>{note.title}</h3>}
-      {note.locked ? <p className="locked-line"><Lock size={15} /> 잠긴 메모</p> : <Body note={note} />}
+      {note.ledger?.item && <p>{note.ledger.item}</p>}
+      {note.locked ? <p className="locked-line"><Lock size={15} /> 잠겨진 노트</p> : <Body note={note} />}
       {!note.locked && <WebMini note={note} />}
       <Chips note={note} showFolder={showFolder} />
     </>

@@ -17,7 +17,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 function fakeAndroid() {
   const has = (k) => sessionStorage.getItem(k) === '1';
   window.calls = { ink: [], image: 0, prepare: 0, tidy: [], heard: [], claude: [] };
-  window.heard = { on: false, access: false, key: false, last: 0, lastApp: '', error: '', apps: [{ id: 'card.app', name: '무슨카드', kind: 'money', on: true }, { id: 'com.kakao.talk', name: '카카오톡', kind: 'talk', on: true }, { id: 'game', name: '게임', kind: 'other', on: false }] };
+  window.heard = { on: false, access: false, ask: true, last: 0, lastApp: '', apps: [{ id: 'card.app', name: '무슨카드', kind: 'money', on: true }, { id: 'com.kakao.talk', name: '카카오톡', kind: 'talk', on: true }, { id: 'game', name: '게임', kind: 'other', on: false }] };
   const plugins = {
     Reader: {
       status: async () => ({ ink: has('model'), metered: !has('wifi') }),
@@ -28,7 +28,8 @@ function fakeAndroid() {
     Reminders: {
       setTidy: async (o) => { window.calls.tidy.push(o); }, clearTidy: async () => { window.calls.tidy.push(null); }, tidyState: async () => ({ done: 0, error: '' }),
       heardState: async () => window.heard,
-      setHeard: async (o) => { window.calls.heard.push(o); const h = window.heard; if (o.on !== undefined) h.on = o.on; if (o.key !== undefined) h.key = !!o.key; if (o.app) h.apps.find((a) => a.id === o.app).on = o.appOn; return structuredClone(h); },
+      setHeard: async (o) => { window.calls.heard.push(o); const h = window.heard; if (o.on !== undefined) h.on = o.on; if (o.ask !== undefined) h.ask = o.ask; if (o.app) h.apps.find((a) => a.id === o.app).on = o.appOn; return structuredClone(h); },
+      setLearned: async (o) => { window.calls.learned = o.list; },
       openHeardSettings: async (o) => { window.calls.heard.push(o); },
       openClaude: async (o) => { window.calls.claude.push(o.text); return { how: 'app' }; },
       finderState: async () => ({ marks: { ...window.calls.index }, asked: 0 }),
@@ -156,41 +157,40 @@ await step('휴대폰: 정리 주기 맡기기', async () => {
   ok('휴대폰이 맡았다는 것을 다른 기기도 안다', mock.json('/journal/meta.json').tidy.phone === true && ![...mock.files.values()].some((f) => f.data.toString().includes('sk-test')));
 });
 
-await step('휴대폰: 다른 앱 알림', async () => {
+await step('휴대폰: 결제 알림', async () => {
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
   await M.getByRole('button', { name: 'Setting' }).click();
   const d = M.getByRole('dialog', { name: 'Setting' });
-  await d.getByLabel('다른 앱 알림 받기').check();
+  await d.getByLabel('결제 알림 받기').check();
   await d.getByRole('button', { name: '허용하기' }).click();
   await M.evaluate(() => { window.heard.access = true; document.dispatchEvent(new Event('visibilitychange')); });
   await d.getByText('알림 읽기 허용됨').waitFor();
-  await d.getByLabel('Claude API 키').fill('sk-test');
-  await d.getByLabel('Claude API 키').locator('..').getByRole('button', { name: '저장' }).click();
-  await d.getByText('키를 넣어 두었습니다').waitFor();
-  await d.getByText('메신저, 문자, 메일 1 / 1').click();
+  await d.getByLabel('결제하면 산 물품을 알림으로 묻기').uncheck();
+  await d.getByText('문자, 카카오톡 1 / 1').click();
   await d.getByLabel('카카오톡').uncheck();
-  await d.getByText('메신저, 문자, 메일 0 / 1').waitFor();
-  await d.getByRole('heading', { name: '다른 앱 알림 받기' }).scrollIntoViewIfNeeded();
+  await d.getByText('문자, 카카오톡 0 / 1').waitFor();
+  await d.getByRole('heading', { name: '결제 알림 받기' }).scrollIntoViewIfNeeded();
   await m.shot('53-phone-heard');
   const h = (await calls()).heard;
-  ok('켜기, 허용, 키, 앱 고르기를 휴대폰에 넘긴다', JSON.stringify(h) === JSON.stringify([{ on: true }, { page: 'access' }, { key: 'sk-test' }, { app: 'com.kakao.talk', appOn: false }]), JSON.stringify(h));
+  ok('켜기, 허용, 묻기, 앱 고르기를 휴대폰에 넘긴다', JSON.stringify(h) === JSON.stringify([{ on: true }, { page: 'access' }, { ask: false }, { app: 'com.kakao.talk', appOn: false }]), JSON.stringify(h));
   await d.getByRole('button', { name: '닫기' }).click();
 
   // Heard.java가 올리는 것과 같은 모양의 노트
   const at = Date.now();
   const made = (id, title, text, more) => mock.put(`/Journal/notes/${id}.json`, JSON.stringify({ id, title, content: { type: 'doc', content: text.split('\n').map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) }, text, color: 'default', pinned: false, archived: false, archivedAt: null, trashed: false, trashedAt: null, folderId: null, tags: [], reminder: null, snoozeAt: null, firedAt: null, locked: false, enc: null, attachments: [], createdAt: at, editedAt: at, updatedAt: at, heard: { app: '카카오톡', at }, ...more }));
   const today = new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  made('heard-1', '내일 오전까지 2층 도면 보내기', '내일 오전까지 2층 도면 보내 주세요\n박과장');
-  made('pay-1', '스타벅스 5,000원', '신한카드(1234)승인 5,000원 스타벅스', { archived: true, archivedAt: at, ledger: { date: today, time: '12:08', kind: 'out', amount: 5000, shop: '스타벅스', method: '신한카드' } });
+  made('pay-1', '스타벅스 5,000원', '신한카드(1234)승인 5,000원 스타벅스', { archived: true, archivedAt: at, ledger: { date: today, time: '12:08', kind: 'out', amount: 5000, shop: '스타벅스', item: '라떼', method: '신한카드' } });
   await synced(M);
-  await M.locator('article', { hasText: '2층 도면 보내기' }).waitFor();
-  ok('부탁은 Inbox에 고정하지 않고, 결제는 Inbox에 나오지 않는다', await M.getByRole('heading', { name: '고정됨' }).count() === 0 && await M.locator('article', { hasText: '스타벅스' }).count() === 0);
+  ok('결제는 Inbox에 나오지 않는다', await M.locator('article', { hasText: '스타벅스' }).count() === 0);
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
   await M.locator('.side-item', { hasText: '가계부' }).locator('.side-link').click();
   await M.getByText('스타벅스').first().waitFor();
   await M.waitForTimeout(300);
   await m.shot('54-phone-ledger');
   ok('결제는 가계부에 분류해 넣는다', (await M.locator('.main').innerText()).includes('카페·간식'));
+  await M.waitForFunction(() => window.calls.learned?.length);
+  const l = (await calls()).learned;
+  ok('배운 것을 휴대폰에 넘긴다', l.length === 1 && l[0].id === 'pay-1' && l[0].item === '라떼' && l[0].at === `${today} 12:08`, JSON.stringify(l));
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
   await M.getByRole('button', { name: /^Inbox/ }).click();
 });

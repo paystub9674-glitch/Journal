@@ -15,7 +15,7 @@ describe('글자 인식에 넘길 것', () => {
     const r = lineInput([st(0, 100, [0, 0, 1, 5, 5, 1]), st(86_400_000, 0, [9, 9, 1])]);
     expect(r.strokes[1]).toEqual([9, 9, 1100]);
   });
-  it('잠근 메모와 버린 메모는 세지 않고, 읽은 것은 뺀다', () => {
+  it('잠겨진 노트와 버린 메모는 세지 않고, 읽은 것은 뺀다', () => {
     const img: Attachment = { id: 'a.png', name: 'a.png', mime: 'image/png', size: 1 };
     const pdf: Attachment = { id: 'b.pdf', name: 'b.pdf', mime: 'application/pdf', size: 1, ink: 'b2.ink' };
     expect(waiting([newNote({ attachments: [img, pdf] })])).toEqual({ ink: 1, text: 1 });

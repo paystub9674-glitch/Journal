@@ -106,7 +106,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
           tool: (tool) => set({ tool }),
           changed: () => {
             dirty.current = true;
-            // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠긴 메모는 풀린 내용을 남기지 않는다.
+            // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠겨진 노트는 풀린 내용을 남기지 않는다.
             if (!a.enc) void keepDraft();
           }
         });

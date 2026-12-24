@@ -15,7 +15,7 @@ export interface Attachment {
   name: string;
   mime: string;
   size: number;
-  /** 잠긴 메모의 첨부는 암호화된 채로 저장된다 */
+  /** 잠겨진 노트의 첨부는 암호화된 채로 저장된다 */
   enc?: boolean;
   /** 이 첨부 위에 쓴 필기가 담긴 파일. 고칠 때마다 새 파일로 저장하고 이 값을 바꾼다. */
   ink?: string;
@@ -114,8 +114,12 @@ export interface Ledger {
   amount: number;
   /** 외화로 결제했을 때 USD처럼 적는다. 합계에는 넣지 않는다. */
   cur?: string;
-  /** 가게나 보낸 사람 */
+  /** 거래처. 들어온 돈이면 보낸 사람 */
   shop: string;
+  /** 알림에 적혀 있던 거래처 이름. 사용자가 고쳤을 때만 있고, 다음부터 이 이름을 고친 이름으로 바꾼다. */
+  read?: string;
+  /** 산 물품. 없으면 전에 적은 것에서 짐작하고, 빈 글이면 비워 두기로 한 것이다. */
+  item?: string;
   /** 직접 고른 분류. 없으면 가게 이름으로 짐작한다. */
   category?: string;
   /** 카드나 통장 이름 */
@@ -178,7 +182,7 @@ export interface Note {
   related?: string[];
   /** 주소별로 가져온 것 */
   web?: Record<string, WebPage>;
-  /** 잠근 메모의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */
+  /** 잠겨진 노트의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */
   lockedFiles?: string[];
   record?: RecordLink | null;
   /** 읽기 모드. 제목과 본문을 고칠 수 없다. */

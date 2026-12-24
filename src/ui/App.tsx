@@ -10,6 +10,7 @@ import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
 import { allKeywords, derivedText, folderPath, inDiary, placeOf, TRASH_DAYS, uid, type Note } from '../core/model';
 import { dayKey } from '../core/dates';
+import { filler } from '../core/diary';
 import { passes, sameFilter, toggleFilter, withChildren, type Filter } from '../core/filter';
 import { isNative } from '../core/native';
 import { nextDue } from '../core/reminders';
@@ -247,11 +248,13 @@ export function App() {
     const folderSet = section.k === 'folder' ? withChildren(meta.folders, section.id) : null;
     const tagNames = new Map(meta.tags.filter((t) => !t.deleted).map((t) => [t.id, `#${t.name.toLowerCase()}`]));
     const live = new Set(meta.folders.filter((f) => !f.deleted).map((f) => f.id));
+    const fill = searching ? filler(notes) : null;
     const inSection = (n: Note) => {
       if (searching) {
         if (section.k === 'trash' ? !n.trashed : n.trashed) return false;
         if (!pass(n) || (within && !within.includes(n.id))) return false;
-        const read = `${allKeywords(n).join('\n')}\n${derivedText(n)}`.toLowerCase();
+        const paid = n.ledger && fill!(n.ledger);
+        const read = `${allKeywords(n).join('\n')}\n${derivedText(n)}\n${paid ? `${paid.shop}\n${paid.item}\n${paid.category}` : ''}`.toLowerCase();
         return words.every(
           (w) => n.title.toLowerCase().includes(w) || n.text.toLowerCase().includes(w) || read.includes(w) || n.tags.some((t) => tagNames.get(t)?.includes(w))
         );
@@ -473,7 +476,7 @@ export function App() {
     const el = document.activeElement as HTMLInputElement | null;
     if (el?.matches('input:not([type]), input[type="text"], textarea') && !el.readOnly) return void document.execCommand('insertText', false, text);
     if (!here) return toast('노트를 연 다음 눌러 주세요');
-    if (!editors.get(here.id)?.insert(text)) toast('읽기 모드이거나 잠긴 노트라 넣을 수 없습니다');
+    if (!editors.get(here.id)?.insert(text)) toast('읽기 모드이거나 잠겨진 노트라 넣을 수 없습니다');
   };
 
   /** 단축키와 터미널 화면의 명령이 함께 쓴다 */
@@ -521,14 +524,14 @@ export function App() {
       setPicked(new Set());
       const ed = editors.get(ids[0]);
       if (ed) return ed.find();
-      return list[0].locked && !s.unlocked ? toast('잠긴 노트입니다. 먼저 잠금을 풀어 주세요') : show(ids[0], { find: true });
+      return list[0].locked && !s.unlocked ? toast('잠겨진 노트입니다. 먼저 잠금을 풀어 주세요') : show(ids[0], { find: true });
     }
     if (!list.length) return toast('노트를 열거나 고른 다음 눌러 주세요');
     if (list.some((n) => n.trashed)) return toast('Deleted에 있는 노트입니다');
     if (c === 'move') {
       const box = document.querySelector(chosen ? '.head.select' : dual ? '.edit-pane.on' : '.editor');
       const button = box?.querySelector<HTMLElement>(chosen ? '[aria-label="폴더"]' : '.place');
-      return button ? button.click() : toast('잠긴 노트입니다. 먼저 잠금을 풀어 주세요');
+      return button ? button.click() : toast('잠겨진 노트입니다. 먼저 잠금을 풀어 주세요');
     }
     const act = async () => {
       if (c === 'trash') await setTrashed(ids, true);

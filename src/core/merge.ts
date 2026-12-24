@@ -118,7 +118,7 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
   if (derived) out.derived = derived;
   else delete out.derived;
   const web = mergeWeb(base, local, remote);
-  // 잠근 메모의 웹페이지는 암호화된 본문과 함께 움직인다
+  // 잠겨진 노트의 웹페이지는 암호화된 본문과 함께 움직인다
   if (web && !out.locked) out.web = web;
   else delete out.web;
   const [lr, rr] = [local.record, remote.record];

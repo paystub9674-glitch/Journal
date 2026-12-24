@@ -27,7 +27,7 @@ export interface WikiFile {
   text: string | null;
 }
 
-/** 고치기 전의 제목과 본문. 잠근 메모는 암호화한 채로 둔다. */
+/** 고치기 전의 제목과 본문. 잠겨진 노트는 암호화한 채로 둔다. */
 export interface VersionBody {
   title: string;
   content: Note['content'];

@@ -1,5 +1,5 @@
 import { kvGet, kvSet, kvUpdate } from './db';
-import { categories, isLedger, LEDGER_KIND, money, monthLedger, totals } from './diary';
+import { filler, isLedger, LEDGER_KIND, money, monthLedger, totals } from './diary';
 import { claim } from './alerts';
 import { pool, type Dropbox, type Entry } from './dropbox';
 import { isBlank, type Ledger, type Meta, type Note, type Repeat } from './model';
@@ -12,7 +12,7 @@ import { categoryOf, hash, kst, recordBody } from './records';
  *   /Journal/claude/노트/YYYY-MM.md    만든 달별 본문
  *   /Journal/claude/가계부/YYYY-MM.md
  *   /Journal/claude/지시/…            Claude가 시킨 일을 적어 두는 곳. 앱이 읽어 실행하고 지운다.
- * 잠근 노트와 Deleted에 있는 노트는 어디에도 적지 않는다.
+ * 잠겨진 노트와 Deleted에 있는 노트는 어디에도 적지 않는다.
  */
 export const CLAUDE = '/journal/claude/';
 const SHOWN = '/Journal/claude/';
@@ -47,7 +47,7 @@ const GUIDE_TEXT = `# Journal 노트를 읽고 다루는 법
   {"일": "알림", "노트": "노트 id", "시각": "2026-02-03 09:00", "반복": "매주"},
   {"일": "할 일", "노트": "노트 id", "날짜": "2026-02-03", "시각": "10:00", "내용": "견적 제출"},
   {"일": "보관", "노트": "노트 id"},
-  {"일": "가계부", "날짜": "2026-02-03", "시각": "12:10", "구분": "지출", "금액": 12000, "내용": "가게 이름", "분류": "식비", "수단": "현금", "메모": ""},
+  {"일": "가계부", "날짜": "2026-02-03", "시각": "12:10", "구분": "지출", "금액": 12000, "거래처": "가게 이름", "물품": "산 것", "분류": "식비", "수단": "현금", "메모": ""},
   {"일": "덧붙이기", "노트": "노트 id", "본문": "뒤에 붙일 글", "까닭": "왜 붙이는지"},
   {"일": "고치기", "노트": "노트 id", "제목": "새 제목", "본문": "고친 본문 전체", "까닭": "무엇을 왜 고쳤는지"},
   {"일": "지우기", "노트": "노트 id", "까닭": "왜 지우는지"}
@@ -125,25 +125,25 @@ export function claudeFiles(all: Note[], meta: Meta): Map<string, string> {
   lists.forEach((part, i) =>
     files.set(nth('목록', i), [
       `# 노트 목록 ${i + 1}/${lists.length}`,
-      `노트 ${notes.length}개를 나중에 고친 것부터 적었다.${locked ? ` 잠근 노트 ${locked}개는 넣지 않았다.` : ''} 가계부 내역은 가계부 폴더에 있다.`,
+      `노트 ${notes.length}개를 나중에 고친 것부터 적었다.${locked ? ` 잠겨진 노트 ${locked}개는 넣지 않았다.` : ''} 가계부 내역은 가계부 폴더에 있다.`,
       '한 줄의 차례: 제목 | id | 본문이 든 파일 | 분류 | 만든 날 | 고친 날 | 앞부분',
       '',
       ...part
     ].join('\n') + '\n'));
 
-  const category = categories(all);
+  const fill = filler(all);
   for (const m of new Set(all.filter(isLedger).map((n) => n.ledger.date.slice(0, 7)))) {
     const list = monthLedger(all, m);
-    const sum = totals(list, category);
+    const sum = totals(list, fill);
     files.set(`가계부/${m}.md`, [
       `# ${m} 가계부`,
       `- 지출 ${money(sum.out)} (취소한 것은 뺐음), 수입 ${money(sum.in)}`,
       ...(sum.foreign.length ? [`- 외화 지출(위 합계에 넣지 않음): ${sum.foreign.map(([c, n]) => money(n, c)).join(', ')}`] : []),
       `- 분류별 지출: ${sum.by.map(([c, n]) => `${c} ${money(n)}`).join(', ') || '없음'}`,
       '',
-      '| 날짜 | 구분 | 금액 | 내용 | 분류 | 수단 | 메모 | id |',
-      '|---|---|---|---|---|---|---|---|',
-      ...list.map((n) => `| ${[`${n.ledger.date} ${n.ledger.time ?? ''}`.trim(), LEDGER_KIND[n.ledger.kind], money(n.ledger.amount, n.ledger.cur), oneLine(n.ledger.shop, 60), category(n.ledger), oneLine(n.ledger.method ?? '', 40), oneLine(n.text, 200), n.id].join(' | ')} |`)
+      '| 날짜 | 구분 | 금액 | 거래처 | 구매 물품 | 분류 | 수단 | 메모 | id |',
+      '|---|---|---|---|---|---|---|---|---|',
+      ...list.map((n) => `| ${[`${n.ledger.date} ${n.ledger.time ?? ''}`.trim(), LEDGER_KIND[n.ledger.kind], money(n.ledger.amount, n.ledger.cur), oneLine(fill(n.ledger).shop, 60), oneLine(fill(n.ledger).item, 100), fill(n.ledger).category, oneLine(n.ledger.method ?? '', 40), oneLine(n.text, 200), n.id].join(' | ')} |`)
     ].join('\n') + '\n');
   }
   return files;
@@ -186,7 +186,7 @@ export async function pushClaude(dbx: Dropbox, notes: Note[], meta: Meta, now = 
   const last = await kvGet<{ stamp: string; at: number; locked?: string[] }>('claudeAt');
   if (last?.stamp === stamp) return;
   const locked = notes.filter((n) => n.locked).map((n) => n.id);
-  // 방금 잠근 노트의 글이 자료에 남아 있으면 안 되므로 기다리지 않고 바로 뺀다
+  // 방금 잠겨진 노트의 글이 자료에 남아 있으면 안 되므로 기다리지 않고 바로 뺀다
   const hide = locked.some((id) => !last?.locked?.includes(id));
   if (!now && !hide && Date.now() - Math.max(0, ...notes.map((n) => n.updatedAt)) < CALM && Date.now() - (last?.at ?? 0) < OFTEN) return;
   const seen = (await kvGet<Seen>('claudeSeen')) ?? {};
@@ -296,7 +296,7 @@ export function parseOrders(text: string): { orders: Order[]; bad: string[] } {
         const date = str(r['날짜'], 10);
         if (!isDay(date) || !Number.isFinite(amount) || !amount) { no('날짜나 금액을 읽지 못했습니다'); break; }
         const kind = ({ 수입: 'in', 취소: 'cancel' } as const)[str(r['구분'], 5) as '수입'] ?? 'out';
-        orders.push({ do: 'ledger', memo: str(r['메모'], 2000), why, ledger: { date, time: clockOf(r['시각']), kind, amount: Math.abs(amount), shop: str(r['내용'], 100).replace(/\s+/g, ' '), category: str(r['분류'], 20) || undefined, method: str(r['수단'], 40) || undefined } });
+        orders.push({ do: 'ledger', memo: str(r['메모'], 2000), why, ledger: { date, time: clockOf(r['시각']), kind, amount: Math.abs(amount), shop: str(r['거래처'] ?? r['내용'], 100).replace(/\s+/g, ' '), item: str(r['물품'], 200).replace(/\s+/g, ' ') || undefined, category: str(r['분류'], 20) || undefined, method: str(r['수단'], 40) || undefined } });
         break;
       }
       case '덧붙이기': { const body = str(r['본문']); if (body) orders.push({ do: 'append', notes, body, why }); else no('붙일 글이 비어 있습니다'); break; }

@@ -21,7 +21,7 @@ const keyOf = (note: string, saved: number) => `${note}/${String(saved).padStart
 const filesOf = (b: VersionBody) => [...b.attachments.flatMap(fileIdsOf), ...(b.lockedFiles ?? [])];
 
 export function snapshot(n: Note, saved: number): Version {
-  // 넣는 중이거나 이미 뺀 첨부는 이 내용에 딸린 것이 아니다. 잠근 메모는 본문을 볼 수 없으니 모두 둔다.
+  // 넣는 중이거나 이미 뺀 첨부는 이 내용에 딸린 것이 아니다. 잠겨진 노트는 본문을 볼 수 없으니 모두 둔다.
   const used = docAttachmentIds(n.content);
   const body: VersionBody = {
     title: n.title,

@@ -27,7 +27,7 @@ const at = (ms: number) => {
   const d = new Date(ms);
   return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 };
-export const nameOf = (n: Note) => n.title || (n.locked ? '잠긴 메모' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
+export const nameOf = (n: Note) => n.title || (n.locked ? '잠겨진 노트' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
 
 /** 하루 종일인 구독 일정을 맨 위에, 시각이 없는 할 일은 맨 아래에 둔다 */
 const rank = (x: CalItem) => x.time ?? (x.event ? '' : '99');
@@ -41,7 +41,7 @@ export function calendarItems(notes: Note[], todos: Suggestion[], from: string, 
   for (const n of notes) {
     if (n.trashed) continue;
     const name = nameOf(n);
-    if (n.diary && inside(n.diary)) out.push({ key: `${n.id}:diary`, kind: 'diary', date: n.diary, title: n.locked ? '잠긴 일기' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80) || '일기', note: n, done: null });
+    if (n.diary && inside(n.diary)) out.push({ key: `${n.id}:diary`, kind: 'diary', date: n.diary, title: n.locked ? '잠겨진 일기' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80) || '일기', note: n, done: null });
     const bell = (ms: number, k: string) => ms >= start && ms <= end && out.push({ key: `${n.id}:${k}`, kind: 'reminder', ...at(ms), title: name, note: n, done: null });
     if (n.firedAt) bell(n.firedAt, 'fired');
     if (n.snoozeAt) bell(n.snoozeAt, 'snooze');

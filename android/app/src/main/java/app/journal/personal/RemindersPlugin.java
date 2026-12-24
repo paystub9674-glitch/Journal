@@ -181,12 +181,24 @@ public class RemindersPlugin extends Plugin {
     @PluginMethod
     public void setHeard(PluginCall call) {
         try {
-            Heard.set(getContext(), call.getBoolean("on"), call.getString("key"), call.getString("app"), call.getBoolean("appOn"));
+            Heard.set(getContext(), call.getBoolean("on"), call.getBoolean("ask"), call.getString("app"), call.getBoolean("appOn"));
             // 앱을 새로 깔았거나 꺼 두었던 사이에 끊긴 연결을 다시 잇는다
             if (Heard.on(getContext()) && Heard.access(getContext())) NotificationListenerService.requestRebind(new ComponentName(getContext(), HeardService.class));
             heardState(call);
         } catch (JSONException e) {
             call.reject("알림 받기 설정을 바꾸지 못했습니다", e);
+        }
+    }
+
+    @PluginMethod
+    public void setLearned(PluginCall call) {
+        try {
+            JSArray list = call.getArray("list");
+            Learn.replaceAll(getContext(), list);
+            Bought.replaceAll(getContext(), list);
+            call.resolve();
+        } catch (JSONException e) {
+            call.reject("가계부에서 배운 것을 넘기지 못했습니다", e);
         }
     }
 
