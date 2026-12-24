@@ -56,7 +56,7 @@ export function WebCards({ note, web, open }: { note: Note; web: Note['web']; op
               <b>{w?.title ?? hostOf(url)}</b>
               {w?.desc && <span className="dim web-desc">{w.desc}</span>}
               <span className="dim web-site">{w?.site ?? hostOf(url)}{w?.file && ` · 저장됨 ${fileSize(w.file.size)}`}</span>
-              {say && <span className={w?.error && !busy ? 'warn' : 'dim'}>{say}</span>}
+              {say && <span className={w?.error && !busy ? 'error' : 'dim'}>{say}</span>}
             </span>
           </>
         );

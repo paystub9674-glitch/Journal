@@ -117,16 +117,16 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
   return (
     <div className="chips">
       {note.firedAt && (
-        <PopButton label="알림 처리" className="chip fired" icon={<><BellRing size={13} /> {formatWhen(note.firedAt)}</>}>
+        <PopButton label="알림 처리" t="!" className="chip fired" icon={<><BellRing size={13} /> {formatWhen(note.firedAt)}</>}>
           {(close) => <SnoozeMenu note={note} close={close} />}
         </PopButton>
       )}
-      {note.alert && <span className="chip fired"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
-      {when && <span className="chip"><Clock size={13} /> {when}</span>}
-      {todo && <span className="chip"><CalendarCheck size={13} /> {todoLabel(todo)}</span>}
+      {note.alert && <span className="chip fired" data-t="!"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
+      {when && <span className="chip" data-t="@"><Clock size={13} /> {when}</span>}
+      {todo && <span className="chip" data-t="할 일"><CalendarCheck size={13} /> {todoLabel(todo)}</span>}
       {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 보관함으로 돌아갑니다"><ArchiveRestore size={13} /> 보관함에서 나옴</span>}
       {folder && (
-        <span className="chip" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
+        <span className="chip" data-t="~/" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
           {back ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}
         </span>
       )}
@@ -173,13 +173,19 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
   );
 });
 
-export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note: Note; showFolder: boolean; dense: boolean }) {
+/** 한 줄로 보여 줄 제목과 그 뒤에 이어질 본문 */
+export function headline(note: Note) {
   const photo = pictures(note)[0];
   const lines = note.text.split('\n').filter((l) => l.trim());
   const web = note.web?.[urlsOf(note)[0]];
   // 주소만 적은 메모는 주소 대신 사이트 제목을 보여 준다
   if (!note.title && web?.title && /^https?:\S+$/i.test(lines[0] ?? '')) lines.unshift(web.title);
   const title = note.title || lines.shift() || (photo ? (collect(note.content, 'photo').length ? '사진' : '필기') : '빈 메모');
+  return { title, lines, photo, web };
+}
+
+export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note: Note; showFolder: boolean; dense: boolean }) {
+  const { title, lines, photo, web } = headline(note);
   return (
     <>
       <div className="row-main">

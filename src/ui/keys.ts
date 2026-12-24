@@ -1,0 +1,89 @@
+/** 단축키로 하는 일 */
+export type Cmd =
+  | 'new' | 'find' | 'findAll' | 'pin' | 'read' | 'move' | 'archive' | 'trash' | 'save' | 'date' | 'time'
+  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys';
+
+const CTRL: Record<string, Cmd> = {
+  KeyN: 'new', KeyF: 'find', KeyP: 'pin', KeyM: 'move', KeyE: 'archive', KeyD: 'trash', KeyS: 'save', KeyA: 'all', KeyZ: 'undo', Semicolon: 'date', Comma: 'settings', Slash: 'keys'
+};
+const CTRL_SHIFT: Record<string, Cmd> = { KeyF: 'findAll', Semicolon: 'time' };
+const ALT: Record<string, Cmd> = {
+  KeyN: 'new', KeyR: 'read', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', ArrowUp: 'prev', ArrowDown: 'next'
+};
+const MARKS: Record<string, string> = { ';': 'Semicolon', ':': 'Semicolon', ',': 'Comma', '/': 'Slash' };
+
+/** 한글 자판에서도 같은 자리의 글쇠로 알아본다. 자리를 알려 주지 않는 자판이면 글자로 알아본다. */
+const codeOf = (e: KeyboardEvent) =>
+  e.code || MARKS[e.key] || (/^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : /^\d$/.test(e.key) ? `Digit${e.key}` : e.key);
+
+export function commandOf(e: KeyboardEvent): Cmd | null {
+  if (e.metaKey || e.ctrlKey === e.altKey) return null;
+  const map = e.altKey ? (e.shiftKey ? {} : ALT) : e.shiftKey ? CTRL_SHIFT : CTRL;
+  return map[codeOf(e)] ?? null;
+}
+
+/** 글을 치는 중인지. 이때 Ctrl+A와 Ctrl+Z는 글에 쓰인다. */
+export const typing = () => {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'checkbox'));
+};
+
+/** 설정에서 소개하는 단축키 */
+export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
+  {
+    title: '찾기',
+    keys: [
+      ['Ctrl + F', '열어 둔 노트에서 찾기. 목록에서 노트를 여러 개 골랐으면 고른 노트 안에서만 찾습니다'],
+      ['Ctrl + Shift + F', '전체 노트에서 찾기'],
+      ['Enter, Shift + Enter', '노트에서 찾는 중에 다음, 이전으로 가기']
+    ]
+  },
+  {
+    title: '노트',
+    keys: [
+      ['Ctrl + N', '새 노트. 브라우저 탭에서는 새 창이 열리므로 Alt + N을 쓰거나 Journal을 앱으로 설치해 쓰세요'],
+      ['Ctrl + P', '고정하거나 풀기'],
+      ['Alt + R', '읽기 모드 켜거나 끄기'],
+      ['Ctrl + M', '폴더로 옮기기'],
+      ['Ctrl + E', '보관하거나 보관함에서 꺼내기'],
+      ['Ctrl + D', '휴지통으로 옮기기'],
+      ['Ctrl + S', '바로 저장하고 동기화. 누르지 않아도 저절로 저장됩니다'],
+      ['Ctrl + ;', '오늘 날짜 넣기'],
+      ['Ctrl + Shift + ;', '지금 시각 넣기']
+    ]
+  },
+  {
+    title: '화면 옮기기',
+    keys: [
+      ['Alt + 1 ~ 5', 'Inbox, Reminders, Recent, 캘린더, 제안'],
+      ['Alt + ↑, Alt + ↓', '목록의 이전 노트, 다음 노트'],
+      ['Esc', '맨 위에 떠 있는 창이나 노트 닫기'],
+      ['Ctrl + ,', '설정 열고 닫기'],
+      ['Ctrl + /', '이 단축키 목록 열고 닫기']
+    ]
+  },
+  {
+    title: '목록에서 고르기',
+    keys: [
+      ['Ctrl + 클릭', '노트를 하나씩 더 고르거나 빼기'],
+      ['Shift + 클릭', '마지막에 고른 노트부터 누른 노트까지 고르기'],
+      ['빈 곳에서 끌기', '네모 안의 노트를 한꺼번에 고르기. Ctrl이나 Shift를 누르고 끌면 노트 위에서도 됩니다'],
+      ['Ctrl + A', '목록의 노트 모두 고르기'],
+      ['Ctrl + Z', '방금 한 삭제, 보관, 옮기기를 되돌리기']
+    ]
+  },
+  {
+    title: '글 쓰기',
+    keys: [
+      ['Ctrl + B, I, U', '굵게, 기울임, 밑줄'],
+      ['Ctrl + Shift + S', '취소선'],
+      ['Ctrl + Shift + H', '형광펜'],
+      ['Ctrl + Alt + 2', '제목 크기. 1은 더 크게, 3은 더 작게'],
+      ['Ctrl + Shift + 7, 8, 9', '번호 목록, 글머리 목록, 체크리스트'],
+      ['Ctrl + Shift + B', '인용'],
+      ['Tab, Shift + Tab', '목록 한 단계 들이기, 내기'],
+      ['Ctrl + Z, Ctrl + Y', '실행 취소, 다시 실행'],
+      ['Ctrl + Shift + V', '서식 없이 글자만 붙여넣기']
+    ]
+  }
+];

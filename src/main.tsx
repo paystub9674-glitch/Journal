@@ -6,6 +6,7 @@ import { readSuggestions } from './core/suggest';
 import { deriveAll } from './sheet/derive';
 import './sheet/read';
 import './styles.css';
+import './terminal.css';
 import { App } from './ui/App';
 import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';

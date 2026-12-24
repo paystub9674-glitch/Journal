@@ -1,4 +1,4 @@
-// Recent, 고정, 읽기 모드, 단축어, 다중 선택, 이전 버전, 프로그램 알림, 캘린더 접기 시험: node test/e2e-inbox.mjs [스크린샷 폴더]
+// Recent, 고정, 읽기 모드, 단축키, 다중 선택, 이전 버전, 프로그램 알림, 캘린더 접기 시험: node test/e2e-inbox.mjs [스크린샷 폴더]
 import { devices, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('inbox', 8823);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
@@ -46,7 +46,7 @@ await step('글꼴', async () => {
   const body = [card('둘').locator('h3'), card('둘').locator('.card-body'), editor.getByLabel('제목', { exact: true }), editor.locator('.ProseMirror')];
   const [a, b] = [await Promise.all(ui.map(font)), await Promise.all(body.map(font))];
   ok('제목과 본문을 뺀 화면은 나눔스퀘어라운드다', a.every((x) => x === 'NanumSquareRound'), a.join());
-  ok('노트의 제목과 본문은 전과 같은 글꼴이다', b.every((x) => x === 'Pretendard'), b.join());
+  ok('노트의 제목과 본문도 나눔스퀘어라운드다', b.every((x) => x === 'NanumSquareRound'), b.join());
   ok('글꼴 파일이 실제로 쓰인다', await P.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.family.includes('NanumSquareRound') && f.status === 'loaded').length; }) === 2);
   await close();
 });
@@ -158,22 +158,23 @@ await step('여러 개 고르기', async () => {
   await P.getByRole('button', { name: '카드' }).first().click();
 });
 
-await step('단축어', async () => {
+await step('단축키', async () => {
   await key('Control+n');
   await P.locator('.ProseMirror-focused').waitFor();
-  await P.getByLabel('제목', { exact: true }).fill('단축어로 만든 노트');
+  await P.getByLabel('제목', { exact: true }).fill('단축키로 만든 노트');
   await P.waitForTimeout(450);
   await key('Control+f');
   ok('노트를 연 상태의 Ctrl+F는 노트 안에서 찾는다', await P.locator('.find-bar').count() === 1);
   await key('Control+f');
-  ok('한 번 더 누르면 Search로 간다', await editor.count() === 0 && await P.locator('.search input').evaluate((e) => e === document.activeElement));
+  await key('Control+Shift+F');
+  ok('Ctrl+Shift+F는 Search로 간다', await editor.count() === 0 && await P.locator('.search input').evaluate((e) => e === document.activeElement));
   await key('Escape');
-  await card('단축어로 만든').click();
+  await card('단축키로 만든').click();
   await P.locator('.ProseMirror').click();
   await P.keyboard.type('쓰다가 바로');
   await key('Control+e');
   await synced(P);
-  ok('Ctrl+E는 연 노트를 저장하고 보관한다', await editor.count() === 0 && note('단축어로 만든 노트').archived && note('단축어로 만든 노트').text === '쓰다가 바로', JSON.stringify(note('단축어로 만든 노트')));
+  ok('Ctrl+E는 연 노트를 저장하고 보관한다', await editor.count() === 0 && note('단축키로 만든 노트').archived && note('단축키로 만든 노트').text === '쓰다가 바로', JSON.stringify(note('단축키로 만든 노트')));
   await key('Control+e');
   ok('고른 노트가 없으면 안내한다', await P.getByText('노트를 열거나 고른 다음').count() === 1);
   await card('넷').click({ modifiers: ['Control'] });
@@ -190,7 +191,7 @@ await step('단축어', async () => {
   await P.getByRole('button', { name: '설정' }).click();
   await key('Control+n');
   ok('설정이 떠 있으면 움직이지 않는다', await editor.count() === 0 && await P.getByRole('dialog', { name: '설정' }).count() === 1);
-  await P.getByRole('dialog', { name: '설정' }).getByText('단축어와 마우스').scrollIntoViewIfNeeded();
+  await P.getByRole('dialog', { name: '설정' }).getByText('단축키', { exact: true }).scrollIntoViewIfNeeded();
   await pc.shot('103-settings-keys');
   await key('Escape');
 });

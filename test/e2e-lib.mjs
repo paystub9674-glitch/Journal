@@ -8,6 +8,29 @@ import { startMock } from './mock-dropbox.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 export { devices };
 
+const para = (t) => ({ type: 'paragraph', ...(t ? { content: [{ type: 'text', text: t }] } : {}) });
+/** 드롭박스에 노트를 미리 넣어 둔다. body의 줄이 '[ ] '나 '[x] '로 시작하면 체크리스트, '# '이면 제목이 된다. */
+export function seed(mock, notes) {
+  notes.forEach(({ body = '', at, ...n }, i) => {
+    const content = [];
+    for (const l of body.split('\n')) {
+      const m = /^\[( |x)\] (.*)$/.exec(l);
+      if (l.startsWith('# ')) content.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: l.slice(2) }] });
+      else if (!m) content.push(para(l));
+      else {
+        if (content.at(-1)?.type !== 'taskList') content.push({ type: 'taskList', content: [] });
+        content.at(-1).content.push({ type: 'taskItem', attrs: { checked: m[1] === 'x' }, content: [para(m[2])] });
+      }
+    }
+    const t = Date.parse(at);
+    const note = {
+      id: `seed-${i}`, title: '', content: { type: 'doc', content }, text: body.replace(/^(# |\[.\] )/gm, ''), color: 'default', pinned: false, archived: false, archivedAt: null, trashed: false, trashedAt: null,
+      folderId: null, tags: [], reminder: null, snoozeAt: null, firedAt: null, locked: false, enc: null, attachments: [], createdAt: t, editedAt: t, updatedAt: t, ...n
+    };
+    mock.put(`/Journal/notes/${note.id}.json`, JSON.stringify(note));
+  });
+}
+
 export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
   mkdirSync(out, { recursive: true });
   const mock = await startMock(port);

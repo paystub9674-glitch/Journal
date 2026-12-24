@@ -89,10 +89,10 @@ export function CalendarView({ phone, openNote, create }: { phone: boolean; open
           <PopButton label="날짜로 가기" className="cal-title-btn" icon={<h1>{title}</h1>}>
             {(close) => <MonthGrid value={day} onPick={(k) => { close(); goTo(k); }} />}
           </PopButton>
-          <button type="button" className="icon" onClick={() => move(-1)} aria-label={`이전 ${step}`} title={`이전 ${step}`}><ChevronLeft size={20} /></button>
-          <button type="button" className="icon" onClick={() => move(1)} aria-label={`다음 ${step}`} title={`다음 ${step}`}><ChevronRight size={20} /></button>
+          <button type="button" className="icon" onClick={() => move(-1)} aria-label={`이전 ${step}`} title={`이전 ${step}`} data-t="&lt;"><ChevronLeft size={20} /></button>
+          <button type="button" className="icon" onClick={() => move(1)} aria-label={`다음 ${step}`} title={`다음 ${step}`} data-t="&gt;"><ChevronRight size={20} /></button>
           <button type="button" className="btn ghost" onClick={() => goTo(today)}>오늘</button>
-          {live(meta.feeds).length > 0 && (grabber === 'app' || grabber === 'extension') && <button type="button" className="icon" onClick={() => void refreshFeeds(true)} aria-label="구독한 달력 새로 받기" title="구독한 달력 새로 받기"><RefreshCw size={18} /></button>}
+          {live(meta.feeds).length > 0 && (grabber === 'app' || grabber === 'extension') && <button type="button" className="icon" onClick={() => void refreshFeeds(true)} aria-label="구독한 달력 새로 받기" title="구독한 달력 새로 받기" data-t="/새로 받기"><RefreshCw size={18} /></button>}
           <span className="grow" />
           <div className="seg cal-views" role="group" aria-label="보기 기간">
             {VIEWS.map(([v, l]) => (

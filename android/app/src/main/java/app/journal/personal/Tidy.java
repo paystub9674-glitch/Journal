@@ -219,7 +219,7 @@ final class Tidy {
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         nm.notify("tidy", 2, new NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_reminder)
-            .setColor(0xFF1C6B55)
+            .setColor(0xFF1C1C1C)
             .setContentTitle(c.getString(R.string.tidy_failed))
             .setContentText(why)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(why))

@@ -151,7 +151,7 @@ final class Alerts {
         if (noteId != null) open.putExtra(Reminders.EXTRA_ID, noteId);
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_reminder)
-            .setColor(0xFF124A3B)
+            .setColor(0xFF1C1C1C)
             .setContentTitle(title)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -39,16 +39,30 @@
 - `Ctrl+N`은 브라우저 탭에서는 브라우저가 먼저 가져간다. 앱으로 설치한 창과 안드로이드 앱에서는 되고, 탭에서는 `Alt+N`을 쓴다.
 - Finder에서 메모가 나오지 않으면 Finder의 설정에서 검색할 앱 가운데 Journal을 켠다. 노트를 물어봐도 되는 앱은 삼성 검색뿐이고, 잠근 메모는 알려 주지 않는다.
 
-## 단축어와 마우스
+## 단축키
+
+설정의 **단축키**나 `Ctrl+/`에서 모두 볼 수 있다. 목록은 `src/ui/keys.ts`에 있다.
 
 | 누르는 것 | 하는 일 |
 |---|---|
-| `Ctrl+N` / `Alt+N` | 새 메모 |
-| `Ctrl+F` | 목록에서는 Search, 메모를 연 상태에서는 메모 안에서 찾기. 한 번 더 누르면 Search |
-| `Ctrl+E` | 연 메모나 고른 메모를 보관 |
-| `Ctrl+D` | 연 메모나 고른 메모를 휴지통으로 |
+| `Ctrl+F` | 열어 둔 노트에서 찾기. 노트를 여러 개 골랐으면 고른 노트 안에서만, 연 노트도 고른 노트도 없으면 전체에서 찾기 |
+| `Ctrl+Shift+F` | 전체 노트에서 찾기 |
+| `Ctrl+N` / `Alt+N` | 새 노트 |
+| `Ctrl+P`, `Alt+R` | 고정, 읽기 모드 |
+| `Ctrl+M`, `Ctrl+E`, `Ctrl+D` | 폴더로 옮기기, 보관, 휴지통 |
+| `Ctrl+S` | 바로 저장하고 동기화 |
+| `Ctrl+;`, `Ctrl+Shift+;` | 오늘 날짜, 지금 시각 넣기 |
+| `Alt+1`~`5` | Inbox, Reminders, Recent, 캘린더, 제안 |
+| `Alt+↑`, `Alt+↓` | 이전 노트, 다음 노트 |
+| `Ctrl+A`, `Ctrl+Z` | 목록에서 모두 고르기, 방금 한 삭제·보관·옮기기 되돌리기 |
 | `Ctrl`+클릭, `Shift`+클릭 | 하나씩 더 고르기, 이어서 고르기 |
-| 빈 곳에서 끌기 | 네모 안의 메모를 모두 고르기. `Ctrl`이나 `Shift`를 누르고 끌면 메모 위에서도 된다 |
+| 빈 곳에서 끌기 | 네모 안의 노트를 모두 고르기. `Ctrl`이나 `Shift`를 누르고 끌면 노트 위에서도 된다 |
+| `Ctrl+,` | 설정 |
+
+## 화면 테마
+
+- 밝게, 어둡게: 회색의 밝기 차이로만 그린다. 삭제와 오류, 노트 색, 펜 색, 캘린더 구독 색처럼 뜻이 있는 것만 색을 쓴다.
+- 터미널: 검은 화면에 초록 한 계열. 맨 아래 줄에 찾을 말을 적고, `/`를 치면 명령을 고른다. `src/terminal.css`와 `src/ui/Terminal.tsx`가 그린다.
 
 ## 프로그램 알림
 
@@ -110,7 +124,9 @@ npx cap sync android && cd android && ./gradlew :app:assembleRelease   # APK
 npm test
 node test/e2e.mjs            # 메모와 동기화
 node test/e2e-organize.mjs   # 폴더, 키워드, 캘린더, 제안, 두 메모 편집, 휴지통
-node test/e2e-inbox.mjs      # Recent, 고정, 읽기 모드, 단축어, 다중 선택, 이전 버전, 프로그램 알림
+node test/e2e-inbox.mjs      # Recent, 고정, 읽기 모드, 다중 선택, 이전 버전, 프로그램 알림
+node test/e2e-keys.mjs       # 찾기, 단축키, 무채색 화면, 글꼴
+node test/e2e-term.mjs       # 터미널 화면 (둘째 인자로 pc나 phone만)
 node test/e2e-plan.mjs       # Search 조건, 노트 메뉴, 정렬, 주 보기, 캘린더 구독, 정리 주기
 node test/e2e-web.mjs        # 웹페이지 저장과 PC 확장 프로그램
 node test/e2e-keep.mjs       # 킵 가져오기
@@ -125,6 +141,6 @@ cd android && ./gradlew :app:testDebugUnitTest
 
 ## 라이선스
 
-화면 글꼴 나눔스퀘어라운드는 네이버가 [SIL Open Font License 1.1](src/fonts/OFL.txt)로 배포한다.
+나눔스퀘어라운드(밝게, 어둡게)와 나눔고딕코딩(터미널)은 네이버가 [SIL Open Font License 1.1](src/fonts/OFL.txt)로 배포한다.
 
 GPL-3.0-or-later. DWG를 읽는 [LibreDWG](https://www.gnu.org/software/libredwg/)가 GPL이라 앱 전체가 이를 따른다.

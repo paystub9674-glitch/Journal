@@ -212,7 +212,7 @@ final class Reminders {
         String body = it.optString("body");
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_reminder)
-            .setColor(0xFF1C6B55)
+            .setColor(0xFF1C1C1C)
             .setContentTitle(it.optString("title"))
             .setWhen(it.optLong("firedAt"))
             .setShowWhen(true)

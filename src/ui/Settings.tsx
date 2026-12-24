@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
@@ -11,11 +11,13 @@ import { useGrabber } from '../web/grab';
 import { prepareNow, Reader, waiting, type ReaderStatus } from '../sheet/read';
 import { FeedSettings } from './FeedSettings';
 import { pickFiles } from './files';
+import { KEY_GROUPS } from './keys';
 import { ensureNotifications } from './notify';
 import { TidySettings } from './TidySettings';
 import { VaultForm } from './VaultForm';
 
-export function Settings({ close }: { close: () => void }) {
+/** @param keys 단축키 목록을 펼쳐서 보여 준다 */
+export function Settings({ keys, close }: { keys: boolean; close: () => void }) {
   const theme = useStore((s) => s.settings.theme);
   return (
     <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -26,6 +28,15 @@ export function Settings({ close }: { close: () => void }) {
         </div>
         <div className="settings-scroll">
           <DropboxPart />
+          <section>
+            <h3>화면</h3>
+            <div className="seg themes" role="group" aria-label="화면 테마">
+              {([['system', '기기 설정대로'], ['light', '밝게'], ['dark', '어둡게'], ['terminal', '터미널']] as [Theme, string][]).map(([t, l]) => (
+                <button type="button" key={t} className={theme === t ? 'on' : ''} aria-pressed={theme === t} onClick={() => void setSettings({ theme: t })}>{l}</button>
+              ))}
+            </div>
+          </section>
+          <KeysPart all={keys} />
           <TidySettings />
           <FeedSettings />
           <NotifyPart />
@@ -36,35 +47,25 @@ export function Settings({ close }: { close: () => void }) {
           <KeepPart />
           <SamsungPart />
           <VaultPart />
-          <section>
-            <h3>화면</h3>
-            <div className="seg" role="group" aria-label="화면 밝기">
-              {([['system', '기기 설정대로'], ['light', '밝게'], ['dark', '어둡게']] as [Theme, string][]).map(([t, l]) => (
-                <button type="button" key={t} className={theme === t ? 'on' : ''} aria-pressed={theme === t} onClick={() => void setSettings({ theme: t })}>{l}</button>
-              ))}
-            </div>
-          </section>
-          <KeysPart />
         </div>
       </div>
     </div>
   );
 }
 
-const KEYS = [
-  ['Ctrl + N', '새 노트. 브라우저 탭에서는 브라우저가 새 창을 열므로 Alt + N을 쓰거나 Journal을 앱으로 설치해 쓰세요'],
-  ['Ctrl + F', '노트 검색. 노트를 연 상태에서는 노트 안에서 찾고, 한 번 더 누르면 전체를 검색합니다'],
-  ['Ctrl + E', '열어 둔 노트나 고른 노트를 보관'],
-  ['Ctrl + D', '열어 둔 노트나 고른 노트를 휴지통으로'],
-  ['Ctrl + 클릭', '노트를 하나씩 더 고르거나 빼기'],
-  ['Shift + 클릭', '마지막에 고른 노트부터 누른 노트까지 고르기'],
-  ['빈 곳에서 끌기', '네모 안의 노트를 한꺼번에 고르기. Ctrl이나 Shift를 누르고 끌면 노트 위에서도 됩니다']
-];
-function KeysPart() {
+/** 단축키 소개. Ctrl+/로 열면 모두 펼쳐서 이 자리부터 보여 준다. */
+function KeysPart({ all }: { all: boolean }) {
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => { if (all) box.current!.scrollIntoView({ block: 'start' }); }, [all]);
   return (
-    <section>
-      <h3>단축어와 마우스</h3>
-      <dl className="keys">{KEYS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+    <section ref={box}>
+      <h3>단축키</h3>
+      {KEY_GROUPS.map((g) => (
+        <details key={`${g.title}${all}`} open={all} className="key-group">
+          <summary>{g.title}</summary>
+          <dl className="keys">{g.keys.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+        </details>
+      ))}
     </section>
   );
 }

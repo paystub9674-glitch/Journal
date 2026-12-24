@@ -174,7 +174,7 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
           const kids = !needle && flat.some((x) => x.f.parentId === f.id);
           return (
             <div key={f.id} className={`menu-tree${into === f.id ? ' into' : ''}${isRoot(f.id) ? ' root' : ''}`} style={{ paddingLeft: needle ? 0 : Math.min(depth, 8) * 14 }}>
-              <button type="button" className={`twist${kids ? '' : ' none'}`} tabIndex={kids ? 0 : -1} aria-label={`${f.name} ${open.has(f.id) ? '접기' : '펼치기'}`}
+              <button type="button" className={`twist${kids ? '' : ' none'}`} tabIndex={kids ? 0 : -1} aria-expanded={open.has(f.id)} aria-label={`${f.name} ${open.has(f.id) ? '접기' : '펼치기'}`}
                 onClick={() => setOpen((o) => { const n = new Set(o); if (!n.delete(f.id)) n.add(f.id); return n; })}>
                 {open.has(f.id) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               </button>
@@ -182,7 +182,7 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
                 <span className="grow">{needle ? folderPath(folders, f.id).replaceAll('/', ' / ') : f.name}</span>
                 {value === f.id && <Check size={16} />}
               </button>
-              <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더"><FolderPlus size={16} /></button>
+              <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더" data-t="+폴더"><FolderPlus size={16} /></button>
             </div>
           );
         })}
@@ -210,7 +210,7 @@ export function TodoMenu({ note }: { note: Note }) {
             <input type="checkbox" checked={t.done} onChange={() => void editTodo(note.id, t.id, { done: !t.done })} />
             <span className={t.done ? 'struck' : ''}>{todoLabel(t)}</span>
           </label>
-          <button type="button" className="icon small" onClick={() => void editTodo(note.id, t.id, null)} aria-label="할 일 지우기" title="할 일 지우기"><X size={16} /></button>
+          <button type="button" className="icon small" onClick={() => void editTodo(note.id, t.id, null)} aria-label="할 일 지우기" title="할 일 지우기" data-t="x"><X size={16} /></button>
         </div>
       ))}
       {todos.length > 0 && <hr />}

@@ -353,7 +353,7 @@ export class Board {
       g.fillStyle = 'rgb(255 255 255 / 0.5)';
       g.fill();
       g.lineWidth = 1.5 / K;
-      g.strokeStyle = '#5f6b66';
+      g.strokeStyle = '#636363';
       g.stroke();
     } else paintInk(g, [{ ...l.s, p: l.ahead.length && !l.geo ? [...l.s.p, ...l.ahead] : l.s.p }]);
   }

@@ -22,7 +22,7 @@ import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 export type ViewMode = 'cards' | 'list' | 'split';
 export type SortKey = 'edited' | 'created' | 'title' | 'manual';
 export type CalView = 'month' | 1 | 2 | 3 | 4;
-export type Theme = 'system' | 'light' | 'dark';
+export type Theme = 'system' | 'light' | 'dark' | 'terminal';
 
 export interface Settings {
   view: ViewMode;
@@ -101,7 +101,29 @@ export interface Toast {
 }
 let toastFn: (t: Omit<Toast, 'id'>) => void = () => {};
 export const onToast = (f: typeof toastFn) => (toastFn = f);
-export const toast = (text: string, action?: Toast['action']) => toastFn({ text, action });
+/** 되돌릴 수 있는 일. 알림 메시지가 사라진 뒤에도 Ctrl+Z로 최근 것부터 되돌린다. */
+const undos: { text: string; run: () => void }[] = [];
+export const toast = (text: string, action?: Toast['action']) => {
+  if (action?.label !== '되돌리기') return toastFn({ text, action });
+  const did = {
+    text,
+    run: () => {
+      const i = undos.indexOf(did);
+      if (i < 0) return;
+      undos.splice(i, 1);
+      action.run();
+    }
+  };
+  undos.push(did);
+  if (undos.length > 20) undos.shift();
+  toastFn({ text, action: { label: action.label, run: did.run } });
+};
+export function undoLast() {
+  const did = undos.at(-1);
+  if (!did) return toast('되돌릴 것이 없습니다');
+  did.run();
+  toast(`되돌렸습니다: ${did.text.split('. ')[0]}`);
+}
 
 /* ---------- 탭 사이 공유 ---------- */
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('journal');

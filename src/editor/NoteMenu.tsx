@@ -24,7 +24,7 @@ interface Props {
 }
 
 export const NoteMenu = (p: Props) => (
-  <PopButton label="메뉴" icon={<MoreVertical size={20} />}>{(close) => <Items {...p} close={close} />}</PopButton>
+  <PopButton label="메뉴" t="/메뉴" icon={<MoreVertical size={20} />}>{(close) => <Items {...p} close={close} />}</PopButton>
 );
 
 function Items({ note, leave, flush, find, past, openNote, close }: Props & { close: () => void }) {
@@ -52,6 +52,7 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
         {page === 'lock' && <div className="menu pad"><VaultForm onDone={() => void lock()} /></div>}
       </>
     );
+  const phone = matchMedia('(max-width: 760px)').matches;
   const item = (icon: ReactNode, label: string, run: () => void, value?: string, more = false, danger = false) => (
     <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={run}>
       {icon}<span className="grow">{label}</span>{value && <span className="dim menu-value">{value}</span>}{more && <ChevronRight size={16} className="dim" />}
@@ -66,22 +67,23 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
       {item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {item(<CopyPlus size={18} />, '노트 사본 만들기', () => void copy())}
-      {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); })}
+      {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
       {item(<History size={18} />, '이전 버전', () => { close(); past(); })}
-      {item(<Trash2 size={18} />, '노트 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, undefined, false, true)}
+      {item(<Trash2 size={18} />, '노트 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, phone ? '' : 'Ctrl+D', false, true)}
     </div>
   );
 }
 
 /** 열어 둔 메모 안에서 찾기 */
-export function FindBar({ editor, close }: { editor: Editor; close: () => void }) {
+export function FindBar({ editor, again, close }: { editor: Editor; /** 찾기를 다시 누를 때마다 늘어난다 */ again: number; close: () => void }) {
   const [q, setQ] = useState('');
   const box = useRef<HTMLInputElement>(null);
   const f = useEditorState({ editor, selector: ({ editor: e }) => { const s = findState(e); return { n: s.hits.length, at: s.at }; } });
   useEffect(() => {
     box.current?.focus();
-    return () => { if (!editor.isDestroyed) setFind(editor, { q: '' }); };
-  }, [editor]);
+    box.current?.select();
+  }, [again]);
+  useEffect(() => () => { if (!editor.isDestroyed) setFind(editor, { q: '' }); }, [editor]);
   const go = (d: number) => setFind(editor, { at: f.at + d });
   return (
     <div className="find-bar" role="search" onKeyDown={(e) => {
@@ -95,9 +97,9 @@ export function FindBar({ editor, close }: { editor: Editor; close: () => void }
         onChange={(e) => { setQ(e.target.value); setFind(editor, { q: e.target.value }); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }} />
       <span className="dim find-count" role="status">{q.trim() ? (f.n ? `${f.at + 1} / ${f.n}` : '없음') : ''}</span>
-      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(-1)} aria-label="이전" title="이전"><ChevronUp size={18} /></button>
-      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(1)} aria-label="다음" title="다음"><ChevronDown size={18} /></button>
-      <button type="button" className="icon small" onClick={close} aria-label="찾기 닫기" title="찾기 닫기"><X size={18} /></button>
+      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(-1)} data-t="&lt;" aria-label="이전" title="이전"><ChevronUp size={18} /></button>
+      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(1)} data-t="&gt;" aria-label="다음" title="다음"><ChevronDown size={18} /></button>
+      <button type="button" className="icon small" onClick={close} data-t="x" aria-label="찾기 닫기" title="찾기 닫기"><X size={18} /></button>
     </div>
   );
 }
