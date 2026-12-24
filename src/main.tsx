@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { isNative } from './core/native';
 import { init, setSyncedHandler } from './core/store';
 import { deriveAll } from './sheet/derive';
+import './sheet/read';
 import './styles.css';
 import { App } from './ui/App';
 

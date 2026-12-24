@@ -1,0 +1,181 @@
+// 글자 인식과 삼성 노트 PDF 가져오기 시험: node test/e2e-read.mjs [스크린샷 폴더]
+// 인식기 자체(ML Kit)는 실제 기기에만 있으므로 가짜로 바꾸고, 넘기는 값과 그 뒤의 흐름을 본다.
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { devices, start } from './e2e-lib.mjs';
+const { mock, ok, step, device, connect, synced, finish } = await start('read', 8797);
+
+mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
+const pdfOf = async (text) => {
+  const d = await PDFDocument.create();
+  const p = d.addPage([595, 842]);
+  if (text) p.drawText(text, { x: 60, y: 700, size: 20, font: await d.embedFont(StandardFonts.Helvetica) });
+  else p.drawLine({ start: { x: 60, y: 600 }, end: { x: 400, y: 500 }, thickness: 3 });
+  return Buffer.from(await d.save());
+};
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+function fakeAndroid() {
+  const has = (k) => sessionStorage.getItem(k) === '1';
+  window.calls = { ink: [], image: 0, prepare: 0 };
+  const plugins = {
+    Reader: {
+      status: async () => ({ ink: has('model'), metered: !has('wifi') }),
+      prepare: async () => { window.calls.prepare++; sessionStorage.setItem('model', '1'); },
+      ink: async (o) => { window.calls.ink.push(o); return { text: ['천장 배관', '확인 요망'][window.calls.ink.length - 1] ?? '덧쓴 글' }; },
+      image: async (o) => { if (!o.data.startsWith('/9j/')) throw new Error('JPEG가 아님'); window.calls.image++; return { text: '현장 간판 글자' }; }
+    },
+    Reminders: {
+      setAll: async () => {}, setAuth: async () => {}, clearAuth: async () => {}, askNotifications: async () => {}, askExactAlarm: async () => {}, askBattery: async () => {},
+      takeActions: async () => ({ actions: [], openId: null }),
+      status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true })
+    },
+    App: { exitApp: async () => {} }
+  };
+  window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
+  window.Capacitor = {
+    PluginHeaders: Object.entries(plugins).map(([name, m]) => ({
+      name,
+      methods: [...Object.keys(m).map((n) => ({ name: n, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }]
+    })),
+    nativePromise: (p, m, o) => plugins[p][m](o ?? {}),
+    nativeCallback: () => 'listener'
+  };
+}
+
+const pc = await device({ viewport: { width: 1280, height: 820 } });
+const P = pc.page;
+await connect(P);
+
+await step('PC에서 준비', async () => {
+  await P.getByRole('button', { name: '새 그림' }).click();
+  await P.locator('.sheet').getByRole('button', { name: '펜', exact: true }).waitFor();
+  const b = await P.locator('.board').boundingBox();
+  // 두 줄로 글씨처럼 짧은 획을 여러 개 쓴다
+  for (const [row, n] of [[180, 8], [300, 6]])
+    for (let i = 0; i < n; i++) {
+      const x = b.x + 420 + i * 34;
+      await P.mouse.move(x, b.y + row);
+      await P.mouse.down();
+      for (let k = 1; k <= 6; k++) await P.mouse.move(x + (k % 3) * 8, b.y + row + k * 6);
+      await P.mouse.up();
+    }
+  await P.getByRole('button', { name: '필기 닫기' }).click();
+  await P.locator('.sheet-open img').waitFor();
+  await P.getByLabel('제목', { exact: true }).fill('현장 필기');
+  await P.waitForTimeout(500);
+  await P.keyboard.press('Escape');
+
+  await P.getByRole('button', { name: '새 메모' }).first().click();
+  await P.getByLabel('제목', { exact: true }).fill('현장 사진');
+  const [fc] = await Promise.all([P.waitForEvent('filechooser'), P.getByRole('button', { name: /^사진/ }).first().click()]);
+  await fc.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await P.locator('.photo').waitFor();
+  await P.waitForTimeout(500);
+  await P.keyboard.press('Escape');
+});
+
+await step('삼성 노트 PDF 가져오기', async () => {
+  const files = [
+    { name: '1층 현황.pdf', mimeType: 'application/pdf', buffer: await pdfOf('typed memo') },
+    { name: '2층 현황.pdf', mimeType: 'application/pdf', buffer: await pdfOf('') },
+    { name: '메모.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') }
+  ];
+  const pick = async () => {
+    const [fc] = await Promise.all([P.waitForEvent('filechooser'), P.getByRole('button', { name: 'PDF 파일 고르기' }).click()]);
+    await fc.setFiles(files);
+    await P.getByText(/필기 \d+개를 가져왔습니다/).waitFor();
+  };
+  await P.getByRole('button', { name: '설정' }).click();
+  await pick();
+  ok('여러 PDF를 한꺼번에 옮긴다', await P.getByText('필기 2개를 가져왔습니다').count() === 1);
+  ok('PDF가 아닌 파일은 이름을 알려 준다', await P.getByText('옮기지 않았습니다: 메모.pdf').count() === 1);
+  await pick();
+  await P.getByText('필기 0개를 가져왔습니다').waitFor();
+  ok('같은 파일은 다시 옮기지 않는다', await P.getByText('이미 있는 2개는').count() === 1);
+  await P.getByRole('heading', { name: '삼성 노트 필기 가져오기' }).scrollIntoViewIfNeeded();
+  await pc.shot('50-import');
+  ok('PC에서는 읽기를 기다리는 것을 알려 준다', await P.getByText('필기 1개, 사진과 스캔본 3개가 읽기를 기다립니다').count() === 1);
+  await P.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
+  await P.waitForTimeout(800);
+  await P.locator('.side-item', { hasText: '삼성 노트' }).locator('.side-link').click();
+  ok('폴더에 미리보기와 함께 들어간다', await P.locator('article .sheet-thumb').count() === 2);
+  await P.getByRole('button', { name: /전체 메모/ }).click();
+  await synced(P);
+});
+
+const m = await device({ ...devices['Galaxy S9+'], viewport: { width: 393, height: 800 }, init: fakeAndroid });
+const M = m.page;
+const calls = () => M.evaluate(() => window.calls);
+
+await step('휴대폰: 데이터 연결', async () => {
+  await connect(M);
+  await M.locator('article', { hasText: '현장 필기' }).waitFor();
+  await M.waitForTimeout(800);
+  const c = await calls();
+  ok('데이터 연결에서는 큰 자료를 스스로 받지 않는다', c.prepare === 0 && c.image === 0 && c.ink.length === 0, JSON.stringify([c.prepare, c.image, c.ink.length]));
+  await M.getByRole('button', { name: '메뉴', exact: true }).click();
+  await M.getByRole('button', { name: '설정' }).click();
+  await M.getByRole('heading', { name: '글자 인식' }).scrollIntoViewIfNeeded();
+  await m.shot('51-read');
+  await M.getByRole('button', { name: '지금 받기' }).click();
+  await M.getByText('손글씨 인식 준비됨').waitFor();
+  await M.waitForTimeout(600);
+  const d = await calls();
+  ok('지금 받기를 누르면 필기를 줄마다 읽는다', d.prepare === 1 && d.ink.length === 2, JSON.stringify([d.prepare, d.ink.length]));
+  const [a, b] = d.ink;
+  ok('줄마다 획과 시각, 앞줄의 글을 넘긴다', a.strokes.length === 8 && b.strokes.length === 6 && b.before === '천장 배관'
+    && a.strokes.every((s) => s.length % 3 === 0 && s.every(Number.isFinite)) && a.w > a.h && Math.min(...a.strokes.flatMap((s) => s.filter((_, i) => i % 3 === 0))) === 0
+    && a.strokes.flatMap((s) => s.filter((_, i) => i % 3 === 2)).every((t, i, all) => !i || t >= all[i - 1]), JSON.stringify([a.strokes.length, b.strokes.length, a.w, a.h, b.before]));
+  await M.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
+});
+
+await step('휴대폰: 와이파이', async () => {
+  await M.evaluate(() => sessionStorage.setItem('wifi', '1'));
+  await synced(M);
+  await M.waitForTimeout(2500);
+  ok('와이파이에서 사진과 스캔본을 읽는다', (await calls()).image === 3, String((await calls()).image));
+  await synced(M);
+  await M.waitForTimeout(500);
+  const c = await calls();
+  ok('한 번 읽은 것은 다시 읽지 않는다', c.image === 3 && c.ink.length === 2);
+});
+
+await step('PC에서 찾기', async () => {
+  await synced(P);
+  const find = async (q) => {
+    await P.getByLabel('메모 찾기').fill(q);
+    await P.waitForTimeout(200);
+    return (await P.locator('article').allInnerTexts()).map((t) => t.split('\n')[0]).sort();
+  };
+  ok('손글씨로 메모를 찾는다', (await find('배관')).join() === '현장 필기');
+  await pc.shot('52-found');
+  ok('사진과 스캔본 속 글자로 찾는다', (await find('간판')).join() === '1층 현황,2층 현황,현장 사진', (await find('간판')).join());
+  ok('PDF에 들어 있던 글자도 남아 있다', (await find('typed memo')).join() === '1층 현황');
+  await P.getByLabel('찾기 지우기').click();
+  await P.locator('.side-item', { hasText: '업무 기록' }).locator('.side-link').click();
+  await P.getByRole('button', { name: '지금 정리' }).click();
+  await P.waitForTimeout(1500);
+  ok('기록에도 읽은 글자가 들어간다', [...mock.files.keys()].some((k) => k.includes('/업무위키/') && mock.text(k).includes('천장 배관')));
+});
+
+await step('필기를 고치면 다시 읽는다', async () => {
+  await M.locator('article', { hasText: '현장 필기' }).click();
+  await M.locator('.sheet-open').click();
+  await M.locator('.sheet').getByRole('button', { name: '펜', exact: true }).click();
+  await M.getByRole('button', { name: '더 보기' }).click();
+  await M.getByText('손가락으로도 쓰기').click();
+  await M.keyboard.press('Escape');
+  const t = await m.ctx.newCDPSession(M);
+  for (let i = 0; i < 4; i++) {
+    const x = 100 + i * 40;
+    await t.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: 500, id: 0 }] });
+    for (let k = 1; k < 5; k++) await t.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 6 * k, y: 500 + 8 * k, id: 0 }] });
+    await t.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await M.getByRole('button', { name: '필기 닫기' }).click();
+  await M.waitForTimeout(1200);
+  const c = await calls();
+  ok('고친 필기만 다시 읽는다', c.ink.length > 2 && c.image === 3, JSON.stringify([c.ink.length, c.image]));
+});
+
+await finish();

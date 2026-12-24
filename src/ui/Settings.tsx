@@ -3,8 +3,11 @@ import { useEffect, useState } from 'react';
 import { loadRoutine, routinePage, storeRoutine, type Routine } from '../core/routine';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { importKeep, type ImportResult } from '../core/keepImport';
+import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type NativeStatus } from '../core/native';
 import { changeVaultPassword, connect, disconnect, lockNow, setSettings, syncNow, toast, useStore, type Theme } from '../core/store';
+import { deriveAll } from '../sheet/derive';
+import { prepareNow, Reader, waiting, type ReaderStatus } from '../sheet/read';
 import { pickFiles } from './files';
 import { ensureNotifications } from './notify';
 import { VaultForm } from './VaultForm';
@@ -22,7 +25,9 @@ export function Settings({ close }: { close: () => void }) {
           <DropboxPart />
           <WikiPart />
           <NotifyPart />
+          <ReadPart />
           <KeepPart />
+          <SamsungPart />
           <VaultPart />
           <section>
             <h3>화면</h3>
@@ -238,6 +243,83 @@ function KeepPart() {
           {res.missing.length > 0 && (
             <details><summary>찾지 못한 첨부 {res.missing.length}개</summary><ul>{res.missing.map((m) => <li key={m}>{m}</li>)}</ul></details>
           )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReadPart() {
+  const left = waiting(useStore((s) => s.notes));
+  const [st, setSt] = useState<ReaderStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (isNative) Reader.status().then(setSt, () => setErr('이 기기에서는 글자 인식을 쓸 수 없습니다'));
+  }, [busy, left.ink]);
+  const get = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      await prepareNow();
+    } catch {
+      setErr('받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rest = [left.ink && `필기 ${left.ink}개`, left.text && `사진과 스캔본 ${left.text}개`].filter(Boolean).join(', ');
+  return (
+    <section>
+      <h3>글자 인식</h3>
+      <p>손글씨와 사진, 스캔한 PDF 속 글자를 읽어 메모를 찾을 때 함께 찾습니다. 인식은 휴대폰과 태블릿 앱이 기기 안에서 하고, 읽은 글자는 PC에도 동기화됩니다.</p>
+      {st && !st.ink && (
+        <div className="check-row">
+          <span className="grow">{st.metered ? '손글씨 인식 자료를 아직 받지 않았습니다. 와이파이에 연결되면 저절로 받습니다' : '손글씨 인식 자료는 처음 필기할 때 저절로 받습니다'}</span>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void get()}>{busy ? '받는 중…' : '지금 받기'}</button>
+        </div>
+      )}
+      {st?.ink && <div className="check-row"><span className="grow"><Check size={16} className="inline-ok" /> 손글씨 인식 준비됨</span></div>}
+      {err && <p className="error">{err}</p>}
+      <p className="dim">{rest ? `${rest}가 읽기를 기다립니다.${isNative ? '' : ' 휴대폰이나 태블릿에서 앱을 열면 읽습니다.'}` : '아직 읽지 않은 것이 없습니다.'}</p>
+    </section>
+  );
+}
+
+function SamsungPart() {
+  const [step, setStep] = useState('');
+  const [res, setRes] = useState<PdfImportResult | null>(null);
+  const [err, setErr] = useState('');
+  const run = async () => {
+    const files = await pickFiles('.pdf,application/pdf');
+    if (!files.length) return;
+    setErr('');
+    setRes(null);
+    setStep('시작하는 중…');
+    try {
+      setRes(await importPdfs(files, setStep));
+      void deriveAll();
+    } catch (e) {
+      setErr(`가져오지 못했습니다: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setStep('');
+    }
+  };
+  return (
+    <section>
+      <h3>삼성 노트 필기 가져오기</h3>
+      <ol>
+        <li>삼성 노트에서 옮길 노트를 길게 눌러 여러 개 고르고, <b>공유</b>나 <b>파일로 저장</b>에서 <b>PDF 파일</b>을 고릅니다.</li>
+        <li>저장된 PDF를 아래에서 한꺼번에 고르세요.</li>
+      </ol>
+      <p className="dim">PDF 하나가 메모 하나가 되어 ‘{SAMSUNG}’ 폴더로 들어갑니다. 위에 덧쓸 수 있지만 예전 획을 하나씩 고칠 수는 없습니다. 같은 파일을 다시 골라도 겹치지 않습니다.</p>
+      <button type="button" className="btn" disabled={!!step} onClick={() => void run()}>{step || 'PDF 파일 고르기'}</button>
+      {err && <p className="error">{err}</p>}
+      {res && (
+        <div className="result">
+          <p><b>필기 {res.added}개를 가져왔습니다.</b></p>
+          {res.skipped > 0 && <p className="dim">이미 있는 {res.skipped}개는 건너뛰었습니다.</p>}
+          {res.bad.length > 0 && <p className="warn">PDF가 아닌 파일은 옮기지 않았습니다: {res.bad.join(', ')}</p>}
         </div>
       )}
     </section>

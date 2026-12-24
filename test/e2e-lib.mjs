@@ -30,9 +30,11 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
         ok(what, false, e.message.split('\n').slice(0, 4).join(' | '));
       }
     },
-    async device(opts) {
+    async device({ init, ...opts }) {
       const ctx = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts });
       ctx.setDefaultTimeout(4000);
+      // 앱보다 먼저 실행할 것(안드로이드 흉내 등)
+      if (init) await ctx.addInitScript(init);
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(`pageerror ${e.message}`));
       page.on('console', (m) => m.type() === 'error' && !m.text().includes('status of 4') && errors.push(m.text()));
