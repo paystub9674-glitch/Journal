@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;

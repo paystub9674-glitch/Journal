@@ -1,0 +1,100 @@
+import type { Editor } from '@tiptap/react';
+import { useEditorState } from '@tiptap/react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { COLORS, folderPath, type Note } from '../core/model';
+import { duplicate, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
+import { ColorMenu, FolderMenu, TagMenu } from '../ui/menus';
+import { PopButton } from '../ui/Popover';
+import { VaultForm } from '../ui/VaultForm';
+import { findState, setFind } from './find';
+
+type Page = 'color' | 'folder' | 'tag' | 'lock';
+const TITLE: Record<Page, string> = { color: '노트 색상', folder: '폴더', tag: '태그', lock: '노트 잠금' };
+
+interface Props {
+  note: Note;
+  /** 저장을 마치고 하고 나서 메모를 닫는다 */
+  leave: (f: () => Promise<unknown>) => Promise<void>;
+  flush: () => Promise<void>;
+  find: () => void;
+  openNote: (id: string) => void;
+}
+
+export const NoteMenu = (p: Props) => (
+  <PopButton label="메뉴" icon={<MoreVertical size={20} />}>{(close) => <Items {...p} close={close} />}</PopButton>
+);
+
+function Items({ note, leave, flush, find, openNote, close }: Props & { close: () => void }) {
+  const unlocked = useStore((s) => s.unlocked);
+  const meta = useStore((s) => s.meta);
+  const [page, setPage] = useState<Page | null>(null);
+  const lock = async () => {
+    close();
+    await flush();
+    await setLocked(note.id, !note.locked).catch((e: Error) => toast(e.message));
+  };
+  const copy = async () => {
+    close();
+    await flush();
+    await duplicate(note.id).then((id) => toast('사본을 만들었습니다', { label: '열기', run: () => openNote(id) }), (e: Error) => toast(e.message));
+  };
+
+  if (page)
+    return (
+      <>
+        <button type="button" className="menu-back" onClick={() => setPage(null)}><ChevronLeft size={17} /> {TITLE[page]}</button>
+        {page === 'color' && <ColorMenu value={note.color} onPick={(c) => { close(); void setColor([note.id], c); }} />}
+        {page === 'folder' && <FolderMenu value={folderPath(meta.folders, note.folderId) ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || note.archived || note.surfaced) void moveToFolder([note.id], f); }} />}
+        {page === 'tag' && <TagMenu notes={[note]} />}
+        {page === 'lock' && <div className="menu pad"><VaultForm onDone={() => void lock()} /></div>}
+      </>
+    );
+  const item = (icon: ReactNode, label: string, run: () => void, value?: string, more = false, danger = false) => (
+    <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={run}>
+      {icon}<span className="grow">{label}</span>{value && <span className="dim menu-value">{value}</span>}{more && <ChevronRight size={16} className="dim" />}
+    </button>
+  );
+  const tags = meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id));
+  const path = folderPath(meta.folders, note.folderId);
+  return (
+    <div className="menu note-menu">
+      {item(<Palette size={18} />, '노트 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
+      {item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
+      {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
+      {item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
+      {item(<CopyPlus size={18} />, '노트 사본 만들기', () => void copy())}
+      {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); })}
+      {item(<Trash2 size={18} />, '노트 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, undefined, false, true)}
+    </div>
+  );
+}
+
+/** 열어 둔 메모 안에서 찾기 */
+export function FindBar({ editor, close }: { editor: Editor; close: () => void }) {
+  const [q, setQ] = useState('');
+  const box = useRef<HTMLInputElement>(null);
+  const f = useEditorState({ editor, selector: ({ editor: e }) => { const s = findState(e); return { n: s.hits.length, at: s.at }; } });
+  useEffect(() => {
+    box.current?.focus();
+    return () => { if (!editor.isDestroyed) setFind(editor, { q: '' }); };
+  }, [editor]);
+  const go = (d: number) => setFind(editor, { at: f.at + d });
+  return (
+    <div className="find-bar" role="search" onKeyDown={(e) => {
+      if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+      e.preventDefault();
+      e.nativeEvent.stopImmediatePropagation();
+      close();
+    }}>
+      <Search size={17} className="dim" />
+      <input ref={box} value={q} placeholder="노트에서 찾기" aria-label="노트에서 찾기" enterKeyHint="search"
+        onChange={(e) => { setQ(e.target.value); setFind(editor, { q: e.target.value }); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }} />
+      <span className="dim find-count" role="status">{q.trim() ? (f.n ? `${f.at + 1} / ${f.n}` : '없음') : ''}</span>
+      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(-1)} aria-label="이전" title="이전"><ChevronUp size={18} /></button>
+      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(1)} aria-label="다음" title="다음"><ChevronDown size={18} /></button>
+      <button type="button" className="icon small" onClick={close} aria-label="찾기 닫기" title="찾기 닫기"><X size={18} /></button>
+    </div>
+  );
+}

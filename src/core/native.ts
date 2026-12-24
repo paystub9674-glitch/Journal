@@ -35,6 +35,11 @@ interface RemindersPlugin {
   askNotifications(): Promise<NativeStatus>;
   askExactAlarm(): Promise<void>;
   askBattery(): Promise<void>;
+  /** 정한 시각에 업무위키 정리를 시작한다. 토큰은 이 기기 밖으로 나가지 않는다. */
+  setTidy(o: { routine: string; token: string; mode: string; days: number[]; time: string }): Promise<void>;
+  clearTidy(): Promise<void>;
+  /** done: 마지막으로 정리를 시작한 때, error: 시작하지 못한 까닭 */
+  tidyState(): Promise<{ done: number; error: string }>;
   addListener(event: 'wake', fn: () => void): Promise<PluginListenerHandle>;
 }
 

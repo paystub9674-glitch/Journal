@@ -66,7 +66,7 @@ type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPag
 function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number]) {
   if (!list.length) return;
   const { PDFName, pushGraphicsState, popGraphicsState, setFillingRgbColor, setStrokingRgbColor, setLineWidth, setLineCap, setLineJoin, moveTo, lineTo, closePath, fill, stroke, setGraphicsState } = lib;
-  const gs = PDFName.of('RememoMark');
+  const gs = PDFName.of('JournalMark');
   page.node.setExtGState(gs, page.doc.context.obj({ Type: 'ExtGState', CA: MARK_ALPHA, BM: 'Multiply' }));
   const unit = Math.hypot(...([map(1, 0), map(0, 0)].reduce((a, b) => [a[0] - b[0], a[1] - b[1]]) as [number, number]));
   const ops = [];

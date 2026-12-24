@@ -5,6 +5,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
+import { Find } from './find';
 import { FileChipView, PhotoView, SheetBox } from './nodeViews';
 
 /** 사진. 파일은 따로 저장하고 본문에는 id만 둔다. strokesId는 1.0에서 그린 그림에만 있다. */
@@ -56,5 +57,6 @@ export const extensions = (): Extensions => [
   Placeholder.configure({ placeholder: '메모 작성…' }),
   Photo,
   FileChip,
-  Sheet
+  Sheet,
+  Find
 ];

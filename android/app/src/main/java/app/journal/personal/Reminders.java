@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import android.app.AlarmManager;
 import android.app.NotificationChannel;
@@ -34,7 +34,7 @@ final class Reminders {
     private Reminders() {}
 
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("rememo", Context.MODE_PRIVATE);
+        return c.getSharedPreferences("journal", Context.MODE_PRIVATE);
     }
 
     private static JSONObject map(Context c, String key) {

@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as store from '../src/core/store';
 
 const doc = (i: number) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: String(i) }] }] });
-const other = new BroadcastChannel('rememo');
+const other = new BroadcastChannel('journal');
 afterAll(() => other.close());
 
 describe('화면 상태', () => {

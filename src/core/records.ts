@@ -1,5 +1,5 @@
 import { docMarkdown } from './markdown';
-import { isBlank, type Meta, type Note } from './model';
+import { barePath, folderPath, folderTree, isBlank, type Meta, type Note } from './model';
 
 /*
  * 업무 기록의 모양. 드롭박스 업무위키/00_운영규칙.md의 '기록 남기기'를 따른다.
@@ -58,12 +58,7 @@ export const recordHash = (n: Note) => hash(`${n.title}\n${recordBody(n)}`);
 /** 분류에는 메모의 태그와 폴더 이름을 쓴다 */
 export function categoryOf(n: Note, meta: Meta): string {
   const tags = n.tags.map((id) => meta.tags.find((t) => t.id === id && !t.deleted)?.name).filter(Boolean);
-  const path: string[] = [];
-  for (let f = meta.folders.find((x) => x.id === n.folderId && !x.deleted); f; f = meta.folders.find((x) => x.id === f!.parentId && !x.deleted)) {
-    path.unshift(f.name);
-    if (path.length > 9) break;
-  }
-  return [...tags, path.join('/')].filter(Boolean).join(', ');
+  return [...tags, barePath(folderPath(folderTree(meta.folders), n.folderId))].filter(Boolean).join(', ');
 }
 
 /** 기록 한 건. id는 '날짜 기록번호' */

@@ -1,12 +1,12 @@
-import { Check, ChevronDown, ChevronRight, FolderPlus, Inbox, KeyRound, Plus, Sparkles, X } from 'lucide-react';
+import { CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, FolderPlus, Inbox, KeyRound, Plus, Sparkles, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { dayKey, dayOf } from '../core/dates';
-import { COLORS, type ColorId, type Folder, type Note, type Repeat, type Todo } from '../core/model';
+import { COLORS, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note, type Repeat, type Todo } from '../core/model';
 import { formatWhen, nextDue, REPEAT_LABEL } from '../core/reminders';
 import {
   acknowledge, addFolder, addKeywords, addTag, addTodo, clearReminder, editTodo, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
 } from '../core/store';
-import { folderPath } from '../core/suggest';
+import { DateField } from './DateField';
 import { ensureNotifications } from './notify';
 
 export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c: ColorId) => void }) {
@@ -37,12 +37,22 @@ const presets = () =>
   ].filter((p) => p.at > Date.now());
 
 const p2 = (n: number) => String(n).padStart(2, '0');
-const dateStr = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 const timeStr = (d: Date) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 
 export function ReminderMenu({ note, close }: { note: Note; close: () => void }) {
+  const [todo, setTodo] = useState(false);
+  if (!todo) return <AlarmMenu note={note} close={close} more={() => setTodo(true)} />;
+  return (
+    <>
+      <button type="button" className="menu-back" onClick={() => setTodo(false)}><ChevronLeft size={17} /> 할 일 날짜</button>
+      <TodoMenu note={note} />
+    </>
+  );
+}
+
+function AlarmMenu({ note, close, more }: { note: Note; close: () => void; more: () => void }) {
   const init = new Date(note.reminder?.at ?? atHour(1, 9));
-  const [date, setDate] = useState(dateStr(init));
+  const [date, setDate] = useState(dayKey(init));
   const [time, setTime] = useState(timeStr(init));
   const [repeat, setRepeat] = useState<Repeat>(note.reminder?.repeat ?? 'none');
   const at = new Date(`${date}T${time}`).getTime();
@@ -63,7 +73,7 @@ export function ReminderMenu({ note, close }: { note: Note; close: () => void })
       ))}
       <hr />
       <div className="field-row">
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="날짜" />
+        <DateField value={date} onChange={setDate} label="날짜" />
         <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="시간" />
       </div>
       <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} aria-label="반복">
@@ -78,6 +88,8 @@ export function ReminderMenu({ note, close }: { note: Note; close: () => void })
         )}
         <button type="button" className="btn" disabled={past} onClick={() => void save(at)}>저장</button>
       </div>
+      <hr />
+      <button type="button" className="menu-item" onClick={more}><CalendarPlus size={17} /><span className="grow">캘린더에 할 일로 올리기</span>{!!note.todos?.length && <span className="dim">{note.todos.length}</span>}</button>
     </div>
   );
 }
@@ -104,7 +116,7 @@ export const reminderLabel = (n: Note) => {
   return `${formatWhen(due)}${n.reminder && n.reminder.repeat !== 'none' ? ` · ${REPEAT_LABEL[n.reminder.repeat]}` : ''}`;
 };
 
-/** 부모 아래 자식이 오도록 펼친 폴더 목록 */
+/** 부모 아래 자식이 오도록 펼친 폴더 목록. To Do와 Notes가 맨 위에 있다. */
 export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
   const live = folders.filter((f) => !f.deleted);
   const ids = new Set(live.map((f) => f.id));
@@ -113,7 +125,7 @@ export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
   const walk = (parent: string | null, depth: number) => {
     live
       .filter((f) => (f.parentId && ids.has(f.parentId) ? f.parentId : null) === parent)
-      .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+      .sort((a, b) => (parent === null ? 0 : a.name.localeCompare(b.name, 'ko')))
       .forEach((f) => {
         if (seen.has(f.id)) return;
         seen.add(f.id);
@@ -122,8 +134,6 @@ export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
       });
   };
   walk(null, 0);
-  // 두 기기에서 서로를 하위로 옮겨 고리가 생긴 폴더도 사라지지 않게 맨 위에 보여준다
-  for (const f of live) if (!seen.has(f.id)) { seen.add(f.id); out.push({ f, depth: 0 }); walk(f.id, 1); }
   return out;
 }
 
@@ -133,11 +143,11 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
   const [name, setName] = useState('');
   const [q, setQ] = useState('');
   /** 새 폴더를 만들 자리 */
-  const [into, setInto] = useState<string | null>(null);
+  const [into, setInto] = useState(NOTES);
   const flat = flatFolders(folders);
   // 지금 폴더까지 가는 길만 펼쳐 둔다
   const [open, setOpen] = useState(() => {
-    const out = new Set<string>();
+    const out = new Set<string>([TODO, NOTES]);
     for (let f = folders.find((x) => x.id === value); f?.parentId && !out.has(f.parentId); f = folders.find((x) => x.id === f!.parentId)) out.add(f.parentId);
     return out;
   });
@@ -163,7 +173,7 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
         {shown.map(({ f, depth }) => {
           const kids = !needle && flat.some((x) => x.f.parentId === f.id);
           return (
-            <div key={f.id} className={`menu-tree${into === f.id ? ' into' : ''}`} style={{ paddingLeft: needle ? 0 : Math.min(depth, 8) * 14 }}>
+            <div key={f.id} className={`menu-tree${into === f.id ? ' into' : ''}${isRoot(f.id) ? ' root' : ''}`} style={{ paddingLeft: needle ? 0 : Math.min(depth, 8) * 14 }}>
               <button type="button" className={`twist${kids ? '' : ' none'}`} tabIndex={kids ? 0 : -1} aria-label={`${f.name} ${open.has(f.id) ? '접기' : '펼치기'}`}
                 onClick={() => setOpen((o) => { const n = new Set(o); if (!n.delete(f.id)) n.add(f.id); return n; })}>
                 {open.has(f.id) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -172,14 +182,14 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
                 <span className="grow">{needle ? folderPath(folders, f.id).replaceAll('/', ' / ') : f.name}</span>
                 {value === f.id && <Check size={16} />}
               </button>
-              <button type="button" className="icon small" onClick={() => { setInto(into === f.id ? null : f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더"><FolderPlus size={16} /></button>
+              <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더"><FolderPlus size={16} /></button>
             </div>
           );
         })}
       </div>
       <hr />
       <form className="field-row" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <input ref={box} value={name} onChange={(e) => setName(e.target.value)} placeholder={into ? `‘${folders.find((f) => f.id === into)?.name}’ 안에 새 폴더` : '새 폴더'} aria-label="새 폴더 이름" />
+        <input ref={box} value={name} onChange={(e) => setName(e.target.value)} placeholder={`‘${folders.find((f) => f.id === into)?.name}’ 안에 새 폴더`} aria-label="새 폴더 이름" />
         <button type="submit" className="icon" disabled={!name.trim()} aria-label="폴더 만들기"><FolderPlus size={18} /></button>
       </form>
     </div>
@@ -207,10 +217,10 @@ export function TodoMenu({ note }: { note: Note }) {
       <form onSubmit={(e) => { e.preventDefault(); if (date) { void addTodo(note.id, { date, ...(time ? { time } : {}), text: note.locked ? '' : text.trim() }); setText(''); } }}>
         {!note.locked && <div className="field-row"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="할 일 (비우면 메모 제목)" aria-label="할 일" /></div>}
         <div className="field-row">
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="할 날짜" />
+          <DateField value={date} onChange={setDate} label="할 날짜" />
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="할 시각" />
         </div>
-        <div className="field-row end"><span className="grow dim">알림은 종 모양 버튼에서 정합니다</span><button type="submit" className="btn" disabled={!date}>올리기</button></div>
+        <div className="field-row end"><span className="grow dim">날짜만 올리고 알림은 울리지 않습니다</span><button type="submit" className="btn" disabled={!date}>올리기</button></div>
       </form>
     </div>
   );

@@ -244,6 +244,14 @@ describe('앱 이름이 바뀌기 전의 드롭박스 폴더', () => {
     }
   }
 
+  it('옛 버전에서 필기만 한 메모도 그대로 연다', async () => {
+    const n = newNote({ title: '필기', attachments: [{ id: 'p.paper', name: '필기', mime: 'application/x-rememo-paper', size: 0 }] });
+    mock.put(`/리메모/notes/${n.id}.json`, JSON.stringify(n));
+    const pc = await device();
+    await pc.run();
+    expect((await pc.db.allRecs())[0].note.attachments[0].mime).toBe('application/x-journal-paper');
+  });
+
   it('폴더 이름을 바꾸고 두 기기가 이어서 동기화한다', async () => {
     const pc = await device();
     const phone = await device();

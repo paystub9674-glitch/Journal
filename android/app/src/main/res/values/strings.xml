@@ -2,9 +2,11 @@
 <resources>
     <string name="app_name">Journal</string>
     <string name="title_activity_main">Journal</string>
-    <string name="package_name">com.rememo.app</string>
-    <string name="custom_url_scheme">com.rememo.app</string>
+    <string name="package_name">app.journal.personal</string>
+    <string name="custom_url_scheme">app.journal.personal</string>
     <string name="channel_reminders">메모 알림</string>
+    <string name="channel_tidy">업무위키 정리</string>
+    <string name="tidy_failed">업무위키 정리를 시작하지 못했습니다</string>
     <string name="action_done">확인</string>
     <string name="action_snooze">1시간 뒤</string>
 </resources>

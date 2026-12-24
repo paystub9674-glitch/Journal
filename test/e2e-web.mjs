@@ -37,6 +37,8 @@ const pc = await device({ ext: true, viewport: { width: 1280, height: 820 } });
 const P = pc.page;
 const write = async (title, body) => {
   await P.getByRole('button', { name: '새 메모' }).first().click();
+  // 새 메모는 커서를 본문에 두므로 그 뒤에 적는다
+  await P.locator('.ProseMirror-focused').waitFor();
   if (title) await P.getByLabel('제목', { exact: true }).fill(title);
   await P.locator('.ProseMirror').click();
   await P.keyboard.type(body);
@@ -109,7 +111,7 @@ await step('주소만 적은 메모', async () => {
   await card.getByText('저장됨').waitFor({ timeout: 30000 });
   ok('묻지 않고 통째로 저장하고 카드에도 보인다', await card.locator('.web-mini img').count() === 1);
   await pc.shot('72-web-list');
-  await P.getByLabel('메모 찾기').fill('450밀리');
+  await P.getByLabel('Search', { exact: true }).fill('450밀리');
   await P.waitForTimeout(200);
   ok('저장한 페이지의 글로 메모를 찾는다', await P.locator('article').count() === 2);
   await P.getByLabel('찾기 지우기').click();
@@ -146,11 +148,12 @@ await step('다른 기기와 잠금', async () => {
   await B.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
 
   await P.locator('article', { hasText: '참고 자료' }).first().click();
-  await P.getByRole('button', { name: '잠그기' }).click();
+  await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
+  await P.getByRole('button', { name: '노트 잠금' }).click();
   await P.getByLabel('비밀번호', { exact: true }).fill('secret1');
   await P.getByLabel('비밀번호 확인').fill('secret1');
   await P.getByRole('button', { name: '만들기' }).click();
-  await P.getByRole('button', { name: '잠금 해제' }).waitFor({ timeout: 15000 });
+  await P.locator('.editor .lock-note').waitFor({ timeout: 15000 });
   await P.waitForTimeout(500);
   await P.locator('.web-card', { hasText: '저장됨' }).getByRole('button', { name: /저장한 페이지 보기/ }).click();
   await P.frameLocator('.pageview iframe').locator('#t').waitFor();

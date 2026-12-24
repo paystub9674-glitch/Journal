@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

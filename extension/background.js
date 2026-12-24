@@ -1,4 +1,4 @@
-// Journal 화면이 부탁한 주소만 읽는다. 다른 곳으로 보내거나 따로 저장하지 않는다.
+// Journal 화면이 부탁한 일만 한다: 주소 읽기, 페이지 저장, Claude 예약 작업 시작. 다른 곳으로 보내거나 따로 저장하지 않는다.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOAD_MS = 30_000;
 const PAGE_MAX = 40_000_000;
@@ -80,13 +80,25 @@ async function snap(url) {
   }
 }
 
+/** 업무위키 정리를 시작한다. 토큰은 이 한 곳으로만 보내고 저장하지 않는다. */
+async function fire({ routine, token, text }) {
+  if (!/^trig_[A-Za-z0-9]+$/.test(routine)) throw new Error('예약 작업 주소가 맞지 않습니다');
+  const res = await fetch(`https://api.anthropic.com/v1/claude_code/routines/${routine}/fire`, {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { Authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text })
+  });
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
 const say = (e) => (e.name === 'AbortError' ? '시간 안에 받지 못했습니다' : e instanceof TypeError ? '사이트에 연결하지 못했습니다' : e.message);
 
 // 탭을 한꺼번에 여러 개 열지 않는다
 let last = Promise.resolve();
 chrome.runtime.onMessage.addListener((m, from, send) => {
-  if (from.id !== chrome.runtime.id || !/^https?:\/\//i.test(m.url)) return;
-  const work = m.op === 'snap' ? (last = last.catch(() => {}).then(() => snap(m.url))) : get(m.url, m.max);
+  if (from.id !== chrome.runtime.id || (m.op !== 'fire' && !/^https?:\/\//i.test(m.url))) return;
+  const work = m.op === 'fire' ? fire(m) : m.op === 'snap' ? (last = last.catch(() => {}).then(() => snap(m.url))) : get(m.url, m.max);
   work.then((value) => send({ value }), (e) => send({ error: say(e) }));
   return true;
 });

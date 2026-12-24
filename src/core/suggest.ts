@@ -1,5 +1,5 @@
 import type { WikiFile } from './db';
-import type { Folder, Meta, Note } from './model';
+import { barePath, folderPath, type Meta, type Note } from './model';
 import { hash } from './records';
 import { SUGGEST } from './wiki';
 
@@ -78,16 +78,10 @@ export function readSuggestions(files: WikiFile[], notes: Note[]): { items: Sugg
     for (const r of rows(j['패턴'])) add('pattern', r);
     for (const r of rows(j['분류'])) {
       const folder = str(r['폴더'], 120).split('/').map((x) => x.trim()).filter(Boolean).slice(0, 8).join('/');
-      if (folder) add('move', r, { folder });
+      if (barePath(folder)) add('move', r, { folder });
     }
   }
   return { items: [...items.values()].reverse(), keywords, broken };
-}
-
-export function folderPath(folders: Folder[], id: string | null): string {
-  const out: string[] = [];
-  for (let f = folders.find((x) => x.id === id && !x.deleted); f && out.length < 20; f = folders.find((x) => x.id === f!.parentId && !x.deleted)) out.unshift(f.name);
-  return out.join('/');
 }
 
 /** 아직 답하지 않았고, 이미 그렇게 되어 있지도 않은 제안 */
@@ -100,7 +94,7 @@ export function openSuggestions(items: Suggestion[], notes: Note[], meta: Meta, 
     const list = s.notes.map((id) => byId.get(id)!);
     if (s.kind === 'todo') return !list[0].todos?.some((t) => t.date === s.date);
     if (s.kind === 'link') return !list.every((n) => list.every((m) => m === n || n.related?.includes(m.id)));
-    if (s.kind === 'move') return list.some((n) => folderPath(meta.folders, n.folderId) !== s.folder);
+    if (s.kind === 'move') return list.some((n) => barePath(folderPath(meta.folders, n.folderId)) !== barePath(s.folder!));
     return true;
   });
 }

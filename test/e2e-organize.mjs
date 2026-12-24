@@ -14,6 +14,8 @@ const link = (t) => side(t).locator('.side-link').click();
 const tree = (t) => P.locator('.side-note', { hasText: t }).locator('.side-link');
 const write = async (title, body, stay = false) => {
   await P.getByRole('button', { name: '새 메모' }).first().click();
+  // 새 메모는 커서를 본문에 두므로 그 뒤에 적는다
+  await P.locator('.ProseMirror-focused').waitFor();
   await P.getByLabel('제목', { exact: true }).fill(title);
   await P.locator('.ProseMirror').click();
   await P.keyboard.type(body);
@@ -35,20 +37,20 @@ const drag = async (from, to, wait = 0) => {
 await step('왼쪽 순서와 접기', async () => {
   await connect(P);
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim()).filter(Boolean);
-  const at = ['Inbox', 'Reminders', '캘린더', '제안', '폴더', '태그', '업무위키', '보관함', '휴지통'].map((x) => t.indexOf(x));
-  ok('폴더, 태그, 업무위키 순서로 놓인다', at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), t.join());
-  await P.getByRole('button', { name: '업무위키', exact: true }).click();
-  await P.getByRole('button', { name: '태그', exact: true }).click();
+  const at = ['Inbox', 'Reminders', '캘린더', '제안', 'To Do', 'Notes', 'Tag', 'Wiki', '보관함', '휴지통'].map((x) => t.indexOf(x));
+  ok('To Do, Notes, Tag, Wiki 순서로 놓인다', at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), t.join());
+  await P.getByRole('button', { name: 'Wiki', exact: true }).click();
+  await P.getByRole('button', { name: 'Tag', exact: true }).click();
   await P.waitForTimeout(150);
   await P.reload();
   await P.locator('.side-scroll').waitFor();
   await P.waitForTimeout(300);
-  ok('업무위키와 태그를 접으면 다시 열어도 접혀 있다', await side('매뉴얼').count() === 0 && await P.getByRole('button', { name: '태그', exact: true }).getAttribute('aria-expanded') === 'false');
-  await P.getByRole('button', { name: '태그', exact: true }).click();
+  ok('업무위키와 태그를 접으면 다시 열어도 접혀 있다', await side('매뉴얼').count() === 0 && await P.getByRole('button', { name: 'Tag', exact: true }).getAttribute('aria-expanded') === 'false');
+  await P.getByRole('button', { name: 'Tag', exact: true }).click();
 });
 
 await step('폴더 안의 폴더', async () => {
-  await P.getByRole('button', { name: '새 폴더' }).click();
+  await P.getByRole('button', { name: 'Notes에 새 폴더' }).click();
   await P.getByLabel('폴더 이름').fill('공사');
   await P.keyboard.press('Enter');
   for (const [parent, name] of [['공사', '2층'], ['2층', '회의실'], ['회의실', '가벽']]) {
@@ -83,7 +85,7 @@ await step('폴더 안의 폴더', async () => {
 await step('알림과 원래 폴더', async () => {
   await link('2층');
   await P.locator('article', { hasText: '현장 실측' }).click();
-  await P.getByRole('button', { name: '알림', exact: true }).click();
+  await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
   await P.getByRole('button', { name: /내일 아침/ }).click();
   await P.keyboard.press('Escape');
   await P.waitForTimeout(200);
@@ -106,10 +108,10 @@ await step('키워드', async () => {
   ok('쉼표로 끊어 여러 키워드를 붙인다', await P.locator('.chip.word').count() === 2);
   await P.getByRole('button', { name: '키워드 목공 빼기' }).click();
   await P.keyboard.press('Escape');
-  await P.getByLabel('메모 찾기').fill('협력사');
+  await P.getByLabel('Search', { exact: true }).fill('협력사');
   await P.waitForTimeout(200);
   ok('키워드로 메모를 찾는다', await P.locator('article').count() === 1 && (await P.locator('article').innerText()).includes('업체 연락처'));
-  await P.getByLabel('메모 찾기').fill('목공');
+  await P.getByLabel('Search', { exact: true }).fill('목공');
   await P.waitForTimeout(200);
   ok('뺀 키워드로는 찾아지지 않는다', await P.locator('article').count() === 0);
   await P.getByLabel('찾기 지우기').click();
@@ -122,9 +124,11 @@ await step('캘린더', async () => {
   await P.getByRole('button', { name: '이날 할 일' }).click();
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
-  await P.getByRole('button', { name: '할 일 날짜' }).click();
+  await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
+  await P.getByRole('button', { name: '캘린더에 할 일로 올리기' }).click();
   await P.getByLabel('할 일', { exact: true }).fill('영수증 정리');
-  await P.getByLabel('할 날짜').fill('2026-12-29');
+  await P.getByRole('button', { name: /할 날짜/ }).click();
+  await P.getByRole('button', { name: '2026년 12월 29일' }).click();
   await P.getByLabel('할 시각').fill('15:00');
   await P.getByRole('button', { name: '올리기' }).click();
   await P.waitForTimeout(150);
@@ -145,7 +149,7 @@ await step('캘린더', async () => {
 
 await step('Claude 제안', async () => {
   // 메모를 기록으로 내보낸 뒤 예약 작업이 제안 파일을 남긴 상황
-  await P.getByRole('button', { name: /^업무위키/ }).click();
+  await P.getByRole('button', { name: /^Wiki/ }).click();
   await link('업무 기록');
   await P.getByRole('button', { name: '지금 정리' }).click();
   await P.getByText('기록을 모두 보냈습니다').waitFor();
@@ -282,7 +286,8 @@ await step('휴대폰', async () => {
 await step('휴지통 30일', async () => {
   await P.locator('.side-item', { hasText: '자료' }).locator('.side-link').click();
   await P.locator('article', { hasText: '단가표' }).click();
-  await P.locator('.editor').getByRole('button', { name: '휴지통으로' }).click();
+  await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
+  await P.getByRole('button', { name: '노트 삭제' }).click();
   await P.waitForTimeout(200);
   await link('휴지통');
   ok('남은 날을 보여 준다', (await P.locator('article').innerText()).includes('30일 뒤 지워짐') && await P.getByText('30일이 지난 메모는 완전히 지워집니다').count() === 1);

@@ -1,17 +1,20 @@
-import { dateHits, dayKey, dayOf, type DateHit } from './dates';
+import { addDays, dateHits, dayKey, dayOf, type DateHit } from './dates';
+import type { FeedEvent } from './ics';
 import type { Note, Todo } from './model';
 import { nextAfter } from './reminders';
 import type { Suggestion } from './suggest';
 
 export interface CalItem {
   key: string;
-  kind: 'reminder' | 'todo' | 'text' | 'suggest';
+  kind: 'reminder' | 'todo' | 'text' | 'suggest' | 'event';
   date: string;
   time?: string;
   title: string;
   /** 제목 말고 덧붙일 것: 어느 메모에서 왔는지 */
   from?: string;
-  note: Note;
+  /** 구독한 달력의 일정이면 없다 */
+  note?: Note;
+  event?: FeedEvent;
   /** null: 끝냈다고 표시할 수 없는 것 */
   done: boolean | null;
   todo?: Todo;
@@ -26,8 +29,11 @@ const at = (ms: number) => {
 };
 export const nameOf = (n: Note) => n.title || (n.locked ? '잠긴 메모' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
 
+/** 하루 종일인 구독 일정을 맨 위에, 시각이 없는 할 일은 맨 아래에 둔다 */
+const rank = (x: CalItem) => x.time ?? (x.event ? '' : '99');
+
 /** from일 0시부터 to일 끝까지 달력에 올릴 것 */
-export function calendarItems(notes: Note[], todos: Suggestion[], from: string, to: string): CalItem[] {
+export function calendarItems(notes: Note[], todos: Suggestion[], from: string, to: string, events: FeedEvent[] = []): CalItem[] {
   const out: CalItem[] = [];
   const [start, end] = [dayOf(from).getTime(), dayOf(to).getTime() + 86_399_999];
   const inside = (d: string) => d >= from && d <= to;
@@ -59,5 +65,8 @@ export function calendarItems(notes: Note[], todos: Suggestion[], from: string, 
     if (n && s.date && inside(s.date) && !dateHits(n).some((h) => h.date === s.date))
       out.push({ key: s.id, kind: 'suggest', date: s.date, time: s.time, title: s.text || nameOf(n), from: nameOf(n), note: n, done: null, suggestion: s });
   }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99') || a.title.localeCompare(b.title, 'ko'));
+  for (const e of events)
+    for (let d = e.date < from ? from : e.date; d <= e.last && d <= to; d = addDays(d, 1))
+      out.push({ key: `${e.key}:${d}`, kind: 'event', date: d, time: d === e.date ? e.time : undefined, title: e.title, from: e.feed.name || undefined, event: e, done: null });
+  return out.sort((a, b) => a.date.localeCompare(b.date) || rank(a).localeCompare(rank(b)) || a.title.localeCompare(b.title, 'ko'));
 }

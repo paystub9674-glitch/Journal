@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { isNative } from './core/native';
+import { followTidy } from './core/routine';
 import { addAutoKeywords, getState, init, setSyncedHandler } from './core/store';
 import { readSuggestions } from './core/suggest';
 import { deriveAll } from './sheet/derive';
@@ -7,6 +8,7 @@ import './sheet/read';
 import './styles.css';
 import { App } from './ui/App';
 import { webSoon } from './web/capture';
+import { refreshFeeds } from './web/feeds';
 import { listenExtension } from './web/grab';
 
 createRoot(document.getElementById('root')!).render(<App />);
@@ -20,11 +22,16 @@ const follow = () => {
   void deriveAll();
   void applyKeywords();
   webSoon();
+  void refreshFeeds();
+  void followTidy();
 };
 setSyncedHandler(follow);
 void init().then(() => {
   follow();
-  listenExtension(() => webSoon());
+  listenExtension(() => {
+    webSoon();
+    void refreshFeeds();
+  });
 });
 window.addEventListener('online', () => webSoon());
 
@@ -34,6 +41,9 @@ if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') &&
   if (!location.pathname.startsWith('/rememo/'))
     void navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => new URL(r.scope).pathname === '/rememo/' && void r.unregister()));
 }
+// 이름을 Journal로 바꾸기 전의 저장소에는 드롭박스 연결 정보가 남아 있으므로 지운다
+indexedDB.deleteDatabase('rememo');
+localStorage.removeItem('rememo-auth');
 
 // 새 버전이 올라간 뒤 옛 화면에서 나중에 받는 파일을 찾으면 이미 없다. 새 화면으로 바꾼다.
 window.addEventListener('vite:preloadError', () => {

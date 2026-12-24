@@ -1,6 +1,6 @@
 {
   "name": "journal",
-  "version": "3.0.1",
+  "version": "4.0.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -30,6 +30,7 @@
     "@tiptap/starter-kit": "^3.35.3",
     "@velipso/polybool": "^2.0.11",
     "fflate": "^0.8.4",
+    "ical.js": "^2.2.1",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
     "marked": "^18.4.4",

@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -9,5 +9,6 @@ public class TickReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         Reminders.tick(context);
+        Tidy.tick(context);
     }
 }

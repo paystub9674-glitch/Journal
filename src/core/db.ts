@@ -37,14 +37,12 @@ interface Schema extends DBSchema {
 let dbp: Promise<IDBPDatabase<Schema>> | null = null;
 
 export function db() {
-  return (dbp ??= openDB<Schema>('rememo', 2, {
-    upgrade(d, from) {
-      if (from < 1) {
-        d.createObjectStore('notes', { keyPath: 'id' });
-        d.createObjectStore('files', { keyPath: 'id' });
-        d.createObjectStore('kv');
-      }
-      if (from < 2) d.createObjectStore('wiki', { keyPath: 'key' });
+  return (dbp ??= openDB<Schema>('journal', 1, {
+    upgrade(d) {
+      d.createObjectStore('notes', { keyPath: 'id' });
+      d.createObjectStore('files', { keyPath: 'id' });
+      d.createObjectStore('kv');
+      d.createObjectStore('wiki', { keyPath: 'key' });
     },
     // 다른 탭에 옛 화면이 열려 있어도 새 화면이 멈추지 않게 자리를 비켜 준다
     blocking(_cur, _next, e) {
@@ -60,12 +58,33 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 export async function kvSet(key: string, value: unknown) {
   await (await db()).put('kv', value, key);
 }
+export async function kvDrop(key: string) {
+  await (await db()).delete('kv', key);
+}
 export async function kvUpdate<T>(key: string, fallback: T, fn: (v: T) => T): Promise<T> {
   const tx = (await db()).transaction('kv', 'readwrite');
   const next = fn(((await tx.store.get(key)) as T | undefined) ?? fallback);
   await tx.store.put(next, key);
   await tx.done;
   return next;
+}
+
+/** 구독하는 달력에서 받아 둔 일정 */
+export interface FeedRec {
+  id: string;
+  text: string;
+  /** 이 기기가 달력에서 마지막으로 받은 시각. 드롭박스에서 받은 것이면 0 */
+  at: number;
+  error?: string;
+  rev: string | null;
+  dirty: boolean;
+}
+const FEED = 'feed:';
+export const getFeed = (id: string) => kvGet<FeedRec>(FEED + id);
+export const editFeed = (id: string, fn: (r: FeedRec) => FeedRec) => kvUpdate<FeedRec>(FEED + id, { id, text: '', at: 0, rev: null, dirty: false }, fn);
+export const dropFeed = (id: string) => kvDrop(FEED + id);
+export async function allFeeds(): Promise<FeedRec[]> {
+  return (await (await db()).getAll('kv', IDBKeyRange.bound(FEED, `${FEED}\uffff`))) as FeedRec[];
 }
 
 export const allRecs = async () => (await db()).getAll('notes');

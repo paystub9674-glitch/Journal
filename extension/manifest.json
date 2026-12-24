@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Journal 웹페이지 저장",
-  "description": "Journal에 적은 주소의 제목과 그림을 가져오고 페이지를 통째로 저장합니다. Journal 화면에서 부를 때만 움직입니다.",
-  "version": "1",
+  "description": "Journal에 적은 주소의 제목과 그림을 가져와 페이지를 저장하고, 구독한 캘린더를 받고, 업무위키 정리를 시작합니다. Journal 화면에서 부를 때만 움직입니다.",
+  "version": "2",
   "permissions": ["pageCapture", "scripting"],
   "host_permissions": ["<all_urls>"],
   "icons": { "128": "icon.png" },

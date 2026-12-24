@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { erase, inkLines, tidy, type Stroke } from '../src/sheet/ink';
-import { drag, recognize, type Geo } from '../src/sheet/shapes';
+import { drag, outline, recognize, type Geo } from '../src/sheet/shapes';
 
 /** 손떨림을 흉내 낸다. 같은 시험은 늘 같은 값이 나온다. */
 function shaky(pts: [number, number][], amp: number, seed = 1): number[][] {
@@ -67,6 +67,24 @@ describe('반듯한 도형', () => {
       expect(recognize(shaky(round(100, 100, 80, 80, Math.PI / 2), 2, s))?.k).toBe('arc');
     });
   });
+  it('변이 많은 꺾인 선, ㄱ자 평면, 물결도 알아본다', () => {
+    each((s) => {
+      const z = recognize(shaky([[0, 0], [100, 0], [100, 90], [200, 90], [200, 0], [300, 0], [300, 90], [400, 90]], 2, s)) as Geo & { closed: boolean };
+      expect([z.k, z.closed, z.p.length]).toEqual(['poly', false, 16]);
+      const l = recognize(shaky([[0, 0], [240, 4], [238, 92], [112, 90], [114, 200], [2, 198], [1, 8]], 2, s)) as Geo & { closed: boolean };
+      expect([l.k, l.closed, l.p.length]).toEqual(['poly', true, 12]);
+      expect(new Set(l.p.filter((_, i) => i % 2 === 0).map(Math.round)).size).toBe(3);
+      const wave = Array.from({ length: 30 }, (_, i): [number, number] => [i * 12, 60 * Math.sin((i / 29) * 6.28)]);
+      const c = recognize(shaky(wave, 1.5, s)) as Geo;
+      expect(c.k).toBe('curve');
+      const o = outline(c);
+      for (const [x, y] of wave) expect(Math.min(...o.map((q) => Math.hypot(q[0] - x, q[1] - y)))).toBeLessThan(16);
+    });
+  });
+  it('끝에서 멈춘 채 떨린 점은 모양에 넣지 않는다', () => {
+    const end = Array.from({ length: 40 }, (_, i) => [300 + 3 * Math.sin(i * 2), 20 + 3 * Math.cos(i * 3)]);
+    expect(recognize([...shaky([[10, 10], [300, 20]], 2), ...end], 8)?.k).toBe('line');
+  });
   it('글씨처럼 꼬인 획은 그대로 둔다', () => {
     const scribble: [number, number][] = Array.from({ length: 60 }, (_, i) => [i * 4 + 30 * Math.sin(i), 60 + 40 * Math.cos(i * 1.7)]);
     expect(recognize(shaky(scribble, 2))).toBeNull();
@@ -75,6 +93,8 @@ describe('반듯한 도형', () => {
   it('펜을 떼지 않고 끌면 크기가 바뀐다', () => {
     expect(drag({ k: 'ellipse', p: [0, 0, 10, 10, 0] }, [10, 0], [30, 0]).p.slice(2, 4)).toEqual([30, 30]);
     expect(drag({ k: 'line', p: [0, 0, 100, 0] }, [100, 0], [50, 200]).p).toEqual([0, 0, 50, 200]);
+    const c = drag({ k: 'curve', p: [0, 0, 50, 40, 100, 0] }, [100, 0], [0, 200]).p;
+    [0, 0, -80, 100, 0, 200].forEach((v, i) => expect(c[i]).toBeCloseTo(v));
   });
 });
 

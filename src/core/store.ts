@@ -1,20 +1,22 @@
 import type { JSONContent } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
-import { allRecs, allWiki, dropFile, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, type Rec, type WikiFile } from './db';
+import { allFeeds, allRecs, allWiki, dropFeed, dropFile, editFeed, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, type FeedRec, type Rec, type WikiFile } from './db';
 import { AuthLostError, Dropbox, type Auth } from './dropbox';
 import {
-  docAttachmentIds, docText, emptyMeta, fileIdsOf, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
-  type Attachment, type ColorId, type Derived, type Meta, type Note, type Todo, type WebPage
+  barePath, docAttachmentIds, docText, emptyMeta, fileIdsOf, folderPath, folderTree, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
+  type Attachment, type ColorId, type Derived, type Feed, type Meta, type Note, type Tidy, type Todo, type WebPage
 } from './model';
 import { isNative, Native, nativeAuth, nativeItems } from './native';
+import { ranksFor } from './rank';
 import { nextDue, settle } from './reminders';
-import { editMeta, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
+import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
 import { changePassword, createVault, openVault, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { urlsOf } from './urls';
 import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
 export type ViewMode = 'cards' | 'list' | 'split';
-export type SortKey = 'edited' | 'created' | 'title';
+export type SortKey = 'edited' | 'created' | 'title' | 'manual';
+export type CalView = 'month' | 1 | 2 | 3 | 4;
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface Settings {
@@ -25,10 +27,12 @@ export interface Settings {
   openFolders: string[];
   /** 왼쪽에서 접어 둔 묶음 */
   closedGroups: string[];
+  /** 캘린더에 한 번에 보여 줄 기간. 숫자는 몇 주인지 */
+  calView: CalView;
   /** 이 시각 뒤에 쓴 메모의 웹페이지는 묻지 않고 가져온다 */
   webFrom: number;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], webFrom: 0 };
+const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], calView: 'month', webFrom: 0 };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -44,6 +48,8 @@ export interface State {
   auth: Auth | null;
   sync: SyncState;
   unlocked: boolean;
+  /** 구독하는 달력에서 받아 둔 일정 */
+  feeds: Record<string, FeedRec>;
   wiki: {
     /** null: 아직 확인하지 못함, false: 드롭박스에 업무위키 폴더가 없음 */
     found: boolean | null;
@@ -51,14 +57,18 @@ export interface State {
   };
 }
 
+/** 저장된 폴더 목록을 To Do와 Notes 아래로 맞춰 보여 준다 */
+const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? null, folders: folderTree(m.folders) });
+
 let state: State = {
   ready: false,
   notes: [],
-  meta: emptyMeta(),
+  meta: shape(emptyMeta()),
   settings: DEFAULTS,
   auth: null,
   sync: { status: 'off', at: null, message: '' },
   unlocked: false,
+  feeds: {},
   wiki: { found: null, files: [] }
 };
 const subs = new Set<() => void>();
@@ -85,14 +95,21 @@ export const onToast = (f: typeof toastFn) => (toastFn = f);
 export const toast = (text: string, action?: Toast['action']) => toastFn({ text, action });
 
 /* ---------- 탭 사이 공유 ---------- */
-const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('rememo');
-channel?.addEventListener('message', (e) => void (e.data === 'wiki' ? loadWiki() : reload()));
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('journal');
+channel?.addEventListener('message', (e) => void (e.data === 'wiki' ? loadWiki() : e.data === 'feeds' ? loadFeeds() : reload()));
 const announce = () => channel?.postMessage(1);
 
 async function loadWiki() {
   const [files, found] = await Promise.all([allWiki(), kvGet<boolean | null>('wikiFound')]);
   set({ wiki: { found: found ?? null, files } });
 }
+
+async function loadFeeds() {
+  const next = Object.fromEntries((await allFeeds()).map((f) => [f.id, f]));
+  // 바뀐 것이 없으면 달력을 다시 계산하지 않게 그대로 둔다
+  if (JSON.stringify(Object.values(next).map(feedMark)) !== JSON.stringify(Object.values(state.feeds).map(feedMark))) set({ feeds: next });
+}
+const feedMark = (f: FeedRec) => [f.id, f.at, f.rev, f.error, f.text.length];
 
 /** 진행 중인 쓰기의 수와, 쓰기가 시작되거나 끝날 때마다 올라가는 번호 */
 let writes = 0;
@@ -117,7 +134,7 @@ async function reload() {
     const v = version;
     const [recs, meta] = await Promise.all([allRecs(), loadMeta()]);
     if (v === version && !writes) {
-      set({ notes: recs.map((r) => r.note), meta: meta.meta });
+      set({ notes: recs.map((r) => r.note), meta: shape(meta.meta) });
       return armTimer();
     }
     await new Promise((r) => setTimeout(r, 15));
@@ -184,6 +201,12 @@ export async function setContent(id: string, content: JSONContent) {
 export const forkCopy = (n: Note) =>
   addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null });
 
+/** 직접 정한 순서에서 anchor 메모의 바로 위나 아래로 옮긴다. order는 지금 보이는 차례 */
+export async function placeNotes(ids: string[], anchor: string, after: boolean, order: string[]) {
+  const next = ranksFor(ids, anchor, after, order.map(findNote).filter((n) => !!n), Date.now());
+  await Promise.all([...next].map(([id, rank]) => mutate(id, (n) => ({ ...n, rank }))));
+}
+
 export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { color });
 export const setPinned = (ids: string[], pinned: boolean) =>
   patchNotes(ids, pinned ? { pinned, archived: false, archivedAt: null } : { pinned });
@@ -203,7 +226,7 @@ async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: str
   });
 }
 const liveFolder = (id: string | null) => state.meta.folders.find((f) => f.id === id && !f.deleted);
-const inFolder = (id: string | null) => (liveFolder(id) ? `‘${liveFolder(id)!.name}’ 폴더` : 'Inbox');
+const inFolder = (id: string | null) => (isRoot(id) ? liveFolder(id)!.name : liveFolder(id) ? `‘${liveFolder(id)!.name}’ 폴더` : 'Inbox');
 
 /** 폴더로 옮긴다. null이면 폴더에서 빼서 Inbox에 둔다. 보관한 메모는 보관함에서 나온다. */
 export const moveToFolder = (ids: string[], folderId: string | null) =>
@@ -359,24 +382,26 @@ async function takeNativeActions() {
 async function changeMeta(fn: (m: Meta) => Meta) {
   await writing(async () => {
     const r = await editMeta(fn);
-    set({ meta: r.meta });
+    set({ meta: shape(r.meta) });
   });
   announce();
   syncSoon();
 }
 
 export async function addFolder(name: string, parentId: string | null): Promise<string> {
+  parentId ??= NOTES;
   const id = uid();
   await changeMeta((m) => ({ ...m, folders: [...m.folders, { id, name: name.trim(), parentId, updatedAt: Date.now() }] }));
   return id;
 }
-/** '공사/2층' 꼴로 적은 폴더를 찾고, 없으면 만든다 */
-export async function ensureFolder(path: string): Promise<string | null> {
-  let parent: string | null = null;
-  for (const name of path.split('/')) {
-    const have = state.meta.folders.find((f) => !f.deleted && f.name === name && (f.parentId ?? null) === parent);
-    parent = have ? have.id : await addFolder(name, parent);
-  }
+/** '공사/2층'이나 'To Do/2층 공사' 꼴로 적은 폴더를 찾고, 없으면 만든다. 묶음을 적지 않았으면 Notes, To Do 차례로 찾는다. */
+export async function ensureFolder(path: string): Promise<string> {
+  const names = barePath(path).split('/').filter(Boolean);
+  const full = (root: string) => state.meta.folders.find((f) => folderPath(state.meta.folders, f.id) === [root, ...names].join('/'))?.id;
+  const have = names[0] === 'To Do' ? undefined : (full('Notes') ?? full('To Do'));
+  if (have) return have;
+  let parent = names[0] === 'To Do' ? (names.shift(), TODO) : NOTES;
+  for (const name of names) parent = state.meta.folders.find((f) => f.name === name && f.parentId === parent)?.id ?? (await addFolder(name, parent));
   return parent;
 }
 const editFolder = (id: string, p: Partial<Meta['folders'][number]>) =>
@@ -388,12 +413,12 @@ export function canNest(folders: Meta['folders'], id: string, into: string | nul
   for (let p = into; p; p = folders.find((f) => f.id === p)?.parentId ?? null) if (p === id) return false;
   return true;
 }
-export async function nestFolder(id: string, parentId: string | null) {
+export async function nestFolder(id: string, parentId: string) {
   if (canNest(state.meta.folders, id, parentId)) await editFolder(id, { parentId });
 }
 /** 폴더를 지워도 메모는 지우지 않는다. 안의 메모와 하위 폴더는 한 단계 위로 올라간다. */
 export async function removeFolder(id: string) {
-  const parent = state.meta.folders.find((f) => f.id === id)?.parentId ?? null;
+  const parent = state.meta.folders.find((f) => f.id === id)?.parentId ?? NOTES;
   await patchNotes(state.notes.filter((n) => n.folderId === id).map((n) => n.id), { folderId: parent });
   await changeMeta((m) => ({
     ...m,
@@ -428,6 +453,27 @@ export async function tagNotes(ids: string[], tag: string, on: boolean, quiet = 
   const name = state.meta.tags.find((t) => t.id === tag)?.name;
   if (on && !quiet) toast(`#${name} 태그를 붙였습니다`, { label: '되돌리기', run: () => void tagNotes(ids, tag, false, true) });
 }
+
+/* ---------- 구독하는 달력, 정리 주기 ---------- */
+export const putFeed = (f: Omit<Feed, 'updatedAt'>) =>
+  changeMeta((m) => ({ ...m, feeds: [...(m.feeds ?? []).filter((x) => x.id !== f.id), { ...f, updatedAt: Date.now() }] }));
+/** 구독을 끊는다. 주소도 남기지 않는다. */
+export async function removeFeed(f: Feed) {
+  await putFeed({ ...f, name: '', url: '', deleted: true });
+  await dropFeed(f.id);
+  await queueDelete([feedPath(f.id)]);
+  await loadFeeds();
+  channel?.postMessage('feeds');
+  syncSoon();
+}
+/** 달력에서 새로 받은 일정이나 받지 못한 까닭을 적는다 */
+export async function saveFeed(id: string, got: { text: string } | { error: string }) {
+  await editFeed(id, (r) => ('error' in got ? { ...r, at: Date.now(), error: got.error } : { ...r, at: Date.now(), error: undefined, text: got.text, dirty: r.dirty || r.text !== got.text }));
+  await loadFeeds();
+  channel?.postMessage('feeds');
+  if (state.feeds[id]?.dirty) syncSoon();
+}
+export const setTidy = (t: Omit<Tidy, 'updatedAt'>) => changeMeta((m) => ({ ...m, tidy: { ...t, updatedAt: Date.now() } }));
 
 /* ---------- 첨부 ---------- */
 const extOf = (name: string) => /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1].toLowerCase() ?? 'bin';
@@ -644,6 +690,60 @@ const swapIds = (doc: JSONContent | null, map: Map<string, string>): JSONContent
     ...(doc.content ? { content: doc.content.map((c) => swapIds(c, map)!) } : {})
   };
 
+/** 똑같은 메모를 하나 더 만든다. 알림과 할 일 날짜는 원래 메모에만 둔다. 첨부는 따로 저장해 한쪽을 고쳐도 다른 쪽이 바뀌지 않는다. */
+export async function duplicate(id: string): Promise<string> {
+  const n = findNote(id);
+  if (!n) throw new Error('메모를 찾지 못했습니다');
+  if (n.locked && !key) throw new Error('잠금을 먼저 풀어 주세요');
+  const ids = new Map<string, string>();
+  const again = async (old: string) => {
+    const next = `${uid()}.${extOf(old)}`;
+    await putFile({ id: next, blob: await rawFile(old), uploaded: false });
+    return next;
+  };
+  const attachments: Attachment[] = [];
+  for (const a of n.attachments) {
+    const b: Attachment = { ...a, id: a.mime === PAPER ? `${uid()}.paper` : await again(a.id), ...(a.ink ? { ink: await again(a.ink) } : {}) };
+    ids.set(a.id, b.id);
+    attachments.push(b);
+  }
+  const pages = async (web: Note['web']) => {
+    const out: Record<string, WebPage> = {};
+    for (const [url, w] of Object.entries(web ?? {})) out[url] = w.file ? { ...w, file: { ...w.file, id: await again(w.file.id) } } : w;
+    return web && out;
+  };
+  const body = n.locked ? await unseal(key!, n.enc!) : null;
+  const web = await pages(body ? body.web : n.web);
+  const copy = await addNote({
+    title: n.title ? `${n.title} (사본)` : '',
+    color: n.color,
+    // 알림이 울려 나온 메모도 사본은 원래 폴더에 둔다
+    folderId: n.folderId,
+    tags: n.tags,
+    keywords: n.keywords,
+    attachments,
+    locked: n.locked,
+    ...(body
+      ? { enc: await seal(key!, { ...body, content: swapIds(body.content, ids), web, todos: undefined }), lockedFiles: webFiles(web) }
+      : {
+          content: swapIds(n.content, ids),
+          text: n.text,
+          web,
+          autoKeywords: n.autoKeywords,
+          derived: n.derived && Object.fromEntries(Object.entries(n.derived).flatMap(([k, d]) => (ids.has(k) ? [[ids.get(k)!, { ...d, ...inkOf(k) }]] : [])))
+        })
+  });
+  syncSoon();
+  return copy.id;
+
+  /** 미리보기와 읽은 글자가 어느 필기에서 나왔는지도 새 파일로 바꿔 적는다 */
+  function inkOf(old: string): Partial<Derived> {
+    const [was, now] = [n!.attachments.find((a) => a.id === old)?.ink, attachments.find((a) => a.id === ids.get(old))?.ink];
+    const d = n!.derived![old];
+    return { ...(was && d.thumbOf === was ? { thumbOf: now } : {}), ...(was && d.inkOf === was ? { inkOf: now } : {}) };
+  }
+}
+
 /** 본문과 첨부를 모두 다시 쓴다. 첨부는 새 이름으로 저장하고 원래 파일은 지운다. */
 export async function setLocked(id: string, locked: boolean) {
   const n = findNote(id);
@@ -782,8 +882,8 @@ async function runSync() {
     const locks = globalThis.navigator?.locks;
     const all = flushRecords;
     flushRecords = false;
-    const wiki = locks ? await locks.request('rememo-sync', () => syncOnce(client, all)) : await syncOnce(client, all);
-    await reload();
+    const wiki = locks ? await locks.request('journal-sync', () => syncOnce(client, all)) : await syncOnce(client, all);
+    await Promise.all([reload(), loadFeeds()]);
     announce();
     if (wiki) {
       await loadWiki();
@@ -825,7 +925,7 @@ export async function init() {
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
   set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null });
   if (!state.settings.webFrom) await setSettings({ webFrom: Date.now() });
-  await Promise.all([reload(), loadWiki()]);
+  await Promise.all([reload(), loadWiki(), loadFeeds()]);
   await settleAll();
   await takeNativeActions();
   if (!auth) await emptyOldTrash();

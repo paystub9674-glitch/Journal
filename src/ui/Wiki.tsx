@@ -5,11 +5,12 @@ import { flushSync } from 'react-dom';
 import { kvGet, kvSet, type WikiFile } from '../core/db';
 import { docText, newNote } from '../core/model';
 import { kst } from '../core/records';
-import { canFire, fireRoutine, lastRun, loadRoutine, nextRun, routinePage, type Routine } from '../core/routine';
+import { canFire, cycleOf, cycleText, fireRoutine, lastRun, loadRoutine, nextRun, routinePage, type Routine } from '../core/routine';
 import { addNotes, addTag, editWiki, openWiki, syncNow, toast, useStore } from '../core/store';
 import {
   categories, docsOf, entries, isReport, parseDoc, resolveLink, stampOf, tabOf, TABS, type Doc, type Entry, type Hit, type WikiTab
 } from '../core/wikiDocs';
+import { DateField } from './DateField';
 import { saveBlob } from './files';
 import { checkItems, Markdown, type MdHandlers } from './Markdown';
 
@@ -303,7 +304,7 @@ function QuickRecord() {
   return (
     <form className="quick" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div className="quick-row">
-        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} aria-label="일이 있었던 날" />
+        <DateField value={date} max={today} onChange={setDate} label="일이 있었던 날" />
         <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="분류">
           <option value="">분류 없음</option>
           {cats.map((c) => <option key={c}>{c}</option>)}
@@ -325,11 +326,12 @@ const dayLabel = (ms: number) => new Date(ms).toLocaleDateString('ko-KR', { mont
 function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; openRecord: (id: string) => void; openNote: (id: string) => void; openSettings: () => void }) {
   const files = useStore((s) => s.wiki.files);
   const sync = useStore((s) => s.sync.status);
+  const tidy = useStore((s) => s.meta.tidy);
   const [limit, setLimit] = useState(60);
   const pending = all.filter((r) => r.pending);
   const past = all.filter((r) => !r.pending);
   const reports = files.filter((f) => isReport(f.path)).map((f) => stampOf(f.path)).sort();
-  const last = lastRun(Date.now());
+  const last = lastRun(cycleOf(tidy), Date.now());
   // 정한 시각이 세 시간 넘게 지났는데 그 전에 들어온 기록이 남아 있고 보고도 없으면 실행되지 않은 것이다
   const missed =
     Date.now() - last > 3 * 3600_000 &&
@@ -353,7 +355,7 @@ function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; op
         <TidyBar count={pending.length} openSettings={openSettings} />
         {missed && (
           <p className="notice">
-            {dayLabel(last)} 자동 정리가 실행되지 않은 것 같습니다. <a href="https://claude.ai/code/routines" target="_blank" rel="noopener noreferrer">예약 작업</a>에서 실행 결과와 Dropbox 커넥터 연결을 확인해 주세요.
+            {dayLabel(last)} 자동 정리가 실행되지 않은 것 같습니다. <a href="https://claude.ai/code/routines" target="_blank" rel="noopener noreferrer">예약 작업</a>에서 실행 결과와 Dropbox 커넥터 연결을 확인해 주세요.{tidy?.phone && ' 정리를 맡은 휴대폰이 꺼져 있었다면 켜진 뒤에 시작합니다.'}
           </p>
         )}
         {pending.length > 0 && <section><h2>정리를 기다리는 기록 {pending.length}</h2><div className="rows">{pending.slice(0, 200).map(row)}</div></section>}
@@ -373,7 +375,9 @@ function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; op
 type Step = 'idle' | 'sending' | 'starting' | 'open' | 'started';
 
 /** 기록을 모두 보낸 뒤 Claude 예약 작업을 부른다 */
-export function TidyBar({ count, openSettings, suggest = false }: { count: number; openSettings: () => void; suggest?: boolean }) {
+export function TidyBar({ count, openSettings, suggest = false }: { count: number; openSettings?: () => void; suggest?: boolean }) {
+  const tidy = useStore((s) => s.meta.tidy);
+  const next = nextRun(cycleOf(tidy), Date.now());
   const [routine, setRoutine] = useState<Routine | null>(null);
   const [step, setStep] = useState<Step>('idle');
   const [err, setErr] = useState('');
@@ -410,7 +414,7 @@ export function TidyBar({ count, openSettings, suggest = false }: { count: numbe
       <div className="tidy-row">
         <span className="grow">
           <b>{count ? `기록 ${count}건이 정리를 기다립니다` : '정리를 기다리는 기록이 없습니다'}</b>
-          <span className="dim"> 다음 자동 정리 {dayLabel(nextRun(Date.now()))} 저녁</span>
+          <span className="dim"> 다음 자동 정리 {dayLabel(next)} {new Date(next).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} ({cycleText(cycleOf(tidy))})</span>
         </span>
         <button type="button" className="btn" disabled={step === 'sending' || step === 'starting'} onClick={() => void run()}>
           <Sparkles size={16} /> {step === 'sending' ? '기록 보내는 중…' : step === 'starting' ? '시작하는 중…' : suggest ? '지금 제안 찾기' : '지금 정리'}
@@ -418,8 +422,8 @@ export function TidyBar({ count, openSettings, suggest = false }: { count: numbe
       </div>
       {step === 'open' && routine && (
         <p>
-          <Check size={15} className="inline-ok" /> 기록을 모두 보냈습니다. <a href={routinePage(routine)} target="_blank" rel="noopener noreferrer">예약 작업 화면</a>을 열고 <b>업무위키 사흘 정리</b>에서 <b>Run now</b>를 누르세요.{suggest && !count && <> 새 기록이 없을 때는 Claude 대화창에 ‘업무위키에서 제안 찾아줘’라고 적으면 됩니다.</>}
-          {canFireLater(routine) && <> <button type="button" className="doc-link" onClick={openSettings}>설정에서 토큰을 넣으면</button> 이 버튼으로 바로 시작합니다.</>}
+          <Check size={15} className="inline-ok" /> 기록을 모두 보냈습니다. <a href={routinePage(routine)} target="_blank" rel="noopener noreferrer">예약 작업 화면</a>을 열고 <b>업무위키 정리</b>에서 <b>Run now</b>를 누르세요.{suggest && !count && <> 새 기록이 없을 때는 Claude 대화창에 ‘업무위키에서 제안 찾아줘’라고 적으면 됩니다.</>}
+          {openSettings && canFireLater(routine) && <> <button type="button" className="doc-link" onClick={openSettings}>설정에서 토큰을 넣으면</button> 이 버튼으로 바로 시작합니다.</>}
         </p>
       )}
       {step === 'started' && <p><Check size={15} className="inline-ok" /> 정리를 시작했습니다. 보통 몇 분 걸리며, 끝나면 {suggest ? '제안이' : '문서가'} 여기에 나타납니다. {link && <a href={link} target="_blank" rel="noopener noreferrer">진행 상황 보기</a>}</p>}
@@ -437,7 +441,7 @@ export function WikiHits({ hits, records, words, go, openRecord }: { hits: Hit[]
   };
   return (
     <section>
-      <h2>업무위키 {hits.length + records.length}</h2>
+      <h2>Wiki {hits.length + records.length}</h2>
       <div className="rows">
         {hits.map((h) => (
           <button type="button" className="row doc-row" key={h.doc.file.path} onClick={() => go({ tab: h.tab, doc: h.doc.file.path })}>

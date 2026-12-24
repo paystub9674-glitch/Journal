@@ -1,6 +1,5 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useReducer, useState } from 'react';
-import { loadRoutine, routinePage, storeRoutine, type Routine } from '../core/routine';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
@@ -10,8 +9,10 @@ import { deriveAll } from '../sheet/derive';
 import { capturing, captureAll, leftOver, onCapture } from '../web/capture';
 import { useGrabber } from '../web/grab';
 import { prepareNow, Reader, waiting, type ReaderStatus } from '../sheet/read';
+import { FeedSettings } from './FeedSettings';
 import { pickFiles } from './files';
 import { ensureNotifications } from './notify';
+import { TidySettings } from './TidySettings';
 import { VaultForm } from './VaultForm';
 
 export function Settings({ close }: { close: () => void }) {
@@ -25,7 +26,8 @@ export function Settings({ close }: { close: () => void }) {
         </div>
         <div className="settings-scroll">
           <DropboxPart />
-          <WikiPart />
+          <TidySettings />
+          <FeedSettings />
           <NotifyPart />
           <WebPart />
           <ReadPart />
@@ -47,7 +49,7 @@ export function Settings({ close }: { close: () => void }) {
 }
 
 const SCOPES = ['files.metadata.read', 'files.content.read', 'files.content.write'];
-const PENDING = 'rememo-auth';
+const PENDING = 'journal-auth';
 
 function DropboxPart() {
   const auth = useStore((s) => s.auth);
@@ -127,46 +129,6 @@ function DropboxPart() {
         </>
       )}
       {msg && <p className="error">{msg}</p>}
-    </section>
-  );
-}
-
-function WikiPart() {
-  const found = useStore((s) => s.wiki.found);
-  const [r, setR] = useState<Routine>({ url: '', token: '' });
-  const [saved, setSaved] = useState(true);
-  useEffect(() => void loadRoutine().then(setR), []);
-  const edit = (p: Partial<Routine>) => { setR({ ...r, ...p }); setSaved(false); };
-  const save = async () => {
-    await storeRoutine({ url: r.url.trim(), token: r.token.trim() });
-    setSaved(true);
-    toast('저장했습니다');
-  };
-  return (
-    <section>
-      <h3>업무위키 정리</h3>
-      <p>잠근 메모를 뺀 모든 메모가 업무 기록으로 모이고, Claude 예약 작업이 사흘에 한 번 업무 내용을 골라 위키, 매뉴얼, 체크리스트, 인수인계서로 정리합니다.</p>
-      {found === false && <p className="warn">드롭박스에서 업무위키 폴더를 찾지 못했습니다. 앱 키를 Full Dropbox로 만들었는지 확인해 주세요.</p>}
-      {isNative ? (
-        <>
-          <details>
-            <summary>‘지금 정리’를 이 기기에서 바로 시작하려면</summary>
-            <ol>
-              <li><a href={routinePage(r)} target="_blank" rel="noopener noreferrer">Claude 예약 작업</a>에서 <b>업무위키 사흘 정리</b>를 엽니다.</li>
-              <li>이름 옆 메뉴의 <b>Edit</b>에서 Trigger 줄의 <b>+</b>를 누르고 <b>API</b>를 고릅니다.</li>
-              <li>나온 주소를 복사해 아래에 넣고, <b>Generate token</b>으로 만든 토큰도 넣습니다. 토큰은 한 번만 보입니다.</li>
-            </ol>
-            <p className="dim">토큰은 이 기기에만 저장하며 드롭박스로 보내지 않습니다.</p>
-          </details>
-          <div className="field-row"><input value={r.url} onChange={(e) => edit({ url: e.target.value })} placeholder="예약 작업 주소" aria-label="예약 작업 주소" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></div>
-          <div className="field-row">
-            <input type="password" value={r.token} onChange={(e) => edit({ token: e.target.value })} placeholder="토큰" aria-label="예약 작업 토큰" autoComplete="off" />
-            <button type="button" className="btn" disabled={saved} onClick={() => void save()}>저장</button>
-          </div>
-        </>
-      ) : (
-        <p className="dim">PC에서 ‘지금 정리’를 누르면 기록을 모두 보낸 뒤 예약 작업 화면을 엽니다. 휴대폰과 태블릿 앱에서는 토큰을 넣어 버튼 한 번으로 시작할 수 있습니다.</p>
-      )}
     </section>
   );
 }

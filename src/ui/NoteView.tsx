@@ -1,10 +1,9 @@
 import type { JSONContent } from '@tiptap/core';
 import { ArchiveRestore, BellRing, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Undo2 } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
-import { trashLeft, type Note } from '../core/model';
+import { folderPath, trashLeft, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
 import { setContent, useStore } from '../core/store';
-import { folderPath } from '../core/suggest';
 import { urlsOf } from '../core/urls';
 import { sheetKind } from '../sheet/kind';
 import { useAttachmentUrl } from './files';

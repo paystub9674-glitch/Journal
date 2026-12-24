@@ -37,8 +37,9 @@ interface Hooks {
 /** 쪽의 폭을 모두 이 값으로 맞춰 세로로 잇는다 */
 const W = 1000;
 const GAP = 14;
-const HOLD_MS = 600;
-const HOLD_PX = 5;
+/** 이만큼 멈추면 도형으로 바꾼다. 멈춘 손도 조금은 떨리므로 HOLD_PX 안의 움직임은 멈춘 것으로 본다. */
+const HOLD_MS = 400;
+const HOLD_PX = 8;
 const PALM_MS = 500;
 
 interface Slot { s: number; y: number; h: number }
@@ -577,10 +578,10 @@ export class Board {
     l.timer = setTimeout(() => {
       if (this.live !== l || l.geo) return;
       const b = boxOf({ ...l.s, w: 0 });
-      if (Math.hypot(b[2] - b[0], b[3] - b[1]) * this.v.k * this.slots[l.page].s < 26) return;
+      if (Math.hypot(b[2] - b[0], b[3] - b[1]) * this.v.k * this.slots[l.page].s < 20) return;
       const pts: number[][] = [];
       for (let i = 0; i < l.s.p.length; i += 3) pts.push([l.s.p[i], l.s.p[i + 1]]);
-      const g = recognize(pts);
+      const g = recognize(pts, HOLD_PX / (this.v.k * this.slots[l.page].s));
       if (!g) return;
       l.geo = { base: g, from: l.last };
       this.shape(l, g);

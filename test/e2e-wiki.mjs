@@ -131,10 +131,10 @@ await step('업무 기록', async () => {
 });
 
 await step('통합 찾기', async () => {
-  await P.getByLabel('메모 찾기').fill('헤드');
+  await P.getByLabel('Search', { exact: true }).fill('헤드');
   await P.waitForTimeout(200);
   const t = await P.locator('.list-pane').innerText();
-  ok('메모와 문서와 기록을 한 번에 찾는다', t.includes('업무위키') && t.includes('스프링클러') && await P.locator('.doc-row time', { hasText: '기록' }).count() === 1 && await P.locator('article').count() === 1, t);
+  ok('메모와 문서와 기록을 한 번에 찾는다', t.includes('Wiki') && t.includes('스프링클러') && await P.locator('.doc-row time', { hasText: '기록' }).count() === 1 && await P.locator('article').count() === 1, t);
   ok('찾은 낱말을 표시한다', await P.locator('.doc-row mark').count() > 0);
   await pc.shot('26-wiki-search');
   await P.locator('.doc-row', { hasText: '스프링클러' }).first().click();

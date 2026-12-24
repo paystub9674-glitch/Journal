@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -30,11 +30,12 @@ import org.json.JSONObject;
 
 /**
  * 앱이 닫혀 있는 동안 PC에서 만들거나 고친 알림을 받아온다.
- * 알림에 필요한 것만 읽고, 드롭박스에는 아무것도 쓰지 않는다.
+ * 알림과 정리 주기에 필요한 것만 읽고, 드롭박스에는 아무것도 쓰지 않는다.
  */
 public class SyncWorker extends Worker {
     /** src/core/sync.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
     private static final String NOTES = "/journal/notes/";
+    private static final String META = "/journal/meta.json";
     private static final Pattern NOTE = Pattern.compile("^" + NOTES + "(.+)\\.json$");
     @VisibleForTesting static String api = "https://api.dropboxapi.com";
     @VisibleForTesting static String content = "https://content.dropboxapi.com";
@@ -67,25 +68,21 @@ public class SyncWorker extends Worker {
             return Result.failure();
         } finally {
             Reminders.tick(c);
+            Tidy.tick(c);
         }
     }
 
     static void pull(Context c) throws IOException, JSONException {
         SharedPreferences p = Reminders.prefs(c);
-        String key = p.getString("appKey", null);
-        String refresh = p.getString("refreshToken", null);
         String start = p.getString("cursor", null);
         // 처음 전체를 받는 일은 앱 화면이 한다
-        if (key == null || refresh == null || start == null) return;
-
-        Reply t = post(api + "/oauth2/token", null, "application/x-www-form-urlencoded", null,
-            "grant_type=refresh_token&refresh_token=" + enc(refresh) + "&client_id=" + enc(key));
-        if (t.code == 400 || t.code == 401) return;
-        t.check();
-        String token = new JSONObject(t.body).getString("access_token");
+        if (start == null) return;
+        String token = token(p);
+        if (token == null) return;
 
         String cursor = start;
         Map<String, JSONObject> latest = new LinkedHashMap<>();
+        boolean meta = false;
         for (boolean more = true; more; ) {
             Reply r = post(api + "/2/files/list_folder/continue", token, "application/json", null,
                 new JSONObject().put("cursor", cursor).toString());
@@ -100,6 +97,7 @@ public class SyncWorker extends Worker {
                 JSONObject e = entries.getJSONObject(i);
                 Matcher m = NOTE.matcher(e.optString("path_lower"));
                 if (m.matches()) latest.put(m.group(1), e);
+                if (e.optString("path_lower").equals(META) && e.getString(".tag").equals("file")) meta = true;
             }
             cursor = page.getString("cursor");
             more = page.getBoolean("has_more");
@@ -111,13 +109,22 @@ public class SyncWorker extends Worker {
             if (dirty.contains(id)) continue;
             JSONObject item = null;
             if (e.getValue().getString(".tag").equals("file")) {
-                Reply r = post(content + "/2/files/download", token, null, ascii(new JSONObject().put("path", NOTES + id + ".json").toString()), "");
+                Reply r = download(token, NOTES + id + ".json");
                 if (r.code != 409) {
                     r.check();
                     item = toItem(new JSONObject(r.body));
                 }
             }
             Reminders.upsert(c, id, item);
+        }
+        // PC에서 정리 주기를 바꿨으면 앱을 열지 않아도 따른다
+        if (meta) {
+            Reply r = download(token, META);
+            if (r.code != 409) {
+                r.check();
+                JSONObject tidy = new JSONObject(r.body).optJSONObject("tidy");
+                if (tidy != null) Tidy.change(c, tidy);
+            }
         }
         // 그 사이 앱 화면이 더 최신 위치를 알려줬다면 그대로 둔다
         synchronized (Reminders.class) {
@@ -145,6 +152,26 @@ public class SyncWorker extends Worker {
             .put("firedAt", fired);
     }
 
+    /** 드롭박스에 쓸 짧은 토큰. 연결하지 않았거나 연결이 끊겼으면 null */
+    static String token(SharedPreferences p) throws IOException, JSONException {
+        String key = p.getString("appKey", null);
+        String refresh = p.getString("refreshToken", null);
+        if (key == null || refresh == null) return null;
+        Reply t = post(api + "/oauth2/token", null, "application/x-www-form-urlencoded", null,
+            "grant_type=refresh_token&refresh_token=" + enc(refresh) + "&client_id=" + enc(key));
+        if (t.code == 400 || t.code == 401) return null;
+        t.check();
+        return new JSONObject(t.body).getString("access_token");
+    }
+
+    static Reply download(String token, String path) throws IOException, JSONException {
+        return post(content + "/2/files/download", token, null, ascii(new JSONObject().put("path", path).toString()), "");
+    }
+
+    static Reply upload(String token, String path, Object mode, String body) throws IOException, JSONException {
+        return post(content + "/2/files/upload", token, null, ascii(new JSONObject().put("path", path).put("mode", mode).put("mute", true).toString()), body);
+    }
+
     /** 요청 머리글에는 ASCII만 쓸 수 있어 한글을 이스케이프한다 */
     private static String ascii(String json) {
         StringBuilder b = new StringBuilder();
@@ -156,13 +183,16 @@ public class SyncWorker extends Worker {
         return URLEncoder.encode(s, "UTF-8");
     }
 
-    private static final class Reply {
+    static final class Reply {
         final int code;
         final String body;
+        /** 내려받은 파일의 판. 드롭박스는 본문이 아니라 머리글에 적어 보낸다. */
+        final String info;
 
-        Reply(int code, String body) {
+        Reply(int code, String body, String info) {
             this.code = code;
             this.body = body;
+            this.info = info;
         }
 
         void check() throws IOException {
@@ -189,7 +219,7 @@ public class SyncWorker extends Worker {
                 byte[] buf = new byte[8192];
                 for (int k; (k = in.read(buf)) > 0; ) out.write(buf, 0, k);
             }
-            return new Reply(code, out.toString("UTF-8"));
+            return new Reply(code, out.toString("UTF-8"), h.getHeaderField("Dropbox-API-Result"));
         } finally {
             h.disconnect();
         }

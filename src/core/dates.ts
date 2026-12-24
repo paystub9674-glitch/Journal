@@ -20,6 +20,15 @@ export const dayOf = (key: string) => {
   return new Date(y, m - 1, d);
 };
 
+export const addDays = (key: string, n: number) => {
+  const d = dayOf(key);
+  d.setDate(d.getDate() + n);
+  return dayKey(d);
+};
+/* 한 주는 언제나 월요일부터 센다 */
+export const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
+export const weekStart = (key: string) => addDays(key, -((dayOf(key).getDay() + 6) % 7));
+
 const WEEK = String.raw`\s*\(\s*[월화수목금토일](?:요일)?\s*\)`;
 /** 날짜가 할 일을 뜻할 때 바로 뒤에 오는 말 */
 const AFTER = String.raw`(?:${WEEK}|\s*(?:까지|부터|이전|전까지|마감|오전|오후|아침|저녁|밤|~)|에(?=[\s,.]|$)|\s+\d{1,2}(?::\d{2}|시))`;

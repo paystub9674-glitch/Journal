@@ -40,7 +40,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       const base = { locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts };
       let ctx;
       if (ext) {
-        const dir = mkdtempSync(join(tmpdir(), 'rememo-ext-'));
+        const dir = mkdtempSync(join(tmpdir(), 'journal-ext-'));
         cpSync('extension', join(dir, 'ext'), { recursive: true });
         cpSync('public/icon-192.png', join(dir, 'ext/icon.png'));
         const m = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));

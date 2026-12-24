@@ -16,7 +16,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 function fakeAndroid() {
   const has = (k) => sessionStorage.getItem(k) === '1';
-  window.calls = { ink: [], image: 0, prepare: 0 };
+  window.calls = { ink: [], image: 0, prepare: 0, tidy: [] };
   const plugins = {
     Reader: {
       status: async () => ({ ink: has('model'), metered: !has('wifi') }),
@@ -25,6 +25,7 @@ function fakeAndroid() {
       image: async (o) => { if (!o.data.startsWith('/9j/')) throw new Error('JPEG가 아님'); window.calls.image++; return { text: '현장 간판 글자' }; }
     },
     Reminders: {
+      setTidy: async (o) => { window.calls.tidy.push(o); }, clearTidy: async () => { window.calls.tidy.push(null); }, tidyState: async () => ({ done: 0, error: '' }),
       setAll: async () => {}, setAuth: async () => {}, clearAuth: async () => {}, askNotifications: async () => {}, askExactAlarm: async () => {}, askBattery: async () => {},
       takeActions: async () => ({ actions: [], openId: null }),
       status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true })
@@ -129,6 +130,25 @@ await step('휴대폰: 데이터 연결', async () => {
   await M.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
 });
 
+await step('휴대폰: 정리 주기 맡기기', async () => {
+  await M.getByRole('button', { name: '메뉴', exact: true }).click();
+  await M.getByRole('button', { name: '설정' }).click();
+  const d = M.getByRole('dialog', { name: '설정' });
+  await d.getByLabel('예약 작업 주소').fill('https://api.anthropic.com/v1/claude_code/routines/trig_01Test/fire');
+  await d.getByLabel('예약 작업 토큰').fill('sk-test');
+  await d.getByLabel('예약 작업 토큰').locator('..').getByRole('button', { name: '저장' }).click();
+  await d.getByText('휴대폰이나 태블릿이 정리를 시작합니다').waitFor();
+  await d.getByRole('button', { name: '매일' }).click();
+  await M.waitForTimeout(300);
+  await d.getByRole('heading', { name: '업무위키 정리' }).scrollIntoViewIfNeeded();
+  await m.shot('52-phone-tidy');
+  const t = (await calls()).tidy.filter(Boolean);
+  ok('토큰을 넣으면 휴대폰이 정한 시각을 맡는다', t[0]?.routine === 'trig_01Test' && t[0].token === 'sk-test' && t[0].mode === 'weekly' && t.at(-1).mode === 'daily' && t.at(-1).time === '19:47', JSON.stringify(t));
+  await d.getByRole('button', { name: '닫기' }).click();
+  await synced(M);
+  ok('휴대폰이 맡았다는 것을 다른 기기도 안다', mock.json('/journal/meta.json').tidy.phone === true && ![...mock.files.values()].some((f) => f.data.toString().includes('sk-test')));
+});
+
 await step('휴대폰: 와이파이', async () => {
   await M.evaluate(() => sessionStorage.setItem('wifi', '1'));
   await synced(M);
@@ -143,7 +163,7 @@ await step('휴대폰: 와이파이', async () => {
 await step('PC에서 찾기', async () => {
   await synced(P);
   const find = async (q) => {
-    await P.getByLabel('메모 찾기').fill(q);
+    await P.getByLabel('Search', { exact: true }).fill(q);
     await P.waitForTimeout(200);
     return (await P.locator('article').allInnerTexts()).map((t) => t.split('\n')[0]).sort();
   };

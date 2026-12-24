@@ -1,7 +1,7 @@
-import { allRecs, clearWiki, dropFile, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
+import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, getFeed, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
-import { emptyMeta, noteFiles, uid, webFiles, type Meta, type Note } from './model';
+import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from './model';
 import { settle } from './reminders';
 import { exportRecords, syncWiki } from './wiki';
 
@@ -10,6 +10,7 @@ import { exportRecords, syncWiki } from './wiki';
  *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
+ *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정
  *   /업무위키/…                    wiki.ts에서 다룬다
  */
 const FOLDER = '/Journal';
@@ -21,6 +22,8 @@ const NOTES = `${ROOT}/notes/`;
 export const notePath = (id: string) => `${NOTES}${id}.json`;
 const META = `${ROOT}/meta.json`;
 export const filePath = (id: string) => `${ROOT}/files/${id}`;
+export const feedPath = (id: string) => `${ROOT}/calendar/${id}.ics`;
+const feedIdOf = (path: string) => /\/calendar\/([^/]+)\.ics$/.exec(path)?.[1] ?? null;
 const noteIdOf = (path: string) => (path.startsWith(NOTES) && path.endsWith('.json') ? path.slice(NOTES.length, -5) : null);
 
 interface MetaRec {
@@ -35,7 +38,8 @@ export const editMeta = (fn: (m: Meta) => Meta) =>
 
 export const queueDelete = (paths: string[]) => kvUpdate<string[]>('deletes', [], (d) => [...new Set([...d, ...paths])]);
 
-const parse = async (b: Blob) => JSON.parse(await b.text());
+/** 3.0까지는 필기만 한 종이를 다른 이름으로 적었다 */
+const parse = async (b: Blob) => JSON.parse((await b.text()).replaceAll('application/x-rememo-paper', PAPER));
 
 /** 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다. */
 async function absorb(id: string, remote: Note, rev: string): Promise<void> {
@@ -139,6 +143,16 @@ async function pull(dbx: Dropbox) {
       const d = await dbx.download(META);
       return absorbMeta(await parse(d.blob), d.rev);
     }
+    const feed = feedIdOf(e.path_lower);
+    if (feed && e['.tag'] === 'file') {
+      const have = await getFeed(feed);
+      // 이 기기가 달력에서 방금 받은 것이 더 새것이다
+      if (have?.rev === e.rev || have?.dirty) return;
+      const d = await dbx.download(feedPath(feed));
+      const text = await d.blob.text();
+      await editFeed(feed, (r) => (r.dirty ? r : { ...r, text, rev: d.rev }));
+      return;
+    }
     const id = noteIdOf(e.path_lower);
     if (!id) return;
     if (e['.tag'] === 'file') {
@@ -241,6 +255,18 @@ async function pushFiles(dbx: Dropbox) {
   }
 }
 
+async function pushFeeds(dbx: Dropbox) {
+  const live = new Set((await loadMeta()).meta.feeds?.filter((f) => !f.deleted).map((f) => f.id));
+  for (const f of await allFeeds()) {
+    // 다른 기기에서 구독을 끊었다
+    if (!live.has(f.id)) await dropFeed(f.id);
+    else if (f.dirty) {
+      const rev = await dbx.upload(feedPath(f.id), f.text, 'overwrite');
+      await editFeed(f.id, (r) => ({ ...r, rev, dirty: r.text !== f.text }));
+    }
+  }
+}
+
 async function pushDeletes(dbx: Dropbox) {
   for (const p of (await kvGet<string[]>('deletes')) ?? []) {
     await dbx.remove(p);
@@ -257,6 +283,7 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<boolean> {
   await moveHome(dbx);
   await pull(dbx);
   await pushMeta(dbx);
+  await pushFeeds(dbx);
   await pushFiles(dbx);
   await pushNotes(dbx);
   await pushDeletes(dbx);
@@ -276,5 +303,6 @@ export async function forgetRemote() {
   await clearWiki();
   await kvSet('deletes', []);
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
+  for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));
   for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });
 }

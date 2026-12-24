@@ -70,10 +70,10 @@ try {
 
   const first = page.locator('article').first();
   ok('고정, 색상, 라벨, 굵은 글씨를 옮긴다', (await first.getAttribute('data-color')) === 'cerulean' && (await first.locator('b').innerText()) === '굵은 글' && (await first.innerText()).includes('#업무') && (await first.innerText()).includes('#집'), await first.innerText());
-  await page.getByLabel('메모 찾기').fill('사진');
+  await page.getByLabel('Search', { exact: true }).fill('사진');
   await page.locator('article .thumbs img').waitFor();
   ok('확장자가 다른 사진도 찾아 옮긴다', true);
-  await page.getByLabel('메모 찾기').fill('');
+  await page.getByLabel('Search', { exact: true }).fill('');
   await page.locator('.side-item', { hasText: '보관함' }).locator('.side-link').click();
   ok('보관 상태와 체크를 옮긴다', (await page.locator('article .task.done').count()) === 1 && (await page.locator('article').count()) === 1);
   await page.locator('.side-item', { hasText: 'Inbox' }).locator('.side-link').click();

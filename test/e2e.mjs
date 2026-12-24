@@ -115,7 +115,8 @@ await step('저장 중에 계속 입력', async () => {
   await P.evaluate(() => clearInterval(window.__t));
   const got = await P.locator('.ProseMirror').innerText();
   ok('글자가 빠지거나 되돌아가지 않는다', got.trim() === typed, got);
-  await P.locator('.editor').getByRole('button', { name: '휴지통으로' }).click();
+  await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
+  await P.getByRole('button', { name: '노트 삭제' }).click();
   await P.waitForTimeout(200);
 });
 
@@ -129,7 +130,7 @@ await step('빈 메모', async () => {
 });
 
 await step('폴더와 태그', async () => {
-  for (const [btn, label, name] of [['새 폴더', '폴더 이름', '업무'], ['새 폴더', '폴더 이름', '집안일'], ['새 태그', '태그 이름', '급함']]) {
+  for (const [btn, label, name] of [['Notes에 새 폴더', '폴더 이름', '업무'], ['Notes에 새 폴더', '폴더 이름', '집안일'], ['새 태그', '태그 이름', '급함']]) {
     await P.getByRole('button', { name: btn }).click();
     await P.getByLabel(label).fill(name);
     await P.keyboard.press('Enter');
@@ -193,7 +194,7 @@ await step('파일 첨부', async () => {
 
 await step('핵심: 보관 후 알림', async () => {
   await card(P, '장보기').click();
-  await P.getByRole('button', { name: '알림', exact: true }).last().click();
+  await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
   await pc.shot('04-pc-reminder');
   await P.getByRole('button', { name: /내일 아침/ }).click();
   await P.waitForTimeout(200);
@@ -263,11 +264,12 @@ await step('휴대폰 끌기', async () => {
 
 await step('잠금', async () => {
   await card(P, '주간 회의').click();
-  await P.getByRole('button', { name: '잠그기' }).click();
+  await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
+  await P.getByRole('button', { name: '노트 잠금' }).click();
   await P.getByLabel('비밀번호', { exact: true }).fill('secret1');
   await P.getByLabel('비밀번호 확인').fill('secret1');
   await P.getByRole('button', { name: '만들기' }).click();
-  await P.getByRole('button', { name: '잠금 해제' }).waitFor({ timeout: 15000 });
+  await P.locator('.editor .lock-note').waitFor({ timeout: 15000 });
   await P.waitForTimeout(500);
   ok('잠근 뒤에도 편집 창에 내용이 보인다', (await P.locator('.ProseMirror').innerText()).includes('도면 검토'));
   await P.locator('.ProseMirror p').first().click();
@@ -311,13 +313,14 @@ await step('보기 방식', async () => {
 });
 
 await step('찾기와 휴지통', async () => {
-  await P.getByLabel('메모 찾기').fill('달걀');
+  await P.getByLabel('Search', { exact: true }).fill('달걀');
   await P.waitForTimeout(150);
   ok('본문으로 찾는다', await P.locator('article').count() === 1);
   await P.getByLabel('찾기 지우기').click();
   const n = [...mock.files.keys()].length;
   await P.locator('.side-note', { hasText: '배치 스케치' }).locator('.side-link').click();
-  await P.locator('.editor').getByRole('button', { name: '휴지통으로' }).click();
+  await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
+  await P.getByRole('button', { name: '노트 삭제' }).click();
   await P.locator('.side-item', { hasText: '휴지통' }).locator('.side-link').click();
   await P.getByRole('button', { name: '휴지통 비우기' }).click();
   await P.waitForTimeout(200);
@@ -341,7 +344,7 @@ await step('연결 끊기', async () => {
   await M.getByRole('button', { name: '연결 끊기' }).click();
   await M.getByText('드롭박스 연결을 끊었습니다').waitFor();
   const left = await M.evaluate(() => new Promise((ok) => {
-    const q = indexedDB.open('rememo');
+    const q = indexedDB.open('journal');
     q.onsuccess = () => {
       const g = q.result.transaction('kv').objectStore('kv').get('auth');
       g.onsuccess = () => ok(g.result ?? null);

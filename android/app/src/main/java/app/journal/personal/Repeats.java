@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import java.util.Calendar;
 

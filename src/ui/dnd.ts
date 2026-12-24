@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * 마우스와 손가락에서 똑같이 동작하는 끌어다 놓기.
- * 놓을 수 있는 곳은 data-drop="종류:id" 속성으로 표시한다.
+ * 놓을 수 있는 곳은 data-drop="종류:id" 속성으로 표시한다. data-drag-scroll이 있는 목록은 끝으로 끌면 저절로 굴러간다.
  */
 export interface Drag {
   kind: 'note' | 'folder';
@@ -46,6 +46,7 @@ export interface Source {
   label: () => string;
   onHold?: () => void;
   onStart?: () => void;
+  onMove?: (x: number) => void;
   onDrop: (target: string, ids: string[]) => void;
   accepts: (target: string) => boolean;
 }
@@ -78,18 +79,24 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       scroll = requestAnimationFrame(autoScroll);
     }
     if (!drag) return;
-    const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-drop]')?.dataset.drop ?? null;
+    const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-drop]');
+    let t = el?.dataset.drop ?? null;
+    // 순서를 바꿀 때는 가리킨 메모의 위쪽 절반인지 아래쪽 절반인지도 알려 준다
+    if (el && t?.startsWith('place:')) {
+      const b = el.getBoundingClientRect();
+      t += ev.clientY < b.top + b.height / 2 ? ':up' : ':down';
+    }
     emit({ ...drag, x: ev.clientX, y: ev.clientY, over: t && src.accepts(t) ? t : null });
+    src.onMove?.(ev.clientX);
   };
 
-  // 폴더가 많을 때 목록 끝으로 끌면 자동으로 굴러간다
   const autoScroll = () => {
     if (!drag) return;
-    const nav = document.querySelector<HTMLElement>('.side-scroll');
-    const b = nav?.getBoundingClientRect();
-    if (nav && b && drag.x < b.right) {
-      if (drag.y < b.top + 48) nav.scrollTop -= 8;
-      else if (drag.y > b.bottom - 48) nav.scrollTop += 8;
+    const box = document.elementsFromPoint(drag.x, drag.y).find((e) => e.hasAttribute('data-drag-scroll'));
+    const b = box?.getBoundingClientRect();
+    if (box && b) {
+      if (drag.y < b.top + 48) box.scrollTop -= 8;
+      else if (drag.y > b.bottom - 48) box.scrollTop += 8;
     }
     scroll = requestAnimationFrame(autoScroll);
   };

@@ -1,10 +1,11 @@
 import {
   Archive, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
-  History, Inbox, ListTree, Lock, MoreVertical, NotebookPen, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2
+  History, Inbox, ListChecks, ListTree, Lock, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { nameOf } from '../core/calendar';
-import { COLORS, placeOf, type Note } from '../core/model';
+import { COLORS, isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
+import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
   addFolder, addTag, canNest, getState, moveToFolder, nestFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setColor, setSettings,
@@ -30,7 +31,7 @@ export function dropNotes(target: string, ids: string[]) {
   const i = target.indexOf(':');
   const kind = i < 0 ? target : target.slice(0, i);
   const id = target.slice(i + 1);
-  if (kind === 'folder') void moveToFolder(ids, id || null);
+  if (kind === 'folder') void moveToFolder(ids, id);
   else if (kind === 'tag') void tagNotes(ids, id, true);
   else if (kind === 'color') void setColor(ids, id as (typeof COLORS)[number]['id']);
   else if (kind === 'archive') void putAway(ids, true);
@@ -41,6 +42,7 @@ export function dropNotes(target: string, ids: string[]) {
 export const compareNotes = (sort: SortKey) => (a: Note, b: Note) =>
   sort === 'title' ? (a.title || a.text).localeCompare(b.title || b.text, 'ko', { numeric: true })
   : sort === 'created' ? b.createdAt - a.createdAt
+  : sort === 'manual' ? rankOf(b) - rankOf(a) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)
   : b.editedAt - a.editedAt;
 
 /** 폴더 하나에 처음 보여 줄 메모 수 */
@@ -87,22 +89,24 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   const suggestions = useSuggestions().length;
   const over = useDrag((d) => d?.over ?? null);
   const dragging = useDrag((d) => d?.kind ?? null);
-  const [adding, setAdding] = useState<{ kind: 'folder'; parent: string | null } | { kind: 'tag' } | null>(null);
+  const [adding, setAdding] = useState<{ kind: 'folder'; parent: string } | { kind: 'tag' } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
   const box = useRef<HTMLElement>(null);
   useEffect(() => installTouchGuard(box.current!), []);
 
-  const opened = useMemo(() => new Set(openFolders), [openFolders]);
+  // To Do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 펼친 것을 기억한다.
+  const opened = useMemo(() => new Set([...openFolders, ...[TODO, NOTES].filter((x) => !closedGroups.includes(x))]), [openFolders, closedGroups]);
   const setFolderOpen = (id: string, on: boolean) => {
-    const now = getState().settings.openFolders;
-    if (now.includes(id) !== on) void setSettings({ openFolders: on ? [...now, id] : now.filter((x) => x !== id) });
+    const s = getState().settings;
+    const [k, want] = isRoot(id) ? (['closedGroups', !on] as const) : (['openFolders', on] as const);
+    if (s[k].includes(id) !== want) void setSettings({ [k]: want ? [...s[k], id] : s[k].filter((x) => x !== id) });
   };
   const groupOpen = (id: string) => !closedGroups.includes(id);
   const toggleGroup = (id: string) => void setSettings({ closedGroups: groupOpen(id) ? [...closedGroups, id] : closedGroups.filter((x) => x !== id) });
 
   useEffect(() => {
-    if (!over?.startsWith('folder:') || over === 'folder:') return;
+    if (!over?.startsWith('folder:')) return;
     const t = setTimeout(() => setFolderOpen(over.slice(7), true), HOVER_MS);
     return () => clearTimeout(t);
   }, [over]);
@@ -158,7 +162,8 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   const tags = meta.tags.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const usedColors = COLORS.filter((c) => c.id !== 'default' && (count[`c:${c.id}`] || dragging === 'note'));
   const confirmDelete = (text: string, run: () => void) => { if (window.confirm(text)) run(); };
-  const indent = (depth: number) => ({ paddingLeft: Math.min(depth, 10) * 14 });
+  /** To Do와 Notes는 제목 줄이므로 그 아래 폴더부터 들여쓰기를 센다 */
+  const indent = (depth: number) => ({ paddingLeft: Math.min(Math.max(depth - 1, 0), 10) * 14 });
 
   const noteRows = (folder: string, depth: number) => {
     const list = inside.get(folder) ?? [];
@@ -202,7 +207,25 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
     const on = opened.has(f.id);
     const kids = !!inside.get(f.id)?.length || folders.some((x) => x.f.parentId === f.id);
     const target = `folder:${f.id}`;
-    if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
+    if (isRoot(f.id))
+      tree.push(
+        <div key={f.id}>
+          <div className={`side-head root${section.k === 'folder' && section.id === f.id && !treeOnly ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target}>
+            <button type="button" className="twist" aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} onClick={() => setFolderOpen(f.id, !on)}>
+              {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+            </button>
+            <button type="button" className="side-fold" onClick={() => (clickSuppressed() ? undefined : treeOnly ? setFolderOpen(f.id, !on) : go({ k: 'folder', id: f.id }))}>
+              {f.id === TODO ? <ListChecks size={17} /> : <NotebookText size={17} />}
+              <span className="grow">{f.name}</span>
+              {!!count[f.id] && <span className="count">{count[f.id]}</span>}
+            </button>
+            <button type="button" className="icon small" onClick={() => { setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }} aria-label={`${f.name}에 새 폴더`} title="새 폴더"><FolderPlus size={17} /></button>
+          </div>
+          {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
+          {on && !kids && !adding && <p className="side-empty">폴더를 만들고 메모를 끌어다 놓으세요</p>}
+        </div>
+      );
+    else if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
     else
       tree.push(
         <div key={f.id}>
@@ -220,8 +243,8 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => pressStart(e, {
                 kind: 'folder', ids: () => [f.id], label: () => f.name,
-                accepts: (t) => t === 'folder:' || (t.startsWith('folder:') && canNest(getState().meta.folders, f.id, t.slice(7))),
-                onDrop: (t) => void nestFolder(f.id, t.slice(7) || null)
+                accepts: (t) => t.startsWith('folder:') && canNest(getState().meta.folders, f.id, t.slice(7)),
+                onDrop: (t) => void nestFolder(f.id, t.slice(7))
               })}>
               {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
               <span className="grow">{f.name}</span>
@@ -245,22 +268,15 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   closeUntil(0);
 
   return (
-    <nav className="side-scroll" aria-label="메모 분류" ref={box}>
+    <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, '캘린더')}
       {item({ k: 'suggest' }, <Sparkles size={19} />, '제안', undefined, suggestions)}
 
-      <div className="side-head">
-        <span className="grow">폴더</span>
-        <button type="button" className="icon small" onClick={() => setAdding({ kind: 'folder', parent: null })} aria-label="새 폴더" title="새 폴더"><FolderPlus size={17} /></button>
-      </div>
-      {dragging === 'folder' && <div className={`side-item ghost${over === 'folder:' ? ' over' : ''}`} data-drop="folder:"><span className="side-link">맨 위로 옮기기</span></div>}
       {tree}
-      {adding?.kind === 'folder' && adding.parent === null && <NameInput placeholder="폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, null); }} />}
-      {!folders.length && !adding && <p className="side-empty">폴더를 만들고 메모를 끌어다 놓으세요</p>}
 
-      {group('tags', '태그', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding({ kind: 'tag' }); }} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding({ kind: 'tag' }); }} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
       {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
@@ -284,7 +300,7 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
       )}
       {adding?.kind === 'tag' && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(null); if (v) void addTag(v); }} />}
 
-      {group('wiki', '업무위키', waiting)}
+      {group('wiki', 'Wiki', waiting)}
       {groupOpen('wiki') && TABS.map((t) => {
         const I = WIKI_ICONS[t.id];
         return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, t.id === 'records' ? waiting : 0);

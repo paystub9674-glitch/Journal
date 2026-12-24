@@ -113,7 +113,7 @@ await step('지우기와 되돌리기', async () => {
   ok('획 전체 지우기와 닿은 만큼 지우기', list.length === 5 && list.filter((s) => s.t === 'pen' && !s.g).length === 2, JSON.stringify(list.map((s) => s.g?.k ?? s.t)));
   ok('필기를 고쳐도 드롭박스에는 한 벌만 남는다', inks().length === before, `${before} -> ${inks().length}`);
   ok('카드에 도면이 보인다', await P.locator('article .sheet-thumb').count() === 1);
-  await P.getByLabel('메모 찾기').fill('sprinkler3');
+  await P.getByLabel('Search', { exact: true }).fill('sprinkler3');
   await P.waitForTimeout(200);
   ok('PDF 안의 글자로 메모를 찾는다', await P.locator('article').count() === 1);
   await P.getByLabel('찾기 지우기').click();

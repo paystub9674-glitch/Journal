@@ -24,7 +24,7 @@ interface WebPagesPlugin {
 const WebPages = registerPlugin<WebPagesPlugin>('WebPages');
 
 /** 확장 프로그램과 앱이 주고받는 말이 바뀌면 함께 올린다 (extension/manifest.json) */
-export const EXTENSION = 1;
+export const EXTENSION = 2;
 
 let via: 'app' | 'extension' | 'old' | null = isNative ? 'app' : null;
 const subs = new Set<() => void>();
@@ -42,12 +42,12 @@ const blobOf = (b64: string, type: string) => {
 /* ---------- 확장 프로그램 ---------- */
 let seq = 0;
 const waits = new Map<number, { ok: (v: never) => void; no: (e: Error) => void }>();
-function ask<T>(op: 'get' | 'snap', args: object, ms: number): Promise<T> {
+function ask<T>(op: 'get' | 'snap' | 'fire', args: object, ms: number): Promise<T> {
   return new Promise((ok, no) => {
     const id = ++seq;
     waits.set(id, { ok: ok as (v: never) => void, no });
     setTimeout(() => waits.delete(id) && no(new Error('시간 안에 받지 못했습니다')), ms);
-    window.postMessage({ rememo: 'ask', id, op, ...args }, location.origin);
+    window.postMessage({ journal: 'ask', id, op, ...args }, location.origin);
   });
 }
 
@@ -55,22 +55,22 @@ function ask<T>(op: 'get' | 'snap', args: object, ms: number): Promise<T> {
 export function listenExtension(ready: () => void) {
   if (isNative || !location.protocol.startsWith('http')) return;
   window.addEventListener('message', (e) => {
-    const m = e.data as { rememo?: string; id?: number; version?: number; error?: string; value?: never } | null;
+    const m = e.data as { journal?: string; id?: number; version?: number; error?: string; value?: never } | null;
     if (e.source !== window || e.origin !== location.origin || !m) return;
-    if (m.rememo === 'here') {
+    if (m.journal === 'here') {
       const now = (m.version ?? 0) >= EXTENSION ? 'extension' : 'old';
       if (via === now) return;
       via = now;
       subs.forEach((f) => f());
       if (canGrab()) ready();
-    } else if (m.rememo === 'reply') {
+    } else if (m.journal === 'reply') {
       const w = waits.get(m.id!);
       waits.delete(m.id!);
       if (m.error) w?.no(new Error(m.error));
       else w?.ok(m.value!);
     }
   });
-  window.postMessage({ rememo: 'hello' }, location.origin);
+  window.postMessage({ journal: 'hello' }, location.origin);
 }
 
 /* ---------- 읽기 ---------- */
@@ -78,6 +78,10 @@ export async function get(url: string, max: number): Promise<Got> {
   const r = via === 'app' ? await WebPages.get({ url, max }) : await ask<Reply>('get', { url, max }, 30_000);
   return { status: r.status, url: r.url, type: r.type, body: blobOf(r.data, r.type.split(';')[0]) };
 }
+
+/** PC 확장 프로그램으로 Claude 예약 작업을 부른다 */
+export const fire = (routine: string, token: string, text: string) =>
+  ask<{ status: number; data: { claude_code_session_url?: string } | null }>('fire', { routine, token, text }, 40_000);
 
 export async function snap(url: string): Promise<Blob> {
   if (via !== 'app') return blobOf((await ask<{ data: string }>('snap', { url }, 90_000)).data, 'multipart/related');

@@ -10,6 +10,7 @@ const GROUPS: (keyof Note)[][] = [
   ['color'],
   ['pinned'],
   ['folderId'],
+  ['rank'],
   ['dates']
 ];
 /** 두 기기에서 더하고 뺀 것을 모두 살리는 묶음 */
@@ -149,7 +150,9 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     folders: mergeList(local.folders, remote.folders),
     tags: mergeList(local.tags, remote.tags),
     vault,
-    answered: mergeList(local.answered ?? [], remote.answered ?? [])
+    answered: mergeList(local.answered ?? [], remote.answered ?? []),
+    feeds: mergeList(local.feeds ?? [], remote.feeds ?? []),
+    tidy: (local.tidy?.updatedAt ?? 0) > (remote.tidy?.updatedAt ?? 0) ? local.tidy : (remote.tidy ?? null)
   };
 }
 
@@ -158,7 +161,9 @@ export const sameMeta = (a: Meta, b: Meta) => {
     f: [...m.folders].sort((x, y) => x.id.localeCompare(y.id)),
     t: [...m.tags].sort((x, y) => x.id.localeCompare(y.id)),
     v: m.vault,
-    a: (m.answered ?? []).map((x) => x.id).sort()
+    a: (m.answered ?? []).map((x) => x.id).sort(),
+    c: [...(m.feeds ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
+    r: m.tidy ?? null
   });
   return eq(norm(a), norm(b));
 };

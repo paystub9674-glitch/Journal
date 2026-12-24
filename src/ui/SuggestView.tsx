@@ -81,7 +81,7 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
               </section>
             );
           })}
-          {!all.length && <p className="empty">{found ? '새 제안이 없습니다. 사흘에 한 번 정리할 때 Claude가 메모 사이의 연관과 되풀이되는 일, 할 일을 찾아 여기에 올립니다' : '드롭박스의 업무위키에 연결하면 Claude가 메모를 정리하면서 찾은 제안이 여기에 올라옵니다'}</p>}
+          {!all.length && <p className="empty">{found ? '새 제안이 없습니다. 정해 둔 때에 정리하면서 Claude가 메모 사이의 연관과 되풀이되는 일, 할 일을 찾아 여기에 올립니다' : '드롭박스의 업무위키에 연결하면 Claude가 메모를 정리하면서 찾은 제안이 여기에 올라옵니다'}</p>}
         </div>
       </div>
     </main>

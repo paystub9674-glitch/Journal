@@ -1,5 +1,5 @@
 {
-  "appId": "com.rememo.app",
+  "appId": "app.journal.personal",
   "appName": "Journal",
   "webDir": "dist",
   "android": { "backgroundColor": "#F4F6F5" },

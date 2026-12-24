@@ -22,7 +22,7 @@ export interface Attachment {
 }
 
 /** 파일 없이 필기만 있는 종이 */
-export const PAPER = 'application/x-rememo-paper';
+export const PAPER = 'application/x-journal-paper';
 
 /** 첨부에서 뽑아낸 것. 언제든 다시 만들 수 있으므로 두 기기의 값이 달라도 사본을 만들지 않는다. */
 export interface Derived {
@@ -122,6 +122,8 @@ export interface Note {
   /** 지운 자동 키워드. 다음 정리 때 다시 붙이지 않는다. */
   hiddenKeywords?: string[];
   todos?: Todo[];
+  /** 직접 정한 순서. 클수록 위에 온다. 없으면 만든 시각을 쓰므로 새 메모가 맨 위에 온다. */
+  rank?: number;
   /** 본문에서 찾은 날짜를 끝냈거나 달력에서 뺐다는 표시 */
   dates?: Record<string, 'done' | 'hidden'>;
   /** 이어 둔 메모 */
@@ -159,13 +161,69 @@ export interface Vault {
   updatedAt: number;
 }
 
+/** 구독하는 달력. 주소를 아는 사람은 일정을 볼 수 있으므로 드롭박스 밖으로 내보내지 않는다. */
+export interface Feed {
+  id: string;
+  name: string;
+  url: string;
+  color: string;
+  updatedAt: number;
+  deleted?: boolean;
+}
+
+/** 업무위키를 정리하는 주기 */
+export interface Tidy {
+  mode: 'daily' | 'weekly';
+  /** 매주일 때 요일. 0이 일요일 */
+  days: number[];
+  /** HH:MM */
+  time: string;
+  /** 정한 시각에 정리를 시작할 휴대폰이나 태블릿이 있는지 */
+  phone: boolean;
+  updatedAt: number;
+}
+
 export interface Meta {
   folders: Folder[];
   tags: Tag[];
   vault: Vault | null;
   /** 받아들였거나 넘긴 제안 */
   answered: { id: string; updatedAt: number }[];
+  feeds: Feed[];
+  tidy: Tidy | null;
 }
+
+/* 왼쪽 메뉴의 두 묶음. 폴더처럼 쓰지만 이름을 바꾸거나 옮기거나 지울 수 없어 드롭박스에는 적지 않는다. */
+export const TODO = 'todo';
+export const NOTES = 'notes';
+const ROOTS: Folder[] = [{ id: TODO, name: 'To Do', parentId: null, updatedAt: 0 }, { id: NOTES, name: 'Notes', parentId: null, updatedAt: 0 }];
+export const isRoot = (id: string | null) => id === TODO || id === NOTES;
+
+/** 화면에서 쓰는 폴더 목록. 모든 폴더가 두 묶음 가운데 하나에 달린다. 부모가 없거나 서로 물려 있는 폴더는 Notes에 둔다. */
+export function folderTree(folders: Folder[]): Folder[] {
+  const live = folders.filter((f) => !f.deleted && !isRoot(f.id));
+  const up = new Map(live.map((f) => [f.id, f.parentId]));
+  for (const [id, p] of up) if (!p || (!up.has(p) && !isRoot(p))) up.set(id, NOTES);
+  for (const { id } of [...live].sort((a, b) => a.id.localeCompare(b.id))) {
+    const seen = new Set<string>();
+    let p = up.get(id)!;
+    while (!isRoot(p) && p !== id && !seen.has(p)) {
+      seen.add(p);
+      p = up.get(p)!;
+    }
+    if (p === id) up.set(id, NOTES);
+  }
+  return [...ROOTS, ...live.map((f) => (up.get(f.id) === f.parentId ? f : { ...f, parentId: up.get(f.id)! }))];
+}
+
+/** 'To Do/2층 공사'처럼 적은 자리 */
+export function folderPath(folders: Folder[], id: string | null): string {
+  const out: string[] = [];
+  for (let f = folders.find((x) => x.id === id && !x.deleted); f && out.length < 20; f = folders.find((x) => x.id === f!.parentId && !x.deleted)) out.unshift(f.name);
+  return out.join('/');
+}
+/** 기록과 제안에서는 'Notes/'를 떼고 적는다 */
+export const barePath = (path: string) => path.replace(/^Notes(?:\/|$)/, '');
 
 export const COLORS = [
   { id: 'default', name: '기본' },
@@ -213,7 +271,7 @@ export function newNote(init: Partial<Note> = {}): Note {
   };
 }
 
-export const emptyMeta = (): Meta => ({ folders: [], tags: [], vault: null, answered: [] });
+export const emptyMeta = (): Meta => ({ folders: [], tags: [], vault: null, answered: [], feeds: [], tidy: null });
 
 export function isBlank(n: Note): boolean {
   return !n.locked && !n.title.trim() && !n.text.trim() && n.attachments.length === 0 && !hasStructure(n.content);

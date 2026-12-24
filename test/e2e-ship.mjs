@@ -79,7 +79,7 @@ cpSync('dist', v1, { recursive: true });
 cpSync('dist', v2, { recursive: true });
 const js = readdirSync(join(v2, 'assets')).find((f) => /^index-.*\.js$/.test(f));
 const js2 = js.replace(/-.*/, '-NEWBUILD.js');
-writeFileSync(join(v2, 'assets', js), readFileSync(join(v2, 'assets', js), 'utf8').replaceAll('메모와 문서 찾기', '새 버전 찾기'));
+writeFileSync(join(v2, 'assets', js), readFileSync(join(v2, 'assets', js), 'utf8').replace(/(placeholder:.)Search/, '$1새 버전 찾기'));
 renameSync(join(v2, 'assets', js), join(v2, 'assets', js2));
 for (const f of ['index.html', 'sw.js']) writeFileSync(join(v2, f), readFileSync(join(v2, f), 'utf8').replaceAll(js, js2).replace(/journal-[0-9a-f]{10}/, 'journal-next'));
 

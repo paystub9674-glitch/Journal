@@ -215,7 +215,7 @@ async function run() {
       subs.forEach((f) => f());
       // 다른 탭과 같은 페이지를 두 번 저장하지 않는다
       const one = () => (pickJobs(getState().notes, Date.now(), 0, opened).jobs.some((j) => j.id === jobs[0].id && j.url === jobs[0].url) ? grabOne(jobs[0]) : Promise.resolve());
-      await (navigator.locks ? navigator.locks.request('rememo-web', one) : one());
+      await (navigator.locks ? navigator.locks.request('journal-web', one) : one());
     }
   } finally {
     busy = false;

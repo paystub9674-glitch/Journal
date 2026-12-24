@@ -1,4 +1,4 @@
-package com.rememo.app;
+package app.journal.personal;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "Reminders", permissions = @Permission(alias = "notifications", strings = Manifest.permission.POST_NOTIFICATIONS))
 public class RemindersPlugin extends Plugin {
@@ -99,6 +100,32 @@ public class RemindersPlugin extends Plugin {
         r.put("actions", a);
         r.put("openId", openId);
         openId = null;
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setTidy(PluginCall call) {
+        try {
+            Tidy.set(getContext(), call.getString("routine"), call.getString("token"),
+                new JSONObject().put("mode", call.getString("mode")).put("days", call.getArray("days")).put("time", call.getString("time")));
+            call.resolve();
+        } catch (JSONException e) {
+            call.reject("정리 주기를 읽지 못했습니다", e);
+        }
+    }
+
+    @PluginMethod
+    public void clearTidy(PluginCall call) {
+        Tidy.clear(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void tidyState(PluginCall call) {
+        SharedPreferences p = Reminders.prefs(getContext());
+        JSObject r = new JSObject();
+        r.put("done", p.getLong("tidyRan", 0));
+        r.put("error", p.getString("tidyError", ""));
         call.resolve(r);
     }
 
