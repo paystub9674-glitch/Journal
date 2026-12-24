@@ -53,6 +53,37 @@ export interface RecordLink {
   ids: string[];
 }
 
+/** 달력에 올린 할 일 */
+export interface Todo {
+  id: string;
+  /** YYYY-MM-DD. 시간대가 달라도 같은 날로 보이도록 글자로 둔다. */
+  date: string;
+  /** HH:MM */
+  time?: string;
+  /** 비어 있으면 메모 제목을 보여 준다 */
+  text: string;
+  done: boolean;
+}
+
+/** 본문에 적힌 주소에서 가져온 것 */
+export interface WebPage {
+  title?: string;
+  desc?: string;
+  site?: string;
+  /** 대표 그림(data URL) */
+  thumb?: string;
+  /** 통째로 저장한 페이지(MHTML) */
+  file?: { id: string; size: number; at: number; enc?: boolean };
+  /** 저장한 페이지의 글. 찾을 때 쓴다. */
+  text?: string;
+  /** true: 통째로 저장해 달라고 했다. 이 기기가 못 하면 다른 기기가 한다. false: 저장한 것을 지웠으니 저절로 하지 않는다 */
+  want?: boolean;
+  /** 실패한 까닭과 횟수 */
+  error?: string;
+  tries?: number;
+  at: number;
+}
+
 export interface Sealed {
   iv: string;
   ct: string;
@@ -80,6 +111,25 @@ export interface Note {
   enc: Sealed | null;
   attachments: Attachment[];
   derived?: Record<string, Derived>;
+  /** 알림이 울려 Inbox로 나온 메모가 원래 있던 곳. 보관을 누르면 그리로 돌아간다. */
+  surfaced?: 'folder' | 'archive' | null;
+  /** 마지막으로 폴더에 넣거나 되돌려 놓은 시각 */
+  filedAt?: number | null;
+  /** 찾기 쉽게 직접 적은 말 */
+  keywords?: string[];
+  /** 정리할 때 Claude가 붙인 말 */
+  autoKeywords?: string[];
+  /** 지운 자동 키워드. 다음 정리 때 다시 붙이지 않는다. */
+  hiddenKeywords?: string[];
+  todos?: Todo[];
+  /** 본문에서 찾은 날짜를 끝냈거나 달력에서 뺐다는 표시 */
+  dates?: Record<string, 'done' | 'hidden'>;
+  /** 이어 둔 메모 */
+  related?: string[];
+  /** 주소별로 가져온 것 */
+  web?: Record<string, WebPage>;
+  /** 잠근 메모의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */
+  lockedFiles?: string[];
   record?: RecordLink | null;
   createdAt: number;
   editedAt: number;
@@ -113,6 +163,8 @@ export interface Meta {
   folders: Folder[];
   tags: Tag[];
   vault: Vault | null;
+  /** 받아들였거나 넘긴 제안 */
+  answered: { id: string; updatedAt: number }[];
 }
 
 export const COLORS = [
@@ -161,7 +213,7 @@ export function newNote(init: Partial<Note> = {}): Note {
   };
 }
 
-export const emptyMeta = (): Meta => ({ folders: [], tags: [], vault: null });
+export const emptyMeta = (): Meta => ({ folders: [], tags: [], vault: null, answered: [] });
 
 export function isBlank(n: Note): boolean {
   return !n.locked && !n.title.trim() && !n.text.trim() && n.attachments.length === 0 && !hasStructure(n.content);
@@ -206,6 +258,33 @@ export function docAttachmentIds(doc: JSONContent | null): Set<string> {
 /** 이 첨부가 드롭박스에 두는 파일 */
 export const fileIdsOf = (a: Attachment): string[] => [...(a.mime === PAPER ? [] : [a.id]), ...(a.ink ? [a.ink] : [])];
 
-/** 첨부에서 읽어낸 글자를 모두 합친 것. 검색에 쓴다. */
+/** 이 메모가 드롭박스에 두는 파일 모두 */
+export const noteFiles = (n: Note): string[] => [
+  ...n.attachments.flatMap(fileIdsOf),
+  ...webFiles(n.web),
+  ...(n.lockedFiles ?? [])
+];
+export const webFiles = (web: Note['web']): string[] => Object.values(web ?? {}).flatMap((w) => (w.file ? [w.file.id] : []));
+
+/** 첨부와 저장한 웹페이지에서 읽어낸 글자를 모두 합친 것. 검색에 쓴다. */
 export const derivedText = (n: Note): string =>
-  !n.derived || n.locked ? '' : n.attachments.map((a) => `${n.derived![a.id]?.text ?? ''}\n${n.derived![a.id]?.inkText ?? ''}`).join('\n');
+  n.locked
+    ? ''
+    : [
+        ...n.attachments.flatMap((a) => [n.derived?.[a.id]?.text, n.derived?.[a.id]?.inkText]),
+        ...Object.entries(n.web ?? {}).flatMap(([url, w]) => [url, w.title, w.desc, w.site, w.text])
+      ].filter(Boolean).join('\n');
+
+export const allKeywords = (n: Note): string[] => [...new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? [])])];
+
+/**
+ * 메모가 놓인 곳. Inbox에는 아직 폴더에 넣지 않은 메모와, 알림이 울려 나온 메모가 있다.
+ * 다른 기기에서 지운 폴더에 들어 있던 메모도 Inbox에서 보인다.
+ */
+export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'archive' | 'trash' =>
+  n.trashed ? 'trash' : n.archived ? 'archive' : n.folderId && folders.has(n.folderId) && !n.surfaced ? 'folder' : 'inbox';
+
+export const TRASH_DAYS = 30;
+/** 휴지통에서 완전히 지워질 때까지 남은 날 */
+export const trashLeft = (n: Note, now = Date.now()) => Math.max(0, Math.ceil(((n.trashedAt ?? n.updatedAt) + TRASH_DAYS * 86_400_000 - now) / 86_400_000));
+export const trashExpired = (n: Note, now = Date.now()) => n.trashed && (n.trashedAt ?? n.updatedAt) + TRASH_DAYS * 86_400_000 <= now;

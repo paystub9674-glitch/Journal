@@ -1,6 +1,8 @@
 // 새 화면 시험들이 함께 쓰는 준비 과정
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { build, preview } from 'vite';
 import { startMock } from './mock-dropbox.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -16,13 +18,16 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
   const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port: port + 1, strictPort: true } });
   const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
   const errors = [];
+  const extra = [];
+  /** 일부러 일으켜서 화면에 남는 오류 */
+  const expected = [];
   let failed = 0;
   const ok = (what, cond, extra = '') => {
     if (!cond) failed++;
     console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${cond ? '' : ` ${extra}`}`);
   };
   return {
-    mock, ok,
+    mock, ok, expected,
     step: async (what, f) => {
       try {
         await f();
@@ -30,8 +35,23 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
         ok(what, false, e.message.split('\n').slice(0, 4).join(' | '));
       }
     },
-    async device({ init, ...opts }) {
-      const ctx = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts });
+    /** @param ext PC 확장 프로그램을 설치한 브라우저를 따로 띄운다 */
+    async device({ init, ext, ...opts }) {
+      const base = { locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts };
+      let ctx;
+      if (ext) {
+        const dir = mkdtempSync(join(tmpdir(), 'rememo-ext-'));
+        cpSync('extension', join(dir, 'ext'), { recursive: true });
+        cpSync('public/icon-192.png', join(dir, 'ext/icon.png'));
+        const m = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
+        m.content_scripts[0].matches = [`http://localhost:${port + 1}/*`];
+        writeFileSync(join(dir, 'ext/manifest.json'), JSON.stringify(m));
+        ctx = await chromium.launchPersistentContext(join(dir, 'profile'), {
+          ...base, channel: 'chromium', headless: true, env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' },
+          args: [`--disable-extensions-except=${dir}/ext`, `--load-extension=${dir}/ext`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1']
+        });
+        extra.push(ctx);
+      } else ctx = await browser.newContext(base);
       ctx.setDefaultTimeout(4000);
       // 앱보다 먼저 실행할 것(안드로이드 흉내 등)
       if (init) await ctx.addInitScript(init);
@@ -61,7 +81,9 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       await page.locator('button.sync.idle').waitFor();
     },
     async finish() {
-      ok('화면 오류 없음', errors.length === 0, [...new Set(errors)].slice(0, 5).join(' || '));
+      const bad = errors.filter((e) => !expected.some((x) => e.includes(x)));
+      ok('화면 오류 없음', bad.length === 0, [...new Set(bad)].slice(0, 5).join(' || '));
+      for (const c of extra) await c.close();
       await browser.close();
       await srv.close();
       mock.close();

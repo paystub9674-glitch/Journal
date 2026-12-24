@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(RemindersPlugin.class);
         registerPlugin(ReaderPlugin.class);
+        registerPlugin(WebPagesPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 메모에 적은 http 주소의 페이지도 저장할 수 있게 한다. 메모가 오가는 드롭박스는 언제나 암호화된 연결만 쓴다. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">dropboxapi.com</domain>
+        <domain includeSubdomains="true">dropbox.com</domain>
+    </domain-config>
+</network-security-config>

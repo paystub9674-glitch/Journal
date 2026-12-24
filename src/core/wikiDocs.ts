@@ -107,7 +107,7 @@ export interface Hit {
 export function searchDocs(files: WikiFile[], words: string[]): Hit[] {
   const hits: (Hit & { score: number })[] = [];
   for (const f of files) {
-    if (f.path.startsWith(HISTORY) || f.path.startsWith(INBOX) || !f.path.includes('/') || !f.text) continue;
+    if (f.path.startsWith(HISTORY) || f.path.startsWith(INBOX) || !f.path.includes('/') || !f.key.endsWith('.md') || !f.text) continue;
     const low = f.text.toLowerCase();
     if (!words.every((w) => low.includes(w) || f.key.includes(w))) continue;
     const doc = parseDoc(f);

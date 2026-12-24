@@ -11,6 +11,7 @@ export const WIKI = '/업무위키';
 export const RULES = '00_운영규칙.md';
 export const INBOX = '01_기록/';
 export const DONE = '01_기록/정리완료/';
+export const SUGGEST = '06_제안/';
 export const HISTORY = '99_이력/';
 
 export const isPending = (path: string) => path.startsWith(INBOX) && !path.slice(INBOX.length).includes('/') && path.endsWith('.md');
@@ -59,7 +60,7 @@ export async function syncWiki(dbx: Dropbox): Promise<boolean> {
           changed = true;
         }
   await pool([...latest], 6, async ([key, e]) => {
-    if (e['.tag'] !== 'file' || !key.endsWith('.md') || have.get(key)?.rev === e.rev) return;
+    if (e['.tag'] !== 'file' || !(key.endsWith('.md') || (key.startsWith(SUGGEST) && key.endsWith('.json'))) || have.get(key)?.rev === e.rev) return;
     const path = (e.path_display ?? e.path_lower).slice(WIKI.length + 1);
     try {
       if (path.startsWith(HISTORY)) await putWiki({ key, path, rev: e.rev!, text: null });

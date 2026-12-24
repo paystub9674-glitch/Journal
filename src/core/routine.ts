@@ -17,7 +17,7 @@ export const routinePage = (r: Routine) => `https://claude.ai/code/routines${idO
 export const canFire = (r: Routine) => isNative && !!idOf(r.url) && !!r.token;
 
 /** @returns 진행 상황을 볼 수 있는 주소 */
-export async function fireRoutine(r: Routine): Promise<string | null> {
+export async function fireRoutine(r: Routine, suggest = false): Promise<string | null> {
   const res = await CapacitorHttp.post({
     url: `https://api.anthropic.com/v1/claude_code/routines/${idOf(r.url)}/fire`,
     headers: {
@@ -26,7 +26,11 @@ export async function fireRoutine(r: Routine): Promise<string | null> {
       'anthropic-version': '2023-06-01',
       'Content-Type': 'application/json'
     },
-    data: { text: '리메모 앱에서 "지금 정리"를 눌렀다. 운영규칙대로 대기 중인 기록을 정리한다.' }
+    data: {
+      text: suggest
+        ? '리메모 앱에서 "지금 제안 찾기"를 눌렀다. 대기 중인 기록이 있으면 운영규칙대로 정리하고, 없어도 운영규칙의 "제안 남기기"에 따라 제안 파일을 새로 만든다.'
+        : '리메모 앱에서 "지금 정리"를 눌렀다. 운영규칙대로 대기 중인 기록을 정리한다.'
+    }
   });
   if (res.status === 200) return res.data?.claude_code_session_url ?? null;
   if (res.status === 401 || res.status === 403) throw new Error('토큰이 맞지 않습니다. 설정에서 새 토큰을 넣어 주세요');

@@ -93,7 +93,7 @@ const srv = createServer((q, r) => {
   } catch {
     r.writeHead(404).end();
   }
-}).listen(8796);
+}).listen(8807);
 const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 try {
   const ctx = await browser.newContext({ locale: 'ko-KR', viewport: { width: 1280, height: 820 } });
@@ -101,7 +101,7 @@ try {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('http://localhost:8796/rememo/');
+  await page.goto('http://localhost:8807/rememo/');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForTimeout(500);
   const blank = await ctx.newPage();

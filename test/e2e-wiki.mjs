@@ -80,7 +80,7 @@ await step('체크리스트', async () => {
   await P.getByRole('button', { name: '메모로 저장' }).click();
   await P.waitForTimeout(300);
   ok('저장하면 체크가 비워진다', (await P.locator('.check-bar .count').innerText()) === '0/3');
-  await side(P, '전체 메모');
+  await side(P, 'Inbox');
   const card = P.locator('article', { hasText: '점검: 가벽 설치 전 실측 · 3층 회의실' });
   ok('점검 결과가 메모로 남는다', await card.count() === 1 && await card.locator('.task.done').count() === 2 && (await card.innerText()).includes('콘센트는 내일 확인') && !(await card.innerText()).includes('근거'));
 });

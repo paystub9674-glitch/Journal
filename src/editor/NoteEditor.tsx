@@ -1,25 +1,30 @@
 import type { JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import {
-  Archive, ArchiveRestore, ArrowLeft, Bell, Bold, Brush, Code, Folder, Heading, Highlighter, ImagePlus, Italic, Link as LinkIcon,
+  Archive, ArchiveRestore, ArrowLeft, Bell, Bold, Brush, CalendarPlus, ChevronDown, Code, Columns2, Folder, Heading, Inbox, Highlighter, ImagePlus, Italic, Link as LinkIcon,
   List, ListChecks, ListOrdered, Lock, LockOpen, Minus, Palette, Paperclip, Pin, PinOff, Quote, Redo2, Strikethrough, Table as TableIcon,
-  Tag, Trash2, Underline as UnderlineIcon, Undo2, X
+  Tag, Trash2, Underline as UnderlineIcon, Undo2, Unlink, X
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Note } from '../core/model';
+import { nameOf } from '../core/calendar';
+import type { Note, WebPage } from '../core/model';
+import { folderPath } from '../core/suggest';
 import {
-  addPaper, attach, finishEditing, forkCopy, getState, moveToFolder, patchNotes, readAttachment, readSecret, saveInk, setArchived, setColor,
-  setContent, setLocked, setPinned, setTitle, setTrashed, toast, useStore
+  addPaper, attach, finishEditing, forkCopy, getState, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk, setColor,
+  setContent, setLocked, setPinned, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
 import { isSheet } from '../sheet/kind';
 import { SheetView } from '../sheet/SheetView';
-import { pickFiles } from '../ui/files';
-import { ColorMenu, FolderMenu, ReminderMenu, TagMenu } from '../ui/menus';
+import { pickFiles, saveBlob } from '../ui/files';
+import { ColorMenu, FolderMenu, Keywords, ReminderMenu, TagMenu, TodoMenu } from '../ui/menus';
 import { Chips } from '../ui/NoteView';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
+import { openedNote, webSoon } from '../web/capture';
+import { PageView } from '../web/PageView';
+import { WebCards, WebMenu } from '../web/WebCards';
 import { extensions } from './extensions';
 import { EditorContext, type EditorCtx } from './nodeViews';
 
@@ -31,7 +36,19 @@ const CHECKLIST: JSONContent = {
   content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph' }] }] }]
 };
 
-export function NoteEditor(p: { note: Note; isNew: boolean; startWith?: StartWith; onClose: () => void; inline?: boolean }) {
+interface Props {
+  note: Note;
+  isNew: boolean;
+  startWith?: StartWith;
+  onClose: () => void;
+  inline?: boolean;
+  /** 다른 메모를 연다(이어 둔 메모를 눌렀을 때) */
+  openNote: (id: string) => void;
+  /** 옆에 다른 메모를 함께 띄운다. 화면이 넓을 때만 준다. */
+  onBeside?: () => void;
+}
+
+export function NoteEditor(p: Props) {
   const unlocked = useStore((s) => s.unlocked);
   const { note } = p;
   if (note.locked && !unlocked)
@@ -51,21 +68,29 @@ export function NoteEditor(p: { note: Note; isNew: boolean; startWith?: StartWit
   return <Loaded key={`${note.id}:${note.locked}`} {...p} />;
 }
 
-function Loaded(p: Parameters<typeof NoteEditor>[0]) {
+/** 지금 열려 있는 편집기의 수. 화면을 나누거나 돌리면 같은 메모의 편집기가 새로 만들어진다. */
+const mounted = new Map<string, number>();
+
+function Loaded(p: Props) {
   const [doc, setDoc] = useState<JSONContent | null>(p.note.locked ? null : (p.note.content ?? EMPTY));
+  /** 잠근 메모와 함께 감춰 둔 웹페이지 */
+  const [web, setWeb] = useState<Note['web']>();
   useEffect(() => {
+    openedNote(p.note.id);
     if (!p.note.locked) return;
-    readSecret(p.note).then((c) => setDoc(c ?? EMPTY), () => toast('잠긴 내용을 풀지 못했습니다'));
+    readSecret(p.note).then((c) => { setWeb(c?.web); setDoc(c?.content ?? EMPTY); }, () => toast('잠긴 내용을 풀지 못했습니다'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return doc && <Body {...p} initial={doc} />;
+  return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
 }
 
-function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<typeof NoteEditor>[0] & { initial: JSONContent }) {
+function Body({ note, isNew, startWith, onClose, inline, openNote, onBeside, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
   const [sheet, setSheet] = useState<string | null>(null);
+  /** 펼쳐 놓은 웹페이지의 주소 */
+  const [page, setPage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   /** 저장소에 있는 본문으로 마지막에 확인한 값. 다른 기기의 변경이 들어왔는지 가리는 기준 */
@@ -92,6 +117,7 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
     } finally {
       saving.current = false;
     }
+    webSoon();
   }, [id]);
 
   const addFiles = useCallback(async (files: File[], at?: number) => {
@@ -163,12 +189,13 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
   useEffect(() => {
     if (!editor || pending.current || saving.current || stored === seen.current) return;
     seen.current = stored;
-    if (note.locked) void readSecret(note).then((c) => c && editor.commands.setContent(c, { emitUpdate: false }));
+    if (note.locked) void readSecret(note).then((c) => c && editor.commands.setContent(c.content ?? EMPTY, { emitUpdate: false }));
     else if (JSON.stringify(editor.getJSON()) !== stored) editor.commands.setContent(note.content ?? EMPTY, { emitUpdate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stored, editor]);
 
-  useEffect(() => editor?.setEditable(!note.trashed), [editor, note.trashed]);
+  // 고친 것이 아니므로 저장을 일으키지 않게 한다
+  useEffect(() => editor?.setEditable(!note.trashed, false), [editor, note.trashed]);
 
   const titleFocus = useRef(false);
   useEffect(() => {
@@ -179,10 +206,13 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
     const hide = () => void flush();
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);
+    mounted.set(id, (mounted.get(id) ?? 0) + 1);
     return () => {
+      mounted.set(id, mounted.get(id)! - 1);
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', hide);
-      void flush().then(() => finishEditing(id, isNew));
+      // 자리만 옮긴 것이면 아직 빈 메모라도 지우지 않는다
+      void flush().then(() => (mounted.get(id) ? undefined : finishEditing(id, isNew))).then(() => webSoon());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -228,6 +258,9 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
     });
   };
 
+  const savePageFile = (url: string, w: WebPage) =>
+    void readPage(w).then((b) => saveBlob(b, `${w.title ?? new URL(url).hostname}.mhtml`)).catch((e: Error) => toast(e.message));
+
   const leave = async (act: () => Promise<unknown>) => {
     await flush();
     await act();
@@ -236,7 +269,7 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
 
   return (
     <EditorContext.Provider value={ctx}>
-      <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet}>
+      <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={onClose} aria-label="닫기" title="닫기">{inline ? <X size={20} /> : <ArrowLeft size={20} />}</button>
           <input
@@ -250,21 +283,59 @@ function Body({ note, isNew, startWith, onClose, inline, initial }: Parameters<t
             onChange={(e) => { setLocalTitle(e.target.value); void setTitle(id, e.target.value); }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
           />
+          <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
+          {onBeside && <button type="button" className="icon" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>}
           {!note.trashed && (
             <button type="button" className={`icon${note.pinned ? ' on' : ''}`} onClick={() => void setPinned([id], !note.pinned)} aria-pressed={note.pinned} aria-label={note.pinned ? '고정 해제' : '고정'} title={note.pinned ? '고정 해제' : '고정'}>
               {note.pinned ? <PinOff size={20} /> : <Pin size={20} />}
             </button>
           )}
         </div>
+        {!note.trashed && <Place note={note} />}
         {editor && !note.trashed && <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} />}
         <div className="editor-scroll" onClick={(e) => e.target === e.currentTarget && editor?.commands.focus('end')}>
           <EditorContent editor={editor} />
-          <Chips note={note} />
+          <WebCards note={note} web={web} open={setPage} />
+          <Chips note={note} showFolder={note.surfaced === 'folder'} />
+          <Keywords note={note} />
+          <Related note={note} openNote={openNote} />
         </div>
         <Footer note={note} leave={leave} flush={flush} />
       </div>
       {sheet && <SheetView key={sheet} noteId={id} attId={sheet} onClose={closeSheet} />}
+      {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
     </EditorContext.Provider>
+  );
+}
+
+/** 제목 아래의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
+function Place({ note }: { note: Note }) {
+  const folders = useStore((s) => s.meta.folders);
+  const path = folderPath(folders, note.folderId);
+  return (
+    <div className="place-row">
+      <PopButton label="폴더 고르기" className="place" icon={<>{path ? <Folder size={15} /> : <Inbox size={15} />}<span>{path ? path.replaceAll('/', ' / ') : 'Inbox'}</span><ChevronDown size={14} /></>}>
+        {(close) => <FolderMenu value={path ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || note.archived || note.surfaced) void moveToFolder([note.id], f); }} />}
+      </PopButton>
+      {note.archived && <span className="dim">보관함에 있음</span>}
+    </div>
+  );
+}
+
+function Related({ note, openNote }: { note: Note; openNote: (id: string) => void }) {
+  const notes = useStore((s) => s.notes);
+  const list = (note.related ?? []).map((id) => notes.find((n) => n.id === id && !n.trashed)).filter((n) => !!n);
+  if (!list.length) return null;
+  return (
+    <div className="related">
+      <p className="dim">이어진 메모</p>
+      {list.map((n) => (
+        <div className="related-row" key={n.id}>
+          <button type="button" onClick={() => openNote(n.id)}>{nameOf(n)}</button>
+          <button type="button" className="icon small" onClick={() => void unlinkNotes(note.id, n.id)} aria-label={`${nameOf(n)} 이음 끊기`} title="이음 끊기"><Unlink size={15} /></button>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -386,7 +457,7 @@ function Footer({ note, leave, flush }: { note: Note; leave: (f: () => Promise<u
     <div className="editor-foot">
       <PopButton label="알림" className={`icon${note.reminder || note.snoozeAt ? ' on' : ''}`} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
       <PopButton label="색상" icon={<Palette size={z} />}>{(close) => <ColorMenu value={note.color} onPick={(c) => { void setColor(ids, c); close(); }} />}</PopButton>
-      <PopButton label="폴더" className={`icon${note.folderId ? ' on' : ''}`} icon={<Folder size={z} />}>{(close) => <FolderMenu value={note.folderId} onPick={(f) => { void moveToFolder(ids, f); close(); }} />}</PopButton>
+      <PopButton label="할 일 날짜" className={`icon${note.todos?.some((t) => !t.done) ? ' on' : ''}`} icon={<CalendarPlus size={z} />}>{() => <TodoMenu note={note} />}</PopButton>
       <PopButton label="태그" className={`icon${note.tags.length ? ' on' : ''}`} icon={<Tag size={z} />}>{() => <TagMenu notes={[note]} />}</PopButton>
       {unlocked ? (
         <button type="button" className={`icon${note.locked ? ' on' : ''}`} onClick={() => void lock()} aria-label={note.locked ? '잠금 해제' : '잠그기'} title={note.locked ? '잠금 해제' : '잠그기'}>
@@ -398,7 +469,7 @@ function Footer({ note, leave, flush }: { note: Note; leave: (f: () => Promise<u
         </PopButton>
       )}
       <span className="grow" />
-      <button type="button" className="icon" onClick={() => void leave(() => (note.archived ? patchNotes(ids, { archived: false, archivedAt: null }) : setArchived(ids, true)))} aria-label={note.archived ? '보관함에서 꺼내기' : '보관'} title={note.archived ? '보관함에서 꺼내기' : '보관'}>
+      <button type="button" className="icon" onClick={() => void leave(() => (note.archived ? takeOut(ids) : putAway(ids)))} aria-label={note.archived ? '보관함에서 꺼내기' : '보관'} title={note.archived ? '보관함에서 꺼내기' : note.surfaced === 'folder' ? '보관 (원래 폴더로 되돌리기)' : '보관'}>
         {note.archived ? <ArchiveRestore size={z} /> : <Archive size={z} />}
       </button>
       <button type="button" className="icon" onClick={() => void leave(() => setTrashed(ids, true))} aria-label="휴지통으로" title="휴지통으로"><Trash2 size={z} /></button>

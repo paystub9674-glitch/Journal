@@ -1,0 +1,63 @@
+import { dateHits, dayKey, dayOf, type DateHit } from './dates';
+import type { Note, Todo } from './model';
+import { nextAfter } from './reminders';
+import type { Suggestion } from './suggest';
+
+export interface CalItem {
+  key: string;
+  kind: 'reminder' | 'todo' | 'text' | 'suggest';
+  date: string;
+  time?: string;
+  title: string;
+  /** 제목 말고 덧붙일 것: 어느 메모에서 왔는지 */
+  from?: string;
+  note: Note;
+  /** null: 끝냈다고 표시할 수 없는 것 */
+  done: boolean | null;
+  todo?: Todo;
+  hit?: DateHit;
+  suggestion?: Suggestion;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const at = (ms: number) => {
+  const d = new Date(ms);
+  return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+};
+export const nameOf = (n: Note) => n.title || (n.locked ? '잠긴 메모' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
+
+/** from일 0시부터 to일 끝까지 달력에 올릴 것 */
+export function calendarItems(notes: Note[], todos: Suggestion[], from: string, to: string): CalItem[] {
+  const out: CalItem[] = [];
+  const [start, end] = [dayOf(from).getTime(), dayOf(to).getTime() + 86_399_999];
+  const inside = (d: string) => d >= from && d <= to;
+  const byId = new Map(notes.map((n) => [n.id, n]));
+  for (const n of notes) {
+    if (n.trashed) continue;
+    const name = nameOf(n);
+    const bell = (ms: number, k: string) => ms >= start && ms <= end && out.push({ key: `${n.id}:${k}`, kind: 'reminder', ...at(ms), title: name, note: n, done: null });
+    if (n.firedAt) bell(n.firedAt, 'fired');
+    if (n.snoozeAt) bell(n.snoozeAt, 'snooze');
+    if (n.reminder) {
+      let k = 0;
+      for (let t: number | null = n.reminder.at; t !== null && t <= end && k < 400; k++) {
+        bell(t, `r${t}`);
+        t = nextAfter(n.reminder, t);
+      }
+    }
+    for (const t of n.todos ?? [])
+      if (inside(t.date)) out.push({ key: t.id, kind: 'todo', date: t.date, time: t.time, title: t.text || name, from: t.text ? name : undefined, note: n, done: t.done, todo: t });
+    for (const h of dateHits(n)) {
+      const mark = n.dates?.[h.key];
+      // 같은 날 할 일로 올린 메모면 본문의 날짜를 또 보여 주지 않는다
+      if (!inside(h.date) || mark === 'hidden' || n.todos?.some((t) => t.date === h.date)) continue;
+      out.push({ key: `${n.id}:${h.key}`, kind: 'text', date: h.date, time: h.time, title: h.line, from: n.title && n.title.trim() !== h.line ? n.title : undefined, note: n, done: h.task ? h.task.checked : mark === 'done', hit: h });
+    }
+  }
+  for (const s of todos) {
+    const n = byId.get(s.notes[0]);
+    if (n && s.date && inside(s.date) && !dateHits(n).some((h) => h.date === s.date))
+      out.push({ key: s.id, kind: 'suggest', date: s.date, time: s.time, title: s.text || nameOf(n), from: nameOf(n), note: n, done: null, suggestion: s });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99') || a.title.localeCompare(b.title, 'ko'));
+}

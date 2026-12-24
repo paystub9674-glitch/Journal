@@ -3,12 +3,14 @@ import { useSyncExternalStore } from 'react';
 import { allRecs, allWiki, dropFile, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, type Rec, type WikiFile } from './db';
 import { AuthLostError, Dropbox, type Auth } from './dropbox';
 import {
-  docAttachmentIds, docText, emptyMeta, fileIdsOf, isBlank, newNote, PAPER, uid, type Attachment, type ColorId, type Derived, type Meta, type Note
+  docAttachmentIds, docText, emptyMeta, fileIdsOf, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
+  type Attachment, type ColorId, type Derived, type Meta, type Note, type Todo, type WebPage
 } from './model';
 import { isNative, Native, nativeAuth, nativeItems } from './native';
 import { nextDue, settle } from './reminders';
 import { editMeta, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
-import { changePassword, createVault, openVault, seal, sealBlob, unseal, unsealBlob } from './vault';
+import { changePassword, createVault, openVault, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
+import { urlsOf } from './urls';
 import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
 export type ViewMode = 'cards' | 'list' | 'split';
@@ -19,10 +21,14 @@ export interface Settings {
   view: ViewMode;
   sort: SortKey;
   theme: Theme;
-  /** 드래그로 분류하는 방법 등 안내를 닫았는지 */
-  hintSeen: boolean;
+  /** 왼쪽에서 펼쳐 둔 폴더 */
+  openFolders: string[];
+  /** 왼쪽에서 접어 둔 묶음 */
+  closedGroups: string[];
+  /** 이 시각 뒤에 쓴 메모의 웹페이지는 묻지 않고 가져온다 */
+  webFrom: number;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', hintSeen: false };
+const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], webFrom: 0 };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -167,7 +173,8 @@ export async function setContent(id: string, content: JSONContent) {
   if (!n) return;
   if (n.locked) {
     if (!key) return;
-    const enc = await seal(key, { content, text });
+    // 함께 감춰 둔 웹페이지와 할 일은 그대로 둔다
+    const enc = await seal(key, { ...(n.enc && (await unseal(key, n.enc))), content, text });
     return mutate(id, (x) => ({ ...x, enc, content: null, text: '', editedAt: Date.now() }));
   }
   return mutate(id, (x) => ({ ...x, content, text, editedAt: Date.now() }));
@@ -181,27 +188,51 @@ export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { col
 export const setPinned = (ids: string[], pinned: boolean) =>
   patchNotes(ids, pinned ? { pinned, archived: false, archivedAt: null } : { pinned });
 
-export async function moveToFolder(ids: string[], folderId: string | null) {
-  const before = ids.map((id) => [id, findNote(id)?.folderId ?? null] as const);
-  await patchNotes(ids, { folderId });
-  const name = state.meta.folders.find((f) => f.id === folderId)?.name;
-  toast(name ? `'${name}' 폴더로 옮겼습니다` : '폴더에서 뺐습니다', {
+/** 메모가 놓인 자리를 이루는 값. 옮기기를 되돌릴 때 한꺼번에 되돌린다. */
+const PLACE = ['folderId', 'archived', 'archivedAt', 'surfaced', 'filedAt', 'pinned', 'firedAt'] as const;
+async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: string | ((n: Note[]) => string)) {
+  const before = ids.flatMap((id) => {
+    const n = findNote(id);
+    return n ? [[id, Object.fromEntries(PLACE.map((k) => [k, n[k] ?? null])) as Partial<Note>] as const] : [];
+  });
+  await Promise.all(before.map(([id]) => mutate(id, (n) => ({ ...n, ...to(n) }))));
+  const now = ids.map(findNote).filter((n) => !!n);
+  toast(typeof text === 'string' ? text : text(now), {
     label: '되돌리기',
-    run: () => before.forEach(([id, f]) => void patchNotes([id], { folderId: f }))
+    run: () => before.forEach(([id, p]) => void patchNotes([id], p))
   });
 }
+const liveFolder = (id: string | null) => state.meta.folders.find((f) => f.id === id && !f.deleted);
+const inFolder = (id: string | null) => (liveFolder(id) ? `‘${liveFolder(id)!.name}’ 폴더` : 'Inbox');
 
-export async function setArchived(ids: string[], archived: boolean) {
-  await patchNotes(
+/** 폴더로 옮긴다. null이면 폴더에서 빼서 Inbox에 둔다. 보관한 메모는 보관함에서 나온다. */
+export const moveToFolder = (ids: string[], folderId: string | null) =>
+  relocate(ids, () => ({ folderId, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now(), firedAt: null }), `${inFolder(folderId)}로 옮겼습니다`);
+
+/**
+ * 보관. 알림이 울려 폴더에서 나온 메모는 그 폴더로, 보관함에서 나온 메모는 보관함으로 돌아간다.
+ * 그 밖의 메모는 보관함으로 간다.
+ * @param archive 보관함에 직접 끌어다 놓았을 때처럼 언제나 보관함으로 보낸다
+ */
+export const putAway = (ids: string[], archive = false) =>
+  relocate(
     ids,
-    archived ? { archived, archivedAt: Date.now(), pinned: false, firedAt: null } : { archived, archivedAt: null }
+    (n) =>
+      !archive && n.surfaced === 'folder' && liveFolder(n.folderId)
+        ? { surfaced: null, filedAt: Date.now(), firedAt: null }
+        : { archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, firedAt: null },
+    (now) => {
+      const back = now.filter((n) => !n.archived);
+      const where =
+        back.length === now.length && new Set(back.map((n) => n.folderId)).size === 1 ? `${inFolder(back[0].folderId)}로 돌려놓았습니다`
+        : back.length ? '원래 있던 곳으로 돌려놓았습니다'
+        : '보관했습니다';
+      return now.some((n) => nextDue(n) !== null) ? `${where}. 알림이 울리면 Inbox에 다시 나타납니다` : where;
+    }
   );
-  const withReminder = archived && ids.some((id) => findNote(id) && nextDue(findNote(id)!) !== null);
-  toast(archived ? (withReminder ? '보관했습니다. 알림이 울리면 다시 나타납니다' : '보관했습니다') : '보관함에서 꺼냈습니다', {
-    label: '되돌리기',
-    run: () => void patchNotes(ids, archived ? { archived: false, archivedAt: null } : { archived: true, archivedAt: Date.now() })
-  });
-}
+export const takeOut = (ids: string[]) =>
+  relocate(ids, () => ({ archived: false, archivedAt: null, surfaced: null, filedAt: Date.now() }), (now) =>
+    now.length === 1 ? `보관함에서 꺼내 ${inFolder(now[0].folderId)}에 두었습니다` : '보관함에서 꺼냈습니다');
 
 export async function setTrashed(ids: string[], trashed: boolean) {
   await patchNotes(ids, { trashed, trashedAt: trashed ? Date.now() : null, ...(trashed ? { firedAt: null } : {}) });
@@ -219,7 +250,7 @@ export async function deleteForever(ids: string[]) {
     for (const n of gone) {
       await updateRec(n.id, () => null);
       paths.push(notePath(n.id));
-      paths.push(...(await releaseFiles(n.attachments.flatMap(fileIdsOf))));
+      paths.push(...(await releaseFiles(noteFiles(n))));
       // 아직 정리되지 않은 업무 기록도 함께 거둔다. 여러 메모를 묶은 파일이면 남긴다.
       const file = n.record?.file;
       if (file && !state.notes.some((x) => x.record?.file === file)) paths.push(`${WIKI}/${INBOX}${file}.md`);
@@ -231,9 +262,15 @@ export async function deleteForever(ids: string[]) {
   syncSoon();
 }
 
+/** 휴지통에서 30일이 지난 메모를 완전히 지운다 */
+async function emptyOldTrash() {
+  const old = state.notes.filter((n) => trashExpired(n)).map((n) => n.id);
+  if (old.length) await deleteForever(old);
+}
+
 /** 다른 메모(겹친 수정본 등)가 아직 쓰는 첨부는 남긴다 */
 async function releaseFiles(ids: string[]): Promise<string[]> {
-  const used = new Set(state.notes.flatMap((n) => n.attachments.flatMap(fileIdsOf)));
+  const used = new Set(state.notes.flatMap(noteFiles));
   const free = ids.filter((id) => !used.has(id));
   for (const id of free) await dropFile(id);
   return free.map(filePath);
@@ -248,6 +285,12 @@ export async function finishEditing(id: string, isNew: boolean) {
   const used = docAttachmentIds(doc);
   // 넣었다가 뺀 첨부만 남은 새 메모도 빈 메모다
   if (isNew && isBlank({ ...n, attachments: n.attachments.filter((a) => used.has(a.id)) })) return deleteForever([id]);
+  // 본문에서 빠진 주소는 카드도 치운다. 통째로 저장해 둔 페이지는 직접 지울 때까지 남긴다.
+  if (!n.locked && n.web) {
+    const urls = new Set(urlsOf(n));
+    const web = Object.fromEntries(Object.entries(n.web).filter(([u, w]) => urls.has(u) || w.file));
+    if (Object.keys(web).length < Object.keys(n.web).length) await mutate(id, (x) => ({ ...x, web }), false);
+  }
   const extra = n.attachments.filter((a) => !used.has(a.id));
   if (!extra.length) return;
   await mutate(id, (x) => ({ ...x, attachments: x.attachments.filter((a) => used.has(a.id)) }));
@@ -326,6 +369,15 @@ export async function addFolder(name: string, parentId: string | null): Promise<
   const id = uid();
   await changeMeta((m) => ({ ...m, folders: [...m.folders, { id, name: name.trim(), parentId, updatedAt: Date.now() }] }));
   return id;
+}
+/** '공사/2층' 꼴로 적은 폴더를 찾고, 없으면 만든다 */
+export async function ensureFolder(path: string): Promise<string | null> {
+  let parent: string | null = null;
+  for (const name of path.split('/')) {
+    const have = state.meta.folders.find((f) => !f.deleted && f.name === name && (f.parentId ?? null) === parent);
+    parent = have ? have.id : await addFolder(name, parent);
+  }
+  return parent;
 }
 const editFolder = (id: string, p: Partial<Meta['folders'][number]>) =>
   changeMeta((m) => ({ ...m, folders: m.folders.map((f) => (f.id === id ? { ...f, ...p, updatedAt: Date.now() } : f)) }));
@@ -436,6 +488,83 @@ export async function setDerived(noteId: string, attId: string, p: Partial<Deriv
   await mutate(noteId, (x) => (x.locked ? x : { ...x, derived: { ...x.derived, [attId]: { ...x.derived?.[attId], ...p, at: Date.now() } } }), false);
 }
 
+/* ---------- 웹페이지 ---------- */
+/** 주소에서 가져온 것을 적는다. 사용자가 고친 것이 아니므로 고친 시각은 바꾸지 않는다. */
+export async function setWeb(noteId: string, url: string, p: Partial<WebPage>) {
+  const n = findNote(noteId);
+  if (!n || n.locked) return;
+  await mutate(noteId, (x) => (x.locked ? x : { ...x, web: { ...x.web, [url]: { ...x.web?.[url], ...p, at: Date.now() } } }), false);
+}
+export async function savePage(noteId: string, url: string, page: Blob, p: Partial<WebPage>) {
+  const id = `${uid()}.mhtml`;
+  await putFile({ id, blob: page, uploaded: false });
+  const old = findNote(noteId)?.web?.[url]?.file;
+  await setWeb(noteId, url, { ...p, file: { id, size: page.size, at: Date.now() }, want: undefined, error: undefined, tries: undefined });
+  // 저장하는 사이 메모가 지워졌거나 잠겼으면 파일만 남지 않게 한다
+  await queueDelete(await releaseFiles([id, ...(old ? [old.id] : [])]));
+}
+/** 저장한 페이지를 지운다. 본문에 주소가 있으면 제목과 그림은 남긴다. */
+export async function dropPage(noteId: string, url: string) {
+  const n = findNote(noteId);
+  const file = n?.web?.[url]?.file;
+  if (!n || !file) return;
+  await mutate(noteId, (x) => {
+    const { [url]: w, ...rest } = x.web ?? {};
+    if (!w) return x;
+    // 지운 페이지를 저절로 다시 저장하지 않게 한다
+    const info: WebPage = { ...w, file: undefined, text: undefined, want: false };
+    return { ...x, web: urlsOf(x).includes(url) ? { ...rest, [url]: { ...info, at: Date.now() } } : rest };
+  });
+  await queueDelete(await releaseFiles([file.id]));
+}
+export async function readPage(w: WebPage): Promise<Blob> {
+  if (!w.file) throw new Error('저장한 페이지가 없습니다');
+  const raw = await rawFile(w.file.id);
+  if (!w.file.enc) return raw;
+  if (!key) throw new Error('잠금을 먼저 풀어 주세요');
+  return unsealBlob(key, raw, 'multipart/related');
+}
+
+/* ---------- 키워드, 할 일, 이어 둔 메모 ---------- */
+export const addKeywords = (id: string, words: string[]) =>
+  mutate(id, (n) => {
+    const add = words.map((w) => w.trim().replace(/^#/, '')).filter(Boolean);
+    return { ...n, keywords: [...new Set([...(n.keywords ?? []), ...add])], hiddenKeywords: n.hiddenKeywords?.filter((w) => !add.includes(w)) };
+  });
+export const removeKeyword = (id: string, word: string) =>
+  mutate(id, (n) => ({
+    ...n,
+    keywords: n.keywords?.filter((w) => w !== word),
+    ...(n.autoKeywords?.includes(word)
+      ? { autoKeywords: n.autoKeywords.filter((w) => w !== word), hiddenKeywords: [...new Set([...(n.hiddenKeywords ?? []), word])] }
+      : {})
+  }));
+/** 정리할 때 Claude가 고른 말을 붙인다. 이미 있거나 지운 적이 있는 말은 건너뛴다. */
+export async function addAutoKeywords(id: string, words: string[]) {
+  const n = findNote(id);
+  if (!n || n.locked) return;
+  const have = new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? []), ...(n.hiddenKeywords ?? [])].map((w) => w.toLowerCase()));
+  const add = words.filter((w) => !have.has(w.toLowerCase()));
+  if (add.length) await mutate(id, (x) => (x.locked ? x : { ...x, autoKeywords: [...new Set([...(x.autoKeywords ?? []), ...add])] }), false);
+}
+
+export const addTodo = (id: string, t: Omit<Todo, 'id' | 'done'>) => mutate(id, (n) => ({ ...n, todos: [...(n.todos ?? []), { ...t, id: uid(), done: false }] }));
+export const editTodo = (id: string, todo: string, p: Partial<Todo> | null) =>
+  mutate(id, (n) => ({ ...n, todos: n.todos?.flatMap((t) => (t.id !== todo ? [t] : p ? [{ ...t, ...p }] : [])) }));
+export const markDate = (id: string, k: string, mark: 'done' | 'hidden' | null) =>
+  mutate(id, (n) => {
+    const { [k]: _old, ...rest } = n.dates ?? {};
+    return { ...n, dates: mark ? { ...rest, [k]: mark } : rest };
+  });
+
+/** 고른 메모끼리 서로 잇는다 */
+export const linkNotes = (ids: string[]) =>
+  Promise.all(ids.map((id) => mutate(id, (n) => ({ ...n, related: [...new Set([...(n.related ?? []), ...ids.filter((x) => x !== id)])] }))));
+export const unlinkNotes = (a: string, b: string) =>
+  Promise.all([[a, b], [b, a]].map(([x, y]) => mutate(x, (n) => ({ ...n, related: n.related?.filter((r) => r !== y) }))));
+
+export const answer = (id: string) => changeMeta((m) => ({ ...m, answered: [...(m.answered ?? []).filter((x) => x.id !== id), { id, updatedAt: Date.now() }] }));
+
 /** 이 첨부를 인터넷 없이 바로 읽을 수 있는지 */
 export const hasFile = async (id: string) => !!(await getFile(id));
 
@@ -501,9 +630,9 @@ export async function changeVaultPassword(oldPw: string, newPw: string): Promise
   if (v) await changeMeta((m) => ({ ...m, vault: v }));
   return !!v;
 }
-export async function readSecret(n: Note): Promise<JSONContent | null> {
+export async function readSecret(n: Note): Promise<{ content: JSONContent | null; web?: Note['web'] } | null> {
   if (!key || !n.enc) return null;
-  return (await unseal(key, n.enc)).content;
+  return unseal(key, n.enc);
 }
 
 const swapIds = (doc: JSONContent | null, map: Map<string, string>): JSONContent | null =>
@@ -521,7 +650,7 @@ export async function setLocked(id: string, locked: boolean) {
   if (!n || n.locked === locked) return;
   if (!key) throw new Error('잠금을 먼저 풀어 주세요');
   const k = key;
-  const body = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text };
+  const body: SecretBody = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text, web: n.web, todos: n.todos, autoKeywords: n.autoKeywords };
   const ids = new Map<string, string>();
   const attachments: Attachment[] = [];
   const store = async (ext: string, plain: Blob) => {
@@ -541,8 +670,16 @@ export async function setLocked(id: string, locked: boolean) {
     ids.set(a.id, b.id);
     attachments.push(b);
   }
+  const web: Record<string, WebPage> = {};
+  for (const [url, w] of Object.entries(body.web ?? {})) {
+    if (!w.file) web[url] = w;
+    else {
+      const { enc: _drop, ...file } = w.file;
+      web[url] = { ...w, file: { ...file, id: await store('mhtml', await readPage(w)), ...(locked ? { enc: true } : {}) } };
+    }
+  }
   const content = swapIds(body.content, ids);
-  const enc = locked ? await seal(k, { content, text: body.text }) : null;
+  const enc = locked ? await seal(k, { ...body, content, web }) : null;
   await mutate(id, (x) => ({
     ...x,
     locked,
@@ -552,9 +689,14 @@ export async function setLocked(id: string, locked: boolean) {
     attachments,
     // 읽어낸 글자와 미리보기는 잠그면 버리고, 잠금을 풀면 다시 만든다
     derived: undefined,
+    web: locked ? undefined : web,
+    lockedFiles: locked ? webFiles(web) : undefined,
+    autoKeywords: locked ? undefined : body.autoKeywords,
+    // 달력에는 날짜만 남기고 적은 말은 감춘다
+    todos: x.todos?.map((t) => ({ ...t, text: locked ? '' : (t.text || body.todos?.find((o) => o.id === t.id)?.text) ?? '' })),
     editedAt: Date.now()
   }));
-  await queueDelete(await releaseFiles(n.attachments.flatMap(fileIdsOf)));
+  await queueDelete(await releaseFiles(noteFiles(n)));
 }
 
 /* ---------- 설정 ---------- */
@@ -648,6 +790,8 @@ async function runSync() {
     await settleAll();
     pushNativeSoon();
     set({ sync: { status: 'idle', at: Date.now(), message: '' } });
+    // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
+    await emptyOldTrash();
     onSynced();
   } catch (e) {
     await Promise.all([reload(), loadWiki()]);
@@ -678,9 +822,11 @@ export async function editWiki(f: WikiFile, text: string) {
 export async function init() {
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
   set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null });
+  if (!state.settings.webFrom) await setSettings({ webFrom: Date.now() });
   await Promise.all([reload(), loadWiki()]);
   await settleAll();
   await takeNativeActions();
+  if (!auth) await emptyOldTrash();
   set({ ready: true });
   void navigator.storage?.persist?.();
   if (auth) {

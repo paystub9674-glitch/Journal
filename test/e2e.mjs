@@ -147,15 +147,20 @@ await step('폴더와 태그', async () => {
     await P.waitForTimeout(250);
   };
   const side = (t) => P.locator('.side-item[data-drop]', { hasText: t }).first();
-  await drag(card(P, '주간 회의'), side('업무'), '02-pc-drag');
-  ok('끌어다 놓으면 폴더로 들어간다', await card(P, '주간 회의').locator('.chip', { hasText: '업무' }).count() === 1);
   await drag(card(P, '주간 회의'), side('급함'));
   ok('끌어다 놓으면 태그가 붙는다', await card(P, '주간 회의').locator('.chip', { hasText: '#급함' }).count() === 1);
+  await drag(card(P, '주간 회의'), side('업무'), '02-pc-drag');
+  ok('폴더에 넣으면 Inbox에서 빠진다', await card(P, '주간 회의').count() === 0 && await side('업무').locator('.count').innerText() === '1');
   await drag(side('집안일'), side('업무'));
-  ok('폴더를 폴더 안으로 끌어 넣는다', await P.locator('.side-item', { hasText: '집안일' }).evaluate((e) => parseInt(e.style.paddingLeft)) === 16);
   await side('업무').locator('.side-link').click();
+  ok('폴더를 폴더 안으로 끌어 넣는다', await P.locator('.side-item', { hasText: '집안일' }).evaluate((e) => parseInt(e.style.paddingLeft)) === 14);
   ok('폴더를 누르면 그 메모만 보인다', await P.locator('article').count() === 1);
-  await P.getByRole('button', { name: /전체 메모/ }).click();
+  ok('폴더 안에 메모 제목이 보인다', await P.locator('.side-note', { hasText: '주간 회의' }).count() === 1);
+  await drag(P.locator('.side-note', { hasText: '주간 회의' }), side('집안일'));
+  ok('폴더 안의 메모를 끌어 하위 폴더로 옮긴다', await side('집안일').locator('.count').innerText() === '1' && await side('업무').locator('.count').innerText() === '1');
+  await drag(card(P, '주간 회의'), side('Inbox'));
+  await P.getByRole('button', { name: /^Inbox/ }).click();
+  ok('Inbox로 끌면 폴더에서 빠진다', await card(P, '주간 회의').count() === 1 && await side('업무').locator('.count').count() === 0);
 });
 
 await step('그리기', async () => {
@@ -253,7 +258,7 @@ await step('휴대폰 끌기', async () => {
   await phone.shot('08-phone-drag');
   await touch('touchEnd');
   await M.waitForTimeout(400);
-  ok('놓으면 폴더로 들어간다', await card(M, '배치 스케치').locator('.chip', { hasText: '업무' }).count() === 1);
+  ok('놓으면 폴더로 들어간다', await card(M, '배치 스케치').count() === 0 && await M.locator('.side-item[data-drop]', { hasText: '업무' }).first().locator('.count').innerText() === '1');
 });
 
 await step('잠금', async () => {
@@ -299,7 +304,8 @@ await step('보기 방식', async () => {
   await P.locator('.editor.inline').waitFor();
   await P.waitForTimeout(200);
   await pc.shot('11-pc-split');
-  await P.locator('article', { hasText: '배치 스케치' }).click();
+  await synced(P);
+  await P.locator('.side-note', { hasText: '배치 스케치' }).locator('.side-link').click();
   await P.waitForTimeout(300);
   ok('나란히 보기에서 다른 메모로 바뀐다', await P.getByLabel('제목', { exact: true }).inputValue() === '배치 스케치');
 });
@@ -310,7 +316,7 @@ await step('찾기와 휴지통', async () => {
   ok('본문으로 찾는다', await P.locator('article').count() === 1);
   await P.getByLabel('찾기 지우기').click();
   const n = [...mock.files.keys()].length;
-  await P.locator('article', { hasText: '배치 스케치' }).click();
+  await P.locator('.side-note', { hasText: '배치 스케치' }).locator('.side-link').click();
   await P.locator('.editor').getByRole('button', { name: '휴지통으로' }).click();
   await P.locator('.side-item', { hasText: '휴지통' }).locator('.side-link').click();
   await P.getByRole('button', { name: '휴지통 비우기' }).click();
@@ -321,7 +327,7 @@ await step('찾기와 휴지통', async () => {
 });
 
 await step('어두운 화면', async () => {
-  await P.getByRole('button', { name: /전체 메모/ }).click();
+  await P.getByRole('button', { name: /^Inbox/ }).click();
   await P.getByRole('button', { name: '카드형' }).click();
   await P.getByRole('button', { name: '설정' }).click();
   await P.getByRole('button', { name: '어둡게' }).click();

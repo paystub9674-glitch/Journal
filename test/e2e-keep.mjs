@@ -76,7 +76,7 @@ try {
   await page.getByLabel('메모 찾기').fill('');
   await page.locator('.side-item', { hasText: '보관함' }).locator('.side-link').click();
   ok('보관 상태와 체크를 옮긴다', (await page.locator('article .task.done').count()) === 1 && (await page.locator('article').count()) === 1);
-  await page.locator('.side-item', { hasText: '전체 메모' }).locator('.side-link').click();
+  await page.locator('.side-item', { hasText: 'Inbox' }).locator('.side-link').click();
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${out}/21-keep-cards.png` });
   const rows = await page.locator('article').count();

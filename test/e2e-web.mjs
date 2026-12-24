@@ -1,0 +1,166 @@
+// 웹페이지 저장 시험: node test/e2e-web.mjs [스크린샷 폴더]
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { start } from './e2e-lib.mjs';
+const { mock, ok, step, device, connect, synced, finish, expected } = await start('web', 8811);
+
+/* ---------- 저장할 사이트 ---------- */
+const S = 'http://site.test:8813';
+const T = 'http://track.test:8813';
+let hits = [];
+const png = readFileSync('public/icon-512.png');
+const home = `<!doctype html><html><head><meta charset="utf-8"><title>창 제목</title>
+<meta property="og:title" content="가벽 시공 안내 &amp; 단가"><meta property="og:description" content="석고보드 두 겹 기준"><meta property="og:site_name" content="시공 사전"><meta property="og:image" content="/pic.png">
+<link rel="stylesheet" href="/a.css"><link rel="preload" href="${T}/preload" as="image"><link rel="dns-prefetch" href="${T}">
+<script src="/a.js"></script></head>
+<body onload="document.body.dataset.inline=1"><h1>가벽 시공</h1><p id="t">스터드 간격은 450밀리</p>
+<img id="a" src="/pic.png" width="60" srcset="/pic.png 1x, ${T}/big.png 2x"><img src="${T}/pixel" width="1">
+<div class="bg">배경</div><div style="background:url(${T}/inline)">x</div>
+<a id="in" href="/next" ping="${T}/ping">다음 글</a><a id="js" href="javascript:document.body.dataset.link=1">코드</a>
+<iframe src="/frame" width="200" height="60"></iframe><form action="${T}/form"><button>보내기</button></form>
+<div style="height:3000px"></div><img id="lazy" loading="lazy" src="/lazy.png" width="50"></body></html>`;
+const site = createServer((q, r) => {
+  hits.push(`${q.headers.host.split(':')[0]}${q.url}`);
+  const send = (type, body, status = 200, more = {}) => r.writeHead(status, { 'content-type': type, ...more }).end(body);
+  if (q.url === '/') return send('text/html; charset=utf-8', home);
+  if (q.url === '/a.css') return send('text/css', `#t{color:rgb(200,0,0)} .bg{background:url(pic.png?bg)} @font-face{font-family:X;src:url(${T}/font.woff2)} h1{font-family:X}`);
+  if (q.url === '/a.js') return send('text/javascript', "addEventListener('DOMContentLoaded',()=>{const p=document.createElement('p');p.id='made';p.textContent='코드가 만든 글 '+(document.cookie||'쿠키 없음');document.body.append(p);document.body.dataset.ran=(+document.body.dataset.ran||0)+1})");
+  if (q.url === '/frame') return send('text/html; charset=utf-8', '<p>안쪽 화면</p>');
+  if (/\.png/.test(q.url)) return send('image/png', png);
+  if (q.url === '/old') return send('text/html', Buffer.concat([Buffer.from('<html><head><meta http-equiv="content-type" content="text/html; charset=euc-kr"><title>'), Buffer.from([0xc7, 0xd1, 0xb1, 0xdb, 0x20, 0xc1, 0xa6, 0xb8, 0xf1]), Buffer.from('</title></head><body>x</body></html>')]));
+  if (q.url === '/go') return send('text/plain', '', 302, { location: '/old' });
+  if (q.url === '/gone') return send('text/html', '<title>404</title>', 404);
+  send('text/html', '<title>다른 글</title>');
+}).listen(8813);
+
+const pc = await device({ ext: true, viewport: { width: 1280, height: 820 } });
+const P = pc.page;
+const write = async (title, body) => {
+  await P.getByRole('button', { name: '새 메모' }).first().click();
+  if (title) await P.getByLabel('제목', { exact: true }).fill(title);
+  await P.locator('.ProseMirror').click();
+  await P.keyboard.type(body);
+  await P.waitForTimeout(600);
+};
+const files = () => [...mock.files.keys()].filter((k) => k.endsWith('.mhtml'));
+
+await step('확장 프로그램 연결', async () => {
+  await connect(P);
+  await P.getByRole('button', { name: '설정' }).click();
+  ok('확장 프로그램이 연결된 것을 알려 준다', await P.getByText('PC 확장 프로그램이 연결되어 있습니다').count() === 1);
+  await P.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
+});
+
+await step('다른 내용이 있는 메모', async () => {
+  await write('참고 자료', `여기 볼 것 ${S}/ 그리고 ${S}/go`);
+  await P.locator('.web-card', { hasText: '가벽 시공 안내 & 단가' }).waitFor({ timeout: 15000 });
+  await P.locator('.web-card', { hasText: '한글 제목' }).waitFor({ timeout: 15000 });
+  const c = P.locator('.web-card').first();
+  ok('쓰는 동안 본문 아래에 사이트 제목과 그림이 붙는다', (await c.innerText()).includes('시공 사전') && (await c.locator('img').getAttribute('src')).startsWith('data:image/webp'));
+  ok('EUC-KR 제목도 읽는다', true);
+  ok('시키지 않으면 페이지를 저장하지 않는다', !(await c.innerText()).includes('저장됨') && !files().length);
+  await pc.shot('70-web-card');
+  await P.getByRole('button', { name: '웹페이지', exact: true }).click();
+  await P.getByRole('group', { name: '가벽 시공 안내 & 단가' }).getByRole('button', { name: '페이지 전체 저장' }).click();
+  await c.getByText('저장됨').waitFor({ timeout: 25000 }).catch(async (e) => { throw new Error(`${await c.innerText()} ${e.message}`); });
+  ok('상단 메뉴에서 페이지를 통째로 저장한다', await P.locator('.web-card', { hasText: '저장됨' }).count() === 1);
+  ok('저장한 뒤 새 탭이 남지 않는다', pc.ctx.pages().length <= 2, String(pc.ctx.pages().length));
+});
+
+await step('저장한 페이지 보기', async () => {
+  hits = [];
+  await P.locator('.web-card').first().getByRole('button', { name: /저장한 페이지 보기/ }).click();
+  const f = P.frameLocator('.pageview iframe');
+  await f.locator('#t').waitFor();
+  await P.waitForTimeout(1200);
+  ok('글과 모양이 그대로 나온다', (await f.locator('#t').innerText()).includes('450밀리') && (await f.locator('#t').evaluate((e) => getComputedStyle(e).color)) === 'rgb(200, 0, 0)');
+  ok('코드가 만든 글도 저장된다', await f.locator('#made').count() === 1);
+  ok('그림이 보인다', await f.locator('#a').evaluate((e) => e.complete && e.naturalWidth > 0));
+  // 코드를 막아 둔 화면이라 그 안에서는 setTimeout도 돌지 않는다
+  await f.locator('#lazy').evaluate((e) => e.scrollIntoView());
+  await P.waitForTimeout(300);
+  ok('아래쪽 그림도 저장된다', await f.locator('#lazy').evaluate((e) => e.naturalWidth > 0));
+  await f.locator('#t').evaluate((e) => e.scrollIntoView());
+  ok('안쪽 화면도 저장된다', await f.frameLocator('iframe').locator('p').innerText() === '안쪽 화면');
+  ok('저장한 페이지의 코드는 다시 실행되지 않는다', await f.locator('body').getAttribute('data-ran') === '1' && await f.locator('script').count() === 0);
+  await pc.shot('71-page-view');
+  await P.evaluate(() => { window.open = (u) => ((window.__opened = u), null); });
+  await f.locator('#js').click();
+  ok('코드 링크는 움직이지 않는다', !(await f.locator('body').getAttribute('data-link')) && !(await P.evaluate(() => window.__opened)));
+  await f.locator('#in').click();
+  ok('링크는 새 창에서 원래 주소로 연다', (await P.evaluate(() => window.__opened)) === `${S}/next`);
+  await f.locator('form button').click();
+  await P.waitForTimeout(400);
+  // 뒤의 것은 시험 도구가 화면을 기다릴 때 쓰는 타이머도 막혀서 나온다
+  expected.push('Blocked form submission', 'Blocked script execution');
+  ok('보는 동안 인터넷에 아무것도 요청하지 않는다', hits.length === 0, hits.join());
+  const [dl] = await Promise.all([P.waitForEvent('download'), P.getByRole('button', { name: 'MHTML 파일로 받기' }).click()]);
+  ok('MHTML 파일로 받는다', /\.mhtml$/.test(dl.suggestedFilename()) && readFileSync(await dl.path(), 'latin1').includes('multipart/related'), dl.suggestedFilename());
+  await P.keyboard.press('Escape');
+  await P.waitForTimeout(150);
+  ok('Esc로 페이지만 닫힌다', await P.locator('.pageview').count() === 0 && await P.locator('.editor').count() === 1);
+  await P.keyboard.press('Escape');
+});
+
+await step('주소만 적은 메모', async () => {
+  await write('', `${S}/`);
+  await P.keyboard.press('Escape');
+  const card = P.locator('article', { hasText: '가벽 시공 안내', hasNotText: '참고 자료' });
+  await card.getByText('저장됨').waitFor({ timeout: 30000 });
+  ok('묻지 않고 통째로 저장하고 카드에도 보인다', await card.locator('.web-mini img').count() === 1);
+  await pc.shot('72-web-list');
+  await P.getByLabel('메모 찾기').fill('450밀리');
+  await P.waitForTimeout(200);
+  ok('저장한 페이지의 글로 메모를 찾는다', await P.locator('article').count() === 2);
+  await P.getByLabel('찾기 지우기').click();
+  await synced(P);
+  ok('드롭박스에 저장된다', files().length === 2, String(files().length));
+});
+
+await step('지우기와 실패', async () => {
+  await P.locator('article', { hasText: '가벽 시공 안내', hasNotText: '참고 자료' }).click();
+  await P.getByRole('button', { name: '웹페이지', exact: true }).click();
+  await P.getByRole('button', { name: '저장한 페이지 지우기' }).click();
+  await P.keyboard.press('Escape');
+  await P.waitForTimeout(6500);
+  await synced(P);
+  ok('지운 페이지를 저절로 다시 저장하지 않는다', files().length === 1 && await P.locator('article .web-mini', { hasText: '저장됨' }).count() === 1, String(files().length));
+  await write('', `${S}/gone`);
+  await P.locator('.web-card', { hasText: '없는 페이지입니다' }).waitFor({ timeout: 15000 });
+  ok('없는 페이지는 까닭을 알려 준다', true);
+  await P.keyboard.press('Escape');
+});
+
+await step('다른 기기와 잠금', async () => {
+  const b = await device({ viewport: { width: 1000, height: 760 } });
+  const B = b.page;
+  await connect(B);
+  await B.locator('article', { hasText: '참고 자료' }).first().click();
+  await B.locator('.web-card', { hasText: '저장됨' }).getByRole('button', { name: /저장한 페이지 보기/ }).click();
+  await B.frameLocator('.pageview iframe').locator('#t').waitFor();
+  ok('확장 프로그램이 없는 기기에서도 저장한 페이지를 본다', true);
+  await B.getByRole('button', { name: '페이지 닫기' }).click();
+  await B.keyboard.press('Escape');
+  await B.getByRole('button', { name: '설정' }).click();
+  ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get('http://localhost:8812/rememo-extension.zip')).ok());
+  await B.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
+
+  await P.locator('article', { hasText: '참고 자료' }).first().click();
+  await P.getByRole('button', { name: '잠그기' }).click();
+  await P.getByLabel('비밀번호', { exact: true }).fill('secret1');
+  await P.getByLabel('비밀번호 확인').fill('secret1');
+  await P.getByRole('button', { name: '만들기' }).click();
+  await P.getByRole('button', { name: '잠금 해제' }).waitFor({ timeout: 15000 });
+  await P.waitForTimeout(500);
+  await P.locator('.web-card', { hasText: '저장됨' }).getByRole('button', { name: /저장한 페이지 보기/ }).click();
+  await P.frameLocator('.pageview iframe').locator('#t').waitFor();
+  ok('잠근 뒤에도 비밀번호를 푼 동안 페이지를 본다', true);
+  await P.keyboard.press('Escape');
+  await P.keyboard.press('Escape');
+  await synced(P);
+  const raw = [...mock.files].filter(([k]) => k.startsWith('/리메모/')).map(([k, f]) => [k, f.data.toString('latin1')]);
+  const secret = JSON.parse(mock.text(raw.find(([k]) => k.startsWith('/리메모/notes/') && mock.text(k).includes('참고 자료'))[0]));
+  ok('잠그면 주소와 제목과 페이지를 읽을 수 없게 바꾼다', files().length === 1 && !mock.text(files()[0]).includes('multipart/related') && !JSON.stringify(secret).includes('site.test'), JSON.stringify(secret).slice(0, 300));
+});
+site.close();
+await finish();

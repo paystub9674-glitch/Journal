@@ -44,6 +44,17 @@ const heavy = (inline: boolean): Plugin => {
   };
 };
 
+/** PC에서 웹페이지를 저장할 때 쓰는 확장 프로그램을 함께 내려받게 묶는다 */
+const extension = (): Plugin => ({
+  name: 'extension',
+  apply: 'build',
+  generateBundle() {
+    const own = (p: string) => new Uint8Array(readFileSync(new URL(p, import.meta.url)));
+    const files = Object.fromEntries(readdirSync(new URL('./extension', import.meta.url)).map((n) => [n, own(`./extension/${n}`)]));
+    this.emitFile({ type: 'asset', fileName: 'rememo-extension.zip', source: zipSync({ 'rememo-extension': { ...files, 'icon.png': own('./public/icon-192.png') } }, { level: 9, mtime: '1980-01-02' }) });
+  }
+});
+
 /** wasm은 위에서 따로 넘겨주므로 라이브러리가 스스로 찾지 않게 한다 */
 const noWasmUrl = (): Plugin => ({
   name: 'no-wasm-url',
@@ -93,6 +104,8 @@ const guard = (): Plugin => ({
         "img-src 'self' blob: data:",
         "font-src 'self' blob: data:",
         "media-src 'self' blob: data:",
+        // 저장한 웹페이지를 펼치는 자리. 그 안에도 이 규칙이 그대로 걸린다.
+        'frame-src blob:',
         ["connect-src 'self' blob: data:", ...new Set(dropbox)].join(' '),
         "manifest-src 'self'",
         "base-uri 'none'",
@@ -106,7 +119,7 @@ const guard = (): Plugin => ({
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline()]), guard()],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline(), extension()]), guard()],
   worker: { plugins: () => [noWasmUrl()] },
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4000 }
 }));

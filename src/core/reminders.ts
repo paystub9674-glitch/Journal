@@ -50,7 +50,8 @@ export function nextDue(n: Note): number | null {
 }
 
 /**
- * 이 앱의 핵심 규칙: 알림 시각이 지난 메모는 보관함에서 꺼낸다.
+ * 이 앱의 핵심 규칙: 알림 시각이 지난 메모는 보관함이나 폴더에서 나와 Inbox에 보인다.
+ * 원래 있던 곳은 surfaced에 적어 두어, 다시 보관하면 그리로 돌아가게 한다.
  *
  * 시각만으로 결과가 정해지므로 어느 기기에서 언제 계산해도 같은 값이 나온다.
  * 앱이 꺼져 있던 동안 지난 알림도 다음에 열 때 똑같이 처리된다.
@@ -75,7 +76,8 @@ export function settle(n: Note, now: number): Note | null {
   if (n.archived && (n.archivedAt ?? 0) <= fired) {
     out.archived = false;
     out.archivedAt = null;
-  }
+    out.surfaced = 'archive';
+  } else if (!n.archived && n.folderId && !n.surfaced && (n.filedAt ?? 0) <= fired) out.surfaced = 'folder';
   return out;
 }
 

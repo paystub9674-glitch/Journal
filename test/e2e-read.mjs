@@ -99,7 +99,7 @@ await step('삼성 노트 PDF 가져오기', async () => {
   await P.waitForTimeout(800);
   await P.locator('.side-item', { hasText: '삼성 노트' }).locator('.side-link').click();
   ok('폴더에 미리보기와 함께 들어간다', await P.locator('article .sheet-thumb').count() === 2);
-  await P.getByRole('button', { name: /전체 메모/ }).click();
+  await P.getByRole('button', { name: /^Inbox/ }).click();
   await synced(P);
 });
 

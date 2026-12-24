@@ -5,22 +5,24 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { COLORS, derivedText, type Folder as FolderT, type Note } from '../core/model';
+import { allKeywords, COLORS, derivedText, placeOf, TRASH_DAYS, uid, type Folder as FolderT, type Note } from '../core/model';
 import { isNative } from '../core/native';
 import { nextDue } from '../core/reminders';
 import {
-  addNote, deleteForever, moveToFolder, onToast, setArchived, setColor, setFiredHandler, setOpenHandler, setPinned, setSettings, setTrashed,
-  syncNow, useStore, type SortKey, type Toast, type ViewMode
+  addNote, deleteForever, moveToFolder, onToast, putAway, setColor, setFiredHandler, setOpenHandler, setPinned, setSettings, setTrashed,
+  syncNow, takeOut, useStore, type SortKey, type Toast, type ViewMode
 } from '../core/store';
 import { entries, searchDocs } from '../core/wikiDocs';
 import { sheetKind } from '../sheet/kind';
+import { CalendarView } from './CalendarView';
 import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
 import { ColorMenu, FolderMenu, TagMenu } from './menus';
 import { announceFired } from './notify';
 import { NoteCard, NoteRow } from './NoteView';
 import { PopButton } from './Popover';
 import { Settings } from './Settings';
-import { dropNotes, Sidebar, type Section } from './Sidebar';
+import { compareNotes, dropNotes, Sidebar, type Section } from './Sidebar';
+import { SuggestView } from './SuggestView';
 import { RecordPopup, WikiHits, WikiPane, type WikiNav } from './Wiki';
 
 const VIEWS: [ViewMode, typeof LayoutGrid, string][] = [
@@ -28,6 +30,9 @@ const VIEWS: [ViewMode, typeof LayoutGrid, string][] = [
   ['list', Rows3, '목록형'],
   ['split', Columns2, '목록과 본문 나란히']
 ];
+interface Open { id: string; isNew: boolean; startWith?: StartWith }
+/** 목록 말고 따로 만든 화면 */
+const OWN = ['wiki', 'calendar', 'suggest'];
 const SORTS: Record<SortKey, string> = { edited: '최근 수정순', created: '최근 작성순', title: '제목순' };
 
 const useMedia = (q: string) => {
@@ -54,10 +59,16 @@ export function App() {
   const s = useStore((x) => x);
   const { notes, meta, settings } = s;
   const phone = useMedia('(max-width: 760px)');
+  const wide = useMedia('(min-width: 900px)');
   const [section, setSection] = useState<Section>({ k: 'inbox' });
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<{ id: string; isNew: boolean; startWith?: StartWith } | null>(null);
+  /** 열어 둔 메모. 두 칸이면 나란히 띄운다. */
+  const [panes, setPanes] = useState<(Open | null)[]>([null]);
+  /** 마지막으로 만진 칸 */
+  const [active, setActive] = useState(0);
+  /** 두 메모를 띄워 둔 채 잠시 목록을 보는 중 */
+  const [browse, setBrowse] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [showSide, setShowSide] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
@@ -66,7 +77,42 @@ export function App() {
 
   /** 찾는 중이면 어느 화면에서든 찾기 결과를 보여 준다 */
   const wiki = section.k === 'wiki' && !q.trim() ? section : null;
-  const view: ViewMode = (phone || section.k === 'wiki') && settings.view === 'split' ? 'list' : settings.view;
+  const own = OWN.includes(section.k) && !q.trim();
+  const view: ViewMode = (phone || own) && settings.view === 'split' ? 'list' : settings.view;
+  const pair = wide && panes.length === 2;
+  /** 메모 두 개가 화면에 나란히 보이는지 */
+  const dual = pair && !browse && !q.trim();
+  const open = pair ? null : (panes[active] ?? panes[0]);
+
+  const show = (id: string, extra: Partial<Open> = {}, at?: number) => {
+    const next: Open = { id, isNew: false, ...extra };
+    setBrowse(false);
+    if (panes.length < 2 && at === undefined) {
+      setActive(0);
+      return setPanes([next]);
+    }
+    const two = [panes[0], panes[1] ?? null];
+    const have = two.findIndex((x) => x?.id === id);
+    if (panes.length < 2 && have >= 0) return;
+    if (have >= 0 && (at === undefined || at === have)) return setActive(have);
+    // 놓을 칸을 정하지 않았으면 빈 칸에, 없으면 마지막으로 만진 칸에 연다
+    const empty = two.indexOf(null);
+    const i = at ?? (wide && empty >= 0 ? empty : active);
+    // 다른 칸에 있던 메모를 끌어 옮기면 두 칸을 맞바꾼다
+    if (have >= 0) two[have] = two[i];
+    two[i] = have >= 0 ? panes[have] : next;
+    setPanes(two);
+    setActive(i);
+  };
+  const showRef = useRef(show);
+  showRef.current = show;
+  const openNote = useCallback((id: string) => showRef.current(id), []);
+  const closePane = (i: number) => {
+    setPanes([pair ? panes[1 - i] : null]);
+    setActive(0);
+    setBrowse(false);
+  };
+  const close = () => closePane(active);
 
   useEffect(() => {
     let n = 0;
@@ -75,10 +121,9 @@ export function App() {
       setToasts([{ ...t, id }]);
       setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 6000);
     });
-    const show = (id: string) => setOpen({ id, isNew: false });
-    setOpenHandler(show);
-    setFiredHandler((f) => announceFired(f, show));
-  }, []);
+    setOpenHandler(openNote);
+    setFiredHandler((f) => announceFired(f, openNote));
+  }, [openNote]);
 
   useEffect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -97,30 +142,32 @@ export function App() {
     setPicked(new Set());
     setDrawer(false);
     setQ('');
+    setBrowse(true);
   }, []);
 
   /** 뒤로 가기: 맨 위에 떠 있는 것부터 하나씩 닫는다. 닫을 것이 없으면 false */
-  const back = useRef<() => boolean>(() => false);
-  back.current = () => {
+  const back = useRef<(esc: boolean) => boolean>(() => false);
+  back.current = (esc) => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
     else if (showSettings) setShowSettings(false);
-    else if (open && view !== 'split') setOpen(null);
+    else if (dual ? !esc : open && view !== 'split') close();
     else if (drawer) setDrawer(false);
     else if (picked.size) setPicked(new Set());
     else if (q) setQ('');
     else if (wiki?.doc && phone) setSection({ k: 'wiki', id: wiki.id });
+    else if (pair && !dual && !esc) setBrowse(false);
     else return false;
     return true;
   };
   useEffect(() => {
     // 편집기가 Esc를 먼저 처리해 defaultPrevented가 되므로 그 값으로 가리지 않는다. 한글 조합 취소는 제외한다.
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.isTrusted && !e.isComposing && back.current();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.isTrusted && !e.isComposing && back.current(true);
     window.addEventListener('keydown', esc);
     if (isNative)
       void CapApp.addListener('backButton', () => {
-        if (back.current()) return;
+        if (back.current(false)) return;
         setSection((x) => {
           if (x.k === 'inbox') void CapApp.minimizeApp();
           return { k: 'inbox' };
@@ -133,10 +180,11 @@ export function App() {
     const needle = q.trim().toLowerCase();
     const folderSet = section.k === 'folder' ? withChildren(meta.folders, section.id) : null;
     const tagNames = new Map(meta.tags.filter((t) => !t.deleted).map((t) => [t.id, `#${t.name.toLowerCase()}`]));
+    const live = new Set(meta.folders.filter((f) => !f.deleted).map((f) => f.id));
     const inSection = (n: Note) => {
       if (needle) {
         if (section.k === 'trash' ? !n.trashed : n.trashed) return false;
-        const read = derivedText(n).toLowerCase();
+        const read = `${allKeywords(n).join('\n')}\n${derivedText(n)}`.toLowerCase();
         return needle.split(/\s+/).every(
           (w) => n.title.toLowerCase().includes(w) || n.text.toLowerCase().includes(w) || read.includes(w) || n.tags.some((t) => tagNames.get(t)?.includes(w))
         );
@@ -146,17 +194,13 @@ export function App() {
         case 'trash': return false;
         case 'archive': return n.archived;
         case 'reminders': return nextDue(n) !== null || n.firedAt !== null;
-        case 'folder': return !!n.folderId && folderSet!.has(n.folderId);
+        case 'folder': return !!n.folderId && folderSet!.has(n.folderId) && !(n.surfaced && !n.archived);
         case 'tag': return n.tags.includes(section.id);
         case 'color': return n.color === section.id && !n.archived;
-        default: return !n.archived;
+        default: return placeOf(n, live) === 'inbox';
       }
     };
-    const cmp = (a: Note, b: Note) =>
-      settings.sort === 'title' ? (a.title || a.text).localeCompare(b.title || b.text, 'ko')
-      : settings.sort === 'created' ? b.createdAt - a.createdAt
-      : b.editedAt - a.editedAt;
-    const list = notes.filter(inSection).sort(cmp);
+    const list = notes.filter(inSection).sort(compareNotes(settings.sort));
     if (section.k === 'trash') return [{ title: '', notes: list }];
     if (section.k === 'archive' && !needle) return [{ title: '', notes: list }];
     if (section.k === 'reminders' && !needle) {
@@ -189,7 +233,8 @@ export function App() {
   }, [s.wiki.files, notes, words, section.k]);
 
   const total = groups.reduce((n, g) => n + g.notes.length, 0);
-  const openNote = open && notes.find((n) => n.id === open.id);
+  const shown = open && notes.find((n) => n.id === open.id);
+  const beside = wide && open ? () => { setPanes([open, null]); setActive(1); setBrowse(false); } : undefined;
 
   const create = async (startWith: StartWith) => {
     const n = await addNote({
@@ -197,9 +242,19 @@ export function App() {
       tags: section.k === 'tag' ? [section.id] : [],
       ...(section.k === 'color' ? { color: section.id as Note['color'] } : {})
     });
-    if (['archive', 'trash', 'reminders', 'wiki'].includes(section.k)) setSection({ k: 'inbox' });
+    if (['archive', 'trash', 'reminders', ...OWN].includes(section.k)) setSection({ k: 'inbox' });
     setQ('');
-    setOpen({ id: n.id, isNew: true, startWith });
+    show(n.id, { isNew: true, startWith });
+  };
+  const createTodo = async (date: string) => {
+    const n = await addNote({ todos: [{ id: uid(), date, text: '', done: false }] });
+    show(n.id, { isNew: true, startWith: 'text' });
+  };
+  const drop = (t: string, ids: string[]) => {
+    if (t.startsWith('pane:')) show(ids[0], {}, Number(t.slice(5)));
+    else dropNotes(t, ids);
+    setPicked(new Set());
+    setDrawer(false);
   };
 
   const toggle = useCallback((id: string) => {
@@ -212,7 +267,10 @@ export function App() {
   const click = (e: React.MouseEvent, id: string) => {
     if (clickSuppressed()) return;
     if (picked.size || e.ctrlKey || e.metaKey) toggle(id);
-    else setOpen({ id, isNew: false });
+    else {
+      show(id);
+      if (pair) setQ('');
+    }
   };
   const press = (e: React.PointerEvent, n: Note) => {
     const ids = () => (picked.has(n.id) ? [...picked] : [n.id]);
@@ -226,11 +284,7 @@ export function App() {
         else setShowSide(true);
       },
       accepts: () => true,
-      onDrop: (t, x) => {
-        dropNotes(t, x);
-        setPicked(new Set());
-        setDrawer(false);
-      }
+      onDrop: drop
     });
   };
 
@@ -239,12 +293,15 @@ export function App() {
     : section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? '폴더')
     : section.k === 'tag' ? `#${meta.tags.find((t) => t.id === section.id)?.name ?? ''}`
     : section.k === 'color' ? `${COLORS.find((c) => c.id === section.id)?.name} 메모`
-    : { inbox: '전체 메모', reminders: '알림', archive: '보관함', trash: '휴지통', wiki: '업무위키' }[section.k];
+    : { inbox: 'Inbox', reminders: 'Reminders', calendar: '캘린더', suggest: '제안', archive: '보관함', trash: '휴지통', wiki: '업무위키' }[section.k];
 
   const trash = section.k === 'trash';
-  const canCreate = !trash && section.k !== 'archive' && !wiki;
+  const canCreate = !trash && section.k !== 'archive' && !own;
   const goWiki = (n: WikiNav) => go({ k: 'wiki', id: n.tab, doc: n.doc });
   const showFolder = section.k !== 'folder' || !!q;
+  const editor = (o: Open, n: Note, i: number, inline: boolean) => (
+    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} onClose={() => closePane(i)} inline={inline} openNote={openNote} onBeside={beside} />
+  );
 
   const listing = (
     <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} click={click} press={press} showFolder={showFolder} resetKey={`${JSON.stringify(section)}${q}`}
@@ -260,12 +317,13 @@ export function App() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="메모와 문서 찾기" aria-label="메모 찾기" enterKeyHint="search" />
           {q && <button type="button" className="icon small" onClick={() => setQ('')} aria-label="찾기 지우기"><X size={16} /></button>}
         </label>
-        {!wiki && <div className="view-switch" role="group" aria-label="보기 방식">
+        {pair && !dual && <button type="button" className="btn ghost" onClick={() => { setBrowse(false); setQ(''); }}><Columns2 size={17} /> 두 메모로 돌아가기</button>}
+        {!own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
           {VIEWS.filter(([v]) => !(phone && v === 'split')).map(([v, I, label]) => (
             <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => void setSettings({ view: v })} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>
           ))}
         </div>}
-        {!wiki && <PopButton label="정렬" icon={<ArrowUpDown size={19} />}>
+        {!own && <PopButton label="정렬" icon={<ArrowUpDown size={19} />}>
           {(close) => (
             <div className="menu">
               {(Object.keys(SORTS) as SortKey[]).map((k) => (
@@ -279,12 +337,27 @@ export function App() {
 
       {phone && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
       <aside className={`side${phone ? ' drawer' : ''}${drawer ? ' open' : ''}`} inert={phone && !drawer}>
-        <Sidebar section={section} go={go} openSettings={() => { setShowSettings(true); setDrawer(false); }} />
+        <Sidebar section={section} go={go} openNote={(id) => { show(id); setDrawer(false); setPicked(new Set()); }} openIds={panes.flatMap((x) => (x ? [x.id] : []))} drop={drop} treeOnly={dual} openSettings={() => { setShowSettings(true); setDrawer(false); }} />
       </aside>
 
-      {wiki ? (
+      {dual ? (
+        <main className="main dual">
+          {panes.map((o, i) => {
+            const n = o && notes.find((x) => x.id === o.id);
+            return (
+              <DropPane key={i} index={i} on={active === i} touch={() => setActive(i)}>
+                {n ? editor(o, n, i, true) : <PickNote notes={notes} skip={panes[1 - i]?.id} pick={(id) => show(id, {}, i)} close={() => closePane(i)} />}
+              </DropPane>
+            );
+          })}
+        </main>
+      ) : own && section.k === 'calendar' ? (
+        <CalendarView openNote={openNote} create={(d) => void createTodo(d)} />
+      ) : own && section.k === 'suggest' ? (
+        <SuggestView openNote={openNote} openSettings={() => setShowSettings(true)} />
+      ) : wiki ? (
         <main className={`main wiki${phone || wiki.id === 'records' ? '' : ' split'}`}>
-          <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={(id) => setOpen({ id, isNew: false })} openSettings={() => setShowSettings(true)} />
+          <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={openNote} openSettings={() => setShowSettings(true)} />
         </main>
       ) : (
       <main className={`main ${view}`}>
@@ -309,17 +382,18 @@ export function App() {
               )}
             </div>
           )}
-          {s.ready && total === 0 && !found ? <Empty section={section} q={q} /> : listing}
+          {trash && total > 0 && <p className="dim pane-note">휴지통에 넣은 지 {TRASH_DAYS}일이 지난 메모는 완전히 지워집니다</p>}
+          {s.ready && total === 0 && !found ? <Empty section={section} q={q} none={!notes.some((n) => !n.trashed)} /> : listing}
         </div>
         {view === 'split' && (
-          <div className="edit-pane">
-            {openNote ? <NoteEditor key={openNote.id} note={openNote} isNew={open.isNew} startWith={open.startWith} onClose={() => setOpen(null)} inline /> : <p className="edit-empty">왼쪽에서 메모를 고르세요</p>}
+          <div className="edit-pane" data-drop={beside && 'pane:1'}>
+            {shown ? editor(open, shown, active, true) : <p className="edit-empty">왼쪽에서 메모를 고르세요</p>}
           </div>
         )}
       </main>
       )}
 
-      {phone && canCreate && !picked.size && !openNote && (
+      {phone && canCreate && !picked.size && !shown && (
         <div className="fab-row">
           <button type="button" className="fab small" onClick={() => void create('checklist')} aria-label="새 체크리스트"><ListChecks size={20} /></button>
           <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 그림"><Brush size={20} /></button>
@@ -327,12 +401,10 @@ export function App() {
         </div>
       )}
 
-      {view !== 'split' && openNote && (
-        <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && setOpen(null)}>
-          <NoteEditor key={openNote.id} note={openNote} isNew={open.isNew} startWith={open.startWith} onClose={() => setOpen(null)} />
-        </div>
+      {view !== 'split' && shown && (
+        <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && close()}>{editor(open, shown, active, false)}</div>
       )}
-      {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => setRecord(null)} openNote={(id) => setOpen({ id, isNew: false })} />}
+      {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => setRecord(null)} openNote={openNote} />}
       {showSettings && <Settings close={() => setShowSettings(false)} />}
       <DragGhost />
       <div className="toasts" role="status">
@@ -347,14 +419,55 @@ export function App() {
   );
 }
 
-function Empty({ section, q }: { section: Section; q: string }) {
+/** 메모를 끌어다 놓을 수 있는 편집 칸 */
+function DropPane({ index, on, touch, children }: { index: number; on: boolean; touch: () => void; children: React.ReactNode }) {
+  const over = useDrag((d) => d?.over === `pane:${index}`);
+  return (
+    <section className={`edit-pane${on ? ' on' : ''}${over ? ' over' : ''}`} data-drop={`pane:${index}`} aria-label={`${index + 1}번째 메모`} onPointerDownCapture={touch} onFocusCapture={touch}>
+      {children}
+    </section>
+  );
+}
+
+/** 나란히 볼 메모 고르기 */
+function PickNote({ notes, skip, pick, close }: { notes: Note[]; skip?: string; pick: (id: string) => void; close: () => void }) {
+  const [q, setQ] = useState('');
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = notes
+    .filter((n) => !n.trashed && n.id !== skip && words.every((w) => `${n.title}\n${n.text}\n${allKeywords(n).join('\n')}`.toLowerCase().includes(w)))
+    .sort(compareNotes('edited'))
+    .slice(0, 60);
+  return (
+    <div className="pick">
+      <div className="editor-top">
+        <button type="button" className="icon" onClick={close} aria-label="닫기" title="닫기"><X size={20} /></button>
+        <input className="grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="함께 볼 메모 찾기" aria-label="함께 볼 메모 찾기" />
+      </div>
+      <p className="dim pane-note">아래에서 고르거나 왼쪽 폴더에서 끌어다 놓으세요</p>
+      <div className="notes list">
+        <div className="rows">
+          {list.map((n) => (
+            <article key={n.id} className="row" data-color={n.color} tabIndex={0} aria-label={n.title || n.text.slice(0, 40) || '메모'} onClick={() => pick(n.id)} onKeyDown={(e) => e.key === 'Enter' && pick(n.id)}>
+              <NoteRow note={n} showFolder dense />
+            </article>
+          ))}
+        </div>
+        {!list.length && <p className="empty">찾는 메모가 없습니다</p>}
+      </div>
+    </div>
+  );
+}
+
+function Empty({ section, q, none }: { section: Section; q: string; none: boolean }) {
   const text =
     q ? '찾는 메모가 없습니다'
     : section.k === 'archive' ? '보관한 메모가 없습니다. 알림이 있는 메모는 보관해도 시간이 되면 다시 나타납니다'
     : section.k === 'trash' ? '휴지통이 비어 있습니다'
     : section.k === 'reminders' ? '예정된 알림이 없습니다. 메모를 열고 종 모양 버튼을 눌러 만드세요'
     : section.k === 'folder' ? '비어 있는 폴더입니다. 메모를 끌어다 놓거나 여기서 새로 만드세요'
-    : '첫 메모를 적어 보세요';
+    : section.k === 'inbox' && !none ? '분류할 메모가 없습니다. 새로 쓴 메모와 알림이 울린 메모가 여기로 들어옵니다'
+    : none ? '첫 메모를 적어 보세요'
+    : '메모가 없습니다';
   return <p className="empty">{text}</p>;
 }
 
@@ -398,7 +511,7 @@ function SelectionBar({ ids, trash, clear }: { ids: string[]; trash: boolean; cl
           <PopButton label="색상" icon={<Palette size={19} />}>{(close) => <ColorMenu value={null} onPick={(c) => { close(); act(() => setColor(ids, c))(); }} />}</PopButton>
           <PopButton label="폴더" icon={<Folder size={19} />}>{(close) => <FolderMenu value={sel.every((n) => n.folderId === sel[0]?.folderId) ? (sel[0]?.folderId ?? null) : ''} onPick={(f) => { close(); act(() => moveToFolder(ids, f))(); }} />}</PopButton>
           <PopButton label="태그" icon={<Tag size={19} />}>{() => <TagMenu notes={sel} />}</PopButton>
-          <button type="button" className="icon" onClick={act(() => setArchived(ids, !allArchived))} aria-label={allArchived ? '보관함에서 꺼내기' : '보관'} title={allArchived ? '보관함에서 꺼내기' : '보관'}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
+          <button type="button" className="icon" onClick={act(() => (allArchived ? takeOut(ids) : putAway(ids)))} aria-label={allArchived ? '보관함에서 꺼내기' : '보관'} title={allArchived ? '보관함에서 꺼내기' : '보관'}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
           <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} aria-label="휴지통으로" title="휴지통으로"><Trash2 size={19} /></button>
         </>
       )}

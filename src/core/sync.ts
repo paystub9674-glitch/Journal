@@ -1,7 +1,7 @@
 import { allRecs, clearWiki, dropFile, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
-import { emptyMeta, fileIdsOf, uid, type Meta, type Note } from './model';
+import { emptyMeta, noteFiles, uid, webFiles, type Meta, type Note } from './model';
 import { settle } from './reminders';
 import { exportRecords, syncWiki } from './wiki';
 
@@ -36,16 +36,27 @@ const parse = async (b: Blob) => JSON.parse(await b.text());
 /** 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다. */
 async function absorb(id: string, remote: Note, rev: string): Promise<void> {
   let loser: Note | null = null;
+  let spare: string[] = [];
+  let web: Note['web'];
   await updateRec(id, (r) => {
     loser = null;
+    spare = [];
     if (!r) return { id, note: remote, base: remote, rev, dirty: false };
     if (r.rev === rev) return undefined;
     if (!r.dirty) return { ...r, note: remote, base: remote, rev };
     const m = mergeNote(r.base, r.note, remote);
     loser = m.loser;
+    web = m.note.web;
+    // 두 기기가 같은 웹페이지를 저장했으면 하나만 남긴다
+    const kept = new Set(webFiles(m.note.web));
+    spare = [...webFiles(r.note.web), ...webFiles(remote.web)].filter((f) => !kept.has(f) && !m.note.locked);
     const note = settle(m.note, Date.now()) ?? m.note;
     return { id, note, base: remote, rev, dirty: !sameNote(note, remote) };
   });
+  if (spare.length) {
+    for (const f of spare) await dropFile(f);
+    await queueDelete(spare.map(filePath));
+  }
   if (loser) {
     const l: Note = loser;
     const copy: Note = {
@@ -56,6 +67,7 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
       snoozeAt: null,
       firedAt: null,
       record: null,
+      web,
       updatedAt: Date.now()
     };
     await updateRec(copy.id, () => ({ id: copy.id, note: copy, base: null, rev: null, dirty: true }));
@@ -130,7 +142,7 @@ async function pull(dbx: Dropbox) {
         gone = r;
         return null;
       });
-      if (gone) for (const f of (gone as Rec).note.attachments.flatMap(fileIdsOf)) await dropFile(f);
+      if (gone) for (const f of noteFiles((gone as Rec).note)) await dropFile(f);
     }
   });
   await kvSet('cursor', page.cursor);

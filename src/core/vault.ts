@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-import type { Sealed, Vault } from './model';
+import type { Sealed, Todo, Vault, WebPage } from './model';
 
 /**
  * 메모 잠금. 비밀번호로 만든 열쇠(KEK)로 무작위 데이터 열쇠를 감싸 둔다.
@@ -63,6 +63,10 @@ export async function changePassword(v: Vault, oldPw: string, newPw: string): Pr
 export interface SecretBody {
   content: JSONContent | null;
   text: string;
+  /** 본문의 내용을 짐작하게 하는 것도 함께 감춘다 */
+  web?: Record<string, WebPage>;
+  todos?: Todo[];
+  autoKeywords?: string[];
 }
 
 export async function seal(key: CryptoKey, body: SecretBody): Promise<Sealed> {

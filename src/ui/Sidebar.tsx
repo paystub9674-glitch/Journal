@@ -1,22 +1,24 @@
 import {
-  Archive, Bell, BookOpen, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderPlus, GraduationCap, History, Lightbulb, ListTree,
-  MoreVertical, NotebookPen, Plus, Settings as Gear, Tag as TagIcon, Trash2
+  Archive, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
+  History, Inbox, ListTree, Lock, MoreVertical, NotebookPen, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2
 } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { COLORS } from '../core/model';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { nameOf } from '../core/calendar';
+import { COLORS, placeOf, type Note } from '../core/model';
 import { nextDue } from '../core/reminders';
 import {
-  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, removeFolder, removeTag, renameFolder, renameTag, setArchived, setColor, setTrashed,
-  tagNotes, useStore
+  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setColor, setSettings,
+  setTrashed, tagNotes, useStore, type SortKey
 } from '../core/store';
 import { isPending } from '../core/wiki';
 import { TABS, type WikiTab } from '../core/wikiDocs';
-import { clickSuppressed, pressStart, useDrag } from './dnd';
+import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
 import { flatFolders } from './menus';
 import { PopButton } from './Popover';
+import { useSuggestions } from './SuggestView';
 
 export type Section =
-  | { k: 'inbox' } | { k: 'reminders' } | { k: 'archive' } | { k: 'trash' }
+  | { k: 'inbox' } | { k: 'reminders' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
   | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'color'; id: string }
   | { k: 'wiki'; id: WikiTab; doc?: string };
 const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
@@ -31,10 +33,20 @@ export function dropNotes(target: string, ids: string[]) {
   if (kind === 'folder') void moveToFolder(ids, id || null);
   else if (kind === 'tag') void tagNotes(ids, id, true);
   else if (kind === 'color') void setColor(ids, id as (typeof COLORS)[number]['id']);
-  else if (kind === 'archive') void setArchived(ids, true);
+  else if (kind === 'archive') void putAway(ids, true);
   else if (kind === 'trash') void setTrashed(ids, true);
-  else if (kind === 'inbox') void setArchived(ids, false);
+  else if (kind === 'inbox') void moveToFolder(ids, null);
 }
+
+export const compareNotes = (sort: SortKey) => (a: Note, b: Note) =>
+  sort === 'title' ? (a.title || a.text).localeCompare(b.title || b.text, 'ko', { numeric: true })
+  : sort === 'created' ? b.createdAt - a.createdAt
+  : b.editedAt - a.editedAt;
+
+/** 폴더 하나에 처음 보여 줄 메모 수 */
+const PAGE = 50;
+/** 접힌 폴더 위에 끌고 이만큼 머물면 펼친다 */
+const HOVER_MS = 650;
 
 function NameInput({ initial = '', placeholder, onDone }: { initial?: string; placeholder: string; onDone: (name: string | null) => void }) {
   const [v, setV] = useState(initial);
@@ -55,111 +67,201 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
   );
 }
 
-export function Sidebar({ section, go, openSettings }: { section: Section; go: (s: Section) => void; openSettings: () => void }) {
+export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSettings }: {
+  section: Section;
+  go: (s: Section) => void;
+  openNote: (id: string) => void;
+  /** 편집 중인 메모. 폴더 안에서 표시한다. */
+  openIds: string[];
+  drop: (target: string, ids: string[]) => void;
+  /** 메모 두 개를 띄워 둔 동안에는 폴더를 눌러도 화면을 바꾸지 않고 펼치기만 한다 */
+  treeOnly: boolean;
+  openSettings: () => void;
+}) {
   const notes = useStore((s) => s.notes);
   const meta = useStore((s) => s.meta);
+  const sort = useStore((s) => s.settings.sort);
+  const openFolders = useStore((s) => s.settings.openFolders);
+  const closedGroups = useStore((s) => s.settings.closedGroups);
   const waiting = useStore((s) => s.wiki.files.filter((f) => isPending(f.path)).length);
+  const suggestions = useSuggestions().length;
   const over = useDrag((d) => d?.over ?? null);
   const dragging = useDrag((d) => d?.kind ?? null);
-  const [closed, setClosed] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState<{ kind: 'folder'; parent: string | null } | { kind: 'tag' } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => installTouchGuard(box.current!), []);
 
-  const count = useMemo(() => {
+  const opened = useMemo(() => new Set(openFolders), [openFolders]);
+  const setFolderOpen = (id: string, on: boolean) => {
+    const now = getState().settings.openFolders;
+    if (now.includes(id) !== on) void setSettings({ openFolders: on ? [...now, id] : now.filter((x) => x !== id) });
+  };
+  const groupOpen = (id: string) => !closedGroups.includes(id);
+  const toggleGroup = (id: string) => void setSettings({ closedGroups: groupOpen(id) ? [...closedGroups, id] : closedGroups.filter((x) => x !== id) });
+
+  useEffect(() => {
+    if (!over?.startsWith('folder:') || over === 'folder:') return;
+    const t = setTimeout(() => setFolderOpen(over.slice(7), true), HOVER_MS);
+    return () => clearTimeout(t);
+  }, [over]);
+
+  const folders = useMemo(() => flatFolders(meta.folders), [meta.folders]);
+  const { count, inside } = useMemo(() => {
     const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0 };
+    const inside = new Map<string, Note[]>();
+    const live = new Set(folders.map(({ f }) => f.id));
+    const add = (k: string, n = 1) => (c[k] = (c[k] ?? 0) + n);
     for (const n of notes) {
-      if (n.trashed) continue;
+      const place = placeOf(n, live);
+      if (place === 'trash') continue;
       if (nextDue(n) !== null || n.firedAt) c.reminders++;
-      if (n.archived) { c.archive++; continue; }
-      c.inbox++;
-      if (n.folderId) c[n.folderId] = (c[n.folderId] ?? 0) + 1;
-      for (const t of n.tags) c[t] = (c[t] ?? 0) + 1;
-      c[`c:${n.color}`] = (c[`c:${n.color}`] ?? 0) + 1;
+      if (place === 'archive') { c.archive++; continue; }
+      if (place === 'inbox') c.inbox++;
+      else inside.set(n.folderId!, [...(inside.get(n.folderId!) ?? []), n]);
+      for (const t of n.tags) add(t);
+      add(`c:${n.color}`);
     }
-    return c;
-  }, [notes]);
+    const by = compareNotes(sort);
+    for (const [id, list] of inside) {
+      list.sort(by);
+      add(id, list.length);
+    }
+    // 하위 폴더의 메모까지 센다. 깊은 폴더부터 위로 더한다.
+    for (const { f } of [...folders].reverse()) if (f.parentId && c[f.id]) add(f.parentId, c[f.id]);
+    return { count: c, inside };
+  }, [notes, folders, sort]);
 
-  const item = (s: Section, icon: ReactNode, label: string, drop?: string, extra?: ReactNode, badge?: number) => (
+  const item = (s: Section, icon: ReactNode, label: string, drop?: string, badge?: number) => (
     <div className={`side-item${sameSection(section, s) ? ' on' : ''}${drop && over === drop ? ' over' : ''}`} data-drop={drop} key={label}>
       <button type="button" className="side-link" onClick={() => !clickSuppressed() && go(s)}>
         {icon}
         <span className="grow">{label}</span>
         {!!badge && <span className="count">{badge}</span>}
       </button>
+    </div>
+  );
+  const group = (id: string, label: string, badge?: number, extra?: ReactNode) => (
+    <div className="side-head">
+      <button type="button" className="side-fold" aria-expanded={groupOpen(id)} onClick={() => toggleGroup(id)}>
+        {groupOpen(id) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        <span className="grow">{label}</span>
+        {!!badge && !groupOpen(id) && <span className="count">{badge}</span>}
+      </button>
       {extra}
     </div>
   );
 
-  const folders = flatFolders(meta.folders);
   const hidden = new Set<string>();
-  for (const { f } of folders) if (f.parentId && (closed.has(f.parentId) || hidden.has(f.parentId))) hidden.add(f.id);
+  for (const { f } of folders) if (f.parentId && (!opened.has(f.parentId) || hidden.has(f.parentId)) && folders.some((x) => x.f.id === f.parentId)) hidden.add(f.id);
   const tags = meta.tags.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const usedColors = COLORS.filter((c) => c.id !== 'default' && (count[`c:${c.id}`] || dragging === 'note'));
-
   const confirmDelete = (text: string, run: () => void) => { if (window.confirm(text)) run(); };
+  const indent = (depth: number) => ({ paddingLeft: Math.min(depth, 10) * 14 });
+
+  const noteRows = (folder: string, depth: number) => {
+    const list = inside.get(folder) ?? [];
+    const max = limits[folder] ?? PAGE;
+    return (
+      <>
+        {list.slice(0, max).map((n) => {
+          const name = nameOf(n);
+          return (
+            <div key={n.id} className={`side-item side-note${openIds.includes(n.id) ? ' on' : ''}`} data-drop={`folder:${folder}`} style={indent(depth)}>
+              <button type="button" className="side-link" data-drag-ok data-id={n.id} title={name} onClick={() => !clickSuppressed() && openNote(n.id)}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => pressStart(e, { kind: 'note', ids: () => [n.id], label: () => name, accepts: () => true, onDrop: drop })}>
+                {n.locked ? <Lock size={14} /> : <FileText size={14} />}
+                <span className="grow">{name}</span>
+              </button>
+            </div>
+          );
+        })}
+        {list.length > max && (
+          <div className="side-item side-note" style={indent(depth)} data-drop={`folder:${folder}`}>
+            <button type="button" className="side-link dim" onClick={() => setLimits({ ...limits, [folder]: max + 200 })}>{list.length - max}개 더 보기</button>
+          </div>
+        )}
+      </>
+    );
+  };
+
+  /** 폴더를 그린 차례대로, 하위 폴더를 모두 그린 다음에 그 폴더의 메모를 놓는다 */
+  const tree: ReactNode[] = [];
+  const pendingNotes: { id: string; depth: number }[] = [];
+  const closeUntil = (depth: number) => {
+    while (pendingNotes.length && pendingNotes.at(-1)!.depth >= depth) {
+      const p = pendingNotes.pop()!;
+      tree.push(<div key={`n:${p.id}`}>{noteRows(p.id, p.depth + 1)}</div>);
+    }
+  };
+  for (const { f, depth } of folders) {
+    if (hidden.has(f.id)) continue;
+    closeUntil(depth);
+    const on = opened.has(f.id);
+    const kids = !!inside.get(f.id)?.length || folders.some((x) => x.f.parentId === f.id);
+    const target = `folder:${f.id}`;
+    if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
+    else
+      tree.push(
+        <div key={f.id}>
+          <div className={`side-item${section.k === 'folder' && section.id === f.id && !treeOnly ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target} style={indent(depth)}>
+            <button type="button" className={`twist${kids ? '' : ' none'}`} aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} tabIndex={kids ? 0 : -1} onClick={() => setFolderOpen(f.id, !on)}>
+              {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+            </button>
+            <button type="button" className="side-link" data-drag-ok
+              onClick={() => {
+                if (clickSuppressed()) return;
+                if (treeOnly) return setFolderOpen(f.id, !on);
+                setFolderOpen(f.id, true);
+                go({ k: 'folder', id: f.id });
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => pressStart(e, {
+                kind: 'folder', ids: () => [f.id], label: () => f.name,
+                accepts: (t) => t === 'folder:' || (t.startsWith('folder:') && canNest(getState().meta.folders, f.id, t.slice(7))),
+                onDrop: (t) => void nestFolder(f.id, t.slice(7) || null)
+              })}>
+              {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
+              <span className="grow">{f.name}</span>
+              {!!count[f.id] && <span className="count">{count[f.id]}</span>}
+            </button>
+            <PopButton label={`${f.name} 폴더 메뉴`} className="icon small more" icon={<MoreVertical size={16} />}>
+              {(close) => (
+                <div className="menu">
+                  <button type="button" className="menu-item" onClick={() => { close(); setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }}>하위 폴더 만들기</button>
+                  <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
+                  <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`'${f.name}' 폴더를 지울까요? 안에 있는 메모와 하위 폴더는 지워지지 않고 한 단계 위로 올라갑니다.`, () => { void removeFolder(f.id); if (section.k === 'folder' && section.id === f.id) go({ k: 'inbox' }); }); }}>폴더 지우기</button>
+                </div>
+              )}
+            </PopButton>
+          </div>
+          {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="하위 폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
+        </div>
+      );
+    if (on) pendingNotes.push({ id: f.id, depth });
+  }
+  closeUntil(0);
 
   return (
-    <nav className="side-scroll" aria-label="메모 분류">
-      {item({ k: 'inbox' }, <Lightbulb size={19} />, '전체 메모', 'inbox', undefined, count.inbox)}
-      {item({ k: 'reminders' }, <Bell size={19} />, '알림', undefined, undefined, count.reminders)}
-
-      <div className="side-head"><span className="grow">업무위키</span></div>
-      {TABS.map((t) => {
-        const I = WIKI_ICONS[t.id];
-        return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, undefined, t.id === 'records' ? waiting : 0);
-      })}
+    <nav className="side-scroll" aria-label="메모 분류" ref={box}>
+      {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
+      {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
+      {item({ k: 'calendar' }, <CalendarDays size={19} />, '캘린더')}
+      {item({ k: 'suggest' }, <Sparkles size={19} />, '제안', undefined, suggestions)}
 
       <div className="side-head">
         <span className="grow">폴더</span>
         <button type="button" className="icon small" onClick={() => setAdding({ kind: 'folder', parent: null })} aria-label="새 폴더" title="새 폴더"><FolderPlus size={17} /></button>
       </div>
-      {dragging && <div className={`side-item ghost${over === 'folder:' ? ' over' : ''}`} data-drop="folder:"><span className="side-link">{dragging === 'folder' ? '맨 위로 옮기기' : '폴더에서 빼기'}</span></div>}
-      {folders.map(({ f, depth }) => {
-        if (hidden.has(f.id)) return null;
-        const kids = folders.some((x) => x.f.parentId === f.id);
-        const target = `folder:${f.id}`;
-        if (renaming === f.id)
-          return <NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />;
-        return (
-          <div key={f.id}>
-            <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target} style={{ paddingLeft: depth * 16 }}>
-              <button type="button" className={`twist${kids ? '' : ' none'}`} aria-label={closed.has(f.id) ? '펼치기' : '접기'} tabIndex={kids ? 0 : -1}
-                onClick={() => setClosed((c) => { const n = new Set(c); if (!n.delete(f.id)) n.add(f.id); return n; })}>
-                {closed.has(f.id) ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-              </button>
-              <button type="button" className="side-link" data-drag-ok onClick={() => !clickSuppressed() && go({ k: 'folder', id: f.id })}
-                onContextMenu={(e) => e.preventDefault()}
-                onPointerDown={(e) => pressStart(e, {
-                  kind: 'folder', ids: () => [f.id], label: () => f.name,
-                  accepts: (t) => t === 'folder:' || (t.startsWith('folder:') && canNest(getState().meta.folders, f.id, t.slice(7))),
-                  onDrop: (t) => void nestFolder(f.id, t.slice(7) || null)
-                })}>
-                <FolderIcon size={18} />
-                <span className="grow">{f.name}</span>
-                {!!count[f.id] && <span className="count">{count[f.id]}</span>}
-              </button>
-              <PopButton label={`${f.name} 폴더 메뉴`} className="icon small more" icon={<MoreVertical size={16} />}>
-                {(close) => (
-                  <div className="menu">
-                    <button type="button" className="menu-item" onClick={() => { close(); setAdding({ kind: 'folder', parent: f.id }); }}>하위 폴더 만들기</button>
-                    <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
-                    <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`'${f.name}' 폴더를 지울까요? 안에 있는 메모는 지워지지 않습니다.`, () => { void removeFolder(f.id); if (section.k === 'folder' && section.id === f.id) go({ k: 'inbox' }); }); }}>폴더 지우기</button>
-                  </div>
-                )}
-              </PopButton>
-            </div>
-            {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="하위 폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
-          </div>
-        );
-      })}
+      {dragging === 'folder' && <div className={`side-item ghost${over === 'folder:' ? ' over' : ''}`} data-drop="folder:"><span className="side-link">맨 위로 옮기기</span></div>}
+      {tree}
       {adding?.kind === 'folder' && adding.parent === null && <NameInput placeholder="폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, null); }} />}
       {!folders.length && !adding && <p className="side-empty">폴더를 만들고 메모를 끌어다 놓으세요</p>}
 
-      <div className="side-head">
-        <span className="grow">태그</span>
-        <button type="button" className="icon small" onClick={() => setAdding({ kind: 'tag' })} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>
-      </div>
-      {tags.map((t) =>
+      {group('tags', '태그', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding({ kind: 'tag' }); }} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
         ) : (
@@ -182,6 +284,12 @@ export function Sidebar({ section, go, openSettings }: { section: Section; go: (
       )}
       {adding?.kind === 'tag' && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(null); if (v) void addTag(v); }} />}
 
+      {group('wiki', '업무위키', waiting)}
+      {groupOpen('wiki') && TABS.map((t) => {
+        const I = WIKI_ICONS[t.id];
+        return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, t.id === 'records' ? waiting : 0);
+      })}
+
       {(usedColors.length > 0 || dragging === 'note') && (
         <>
           <div className="side-head"><span className="grow">색상</span></div>
@@ -195,7 +303,7 @@ export function Sidebar({ section, go, openSettings }: { section: Section; go: (
       )}
 
       <hr />
-      {item({ k: 'archive' }, <Archive size={19} />, '보관함', 'archive', undefined, count.archive)}
+      {item({ k: 'archive' }, <Archive size={19} />, '보관함', 'archive', count.archive)}
       {item({ k: 'trash' }, <Trash2 size={19} />, '휴지통', 'trash')}
       <div className="side-item"><button type="button" className="side-link" onClick={openSettings}><Gear size={19} /><span className="grow">설정</span></button></div>
     </nav>

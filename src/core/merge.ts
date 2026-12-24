@@ -1,17 +1,20 @@
-import type { Derived, Meta, Note } from './model';
+import type { Derived, Meta, Note, WebPage } from './model';
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** 함께 움직여야 하는 값끼리 묶는다. 한 묶음은 한쪽 것을 통째로 가져온다. */
 const GROUPS: (keyof Note)[][] = [
-  ['archived', 'archivedAt'],
+  ['archived', 'archivedAt', 'surfaced', 'filedAt'],
   ['reminder', 'snoozeAt', 'firedAt'],
   ['trashed', 'trashedAt'],
   ['color'],
   ['pinned'],
-  ['folderId']
+  ['folderId'],
+  ['dates']
 ];
-const CONTENT: (keyof Note)[] = ['title', 'content', 'text', 'locked', 'enc', 'attachments', 'editedAt'];
+/** 두 기기에서 더하고 뺀 것을 모두 살리는 묶음 */
+const SETS = ['tags', 'keywords', 'autoKeywords', 'hiddenKeywords', 'related'] as const;
+const CONTENT: (keyof Note)[] = ['title', 'content', 'text', 'locked', 'enc', 'attachments', 'lockedFiles', 'editedAt'];
 /** 충돌 여부는 실제 글 내용으로만 판단한다 */
 const CONTENT_CMP: (keyof Note)[] = ['title', 'content', 'locked', 'enc', 'attachments'];
 
@@ -50,6 +53,36 @@ function mergeDerived(base: Note | null, local: Note, remote: Note, keep: Set<st
   return Object.keys(out).length ? out : undefined;
 }
 
+/** 통째로 저장한 페이지가 있는 쪽을, 둘 다 있거나 없으면 나중 것을 쓴다 */
+function mergeWeb(base: Note | null, local: Note, remote: Note): Note['web'] {
+  const out: Record<string, WebPage> = {};
+  for (const url of new Set([...Object.keys(local.web ?? {}), ...Object.keys(remote.web ?? {})])) {
+    const [b, l, r] = [base?.web?.[url], local.web?.[url], remote.web?.[url]];
+    if (l && r) out[url] = !l.file === !r.file ? (l.at > r.at ? l : r) : l.file ? l : r;
+    // 한쪽에만 있으면 새로 생긴 것이거나 다른 쪽에서 지운 것이다
+    else if (!b || !eq(l ?? r, b)) out[url] = (l ?? r)!;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function mergeSet(base: string[] = [], local: string[] = [], remote: string[] = []): string[] {
+  const out = new Set(remote);
+  for (const x of local) if (!base.includes(x)) out.add(x);
+  for (const x of base) if (!local.includes(x)) out.delete(x);
+  return [...out];
+}
+
+function mergeTodos(base: Note | null, local: Note, remote: Note, winner: Note): Note['todos'] {
+  const get = (n: Note | null, id: string) => n?.todos?.find((t) => t.id === id);
+  const out = [];
+  for (const id of new Set([...(remote.todos ?? []), ...(local.todos ?? [])].map((t) => t.id))) {
+    const [b, l, r] = [get(base, id), get(local, id), get(remote, id)];
+    if (l && r) out.push(eq(l, b) ? r : eq(r, b) ? l : get(winner, id)!);
+    else if (!b || !eq(l ?? r, b)) out.push((l ?? r)!);
+  }
+  return out;
+}
+
 /** base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다 */
 export function mergeNote(base: Note | null, local: Note, remote: Note): MergeResult {
   const localNewer = local.updatedAt > remote.updatedAt;
@@ -62,11 +95,8 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
     else if (l) take(out, local, g);
   }
 
-  const baseTags = new Set(base?.tags ?? []);
-  const tags = new Set(remote.tags);
-  for (const t of local.tags) if (!baseTags.has(t)) tags.add(t);
-  for (const t of baseTags) if (!local.tags.includes(t)) tags.delete(t);
-  out.tags = [...tags];
+  for (const k of SETS) if (local[k] || remote[k]) out[k] = mergeSet(base?.[k], local[k], remote[k]);
+  if (local.todos || remote.todos) out.todos = mergeTodos(base, local, remote, winner);
 
   let loser: Note | null = null;
   const lc = changed(local, base, CONTENT_CMP);
@@ -80,6 +110,10 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
   const derived = mergeDerived(base, local, remote, new Set(out.attachments.map((a) => a.id)));
   if (derived) out.derived = derived;
   else delete out.derived;
+  const web = mergeWeb(base, local, remote);
+  // 잠근 메모의 웹페이지는 암호화된 본문과 함께 움직인다
+  if (web && !out.locked) out.web = web;
+  else delete out.web;
   const [lr, rr] = [local.record, remote.record];
   if (lr && rr) {
     const [a, b] = lr.at > rr.at ? [lr, rr] : [rr, lr];
@@ -114,7 +148,8 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
   return {
     folders: mergeList(local.folders, remote.folders),
     tags: mergeList(local.tags, remote.tags),
-    vault
+    vault,
+    answered: mergeList(local.answered ?? [], remote.answered ?? [])
   };
 }
 
@@ -122,7 +157,8 @@ export const sameMeta = (a: Meta, b: Meta) => {
   const norm = (m: Meta) => ({
     f: [...m.folders].sort((x, y) => x.id.localeCompare(y.id)),
     t: [...m.tags].sort((x, y) => x.id.localeCompare(y.id)),
-    v: m.vault
+    v: m.vault,
+    a: (m.answered ?? []).map((x) => x.id).sort()
   });
   return eq(norm(a), norm(b));
 };

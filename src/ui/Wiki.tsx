@@ -373,7 +373,7 @@ function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; op
 type Step = 'idle' | 'sending' | 'starting' | 'open' | 'started';
 
 /** 기록을 모두 보낸 뒤 Claude 예약 작업을 부른다 */
-function TidyBar({ count, openSettings }: { count: number; openSettings: () => void }) {
+export function TidyBar({ count, openSettings, suggest = false }: { count: number; openSettings: () => void; suggest?: boolean }) {
   const [routine, setRoutine] = useState<Routine | null>(null);
   const [step, setStep] = useState<Step>('idle');
   const [err, setErr] = useState('');
@@ -398,7 +398,7 @@ function TidyBar({ count, openSettings }: { count: number; openSettings: () => v
       setRoutine(r);
       if (!canFire(r)) return setStep('open');
       setStep('starting');
-      setLink(await fireRoutine(r));
+      setLink(await fireRoutine(r, suggest));
       setStep('started');
     } catch (e) {
       setErr(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : (e as Error).message);
@@ -413,16 +413,16 @@ function TidyBar({ count, openSettings }: { count: number; openSettings: () => v
           <span className="dim"> 다음 자동 정리 {dayLabel(nextRun(Date.now()))} 저녁</span>
         </span>
         <button type="button" className="btn" disabled={step === 'sending' || step === 'starting'} onClick={() => void run()}>
-          <Sparkles size={16} /> {step === 'sending' ? '기록 보내는 중…' : step === 'starting' ? '정리 시작하는 중…' : '지금 정리'}
+          <Sparkles size={16} /> {step === 'sending' ? '기록 보내는 중…' : step === 'starting' ? '시작하는 중…' : suggest ? '지금 제안 찾기' : '지금 정리'}
         </button>
       </div>
       {step === 'open' && routine && (
         <p>
-          <Check size={15} className="inline-ok" /> 기록을 모두 보냈습니다. <a href={routinePage(routine)} target="_blank" rel="noopener noreferrer">예약 작업 화면</a>을 열고 <b>업무위키 사흘 정리</b>에서 <b>Run now</b>를 누르세요.
+          <Check size={15} className="inline-ok" /> 기록을 모두 보냈습니다. <a href={routinePage(routine)} target="_blank" rel="noopener noreferrer">예약 작업 화면</a>을 열고 <b>업무위키 사흘 정리</b>에서 <b>Run now</b>를 누르세요.{suggest && !count && <> 새 기록이 없을 때는 Claude 대화창에 ‘업무위키에서 제안 찾아줘’라고 적으면 됩니다.</>}
           {canFireLater(routine) && <> <button type="button" className="doc-link" onClick={openSettings}>설정에서 토큰을 넣으면</button> 이 버튼으로 바로 시작합니다.</>}
         </p>
       )}
-      {step === 'started' && <p><Check size={15} className="inline-ok" /> 정리를 시작했습니다. 보통 몇 분 걸리며, 끝나면 문서가 여기에 나타납니다. {link && <a href={link} target="_blank" rel="noopener noreferrer">진행 상황 보기</a>}</p>}
+      {step === 'started' && <p><Check size={15} className="inline-ok" /> 정리를 시작했습니다. 보통 몇 분 걸리며, 끝나면 {suggest ? '제안이' : '문서가'} 여기에 나타납니다. {link && <a href={link} target="_blank" rel="noopener noreferrer">진행 상황 보기</a>}</p>}
       {err && <p className="error">{err}</p>}
     </div>
   );

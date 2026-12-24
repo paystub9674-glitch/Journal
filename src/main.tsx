@@ -1,15 +1,32 @@
 import { createRoot } from 'react-dom/client';
 import { isNative } from './core/native';
-import { init, setSyncedHandler } from './core/store';
+import { addAutoKeywords, getState, init, setSyncedHandler } from './core/store';
+import { readSuggestions } from './core/suggest';
 import { deriveAll } from './sheet/derive';
 import './sheet/read';
 import './styles.css';
 import { App } from './ui/App';
+import { webSoon } from './web/capture';
+import { listenExtension } from './web/grab';
 
 createRoot(document.getElementById('root')!).render(<App />);
-// 다른 기기나 휴대폰 알림에서 들어온 첨부도 미리보기와 찾을 글자를 만든다
-setSyncedHandler(() => void deriveAll());
-void init().then(deriveAll);
+/** 정리할 때 Claude가 고른 키워드를 메모에 붙인다 */
+async function applyKeywords() {
+  const { wiki, notes } = getState();
+  for (const [id, words] of readSuggestions(wiki.files, notes).keywords) await addAutoKeywords(id, words);
+}
+// 다른 기기나 휴대폰 알림에서 들어온 메모도 미리보기와 찾을 글자를 만들고 웹페이지를 가져온다
+const follow = () => {
+  void deriveAll();
+  void applyKeywords();
+  webSoon();
+};
+setSyncedHandler(follow);
+void init().then(() => {
+  follow();
+  listenExtension(() => webSoon());
+});
+window.addEventListener('online', () => webSoon());
 
 if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator)
   void navigator.serviceWorker.register('./sw.js');

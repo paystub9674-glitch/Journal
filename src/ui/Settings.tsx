@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { loadRoutine, routinePage, storeRoutine, type Routine } from '../core/routine';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { importKeep, type ImportResult } from '../core/keepImport';
@@ -7,6 +7,8 @@ import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type NativeStatus } from '../core/native';
 import { changeVaultPassword, connect, disconnect, lockNow, setSettings, syncNow, toast, useStore, type Theme } from '../core/store';
 import { deriveAll } from '../sheet/derive';
+import { capturing, captureAll, leftOver, onCapture } from '../web/capture';
+import { useGrabber } from '../web/grab';
 import { prepareNow, Reader, waiting, type ReaderStatus } from '../sheet/read';
 import { pickFiles } from './files';
 import { ensureNotifications } from './notify';
@@ -25,6 +27,7 @@ export function Settings({ close }: { close: () => void }) {
           <DropboxPart />
           <WikiPart />
           <NotifyPart />
+          <WebPart />
           <ReadPart />
           <KeepPart />
           <SamsungPart />
@@ -188,7 +191,7 @@ function NotifyPart() {
   return (
     <section>
       <h3>알림</h3>
-      <p>알림이 울리면 보관한 메모도 보관함에서 나와 맨 위에 표시됩니다.</p>
+      <p>알림이 울리면 폴더나 보관함에 있던 메모도 Inbox 맨 위로 나옵니다. 확인한 뒤 <b>보관</b>을 누르면 원래 있던 곳으로 돌아갑니다.</p>
       {isNative && st ? (
         <>
           {line(st.notifications, '알림 표시 허용됨', '알림 표시가 꺼져 있습니다', () => void Native.askNotifications().then(setSt))}
@@ -201,6 +204,45 @@ function NotifyPart() {
           {line(perm === 'granted', '이 브라우저의 알림 허용됨', perm === 'denied' ? '이 브라우저가 알림을 막고 있습니다. 주소창 왼쪽의 사이트 설정에서 알림을 허용해 주세요' : '이 브라우저의 알림이 꺼져 있습니다', perm === 'denied' ? null : () => void ensureNotifications().then(() => setPerm(Notification.permission)))}
           <p className="dim">PC에서는 이 화면이 열려 있을 때만 알림창이 뜹니다. 닫혀 있을 때는 휴대폰 앱이 알려 드립니다.</p>
         </>
+      )}
+    </section>
+  );
+}
+
+function WebPart() {
+  const via = useGrabber();
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onCapture(tick), []);
+  const left = leftOver(useStore((s) => s.notes));
+  const web = location.protocol.startsWith('http');
+  return (
+    <section>
+      <h3>웹페이지 저장</h3>
+      <p>메모에 적은 주소의 제목과 그림을 본문 아래에 보여 줍니다. 주소만 적은 메모는 페이지 전체를 MHTML로 저장하고, 다른 내용이 있는 메모는 위쪽 지구본 버튼에서 저장합니다.</p>
+      {via === 'app' || via === 'extension' ? (
+        <p><Check size={16} className="inline-ok" /> {via === 'app' ? '이 앱이 직접 저장합니다' : 'PC 확장 프로그램이 연결되어 있습니다'}</p>
+      ) : !web ? (
+        <p className="warn">파일로 연 PC판에서는 저장할 수 없습니다. 크롬이나 엣지에서 웹 주소로 열어 주세요.</p>
+      ) : (
+        <>
+          <p className="warn">{via === 'old' ? '확장 프로그램이 옛 판입니다. 새로 받아 바꿔 주세요.' : 'PC에서는 확장 프로그램을 한 번 설치해야 합니다. 설치하지 않으면 휴대폰 앱이 대신 가져옵니다.'}</p>
+          <details open={via === 'old'}>
+            <summary>PC 확장 프로그램 설치하기</summary>
+            <ol>
+              <li><a href="./rememo-extension.zip" download>rememo-extension.zip</a>을 받아 지우지 않을 폴더에 압축을 풉니다.</li>
+              <li>주소창에 <code>chrome://extensions</code>(엣지는 <code>edge://extensions</code>)를 입력해 엽니다.</li>
+              <li><b>개발자 모드</b>를 켜고 <b>압축해제된 확장 프로그램 로드</b>를 눌러 압축을 푼 <b>rememo-extension</b> 폴더를 고릅니다.</li>
+              <li>이 화면을 새로 고칩니다.</li>
+            </ol>
+            <p className="dim">이 확장 프로그램은 리메모 화면에서 부를 때만 움직이고, 읽은 페이지는 리메모에만 넘깁니다. 저장하는 동안 새 탭이 잠깐 열렸다가 닫힙니다.</p>
+          </details>
+        </>
+      )}
+      {left > 0 && (via === 'app' || via === 'extension') && (
+        <div className="check-row">
+          <span className="grow">{capturing() ? `가져오는 중입니다. 남은 주소 ${left}개` : `아직 가져오지 않은 주소 ${left}개`}</span>
+          <button type="button" className="btn ghost" disabled={!!capturing()} onClick={captureAll}>예전 메모까지 모두 가져오기</button>
+        </div>
       )}
     </section>
   );
@@ -345,7 +387,7 @@ function VaultPart() {
   return (
     <section>
       <h3>메모 잠금</h3>
-      <p className="dim">잠근 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다.</p>
+      <p className="dim">잠근 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 캘린더에 남습니다.</p>
       {!vault ? (
         <VaultForm />
       ) : changing ? (

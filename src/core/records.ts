@@ -45,6 +45,14 @@ export function recordBody(n: Note): string {
   return parts.filter(Boolean).join('\n\n');
 }
 
+/** 본문에 적힌 주소가 무엇인지 Claude가 알 수 있게 제목과 한 줄 설명을 붙인다. 페이지의 글은 넣지 않는다. */
+const webLines = (n: Note): string =>
+  Object.entries(n.web ?? {})
+    .filter(([, w]) => w.title)
+    .map(([url, w]) => `[링크 ${url} : ${[w.title, w.desc].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 300)}]`)
+    .join('\n');
+
+/** 링크 제목은 나중에 붙으므로 넣지 않는다. 넣으면 이미 정리한 메모를 다시 보내게 된다. */
 export const recordHash = (n: Note) => hash(`${n.title}\n${recordBody(n)}`);
 
 /** 분류에는 메모의 태그와 폴더 이름을 쓴다 */
@@ -69,9 +77,10 @@ export function recordText(n: Note, id: string, meta: Meta, inBundle = false): s
     `- 입력: ${at.date} ${at.time} · 리메모`,
     ...(cat ? [`- 분류: ${cat}`] : []),
     ...(n.title.trim() ? [`- 제목: ${n.title.trim()}`] : []),
+    ...(n.keywords?.length ? [`- 키워드: ${n.keywords.join(', ')}`] : []),
     ...(before ? [`- 앞 기록: ${before} (같은 메모를 고쳐 다시 보낸 것)`] : []),
     '',
-    recordBody(n)
+    ...[recordBody(n), webLines(n)].filter(Boolean).flatMap((x, i) => (i ? ['', x] : [x]))
   ].join('\n').trimEnd() + '\n';
 }
 
@@ -102,7 +111,7 @@ export function parseRecords(path: string, text: string): RecordEntry[] {
     const no = h?.[2] ?? own?.[2];
     if (!date || !no) continue;
     const head: Record<string, string> = {};
-    for (let m; (m = /^- (입력|분류|제목|앞 기록): (.*)$/.exec(lines[0] ?? '')); lines.shift()) head[m[1]] = m[2];
+    for (let m; (m = /^- (입력|분류|제목|키워드|앞 기록): (.*)$/.exec(lines[0] ?? '')); lines.shift()) head[m[1]] = m[2];
     out.push({
       id: `${date} ${no}`,
       when: head['입력'] ?? '',

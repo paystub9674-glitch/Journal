@@ -1,0 +1,54 @@
+import type { JSONContent } from '@tiptap/core';
+import type { Note } from './model';
+
+const URL_RE = /https?:\/\/[^\s<>"'`{}|\\^]+/gi;
+
+/** 문장 부호까지 주소로 읽지 않는다. 괄호는 짝이 맞을 때만 주소에 넣는다. */
+function trim(u: string): string {
+  for (;;) {
+    const last = u.at(-1)!;
+    if (/[.,;:!?…。，、·~*]/.test(last)) u = u.slice(0, -1);
+    else if (last === ')' && u.split(')').length > u.split('(').length) u = u.slice(0, -1);
+    else if (last === ']' && u.split(']').length > u.split('[').length) u = u.slice(0, -1);
+    else return u;
+  }
+}
+
+/** 가져올 수 있는 주소인지. 이름이 다 적히지 않은 주소는 뺀다. */
+export function cleanUrl(s: string): string | null {
+  try {
+    const u = new URL(trim(s));
+    if (!/^https?:$/.test(u.protocol) || !/\.[a-z가-힣0-9-]{2,}$/i.test(decodeURIComponent(u.hostname)) || u.username) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/** 본문과 링크에 있는 주소를 나온 차례대로. 글이 바뀌지 않으면 다시 훑지 않는다. */
+const memo = new WeakMap<JSONContent, string[]>();
+export function urlsOf(n: Note): string[] {
+  if (!n.content || n.locked) return [];
+  const had = memo.get(n.content);
+  if (had) return had;
+  const out = new Set<string>();
+  const add = (s: string) => {
+    const u = cleanUrl(s);
+    if (u) out.add(u);
+  };
+  const walk = (x: JSONContent) => {
+    for (const m of x.marks ?? []) if (m.type === 'link' && typeof m.attrs?.href === 'string') add(m.attrs.href);
+    if (x.type === 'text' && !x.marks?.some((m) => m.type === 'link')) for (const m of (x.text ?? '').matchAll(URL_RE)) add(m[0]);
+    x.content?.forEach(walk);
+  };
+  walk(n.content);
+  const list = [...out].slice(0, 30);
+  memo.set(n.content, list);
+  return list;
+}
+
+/** 본문이 주소뿐인 메모. 제목은 있어도 된다. */
+export function isUrlOnly(n: Note): boolean {
+  if (n.locked || n.attachments.length || !urlsOf(n).length) return false;
+  return n.text.split(/\s+/).filter(Boolean).every((w) => !!cleanUrl(/^https?:/i.test(w) ? w : `https://${w}`));
+}

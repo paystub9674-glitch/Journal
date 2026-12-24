@@ -1,12 +1,14 @@
 import type { JSONContent } from '@tiptap/core';
-import { BellRing, Clock, FileText, Folder as FolderIcon, Lock, Paperclip, Pin } from 'lucide-react';
+import { ArchiveRestore, BellRing, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Undo2 } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
-import type { Note } from '../core/model';
+import { trashLeft, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
 import { setContent, useStore } from '../core/store';
+import { folderPath } from '../core/suggest';
+import { urlsOf } from '../core/urls';
 import { sheetKind } from '../sheet/kind';
 import { useAttachmentUrl } from './files';
-import { reminderLabel, SnoozeMenu } from './menus';
+import { reminderLabel, SnoozeMenu, todoLabel } from './menus';
 import { PopButton } from './Popover';
 
 function Thumb({ note, attId }: { note: Note; attId: string }) {
@@ -24,7 +26,7 @@ const collect = (doc: JSONContent | null, type: string): JSONContent[] =>
 const pictures = (note: Note): string[] =>
   [...collect(note.content, 'photo'), ...collect(note.content, 'sheet').filter((s) => note.derived?.[s.attrs?.attId]?.thumb)].map((p) => p.attrs?.attId as string).filter(Boolean);
 
-const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
+export const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
   if (!path.length) return { ...doc, attrs: { ...doc.attrs, checked: !doc.attrs?.checked } };
   const [i, ...rest] = path;
   return { ...doc, content: doc.content!.map((c, k) => (k === i ? toggleAt(c, rest) : c)) };
@@ -106,7 +108,8 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
   const folder = showFolder && meta.folders.find((f) => f.id === note.folderId && !f.deleted);
   const tags = meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id));
   const when = reminderLabel(note);
-  if (!folder && !tags.length && !when && !note.firedAt) return null;
+  const todo = [...(note.todos ?? [])].filter((t) => !t.done).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!folder && !tags.length && !when && !note.firedAt && !todo && !note.trashed && !note.surfaced) return null;
   return (
     <div className="chips">
       {note.firedAt && (
@@ -115,10 +118,31 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
         </PopButton>
       )}
       {when && <span className="chip"><Clock size={13} /> {when}</span>}
-      {folder && <span className="chip"><FolderIcon size={13} /> {folder.name}</span>}
+      {todo && <span className="chip"><CalendarCheck size={13} /> {todoLabel(todo)}</span>}
+      {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 보관함으로 돌아갑니다"><ArchiveRestore size={13} /> 보관함에서 나옴</span>}
+      {folder && (
+        <span className="chip" title={note.surfaced === 'folder' ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
+          {note.surfaced === 'folder' ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}
+        </span>
+      )}
+      {note.trashed && <span className="chip">{trashLeft(note)}일 뒤 지워짐</span>}
       {tags.map((t) => <span className="chip" key={t.id}>#{t.name}</span>)}
     </div>
   );
+}
+
+/** 본문 아래에 보여 줄 웹페이지. 카드에서는 두 개까지만 */
+function WebMini({ note }: { note: Note }) {
+  const list = urlsOf(note).filter((u) => note.web?.[u]?.title || note.web?.[u]?.thumb).slice(0, 2);
+  return list.map((u) => {
+    const w = note.web![u];
+    return (
+      <div className="web-mini" key={u}>
+        {w.thumb ? <img src={w.thumb} alt="" draggable={false} /> : <span className="web-blank"><Globe size={16} /></span>}
+        <span><b>{w.title}</b><span className="dim">{w.site}{w.file && ' · 저장됨'}</span></span>
+      </div>
+    );
+  });
 }
 
 export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Note; showFolder: boolean }) {
@@ -133,6 +157,7 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
       {note.pinned && <Pin size={16} className="pin-mark" aria-label="고정됨" />}
       {note.title && <h3>{note.title}</h3>}
       {note.locked ? <p className="locked-line"><Lock size={15} /> 잠긴 메모</p> : <Body note={note} />}
+      {!note.locked && <WebMini note={note} />}
       <Chips note={note} showFolder={showFolder} />
     </>
   );
@@ -141,6 +166,9 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
 export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note: Note; showFolder: boolean; dense: boolean }) {
   const photo = pictures(note)[0];
   const lines = note.text.split('\n').filter((l) => l.trim());
+  const web = note.web?.[urlsOf(note)[0]];
+  // 주소만 적은 메모는 주소 대신 사이트 제목을 보여 준다
+  if (!note.title && web?.title && /^https?:\S+$/i.test(lines[0] ?? '')) lines.unshift(web.title);
   const title = note.title || lines.shift() || (photo ? (collect(note.content, 'photo').length ? '사진' : '필기') : '빈 메모');
   return (
     <>
@@ -153,7 +181,7 @@ export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note
         {!note.locked && lines.length > 0 && <p className="snippet">{lines.join(' ')}</p>}
         <Chips note={note} showFolder={showFolder && !dense} />
       </div>
-      {photo && <div className="row-thumb"><Thumb note={note} attId={photo} /></div>}
+      {photo ? <div className="row-thumb"><Thumb note={note} attId={photo} /></div> : web?.thumb && <div className="row-thumb"><img src={web.thumb} alt="" draggable={false} /></div>}
       <time>{formatWhen(note.editedAt).replace(/^(오늘) /, '')}</time>
     </>
   );
