@@ -713,6 +713,8 @@ let soon: ReturnType<typeof setTimeout> | undefined;
 
 export async function connect(auth: Auth) {
   await kvSet('auth', auth);
+  // 새로 연결한 계정에 옛 이름의 폴더가 있는지 다시 살핀다
+  await kvSet('root', null);
   dbx = new Dropbox(auth);
   set({ auth, sync: { status: 'busy', at: null, message: '' } });
   if (isNative) await nativeAuth(auth);
@@ -735,7 +737,7 @@ export async function disconnect() {
   if (isNative) await nativeAuth(null);
   await loadWiki();
   set({ auth: null, sync: { status: 'off', at: null, message: '' } });
-  toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 리메모를 해제해 주세요');
+  toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 Journal용으로 만든 앱을 해제해 주세요');
 }
 
 function syncSoon() {

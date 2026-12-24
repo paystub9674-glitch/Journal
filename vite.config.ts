@@ -51,7 +51,7 @@ const extension = (): Plugin => ({
   generateBundle() {
     const own = (p: string) => new Uint8Array(readFileSync(new URL(p, import.meta.url)));
     const files = Object.fromEntries(readdirSync(new URL('./extension', import.meta.url)).map((n) => [n, own(`./extension/${n}`)]));
-    this.emitFile({ type: 'asset', fileName: 'rememo-extension.zip', source: zipSync({ 'rememo-extension': { ...files, 'icon.png': own('./public/icon-192.png') } }, { level: 9, mtime: '1980-01-02' }) });
+    this.emitFile({ type: 'asset', fileName: 'journal-extension.zip', source: zipSync({ 'journal-extension': { ...files, 'icon.png': own('./public/icon-192.png') } }, { level: 9, mtime: '1980-01-02' }) });
   }
 });
 

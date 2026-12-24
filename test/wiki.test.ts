@@ -52,7 +52,7 @@ describe('메모를 업무 기록으로 내보내기', () => {
     await pc.run();
     expect(inbox()).toHaveLength(1);
     expect(inbox()[0]).toMatch(/\/2026-12-22_1840_[a-z0-9]{4}\.md$/);
-    expect(mock.text(inbox()[0])).toBe('# 2026-12-22 기록\n- 입력: 2026-12-22 18:40 · 리메모\n- 분류: 칸막이 설치\n- 제목: 3층 칸막이\n\n천장까지 막기 전에 헤드 위치 확인\n');
+    expect(mock.text(inbox()[0])).toBe('# 2026-12-22 기록\n- 입력: 2026-12-22 18:40 · Journal\n- 분류: 칸막이 설치\n- 제목: 3층 칸막이\n\n천장까지 막기 전에 헤드 위치 확인\n');
     const got = await pc.note(n.id);
     expect(got.updatedAt).toBe(OLD);
     expect(got.record!.ids[0]).toBe(`2026-12-22 ${got.record!.file.slice(-4)}`);
@@ -165,7 +165,7 @@ describe('메모를 업무 기록으로 내보내기', () => {
     await pc.add(memo('가'));
     await pc.run();
     expect(await pc.db.kvGet('wikiFound')).toBe(false);
-    expect([...mock.files.keys()].every((k) => k.startsWith('/리메모/'))).toBe(true);
+    expect([...mock.files.keys()].every((k) => k.startsWith('/journal/'))).toBe(true);
   });
 });
 
@@ -203,17 +203,17 @@ describe('업무위키 문서', () => {
     const pc = await device();
     await pc.add(memo('남아야 함'));
     await pc.run();
-    mock.removePath('/리메모', true);
+    mock.removePath('/journal', true);
     await pc.run();
     await pc.db.kvSet('cursor', null);
     await pc.run();
     expect((await pc.db.allRecs()).map((r) => r.note.text)).toEqual(['남아야 함']);
     // 폴더는 있는데 안이 비어 있는 경우
-    [...mock.files.keys()].filter((k) => k.startsWith('/리메모/')).forEach((k) => mock.files.delete(k));
+    [...mock.files.keys()].filter((k) => k.startsWith('/journal/')).forEach((k) => mock.files.delete(k));
     await pc.db.kvSet('cursor', null);
     await pc.run();
     expect((await pc.db.allRecs()).map((r) => r.note.text)).toEqual(['남아야 함']);
-    expect([...mock.files.keys()].some((k) => k.startsWith('/리메모/notes/'))).toBe(true);
+    expect([...mock.files.keys()].some((k) => k.startsWith('/journal/notes/'))).toBe(true);
   });
 });
 
@@ -236,7 +236,7 @@ describe('기록 모양', () => {
     const a = memo('첫 줄\n둘째 줄');
     const b = memo('---\n구분선 글');
     const meta = emptyMeta();
-    expect(parseRecords('01_기록/2026-12-22_1840_ab12.md', recordText(a, '2026-12-22 ab12', meta))).toMatchObject([{ id: '2026-12-22 ab12', body: '첫 줄\n둘째 줄', when: '2026-12-22 18:40 · 리메모' }]);
+    expect(parseRecords('01_기록/2026-12-22_1840_ab12.md', recordText(a, '2026-12-22 ab12', meta))).toMatchObject([{ id: '2026-12-22 ab12', body: '첫 줄\n둘째 줄', when: '2026-12-22 18:40 · Journal' }]);
     const two = parseRecords('01_기록/2026-12-23_0900_zz99.md', bundleText([{ note: a, id: '2026-12-22 ab12' }, { note: b, id: '2026-12-22 cd34' }], meta));
     expect(two.map((r) => [r.id, r.body])).toEqual([['2026-12-22 ab12', '첫 줄\n둘째 줄'], ['2026-12-22 cd34', '---\n구분선 글']]);
     expect(parseRecords('01_기록/정리완료/2026-12-01_0800_k3x9.md', '# 2026-12-01 기록\n- 입력: 2026-12-01 08:00 · 웹앱\n\n본문')[0]).toMatchObject({ id: '2026-12-01 k3x9', category: '', body: '본문' });

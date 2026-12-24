@@ -33,8 +33,8 @@ import org.json.JSONObject;
  * 알림에 필요한 것만 읽고, 드롭박스에는 아무것도 쓰지 않는다.
  */
 public class SyncWorker extends Worker {
-    /** src/core/sync.ts의 ROOT와 같아야 한다 */
-    private static final String NOTES = "/리메모/notes/";
+    /** src/core/sync.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
+    private static final String NOTES = "/journal/notes/";
     private static final Pattern NOTE = Pattern.compile("^" + NOTES + "(.+)\\.json$");
     @VisibleForTesting static String api = "https://api.dropboxapi.com";
     @VisibleForTesting static String content = "https://content.dropboxapi.com";

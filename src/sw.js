@@ -1,6 +1,6 @@
 // 인터넷이 없어도 앱이 열리도록 화면 파일을 보관한다. 드롭박스 요청은 건드리지 않는다.
 // 아래 두 값은 빌드할 때 채운다(vite.config.ts). 파일이 바뀌면 이름도 바뀌어 새로 설치된다.
-const CACHE = 'rememo-__VERSION__';
+const CACHE = 'journal-__VERSION__';
 const FILES = __FILES__;
 self.addEventListener('install', (e) =>
   e.waitUntil(
@@ -21,7 +21,7 @@ self.addEventListener('install', (e) =>
 self.addEventListener('activate', (e) =>
   e.waitUntil(
     (async () => {
-      for (const k of await caches.keys()) if (k !== CACHE && k.startsWith('rememo-')) await caches.delete(k);
+      for (const k of await caches.keys()) if (k !== CACHE && /^(journal|rememo)-/.test(k)) await caches.delete(k);
       await self.clients.claim();
     })()
   )

@@ -264,9 +264,9 @@ await step('종이', async () => {
 await step('1.0에서 그린 그림', async () => {
   const at = Date.now();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-  mock.put('/리메모/files/old.png', png);
-  mock.put('/리메모/files/old.json', JSON.stringify({ w: 400, h: 300, s: [{ t: 'pen', c: '#d23f31', w: 4, p: [50, 50, 0.5, 200, 60, 0.5, 350, 50, 0.5] }, { t: 'erase', c: '#000', w: 4, p: [200, 60, 0.5] }] }));
-  mock.put('/리메모/notes/old-note.json', JSON.stringify({
+  mock.put('/journal/files/old.png', png);
+  mock.put('/journal/files/old.json', JSON.stringify({ w: 400, h: 300, s: [{ t: 'pen', c: '#d23f31', w: 4, p: [50, 50, 0.5, 200, 60, 0.5, 350, 50, 0.5] }, { t: 'erase', c: '#000', w: 4, p: [200, 60, 0.5] }] }));
+  mock.put('/journal/notes/old-note.json', JSON.stringify({
     id: 'old-note', title: '예전 그림', content: { type: 'doc', content: [{ type: 'photo', attrs: { attId: 'old.png', strokesId: 'old.json' } }, { type: 'paragraph' }] }, text: '',
     color: 'default', pinned: false, archived: false, archivedAt: null, trashed: false, trashedAt: null, folderId: null, tags: [], reminder: null, snoozeAt: null, firedAt: null, locked: false, enc: null,
     attachments: [{ id: 'old.png', name: '그림.png', mime: 'image/png', size: png.length }, { id: 'old.json', name: '그림.json', mime: 'application/json', size: 10 }], createdAt: at, editedAt: at, updatedAt: at
@@ -283,7 +283,7 @@ await step('1.0에서 그린 그림', async () => {
   await synced(P);
   await P.waitForTimeout(500);
   ok('예전 그림도 카드에 보인다', await P.locator('article', { hasText: '예전 그림' }).locator('.sheet-thumb').count() === 1);
-  ok('바뀐 뒤에는 예전 그림 파일을 정리한다', !mock.files.has('/리메모/files/old.png') && !mock.files.has('/리메모/files/old.json'));
+  ok('바뀐 뒤에는 예전 그림 파일을 정리한다', !mock.files.has('/journal/files/old.png') && !mock.files.has('/journal/files/old.json'));
 });
 
 await step('휴대폰', async () => {

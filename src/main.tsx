@@ -28,8 +28,12 @@ void init().then(() => {
 });
 window.addEventListener('online', () => webSoon());
 
-if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator)
+if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('./sw.js');
+  // 옛 주소(/rememo/)에 보관된 옛 버전이 열려 메모를 옛 폴더에 올리지 않게 치운다
+  if (!location.pathname.startsWith('/rememo/'))
+    void navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => new URL(r.scope).pathname === '/rememo/' && void r.unregister()));
+}
 
 // 새 버전이 올라간 뒤 옛 화면에서 나중에 받는 파일을 찾으면 이미 없다. 새 화면으로 바꾼다.
 window.addEventListener('vite:preloadError', () => {

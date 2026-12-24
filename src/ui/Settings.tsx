@@ -111,7 +111,7 @@ function DropboxPart() {
           <li><b>Permissions</b> 탭에서 {SCOPES.map((s, i) => <span key={s}>{i > 0 && ', '}<code>{s}</code></span>)}를 켜고 <b>Submit</b>을 누릅니다.</li>
           <li><b>Settings</b> 탭의 <b>App key</b>를 복사해 아래에 붙여 넣습니다.</li>
         </ol>
-        <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다. Full Dropbox를 고르는 것은 이미 만들어 둔 <b>업무위키</b> 폴더를 함께 쓰기 위해서입니다. 리메모는 드롭박스의 <b>리메모</b>와 <b>업무위키</b> 두 폴더만 읽고 씁니다.</p>
+        <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다. Full Dropbox를 고르는 것은 이미 만들어 둔 <b>업무위키</b> 폴더를 함께 쓰기 위해서입니다. Journal은 드롭박스의 <b>Journal</b>과 <b>업무위키</b> 두 폴더만 읽고 씁니다.</p>
       </details>
       <div className="field-row">
         <input value={appKey} onChange={(e) => { setAppKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
@@ -229,12 +229,12 @@ function WebPart() {
           <details open={via === 'old'}>
             <summary>PC 확장 프로그램 설치하기</summary>
             <ol>
-              <li><a href="./rememo-extension.zip" download>rememo-extension.zip</a>을 받아 지우지 않을 폴더에 압축을 풉니다.</li>
+              <li><a href="./journal-extension.zip" download>journal-extension.zip</a>을 받아 지우지 않을 폴더에 압축을 풉니다.</li>
               <li>주소창에 <code>chrome://extensions</code>(엣지는 <code>edge://extensions</code>)를 입력해 엽니다.</li>
-              <li><b>개발자 모드</b>를 켜고 <b>압축해제된 확장 프로그램 로드</b>를 눌러 압축을 푼 <b>rememo-extension</b> 폴더를 고릅니다.</li>
+              <li><b>개발자 모드</b>를 켜고 <b>압축해제된 확장 프로그램 로드</b>를 눌러 압축을 푼 <b>journal-extension</b> 폴더를 고릅니다.</li>
               <li>이 화면을 새로 고칩니다.</li>
             </ol>
-            <p className="dim">이 확장 프로그램은 리메모 화면에서 부를 때만 움직이고, 읽은 페이지는 리메모에만 넘깁니다. 저장하는 동안 새 탭이 잠깐 열렸다가 닫힙니다.</p>
+            <p className="dim">이 확장 프로그램은 Journal 화면에서 부를 때만 움직이고, 읽은 페이지는 Journal에만 넘깁니다. 저장하는 동안 새 탭이 잠깐 열렸다가 닫힙니다.</p>
           </details>
         </>
       )}

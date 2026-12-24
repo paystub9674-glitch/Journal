@@ -26,6 +26,7 @@ async function device() {
   return {
     db,
     sync,
+    dbx,
     run: () => sync.syncOnce(dbx),
     add: (n: Note) => db.updateRec(n.id, () => ({ id: n.id, note: n, base: null, rev: null, dirty: true })),
     edit: (id: string, p: Partial<Note>, at = Date.now()) => db.updateRec(id, (r) => r && { ...r, note: { ...r.note, ...p, updatedAt: at }, dirty: true }),
@@ -46,7 +47,7 @@ describe('여러 기기 동기화', () => {
     expect(await phone.note(n.id)).toEqual(n);
 
     await phone.db.updateRec(n.id, () => null);
-    await phone.sync.queueDelete([`/리메모/notes/${n.id}.json`]);
+    await phone.sync.queueDelete([`/journal/notes/${n.id}.json`]);
     await phone.run();
     await pc.run();
     expect(await pc.all()).toEqual([]);
@@ -153,7 +154,7 @@ describe('여러 기기 동기화', () => {
     await pc.run();
     await phone.run();
     await pc.db.updateRec(a.id, () => null);
-    await pc.sync.queueDelete([`/리메모/notes/${a.id}.json`]);
+    await pc.sync.queueDelete([`/journal/notes/${a.id}.json`]);
     await pc.run();
     mock.state.resetCursor = true;
     await phone.run();
@@ -168,7 +169,7 @@ describe('여러 기기 동기화', () => {
     await pc.run();
     await phone.run();
     await pc.db.updateRec(n.id, () => null);
-    await pc.sync.queueDelete([`/리메모/notes/${n.id}.json`]);
+    await pc.sync.queueDelete([`/journal/notes/${n.id}.json`]);
     await pc.run();
     await phone.edit(n.id, { title: '고침' });
     await phone.run();
@@ -185,7 +186,7 @@ describe('여러 기기 동기화', () => {
     mock.files.clear();
     await pc.run();
     expect(await pc.all()).toHaveLength(1);
-    expect(mock.json(`/리메모/notes/${n.id}.json`).title).toBe('남아야 함');
+    expect(mock.json(`/journal/notes/${n.id}.json`).title).toBe('남아야 함');
   });
 
   it('같은 계정에 다시 연결해도 사본이 생기지 않는다', async () => {
@@ -215,7 +216,7 @@ describe('여러 기기 동기화', () => {
     const pc = await device();
     await pc.db.putFile({ id: 'a.png', blob: new Blob(['그림']), uploaded: false });
     await pc.run();
-    expect(mock.files.get('/리메모/files/a.png').data.toString()).toBe('그림');
+    expect(mock.files.get('/journal/files/a.png').data.toString()).toBe('그림');
     expect(await pc.db.pendingFileIds()).toEqual([]);
   });
 });
@@ -228,6 +229,74 @@ describe('연결 오류 안내', () => {
     vi.resetModules();
     const fresh = await import('../src/core/dropbox');
     await expect(fresh.finishAuth('k', 'v', 'bad')).rejects.toThrow('코드를 다시 받아');
+  });
+});
+
+describe('앱 이름이 바뀌기 전의 드롭박스 폴더', () => {
+  const keys = (dir: string) => [...mock.files.keys()].filter((k) => k.startsWith(dir)).sort();
+  /** 3.0까지 쓰던 때로 되돌린다: 폴더는 /리메모이고 기기에는 그 폴더를 본 기록만 있다 */
+  async function before(...all: Awaited<ReturnType<typeof device>>[]) {
+    await all[0].dbx.move('/Journal', '/리메모');
+    for (const d of all) {
+      await d.db.kvSet('root', null);
+      await d.db.kvSet('cursor', (await d.dbx.list('/리메모', null)).cursor);
+      for (const r of await d.db.allRecs()) await d.db.updateRec(r.id, (x) => x && { ...x, rev: mock.files.get(`/리메모/notes/${r.id}.json`)?.rev ?? null });
+    }
+  }
+
+  it('폴더 이름을 바꾸고 두 기기가 이어서 동기화한다', async () => {
+    const pc = await device();
+    const phone = await device();
+    const [a, b, c] = ['가', '나', '다'].map((t) => newNote({ title: t }));
+    for (const n of [a, b, c]) await pc.add(n);
+    await pc.db.putFile({ id: 'a.png', blob: new Blob(['그림']), uploaded: false });
+    await pc.run();
+    await phone.run();
+    await before(pc, phone);
+    // 아직 올리지 못한 수정과 삭제도 이어진다
+    await phone.edit(a.id, { title: '가-휴대폰' });
+    await phone.db.updateRec(b.id, () => null);
+    await phone.sync.queueDelete([`/리메모/notes/${b.id}.json`]);
+    await pc.run();
+    expect(keys('/리메모')).toEqual([]);
+    expect(keys('/journal/')).toHaveLength(5);
+    await phone.run();
+    await pc.run();
+    for (const d of [pc, phone]) expect((await d.all()).map((n) => n.title).sort()).toEqual(['가-휴대폰', '다']);
+    expect(mock.text('/journal/files/a.png')).toBe('그림');
+    // 다음부터는 옮기기를 다시 하지 않는다
+    mock.calls.length = 0;
+    await pc.run();
+    expect(mock.calls).not.toContain('/2/files/move_v2');
+  });
+
+  it('옛 버전 앱이 옛 폴더를 다시 만들어도 양쪽 메모가 모두 남는다', async () => {
+    const pc = await device();
+    const phone = await device();
+    const a = newNote({ title: '함께 쓰던 메모' });
+    await pc.add(a);
+    await pc.run();
+    await phone.run();
+    await before(pc, phone);
+    await pc.run();
+    const late = newNote({ title: '옛 앱에서 쓴 메모' });
+    await phone.add(late);
+    await phone.db.updateRec(late.id, (r) => r && { ...r, base: late, rev: mock.put(`/리메모/notes/${late.id}.json`, JSON.stringify(late)).rev, dirty: false });
+    await phone.run();
+    await pc.run();
+    for (const d of [pc, phone]) expect((await d.all()).map((n) => n.title).sort()).toEqual(['옛 앱에서 쓴 메모', '함께 쓰던 메모']);
+    expect(keys('/journal/notes/')).toHaveLength(2);
+  });
+
+  it('새로 연결한 기기도 옛 폴더의 메모를 받는다', async () => {
+    const pc = await device();
+    await pc.add(newNote({ title: '가' }));
+    await pc.run();
+    await before(pc);
+    const tablet = await device();
+    await tablet.run();
+    expect((await tablet.all()).map((n) => n.title)).toEqual(['가']);
+    expect(keys('/리메모')).toEqual([]);
   });
 });
 

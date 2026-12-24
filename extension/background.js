@@ -1,4 +1,4 @@
-// 리메모 화면이 부탁한 주소만 읽는다. 다른 곳으로 보내거나 따로 저장하지 않는다.
+// Journal 화면이 부탁한 주소만 읽는다. 다른 곳으로 보내거나 따로 저장하지 않는다.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOAD_MS = 30_000;
 const PAGE_MAX = 40_000_000;

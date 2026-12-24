@@ -28,8 +28,8 @@ export async function fireRoutine(r: Routine, suggest = false): Promise<string |
     },
     data: {
       text: suggest
-        ? '리메모 앱에서 "지금 제안 찾기"를 눌렀다. 대기 중인 기록이 있으면 운영규칙대로 정리하고, 없어도 운영규칙의 "제안 남기기"에 따라 제안 파일을 새로 만든다.'
-        : '리메모 앱에서 "지금 정리"를 눌렀다. 운영규칙대로 대기 중인 기록을 정리한다.'
+        ? 'Journal 앱에서 "지금 제안 찾기"를 눌렀다. 대기 중인 기록이 있으면 운영규칙대로 정리하고, 없어도 운영규칙의 "제안 남기기"에 따라 제안 파일을 새로 만든다.'
+        : 'Journal 앱에서 "지금 정리"를 눌렀다. 운영규칙대로 대기 중인 기록을 정리한다.'
     }
   });
   if (res.status === 200) return res.data?.claude_code_session_url ?? null;

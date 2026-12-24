@@ -1,4 +1,4 @@
-// 리메모 화면과 확장 프로그램 사이에서 말을 전한다
+// Journal 화면과 확장 프로그램 사이에서 말을 전한다
 const here = () => window.postMessage({ rememo: 'here', version: Number(chrome.runtime.getManifest().version) }, location.origin);
 window.addEventListener('message', (e) => {
   const m = e.data;

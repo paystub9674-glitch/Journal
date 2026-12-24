@@ -74,7 +74,7 @@ export function recordText(n: Note, id: string, meta: Meta, inBundle = false): s
   const before = n.record?.ids.filter((x) => x !== id)[0];
   return [
     inBundle ? `# ${date} 기록 (기록 번호 ${no})` : `# ${date} 기록`,
-    `- 입력: ${at.date} ${at.time} · 리메모`,
+    `- 입력: ${at.date} ${at.time} · Journal`,
     ...(cat ? [`- 분류: ${cat}`] : []),
     ...(n.title.trim() ? [`- 제목: ${n.title.trim()}`] : []),
     ...(n.keywords?.length ? [`- 키워드: ${n.keywords.join(', ')}`] : []),

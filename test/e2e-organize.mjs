@@ -20,7 +20,7 @@ const write = async (title, body, stay = false) => {
   await P.waitForTimeout(500);
   if (!stay) await P.keyboard.press('Escape');
 };
-const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/리메모/notes/')).map((k) => mock.json(k));
+const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => mock.json(k));
 const drag = async (from, to, wait = 0) => {
   const a = await from.boundingBox();
   await P.mouse.move(a.x + 30, a.y + a.height / 2);

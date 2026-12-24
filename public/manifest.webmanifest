@@ -1,6 +1,6 @@
 {
-  "name": "리메모",
-  "short_name": "리메모",
+  "name": "Journal",
+  "short_name": "Journal",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",

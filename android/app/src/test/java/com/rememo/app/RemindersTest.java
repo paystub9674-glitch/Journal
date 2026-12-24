@@ -159,10 +159,10 @@ public class RemindersTest {
     public void 앱이_닫힌_동안_PC에서_만든_알림을_받아온다() throws Exception {
         long now = System.currentTimeMillis();
         Map<String, String> files = new HashMap<>();
-        files.put("/리메모/notes/pc.json", new JSONObject().put("id", "pc").put("title", "PC에서 만든 메모").put("text", "본문")
+        files.put("/journal/notes/pc.json", new JSONObject().put("id", "pc").put("title", "PC에서 만든 메모").put("text", "본문")
             .put("reminder", new JSONObject().put("start", now + 20 * MIN).put("at", now + 20 * MIN).put("repeat", "none"))
             .put("snoozeAt", JSONObject.NULL).put("firedAt", JSONObject.NULL).toString());
-        files.put("/리메모/notes/lock.json", new JSONObject().put("id", "lock").put("title", "").put("text", "").put("locked", true)
+        files.put("/journal/notes/lock.json", new JSONObject().put("id", "lock").put("title", "").put("text", "").put("locked", true)
             .put("firedAt", now - MIN).put("reminder", JSONObject.NULL).toString());
         List<String> seen = new ArrayList<>();
         server = new MockWebServer();
@@ -178,8 +178,8 @@ public class RemindersTest {
                         return new MockResponse().setBody(files.get(new JSONObject(x.getHeader("Dropbox-API-Arg")).getString("path")));
                     boolean first = body.contains("C1");
                     JSONArray e = new JSONArray();
-                    if (first) e.put(entry("file", "/리메모/notes/pc.json")).put(entry("file", "/리메모/files/a.png"));
-                    else e.put(entry("file", "/리메모/notes/lock.json")).put(entry("deleted", "/리메모/notes/old.json")).put(entry("file", "/리메모/notes/mine.json"));
+                    if (first) e.put(entry("file", "/journal/notes/pc.json")).put(entry("file", "/journal/files/a.png"));
+                    else e.put(entry("file", "/journal/notes/lock.json")).put(entry("deleted", "/journal/notes/old.json")).put(entry("file", "/journal/notes/mine.json"));
                     return new MockResponse().setBody(
                         new JSONObject().put("entries", e).put("cursor", first ? "C2" : "C3").put("has_more", first).toString());
                 } catch (Exception e) {

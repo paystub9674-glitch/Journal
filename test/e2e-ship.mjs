@@ -72,21 +72,21 @@ async function leaks(page) {
   return [...stolen, ...(ran ? ['코드 실행'] : [])];
 }
 
-// 1. 웹판: 하위 주소(…github.io/rememo/)에 올린 것과 같게 한다
-const v1 = mkdtempSync(join(tmpdir(), 'rememo-'));
-const v2 = mkdtempSync(join(tmpdir(), 'rememo-'));
+// 1. 웹판: 하위 주소(…github.io/journal/)에 올린 것과 같게 한다
+const v1 = mkdtempSync(join(tmpdir(), 'journal-'));
+const v2 = mkdtempSync(join(tmpdir(), 'journal-'));
 cpSync('dist', v1, { recursive: true });
 cpSync('dist', v2, { recursive: true });
 const js = readdirSync(join(v2, 'assets')).find((f) => /^index-.*\.js$/.test(f));
 const js2 = js.replace(/-.*/, '-NEWBUILD.js');
 writeFileSync(join(v2, 'assets', js), readFileSync(join(v2, 'assets', js), 'utf8').replaceAll('메모와 문서 찾기', '새 버전 찾기'));
 renameSync(join(v2, 'assets', js), join(v2, 'assets', js2));
-for (const f of ['index.html', 'sw.js']) writeFileSync(join(v2, f), readFileSync(join(v2, f), 'utf8').replaceAll(js, js2).replace(/rememo-[0-9a-f]{10}/, 'rememo-next'));
+for (const f of ['index.html', 'sw.js']) writeFileSync(join(v2, f), readFileSync(join(v2, f), 'utf8').replaceAll(js, js2).replace(/journal-[0-9a-f]{10}/, 'journal-next'));
 
 let root = v1;
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const srv = createServer((q, r) => {
-  const p = new URL(q.url, 'http://x').pathname.replace(/^\/rememo\//, '') || 'index.html';
+  const p = new URL(q.url, 'http://x').pathname.replace(/^\/(journal|rememo)\//, '') || 'index.html';
   try {
     const b = readFileSync(join(root, p));
     r.writeHead(200, { 'content-type': type[extname(p)] ?? 'application/octet-stream' }).end(b);
@@ -101,7 +101,17 @@ try {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // 옛 주소에서 쓰던 브라우저: 옛 화면이 보관되어 있고 메모가 하나 있다
   await page.goto('http://localhost:8807/rememo/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.getByRole('button', { name: '새 메모' }).first().click();
+  await page.getByLabel('제목', { exact: true }).fill('옛 주소에서 쓴 메모');
+  await page.waitForTimeout(500);
+  await page.goto('http://localhost:8807/journal/');
+  await page.getByText('옛 주소에서 쓴 메모').first().waitFor();
+  await page.waitForTimeout(500);
+  const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname));
+  ok('주소가 바뀌어도 메모가 이어지고 옛 화면은 치운다', scopes.join() === '/journal/', scopes.join());
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForTimeout(500);
   const blank = await ctx.newPage();
@@ -125,13 +135,13 @@ try {
   const seen = await page.getByPlaceholder('새 버전 찾기').count();
   // 새 서비스 워커는 화면이 뜬 뒤 브라우저가 알아서 설치한다
   let keys = [];
-  for (let i = 0; i < 20 && keys.join() !== 'rememo-next'; i++) {
+  for (let i = 0; i < 20 && keys.join() !== 'journal-next'; i++) {
     await page.waitForTimeout(500);
     keys = await page.evaluate(() => caches.keys());
   }
   ok('새 버전을 올리면 다시 열 때 바뀐다', seen === 1);
-  ok('옛 버전이 보관한 파일은 치운다', keys.join() === 'rememo-next', keys.join());
-  ok('메모는 그대로 있다', await page.locator('article').count() === 2);
+  ok('옛 버전이 보관한 파일은 치운다', keys.join() === 'journal-next', keys.join());
+  ok('메모는 그대로 있다', await page.locator('article').count() === 3);
   await ctx.setOffline(true);
   await page.reload();
   ok('새 버전도 인터넷 없이 열린다', await page.getByPlaceholder('새 버전 찾기').count() === 1);

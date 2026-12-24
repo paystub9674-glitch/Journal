@@ -7,12 +7,16 @@ import { exportRecords, syncWiki } from './wiki';
 
 /*
  * 드롭박스 폴더 구조
- *   /리메모/notes/{메모 id}.json   메모 하나에 파일 하나
- *   /리메모/meta.json              폴더, 태그, 잠금 정보
- *   /리메모/files/{첨부 id}        사진, 도면, 필기, 첨부 파일
+ *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
+ *   /Journal/meta.json             폴더, 태그, 잠금 정보
+ *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
  *   /업무위키/…                    wiki.ts에서 다룬다
  */
-export const ROOT = '/리메모';
+const FOLDER = '/Journal';
+/** 드롭박스는 대소문자를 가리지 않고, 목록에는 소문자 경로(path_lower)로 알려 준다 */
+export const ROOT = FOLDER.toLowerCase();
+/** 앱 이름이 리메모이던 3.0까지 쓰던 폴더 */
+const OLD = '/리메모';
 const NOTES = `${ROOT}/notes/`;
 export const notePath = (id: string) => `${NOTES}${id}.json`;
 const META = `${ROOT}/meta.json`;
@@ -81,6 +85,20 @@ async function absorbMeta(remote: Meta, rev: string) {
   });
 }
 
+/** 옛 이름의 폴더를 새 이름으로 바꾸고, 이 기기의 동기화 기록도 새 폴더에 맞춘다. 연결할 때마다 한 번만 한다. */
+async function moveHome(dbx: Dropbox) {
+  if ((await kvGet<string>('root')) === ROOT) return;
+  const deletes = ((await kvGet<string[]>('deletes')) ?? []).map((p) => (p.startsWith(`${OLD}/`) ? ROOT + p.slice(OLD.length) : p));
+  // 새 폴더가 생긴 뒤에 옛 버전 앱이 옛 폴더를 다시 만들었다. 이 기기의 메모가 '지워진 메모'가 되지 않게 새 폴더와 합친다.
+  if ((await dbx.move(OLD, FOLDER)) === 'both') {
+    await forgetRemote();
+    await markFilesPending();
+  }
+  await kvSet('cursor', null);
+  await kvSet('deletes', deletes);
+  await kvSet('root', ROOT);
+}
+
 async function pull(dbx: Dropbox) {
   let cursor = (await kvGet<string>('cursor')) ?? null;
   let page: { entries: Entry[]; cursor: string };
@@ -90,7 +108,7 @@ async function pull(dbx: Dropbox) {
     if (!(e instanceof DbxError && (e.reset || e.notFound))) throw e;
     if (e.notFound) {
       // 처음 연결했거나 폴더가 통째로 사라졌다. 이 기기의 메모를 '지워진 메모'로 보지 않고 다시 올린다.
-      await dbx.createFolder(ROOT);
+      await dbx.createFolder(FOLDER);
       await forgetRemote();
       await markFilesPending();
     }
@@ -236,6 +254,7 @@ async function pushDeletes(dbx: Dropbox) {
  * @returns 업무위키 문서가 바뀌었는지
  */
 export async function syncOnce(dbx: Dropbox, now = false): Promise<boolean> {
+  await moveHome(dbx);
   await pull(dbx);
   await pushMeta(dbx);
   await pushFiles(dbx);

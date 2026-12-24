@@ -142,7 +142,7 @@ await step('다른 기기와 잠금', async () => {
   await B.getByRole('button', { name: '페이지 닫기' }).click();
   await B.keyboard.press('Escape');
   await B.getByRole('button', { name: '설정' }).click();
-  ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get('http://localhost:8812/rememo-extension.zip')).ok());
+  ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get('http://localhost:8812/journal-extension.zip')).ok());
   await B.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
 
   await P.locator('article', { hasText: '참고 자료' }).first().click();
@@ -158,8 +158,8 @@ await step('다른 기기와 잠금', async () => {
   await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');
   await synced(P);
-  const raw = [...mock.files].filter(([k]) => k.startsWith('/리메모/')).map(([k, f]) => [k, f.data.toString('latin1')]);
-  const secret = JSON.parse(mock.text(raw.find(([k]) => k.startsWith('/리메모/notes/') && mock.text(k).includes('참고 자료'))[0]));
+  const raw = [...mock.files].filter(([k]) => k.startsWith('/journal/')).map(([k, f]) => [k, f.data.toString('latin1')]);
+  const secret = JSON.parse(mock.text(raw.find(([k]) => k.startsWith('/journal/notes/') && mock.text(k).includes('참고 자료'))[0]));
   ok('잠그면 주소와 제목과 페이지를 읽을 수 없게 바꾼다', files().length === 1 && !mock.text(files()[0]).includes('multipart/related') && !JSON.stringify(secret).includes('site.test'), JSON.stringify(secret).slice(0, 300));
 });
 site.close();

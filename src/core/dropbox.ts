@@ -217,6 +217,18 @@ export class Dropbox {
     }
   }
 
+  /** @returns none: 옮길 것이 없다, both: 옮길 자리에 이미 같은 이름이 있다 */
+  async move(from: string, to: string): Promise<'moved' | 'none' | 'both'> {
+    try {
+      await this.rpc('files/move_v2', { from_path: from, to_path: to, autorename: false });
+      return 'moved';
+    } catch (e) {
+      if (e instanceof DbxError && e.notFound) return 'none';
+      if (e instanceof DbxError && e.conflict) return 'both';
+      throw e;
+    }
+  }
+
   async copy(from: string, to: string): Promise<void> {
     await this.rpc('files/copy_v2', { from_path: from, to_path: to, autorename: true });
   }
