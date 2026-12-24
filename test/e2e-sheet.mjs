@@ -111,7 +111,8 @@ await step('지우기와 되돌리기', async () => {
   await synced(P);
   const list = lastInk().pages[0];
   ok('획 전체 지우기와 닿은 만큼 지우기', list.length === 5 && list.filter((s) => s.t === 'pen' && !s.g).length === 2, JSON.stringify(list.map((s) => s.g?.k ?? s.t)));
-  ok('필기를 고쳐도 드롭박스에는 한 벌만 남는다', inks().length === before, `${before} -> ${inks().length}`);
+  const past = [...mock.files.keys()].filter((k) => k.startsWith('/journal/history/')).map((k) => mock.text(k)).join();
+  ok('필기를 고치면 지금 것과 이전 버전이 쓰는 것만 남는다', inks().length === before + 1 && inks().slice(0, -1).every((k) => past.includes(k.split('/').pop())), `${before} -> ${inks().length}`);
   ok('카드에 도면이 보인다', await P.locator('article .sheet-thumb').count() === 1);
   await P.getByLabel('Search', { exact: true }).fill('sprinkler3');
   await P.waitForTimeout(200);
@@ -283,7 +284,8 @@ await step('1.0에서 그린 그림', async () => {
   await synced(P);
   await P.waitForTimeout(500);
   ok('예전 그림도 카드에 보인다', await P.locator('article', { hasText: '예전 그림' }).locator('.sheet-thumb').count() === 1);
-  ok('바뀐 뒤에는 예전 그림 파일을 정리한다', !mock.files.has('/journal/files/old.png') && !mock.files.has('/journal/files/old.json'));
+  const kept = [...mock.files.keys()].filter((k) => k.startsWith('/journal/history/old-note/')).map((k) => mock.text(k)).join();
+  ok('바뀌기 전의 그림은 이전 버전에 남는다', ['old.png', 'old.json'].every((f) => kept.includes(f) && mock.files.has(`/journal/files/${f}`)));
 });
 
 await step('휴대폰', async () => {

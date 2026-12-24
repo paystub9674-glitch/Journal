@@ -55,6 +55,16 @@ const extension = (): Plugin => ({
   }
 });
 
+/** 내가 만든 프로그램이 알림을 보낼 때 쓰는 스크립트를 함께 내려받게 묶는다 */
+const alerts = (): Plugin => ({
+  name: 'alerts',
+  apply: 'build',
+  generateBundle() {
+    const files = Object.fromEntries(readdirSync(new URL('./tools/alert', import.meta.url)).filter((n) => /\.(py|ps1|cmd|txt)$/.test(n)).map((n) => [n, new Uint8Array(readFileSync(new URL(`./tools/alert/${n}`, import.meta.url)))]));
+    this.emitFile({ type: 'asset', fileName: 'journal-alert.zip', source: zipSync({ 'journal-alert': files }, { level: 9, mtime: '1980-01-02' }) });
+  }
+});
+
 /** wasm은 위에서 따로 넘겨주므로 라이브러리가 스스로 찾지 않게 한다 */
 const noWasmUrl = (): Plugin => ({
   name: 'no-wasm-url',
@@ -119,7 +129,7 @@ const guard = (): Plugin => ({
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline(), extension()]), guard()],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline(), extension(), alerts()]), guard()],
   worker: { plugins: () => [noWasmUrl()] },
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4000 }
 }));

@@ -89,6 +89,19 @@ export interface Sealed {
   ct: string;
 }
 
+/** 내가 만든 프로그램이 보낸 알림을 모은 메모 */
+export interface AlertInfo {
+  /** 같은 곳에서 온 같은 제목이면 같다 */
+  key: string;
+  source: string;
+  /** 마지막 알림이 온 때와 그 내용의 앞부분 */
+  at: number;
+  brief: string;
+  count: number;
+  /** 이미 적은 알림. 같은 알림을 두 번 적지 않는다. */
+  seen: string[];
+}
+
 export interface Note {
   id: string;
   title: string;
@@ -133,6 +146,9 @@ export interface Note {
   /** 잠근 메모의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */
   lockedFiles?: string[];
   record?: RecordLink | null;
+  /** 읽기 모드. 제목과 본문을 고칠 수 없다. */
+  readOnly?: boolean;
+  alert?: AlertInfo;
   createdAt: number;
   editedAt: number;
   updatedAt: number;
@@ -336,11 +352,11 @@ export const derivedText = (n: Note): string =>
 export const allKeywords = (n: Note): string[] => [...new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? [])])];
 
 /**
- * 메모가 놓인 곳. Inbox에는 아직 폴더에 넣지 않은 메모와, 알림이 울려 나온 메모가 있다.
+ * 메모가 놓인 곳. Inbox에는 아직 폴더에 넣지 않은 메모와, 고정한 메모, 알림이 울려 나온 메모가 있다.
  * 다른 기기에서 지운 폴더에 들어 있던 메모도 Inbox에서 보인다.
  */
 export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'archive' | 'trash' =>
-  n.trashed ? 'trash' : n.archived ? 'archive' : n.folderId && folders.has(n.folderId) && !n.surfaced ? 'folder' : 'inbox';
+  n.trashed ? 'trash' : n.archived ? 'archive' : n.folderId && folders.has(n.folderId) && !n.surfaced && !n.pinned ? 'folder' : 'inbox';
 
 export const TRASH_DAYS = 30;
 /** 휴지통에서 완전히 지워질 때까지 남은 날 */

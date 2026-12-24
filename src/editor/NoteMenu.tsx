@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { COLORS, folderPath, type Note } from '../core/model';
 import { duplicate, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
@@ -18,6 +18,8 @@ interface Props {
   leave: (f: () => Promise<unknown>) => Promise<void>;
   flush: () => Promise<void>;
   find: () => void;
+  /** 이전 버전을 연다 */
+  past: () => void;
   openNote: (id: string) => void;
 }
 
@@ -25,7 +27,7 @@ export const NoteMenu = (p: Props) => (
   <PopButton label="메뉴" icon={<MoreVertical size={20} />}>{(close) => <Items {...p} close={close} />}</PopButton>
 );
 
-function Items({ note, leave, flush, find, openNote, close }: Props & { close: () => void }) {
+function Items({ note, leave, flush, find, past, openNote, close }: Props & { close: () => void }) {
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
   const [page, setPage] = useState<Page | null>(null);
@@ -65,6 +67,7 @@ function Items({ note, leave, flush, find, openNote, close }: Props & { close: (
       {item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {item(<CopyPlus size={18} />, '노트 사본 만들기', () => void copy())}
       {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); })}
+      {item(<History size={18} />, '이전 버전', () => { close(); past(); })}
       {item(<Trash2 size={18} />, '노트 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, undefined, false, true)}
     </div>
   );

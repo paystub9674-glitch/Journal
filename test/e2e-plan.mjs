@@ -49,10 +49,10 @@ await step('메모 화면 위쪽 메뉴', async () => {
   await connect(P);
   await write('가벽 공사', '석고보드 두 겹. 석고보드 단가 확인. 석고보드 주문');
   const top = await P.locator('.editor-top button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
-  ok('오른쪽 위에 상단 고정, 리마인더, 보관, 메뉴 순으로 놓인다', top.slice(-4).join() === '상단 고정,리마인더,보관,메뉴', top.join());
+  ok('오른쪽 위에 상단 고정, 리마인더, 읽기 모드, 보관, 메뉴 순으로 놓인다', top.slice(-5).join() === '상단 고정,리마인더,읽기 모드,보관,메뉴', top.join());
   await menu();
   const items = (await P.locator('.note-menu .menu-item .grow').allInnerTexts()).join();
-  ok('메뉴에 일곱 가지가 순서대로 있다', items === '노트 색상,폴더,태그,노트 잠금,노트 사본 만들기,노트에서 찾기,노트 삭제', items);
+  ok('메뉴에 여덟 가지가 순서대로 있다', items === '노트 색상,폴더,태그,노트 잠금,노트 사본 만들기,노트에서 찾기,이전 버전,노트 삭제', items);
   const [r, g, b] = (await P.locator('.note-menu .menu-item').last().evaluate((e) => getComputedStyle(e.querySelector('svg')).color)).match(/[\d.]+/g).map(Number);
   ok('삭제 아이콘은 빨간색이다', r > 190 && g < 60 && b < 60, [r, g, b].join());
   await pc.shot('90-note-menu');

@@ -3,8 +3,8 @@ import { useEffect, useReducer, useState } from 'react';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
-import { isNative, Native, type NativeStatus } from '../core/native';
-import { changeVaultPassword, connect, disconnect, lockNow, setSettings, syncNow, toast, useStore, type Theme } from '../core/store';
+import { isNative, Native, type FinderState, type NativeStatus } from '../core/native';
+import { changeVaultPassword, connect, disconnect, lockNow, setFinder, setSettings, syncNow, testAlert, toast, useStore, type Theme } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { capturing, captureAll, leftOver, onCapture } from '../web/capture';
 import { useGrabber } from '../web/grab';
@@ -29,6 +29,8 @@ export function Settings({ close }: { close: () => void }) {
           <TidySettings />
           <FeedSettings />
           <NotifyPart />
+          <AlertPart />
+          {isNative && <FinderPart />}
           <WebPart />
           <ReadPart />
           <KeepPart />
@@ -42,9 +44,95 @@ export function Settings({ close }: { close: () => void }) {
               ))}
             </div>
           </section>
+          <KeysPart />
         </div>
       </div>
     </div>
+  );
+}
+
+const KEYS = [
+  ['Ctrl + N', '새 노트. 브라우저 탭에서는 브라우저가 새 창을 열므로 Alt + N을 쓰거나 Journal을 앱으로 설치해 쓰세요'],
+  ['Ctrl + F', '노트 검색. 노트를 연 상태에서는 노트 안에서 찾고, 한 번 더 누르면 전체를 검색합니다'],
+  ['Ctrl + E', '열어 둔 노트나 고른 노트를 보관'],
+  ['Ctrl + D', '열어 둔 노트나 고른 노트를 휴지통으로'],
+  ['Ctrl + 클릭', '노트를 하나씩 더 고르거나 빼기'],
+  ['Shift + 클릭', '마지막에 고른 노트부터 누른 노트까지 고르기'],
+  ['빈 곳에서 끌기', '네모 안의 노트를 한꺼번에 고르기. Ctrl이나 Shift를 누르고 끌면 노트 위에서도 됩니다']
+];
+function KeysPart() {
+  return (
+    <section>
+      <h3>단축어와 마우스</h3>
+      <dl className="keys">{KEYS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+    </section>
+  );
+}
+
+/** 직접 만든 프로그램이 보내는 알림 */
+function AlertPart() {
+  const appKey = useStore((s) => s.auth?.appKey);
+  const [busy, setBusy] = useState(false);
+  const web = !isNative && location.protocol.startsWith('http');
+  const copy = () => void navigator.clipboard.writeText(appKey!).then(() => toast('앱 키를 복사했습니다'), () => toast(`앱 키: ${appKey}`));
+  const test = () => {
+    setBusy(true);
+    void testAlert().then(() => toast('Inbox 맨 위에 시험 알림이 왔는지 확인해 주세요'), (e: Error) => toast(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : e.message)).finally(() => setBusy(false));
+  };
+  return (
+    <section>
+      <h3>프로그램 알림 받기</h3>
+      <p>직접 만든 프로그램이나 스크립트에서 오류가 나면 그 내용이 Inbox 맨 위에 고정된 노트로 들어옵니다. 같은 프로그램의 같은 제목은 노트 하나에 모이고, 노트를 보관하거나 지운 뒤에 온 알림은 새 노트가 됩니다.</p>
+      {!appKey ? (
+        <p className="warn">먼저 위에서 드롭박스에 연결해 주세요.</p>
+      ) : (
+        <>
+          <details>
+            <summary>PC에서 보내는 방법</summary>
+            <ol>
+              <li>{web ? <a href="./journal-alert.zip" download>journal-alert.zip</a> : <><b>journal-alert.zip</b>(PC에서 Journal 웹 주소를 열고 이 화면에서 받습니다)</>}을 받아 지우지 않을 폴더에 압축을 풉니다.</li>
+              <li>그 폴더의 주소창에 <code>cmd</code>를 입력해 명령 창을 열고 <code>journal-alert -Connect</code>를 실행합니다.</li>
+              <li>앱 키를 물으면 아래 <b>앱 키 복사</b>로 복사한 것을 붙여 넣고, 브라우저에 나온 코드를 붙여 넣습니다.</li>
+            </ol>
+            <p>이제 이 한 줄이면 알림이 옵니다. 배치 파일이나 작업 스케줄러에서는 전체 경로로 적습니다.</p>
+            <pre>{'journal-alert "백업 실패" "디스크가 가득 참" -Source 백업'}</pre>
+            <p>파이썬 프로그램은 같은 폴더의 <code>journal_alert.py</code>를 옆에 두고 맨 앞에 두 줄을 넣으면, 오류로 멈췄을 때 저절로 보냅니다.</p>
+            <pre>{"import journal_alert\njournal_alert.install('백업')"}</pre>
+            <p className="dim">이 연결은 드롭박스에 쓰기만 할 수 있고 노트를 읽지는 못합니다. 중간에 거치는 다른 서버는 없습니다.</p>
+          </details>
+          <p className="dim">PC에서는 Journal이 열려 있으면 1분 안에 뜨고, 휴대폰에는 앱이 닫혀 있어도 약 15분마다 확인해 알려 드립니다.</p>
+          <div className="field-row">
+            <button type="button" className="btn" disabled={busy} onClick={test}>{busy ? '보내는 중…' : '시험 알림 보내기'}</button>
+            <button type="button" className="btn ghost" onClick={copy}>앱 키 복사</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 갤럭시의 Finder에서 노트를 찾게 한다 */
+function FinderPart() {
+  const on = useStore((s) => s.settings.finder);
+  const [st, setSt] = useState<FinderState | null>(null);
+  useEffect(() => {
+    const f = () => void Native.finderState().then(setSt);
+    f();
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, [on]);
+  return (
+    <section>
+      <h3>휴대폰 검색(Finder)</h3>
+      <p>갤럭시 앱 서랍의 검색창(Finder)에서 노트의 제목, 본문, 키워드, 첨부에서 읽은 글자를 찾습니다. 잠근 노트와 휴지통에 있는 노트는 나오지 않습니다.</p>
+      <label className="check-row"><input type="checkbox" checked={on} onChange={(e) => void setFinder(e.target.checked).then(() => Native.finderState().then(setSt))} /><span className="grow">Finder에서 노트 찾기</span></label>
+      {on && st && (
+        <>
+          <p className="dim">{st.asked ? <><Check size={16} className="inline-ok" /> 노트 {Object.keys(st.marks).length}개를 넣어 두었고, Finder가 {new Date(st.asked).toLocaleString('ko-KR')}에 찾아보았습니다</> : `노트 ${Object.keys(st.marks).length}개를 넣어 두었습니다. Finder가 아직 찾아보지 않았습니다.`}</p>
+          {!st.asked && <p className="dim">나오지 않으면 Finder를 열고 오른쪽 위 메뉴의 <b>설정</b>에서 검색할 앱 목록의 <b>Journal</b>을 켜 주세요.</p>}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -351,7 +439,7 @@ function VaultPart() {
       <h3>메모 잠금</h3>
       <p className="dim">잠근 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 캘린더에 남습니다.</p>
       {!vault ? (
-        <VaultForm />
+        <VaultForm quiet />
       ) : changing ? (
         <form className="vault-form" onSubmit={(e) => { e.preventDefault(); void change(); }}>
           <input type="password" value={a} onChange={(e) => setA(e.target.value)} placeholder="지금 비밀번호" aria-label="지금 비밀번호" autoComplete="current-password" />

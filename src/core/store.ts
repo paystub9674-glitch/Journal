@@ -1,12 +1,17 @@
 import type { JSONContent } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
-import { allFeeds, allRecs, allWiki, dropFeed, dropFile, editFeed, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, type FeedRec, type Rec, type WikiFile } from './db';
+import { sendAlert } from './alerts';
+import {
+  allFeeds, allRecs, allWiki, dropFeed, dropFile, editFeed, editVersions, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, versionsOf,
+  type FeedRec, type Rec, type Version, type VersionBody, type WikiFile
+} from './db';
 import { AuthLostError, Dropbox, type Auth } from './dropbox';
+import { dropHistory, heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
 import {
   barePath, docAttachmentIds, docText, emptyMeta, fileIdsOf, folderPath, folderTree, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
   type Attachment, type ColorId, type Derived, type Feed, type Meta, type Note, type Tidy, type Todo, type WebPage
 } from './model';
-import { isNative, Native, nativeAuth, nativeItems } from './native';
+import { indexItems, isNative, Native, nativeAlerts, nativeAuth, nativeItems } from './native';
 import { ranksFor } from './rank';
 import { nextDue, settle } from './reminders';
 import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
@@ -29,10 +34,14 @@ export interface Settings {
   closedGroups: string[];
   /** 캘린더에 한 번에 보여 줄 기간. 숫자는 몇 주인지 */
   calView: CalView;
+  /** 캘린더 옆에 고른 날의 할 일을 보여 줄지 */
+  calSide: boolean;
+  /** 삼성 Finder가 이 기기의 메모를 찾을 수 있게 할지 */
+  finder: boolean;
   /** 이 시각 뒤에 쓴 메모의 웹페이지는 묻지 않고 가져온다 */
   webFrom: number;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], calView: 'month', webFrom: 0 };
+const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], calView: 'month', calSide: true, finder: true, webFrom: 0 };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -163,6 +172,98 @@ async function mutate(id: string, fn: (n: Note) => Note, stamp = true): Promise<
   syncSoon();
 }
 
+/* ---------- 이전 버전 ---------- */
+/** 이만큼 쉬었다가 고치거나, 이만큼 이어서 고치면 버전을 새로 남긴다 */
+const REST = 5 * 60_000;
+const LONG = 15 * 60_000;
+/** 이번에 고치기 시작하면서 마지막으로 버전을 남긴 때 */
+const sessions = new Map<string, number>();
+/** 메모를 새로 열었다. 다음에 고칠 때 그 직전의 내용을 남긴다. */
+export const beginEditing = (id: string) => void sessions.delete(id);
+let keeping: Promise<unknown> = Promise.resolve();
+const bulk = (n: Pick<Note, 'text' | 'enc'>) => n.enc?.ct.length ?? n.text.length;
+
+/** 고치기 직전에 부른다. next는 고친 뒤의 분량으로, 글이 크게 줄 때는 쉬지 않았어도 남긴다. */
+function remember(id: string, next?: number) {
+  const n = findNote(id);
+  if (!n) return;
+  const now = Date.now();
+  const last = sessions.get(id);
+  const shrunk = next !== undefined && bulk(n) - next > 200 && next < bulk(n) / 2;
+  if (last !== undefined && now - n.editedAt < REST && now - last < LONG && !shrunk) return;
+  sessions.set(id, now);
+  const v = snapshot(n, now);
+  // 막 만든 메모에 첨부를 넣는 중이면 아직 남길 내용이 없다
+  if (isBlank({ ...n, attachments: v.body!.attachments })) return;
+  keeping = keeping.then(() => editVersions([v])).catch(() => {});
+}
+
+/** 고쳤다가 그대로 되돌려 놓았으면 같은 내용의 버전을 남기지 않는다 */
+async function dropSame(n: Note) {
+  await keeping;
+  const v = (await versionsOf(n.id)).at(-1);
+  if (!v?.body || v.saved !== sessions.get(n.id) || n.locked) return;
+  if (v.body.title !== n.title || JSON.stringify(v.body.content) !== JSON.stringify(n.content) || JSON.stringify(v.body.attachments) !== JSON.stringify(snapshot(n, 0).body!.attachments)) return;
+  await editVersions([], [v.key]);
+  if (v.uploaded) await queueDelete([versionPath(v)]);
+}
+
+/** 새것부터 */
+export async function listVersions(id: string): Promise<Version[]> {
+  await keeping;
+  return (await versionsOf(id)).reverse();
+}
+/** 잠근 버전이면 잠금을 풀어 둔 동안에만 내용을 볼 수 있다 */
+export async function readVersion(v: Version): Promise<VersionBody> {
+  const b = await loadBody(v, dbx);
+  if (!b.locked) return b;
+  if (!key) throw new Error('잠금을 먼저 풀어 주세요');
+  const { content, text } = await unseal(key, b.enc!);
+  return { ...b, content, text };
+}
+
+/** 이전 버전의 제목과 본문으로 되돌린다. 지금 내용도 버전으로 남으므로 다시 돌아올 수 있다. */
+export async function restoreVersion(v: Version): Promise<void> {
+  const b = await loadBody(v, dbx);
+  const was = findNote(v.note);
+  if (!was) throw new Error('메모를 찾지 못했습니다');
+  if (was.locked !== b.locked && !key) throw new Error('잠금을 먼저 풀어 주세요');
+  beginEditing(v.note);
+  remember(v.note);
+  await mutate(v.note, (n) => ({
+    ...n,
+    title: b.title,
+    content: b.content,
+    text: b.text,
+    locked: b.locked,
+    enc: b.enc,
+    attachments: b.attachments,
+    lockedFiles: b.lockedFiles,
+    ...(b.locked ? { web: undefined, derived: undefined } : {}),
+    editedAt: Date.now()
+  }));
+  // 그 사이 메모를 잠갔거나 풀었으면 지금 상태에 맞춘다
+  if (was.locked !== b.locked) await setLocked(v.note, was.locked);
+  if (was.web && !was.locked) await mutate(v.note, (n) => ({ ...n, web: { ...n.web, ...was.web } }), false);
+  await queueDelete(await releaseFiles(noteFiles(was), v.note));
+}
+
+let swept = 0;
+/** 기간이 지난 버전과 아무 데서도 쓰지 않는 파일을 지운다 */
+async function sweepVersions() {
+  if (Date.now() - swept < 6 * 3_600_000 && !(await kvGet<unknown[]>('loose'))?.length) return;
+  await keeping;
+  let some = false;
+  await sweep(dbx, new Set(state.notes.flatMap(noteFiles)), async (files, versions) => {
+    if (!files.length && !versions.length) return;
+    some = true;
+    await queueDelete([...files.map(filePath), ...versions]);
+    for (const f of files) await dropFile(f);
+  });
+  swept = Date.now();
+  if (some) syncSoon();
+}
+
 export async function addNote(init: Partial<Note> = {}): Promise<Note> {
   const note = newNote(init);
   await writing(async () => {
@@ -182,7 +283,10 @@ export async function addNotes(notes: Note[]) {
 
 export const patchNotes = (ids: string[], p: Partial<Note>) => Promise.all(ids.map((id) => mutate(id, (n) => ({ ...n, ...p }))));
 
-export const setTitle = (id: string, title: string) => mutate(id, (n) => ({ ...n, title, editedAt: Date.now() }));
+export function setTitle(id: string, title: string) {
+  remember(id);
+  return mutate(id, (n) => ({ ...n, title, editedAt: Date.now() }));
+}
 
 export async function setContent(id: string, content: JSONContent) {
   const text = docText(content);
@@ -192,14 +296,19 @@ export async function setContent(id: string, content: JSONContent) {
     if (!key) return;
     // 함께 감춰 둔 웹페이지와 할 일은 그대로 둔다
     const enc = await seal(key, { ...(n.enc && (await unseal(key, n.enc))), content, text });
+    remember(id, enc.ct.length);
     return mutate(id, (x) => ({ ...x, enc, content: null, text: '', editedAt: Date.now() }));
   }
+  remember(id, text.length);
   return mutate(id, (x) => ({ ...x, content, text, editedAt: Date.now() }));
 }
 
+/** 읽기 모드. 제목과 본문을 고칠 수 없게 한다. 분류나 알림은 바꿀 수 있다. */
+export const setReadOnly = (id: string, readOnly: boolean) => mutate(id, (n) => ({ ...n, readOnly }));
+
 /** 입력을 저장하기 직전에 다른 기기의 수정이 들어와 있으면, 덮어쓰기 전에 사본으로 남긴다 */
 export const forkCopy = (n: Note) =>
-  addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null });
+  addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined });
 
 /** 직접 정한 순서에서 anchor 메모의 바로 위나 아래로 옮긴다. order는 지금 보이는 차례 */
 export async function placeNotes(ids: string[], anchor: string, after: boolean, order: string[]) {
@@ -208,8 +317,6 @@ export async function placeNotes(ids: string[], anchor: string, after: boolean, 
 }
 
 export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { color });
-export const setPinned = (ids: string[], pinned: boolean) =>
-  patchNotes(ids, pinned ? { pinned, archived: false, archivedAt: null } : { pinned });
 
 /** 메모가 놓인 자리를 이루는 값. 옮기기를 되돌릴 때 한꺼번에 되돌린다. */
 const PLACE = ['folderId', 'archived', 'archivedAt', 'surfaced', 'filedAt', 'pinned', 'firedAt'] as const;
@@ -228,12 +335,32 @@ async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: str
 const liveFolder = (id: string | null) => state.meta.folders.find((f) => f.id === id && !f.deleted);
 const inFolder = (id: string | null) => (isRoot(id) ? liveFolder(id)!.name : liveFolder(id) ? `‘${liveFolder(id)!.name}’ 폴더` : 'Inbox');
 
+/** 고정한 메모는 폴더나 보관함에 있던 것도 Inbox 맨 위에 나온다. 고정을 풀거나 보관하면 있던 곳으로 돌아간다. */
+export function setPinned(ids: string[], pinned: boolean): Promise<unknown> {
+  const far = ids.some((id) => {
+    const n = findNote(id);
+    return !!n && (n.archived || (!n.surfaced && !!liveFolder(n.folderId)));
+  });
+  if (!far) return patchNotes(ids, { pinned });
+  return relocate(
+    ids,
+    (n) => (pinned && n.archived ? { pinned, archived: false, archivedAt: null, surfaced: 'archive' } : { pinned }),
+    (now) => (pinned ? 'Inbox 맨 위에 고정했습니다' : now.length === 1 ? `고정을 풀어 ${inFolder(now[0].folderId)}로 돌려놓았습니다` : '고정을 풀었습니다')
+  );
+}
+
 /** 폴더로 옮긴다. null이면 폴더에서 빼서 Inbox에 둔다. 보관한 메모는 보관함에서 나온다. */
 export const moveToFolder = (ids: string[], folderId: string | null) =>
-  relocate(ids, () => ({ folderId, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now(), firedAt: null }), `${inFolder(folderId)}로 옮겼습니다`);
+  relocate(ids, () => ({ folderId, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now(), firedAt: null }), (now) =>
+    liveFolder(folderId) && now.some((n) => n.pinned)
+      ? `${inFolder(folderId)}로 정했습니다. 고정한 노트는 Inbox 맨 위에 있다가 보관하면 그리로 갑니다`
+      : `${inFolder(folderId)}로 옮겼습니다`);
+
+/** 보관을 누르면 돌아갈 폴더. 없으면 보관함으로 간다. */
+export const awayFolder = (n: Note) => (!n.archived && (n.surfaced === 'folder' || (n.pinned && !n.surfaced)) ? liveFolder(n.folderId) : undefined);
 
 /**
- * 보관. 알림이 울려 폴더에서 나온 메모는 그 폴더로, 보관함에서 나온 메모는 보관함으로 돌아간다.
+ * 보관. 고정했거나 알림이 울려 폴더에서 나온 메모는 그 폴더로, 보관함에서 나온 메모는 보관함으로 돌아간다.
  * 그 밖의 메모는 보관함으로 간다.
  * @param archive 보관함에 직접 끌어다 놓았을 때처럼 언제나 보관함으로 보낸다
  */
@@ -241,8 +368,8 @@ export const putAway = (ids: string[], archive = false) =>
   relocate(
     ids,
     (n) =>
-      !archive && n.surfaced === 'folder' && liveFolder(n.folderId)
-        ? { surfaced: null, filedAt: Date.now(), firedAt: null }
+      !archive && awayFolder(n)
+        ? { surfaced: null, pinned: false, filedAt: Date.now(), firedAt: null }
         : { archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, firedAt: null },
     (now) => {
       const back = now.filter((n) => !n.archived);
@@ -273,7 +400,7 @@ export async function deleteForever(ids: string[]) {
     for (const n of gone) {
       await updateRec(n.id, () => null);
       paths.push(notePath(n.id));
-      paths.push(...(await releaseFiles(noteFiles(n))));
+      if (!(await dropHistory(n.id, noteFiles(n)))) paths.push(...(await releaseFiles(noteFiles(n))));
       // 아직 정리되지 않은 업무 기록도 함께 거둔다. 여러 메모를 묶은 파일이면 남긴다.
       const file = n.record?.file;
       if (file && !state.notes.some((x) => x.record?.file === file)) paths.push(`${WIKI}/${INBOX}${file}.md`);
@@ -291,10 +418,12 @@ async function emptyOldTrash() {
   if (old.length) await deleteForever(old);
 }
 
-/** 다른 메모(겹친 수정본 등)가 아직 쓰는 첨부는 남긴다 */
-async function releaseFiles(ids: string[]): Promise<string[]> {
+/** 다른 메모(겹친 수정본 등)나 이전 버전이 아직 쓰는 첨부는 남긴다. note는 첨부가 있던 메모 */
+async function releaseFiles(ids: string[], note?: string): Promise<string[]> {
   const used = new Set(state.notes.flatMap(noteFiles));
   const free = ids.filter((id) => !used.has(id));
+  await keeping;
+  if (note && (await heldByVersions(note, free))) return [];
   for (const id of free) await dropFile(id);
   return free.map(filePath);
 }
@@ -314,10 +443,11 @@ export async function finishEditing(id: string, isNew: boolean) {
     const web = Object.fromEntries(Object.entries(n.web).filter(([u, w]) => urls.has(u) || w.file));
     if (Object.keys(web).length < Object.keys(n.web).length) await mutate(id, (x) => ({ ...x, web }), false);
   }
+  await dropSame(n);
   const extra = n.attachments.filter((a) => !used.has(a.id));
   if (!extra.length) return;
   await mutate(id, (x) => ({ ...x, attachments: x.attachments.filter((a) => used.has(a.id)) }));
-  await queueDelete(await releaseFiles(extra.flatMap(fileIdsOf)));
+  await queueDelete(await releaseFiles(extra.flatMap(fileIdsOf), id));
 }
 
 /* ---------- 알림 ---------- */
@@ -355,19 +485,43 @@ function pushNativeSoon() {
     const [recs, cursor] = await Promise.all([allRecs(), kvGet<string | null>('cursor')]);
     await Native.setAll({
       items: nativeItems(recs.map((r) => r.note)),
+      alerts: nativeAlerts(recs.map((r) => r.note)),
       dirty: recs.filter((r) => r.dirty).map((r) => r.id),
       cursor: cursor ?? null
     });
   }, 200);
+  clearTimeout(finderTimer);
+  finderTimer = setTimeout(() => (indexing = indexing.then(pushFinder).catch(() => {})), 2500);
+}
+
+let finderTimer: ReturnType<typeof setTimeout>;
+let indexing: Promise<unknown> = Promise.resolve();
+/** 휴대폰의 검색이 찾아볼 메모를 바뀐 것만 넘긴다. 한꺼번에 너무 많이 넘기지 않게 나눈다. */
+async function pushFinder() {
+  const on = state.settings.finder;
+  const { marks } = await Native.finderState();
+  const items = on ? indexItems(state.notes) : [];
+  const keep = new Set(items.map((x) => x.id));
+  const put = items.filter((x) => marks[x.id] !== x.mark);
+  await Native.setFinder({ on, put: put.slice(0, 50), drop: Object.keys(marks).filter((id) => !keep.has(id)) });
+  for (let i = 50; i < put.length; i += 50) await Native.setFinder({ on, put: put.slice(i, i + 50), drop: [] });
+}
+/** 휴대폰의 검색에 노트를 보여 줄지 */
+export async function setFinder(on: boolean) {
+  await setSettings({ finder: on });
+  await (indexing = indexing.then(pushFinder));
 }
 
 let openHandler: (id: string) => void = () => {};
 export const setOpenHandler = (f: typeof openHandler) => (openHandler = f);
+/** 휴대폰의 검색에서 'Journal에서 더 보기'를 눌렀을 때 */
+let searchHandler: (q: string) => void = () => {};
+export const setSearchHandler = (f: typeof searchHandler) => (searchHandler = f);
 
 /** 알림창에서 누른 '확인', '1시간 뒤'와 알림을 눌러 연 메모를 가져온다 */
 async function takeNativeActions() {
   if (!isNative) return;
-  const { actions, openId } = await Native.takeActions();
+  const { actions, openId, query } = await Native.takeActions();
   await settleAll();
   for (const a of actions) {
     if (!findNote(a.id)) continue;
@@ -376,6 +530,7 @@ async function takeNativeActions() {
   }
   if (actions.length) await settleAll();
   if (openId) openHandler(openId);
+  else if (query) searchHandler(query);
 }
 
 /* ---------- 폴더와 태그 ---------- */
@@ -508,6 +663,7 @@ export async function saveInk(noteId: string, attId: string, ink: Blob | null): 
   if (a.enc && !key) throw new Error('잠금을 먼저 풀어 주세요');
   const id = ink ? `${uid()}.ink` : undefined;
   if (ink && id) await putFile({ id, blob: a.enc ? await sealBlob(key!, ink) : ink, uploaded: false });
+  remember(noteId);
   await mutate(noteId, (n) => ({
     ...n,
     editedAt: Date.now(),
@@ -517,7 +673,7 @@ export async function saveInk(noteId: string, attId: string, ink: Blob | null): 
       return id ? { ...rest, ink: id } : rest;
     })
   }));
-  if (a.ink) await queueDelete(await releaseFiles([a.ink]));
+  if (a.ink) await queueDelete(await releaseFiles([a.ink], noteId));
 }
 export async function readInk(a: Attachment): Promise<string | null> {
   if (!a.ink) return null;
@@ -751,6 +907,11 @@ export async function setLocked(id: string, locked: boolean) {
   if (!key) throw new Error('잠금을 먼저 풀어 주세요');
   const k = key;
   const body: SecretBody = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text, web: n.web, todos: n.todos, autoKeywords: n.autoKeywords };
+  // 잠그지 않은 내용이 이전 버전에 남지 않게 함께 잠근다. 받지 못한 버전이 있으면 시작하지 않는다.
+  await keeping;
+  const past = await Promise.all((locked ? await versionsOf(id) : []).map(async (v) => ({ ...v, body: await loadBody(v, dbx) }))).catch(() => {
+    throw new Error('이전 버전까지 함께 잠그려면 드롭박스에 연결되어 있어야 합니다');
+  });
   const ids = new Map<string, string>();
   const attachments: Attachment[] = [];
   const store = async (ext: string, plain: Blob) => {
@@ -758,18 +919,14 @@ export async function setLocked(id: string, locked: boolean) {
     await putFile({ id, blob: locked ? await sealBlob(k, plain) : plain, uploaded: false });
     return id;
   };
-  for (const a of n.attachments) {
-    const { enc: _drop, ink: _ink, ...rest } = a;
-    const strokes = await readInk(a);
-    const b: Attachment = {
-      ...rest,
-      id: a.mime === PAPER ? `${uid()}.paper` : await store(extOf(a.name), await readAttachment(a)),
-      ...(strokes !== null ? { ink: await store('ink', new Blob([strokes])) } : {}),
-      ...(locked ? { enc: true } : {})
-    };
-    ids.set(a.id, b.id);
-    attachments.push(b);
-  }
+  /** 같은 파일을 여러 버전이 함께 쓰므로 한 번만 다시 쓴다 */
+  const again = async (a: Attachment): Promise<Attachment> => {
+    const { enc: _drop, ink, ...rest } = a;
+    if (!ids.has(a.id)) ids.set(a.id, a.mime === PAPER ? `${uid()}.paper` : await store(extOf(a.id), await readAttachment(a)));
+    if (ink && !ids.has(ink)) ids.set(ink, await store('ink', new Blob([(await readInk(a))!])));
+    return { ...rest, id: ids.get(a.id)!, ...(ink ? { ink: ids.get(ink) } : {}), ...(locked ? { enc: true } : {}) };
+  };
+  for (const a of n.attachments) attachments.push(await again(a));
   const web: Record<string, WebPage> = {};
   for (const [url, w] of Object.entries(body.web ?? {})) {
     if (!w.file) web[url] = w;
@@ -780,6 +937,17 @@ export async function setLocked(id: string, locked: boolean) {
   }
   const content = swapIds(body.content, ids);
   const enc = locked ? await seal(k, { ...body, content, web }) : null;
+  const plain = past.filter((v) => !v.body.locked);
+  const sealed: Version[] = [];
+  for (const v of plain) {
+    const files = [];
+    for (const a of v.body.attachments) files.push(await again(a));
+    const b: VersionBody = {
+      ...v.body, locked: true, content: null, text: '', attachments: files, lockedFiles: webFiles(web),
+      enc: await seal(k, { content: swapIds(v.body.content, ids), text: v.body.text, web })
+    };
+    sealed.push({ ...v, body: b, files: v.files || webFiles(web).length > 0, uploaded: false });
+  }
   await mutate(id, (x) => ({
     ...x,
     locked,
@@ -796,7 +964,11 @@ export async function setLocked(id: string, locked: boolean) {
     todos: x.todos?.map((t) => ({ ...t, text: locked ? '' : (t.text || body.todos?.find((o) => o.id === t.id)?.text) ?? '' })),
     editedAt: Date.now()
   }));
-  await queueDelete(await releaseFiles(noteFiles(n)));
+  await editVersions(sealed);
+  await queueDelete([
+    ...plain.filter((v, i) => v.uploaded && versionPath(v) !== versionPath(sealed[i])).map(versionPath),
+    ...(await releaseFiles([...noteFiles(n), ...plain.flatMap((v) => v.body.attachments.flatMap(fileIdsOf))], id))
+  ]);
 }
 
 /* ---------- 설정 ---------- */
@@ -868,6 +1040,15 @@ export function syncNow(all = false): Promise<void> {
   return running;
 }
 
+/** 내가 만든 프로그램이 보낸 알림을 메모에 적었을 때 할 일 */
+let onAlerted: (notes: Note[]) => void = () => {};
+export const setAlertHandler = (f: typeof onAlerted) => (onAlerted = f);
+/** 프로그램이 보낸 것처럼 알림을 하나 보내 본다 */
+export async function testAlert() {
+  await sendAlert(online(), { source: '시험', title: '알림 시험', body: '이 노트가 Inbox 맨 위에 고정되어 보이면 잘 되는 것입니다.' });
+  await syncNow();
+}
+
 /** 새로 받은 첨부에서 글자를 읽는 일 등, 동기화가 끝난 뒤 이어서 할 일 */
 let onSynced: () => void = () => {};
 export const setSyncedHandler = (f: () => void) => (onSynced = f);
@@ -882,7 +1063,7 @@ async function runSync() {
     const locks = globalThis.navigator?.locks;
     const all = flushRecords;
     flushRecords = false;
-    const wiki = locks ? await locks.request('journal-sync', () => syncOnce(client, all)) : await syncOnce(client, all);
+    const { wiki, alerted } = locks ? await locks.request('journal-sync', () => syncOnce(client, all)) : await syncOnce(client, all);
     await Promise.all([reload(), loadFeeds()]);
     announce();
     if (wiki) {
@@ -892,8 +1073,10 @@ async function runSync() {
     await settleAll();
     pushNativeSoon();
     set({ sync: { status: 'idle', at: Date.now(), message: '' } });
+    if (alerted.length) onAlerted(alerted.map(findNote).filter((n) => !!n));
     // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
     await emptyOldTrash();
+    await sweepVersions();
     onSynced();
   } catch (e) {
     await Promise.all([reload(), loadWiki()]);
@@ -928,7 +1111,10 @@ export async function init() {
   await Promise.all([reload(), loadWiki(), loadFeeds()]);
   await settleAll();
   await takeNativeActions();
-  if (!auth) await emptyOldTrash();
+  if (!auth) {
+    await emptyOldTrash();
+    await sweepVersions();
+  }
   set({ ready: true });
   void navigator.storage?.persist?.();
   if (auth) {
@@ -948,7 +1134,8 @@ export async function init() {
     void syncNow();
   });
   window.addEventListener('online', () => void syncNow());
-  setInterval(() => visible() && void syncNow(), 25_000);
+  // PC에서는 다른 창을 보고 있어도 프로그램이 보낸 알림을 받게 1분마다 확인한다. 앱은 화면을 떠나면 SyncWorker가 맡는다.
+  setInterval(() => (visible() || (!isNative && Date.now() - (state.sync.at ?? 0) > 50_000)) && void syncNow(), 25_000);
   if (isNative) await Native.addListener('wake', () => void takeNativeActions());
   for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, touchVault, { passive: true });
 }

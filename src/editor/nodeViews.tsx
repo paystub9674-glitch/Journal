@@ -8,20 +8,22 @@ import { openAttachment, useAttachmentUrl } from '../ui/files';
 export interface EditorCtx {
   attachments: Attachment[];
   derived: Record<string, Derived>;
+  /** 고칠 수 없는 메모인지 */
+  fixed: boolean;
   /** 1.0에서 그린 그림을 종이로 바꿔 연다 */
   editDrawing: (pos: number, strokesId: string) => void;
   open: (a: Attachment) => void;
 }
-export const EditorContext = createContext<EditorCtx>({ attachments: [], derived: {}, editDrawing: () => {}, open: () => {} });
+export const EditorContext = createContext<EditorCtx>({ attachments: [], derived: {}, fixed: false, editDrawing: () => {}, open: () => {} });
 
-export function PhotoView({ node, deleteNode, getPos, selected, editor }: NodeViewProps) {
+export function PhotoView({ node, deleteNode, getPos, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
   const { url, error } = useAttachmentUrl(a);
   const strokesId: string | null = node.attrs.strokesId;
   // 사진 위에 쓴 것이 있으면 함께 그려 둔 그림을 보여 준다
   const inked = a?.ink ? ctx.derived[a.id]?.thumb : '';
-  const open = () => (strokesId && editor.isEditable ? ctx.editDrawing(getPos() ?? 0, strokesId) : a && ctx.open(a));
+  const open = () => (strokesId && !ctx.fixed ? ctx.editDrawing(getPos() ?? 0, strokesId) : a && ctx.open(a));
   return (
     <NodeViewWrapper className={`photo${selected ? ' selected' : ''}`} data-drag-handle>
       {url ? (
@@ -29,7 +31,7 @@ export function PhotoView({ node, deleteNode, getPos, selected, editor }: NodeVi
       ) : (
         <div className="photo-wait">{error ?? '사진을 불러오는 중…'}</div>
       )}
-      {editor.isEditable && (
+      {!ctx.fixed && (
         <div className="photo-tools" contentEditable={false}>
           <button type="button" onClick={open} aria-label={strokesId ? '그림 고치기' : '사진에 쓰기'} title={strokesId ? '그림 고치기' : '사진에 쓰기'}>
             <PenLine size={16} />
@@ -46,7 +48,7 @@ export function PhotoView({ node, deleteNode, getPos, selected, editor }: NodeVi
 export const fileSize = (n: number) =>
   n < 1024 ? `${n}B` : n < 1048576 ? `${Math.round(n / 1024)}KB` : `${(n / 1048576).toFixed(1)}MB`;
 
-export function FileChipView({ node, deleteNode, selected, editor }: NodeViewProps) {
+export function FileChipView({ node, deleteNode, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
   return (
@@ -63,7 +65,7 @@ export function FileChipView({ node, deleteNode, selected, editor }: NodeViewPro
           <Download size={16} />
         </button>
       )}
-      {editor.isEditable && (
+      {!ctx.fixed && (
         <button type="button" onClick={deleteNode} aria-label="빼기" title="빼기">
           <X size={16} />
         </button>
@@ -72,7 +74,7 @@ export function FileChipView({ node, deleteNode, selected, editor }: NodeViewPro
   );
 }
 
-export function SheetBox({ node, deleteNode, selected, editor }: NodeViewProps) {
+export function SheetBox({ node, deleteNode, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
   const kind = a && sheetKind(a);
@@ -95,7 +97,7 @@ export function SheetBox({ node, deleteNode, selected, editor }: NodeViewProps) 
         {a && !paper && <span className="file-size">{fileSize(a.size)}</span>}
         <span className="grow" />
         {a && !paper && <button type="button" onClick={() => void openAttachment(a)} aria-label="원본 파일 저장" title="원본 파일 저장"><Download size={16} /></button>}
-        {editor.isEditable && <button type="button" onClick={deleteNode} aria-label="빼기" title="빼기"><X size={16} /></button>}
+        {!ctx.fixed && <button type="button" onClick={deleteNode} aria-label="빼기" title="빼기"><X size={16} /></button>}
       </div>
     </NodeViewWrapper>
   );

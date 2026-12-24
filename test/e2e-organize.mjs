@@ -37,7 +37,7 @@ const drag = async (from, to, wait = 0) => {
 await step('왼쪽 순서와 접기', async () => {
   await connect(P);
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim()).filter(Boolean);
-  const at = ['Inbox', 'Reminders', '캘린더', '제안', 'To Do', 'Notes', 'Tag', 'Wiki', '보관함', '휴지통'].map((x) => t.indexOf(x));
+  const at = ['Inbox', 'Reminders', 'Recent', '캘린더', '제안', 'To Do', 'Notes', 'Tag', 'Wiki', '보관함', '휴지통'].map((x) => t.indexOf(x));
   ok('To Do, Notes, Tag, Wiki 순서로 놓인다', at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), t.join());
   await P.getByRole('button', { name: 'Wiki', exact: true }).click();
   await P.getByRole('button', { name: 'Tag', exact: true }).click();
@@ -121,7 +121,7 @@ await step('캘린더', async () => {
   await link('캘린더');
   ok('본문에 적은 날짜가 달력에 보인다', await P.locator('.cal-item.text', { hasText: '견적 제출' }).count() === 1);
   await P.getByRole('button', { name: /^12월 28일 .요일/ }).click();
-  await P.getByRole('button', { name: '이날 할 일' }).click();
+  await P.getByRole('button', { name: '이날 할 일', exact: true }).click();
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
@@ -212,6 +212,8 @@ await step('두 메모 나란히', async () => {
   ok('두 메모를 번갈아 고쳐도 각각 저장된다', notes().find((n) => n.title === '업체 연락처').text.endsWith('왼쪽') && notes().find((n) => n.title === '단가표').text.endsWith('오른쪽'));
   await tree('현장 실측').click();
   ok('폴더에서 누르면 마지막에 만진 쪽에 열린다', await title(0) === '업체 연락처' && await title(1) === '현장 실측');
+  // 되돌리기 안내가 왼쪽 목록 끝을 가리고 있다
+  await P.locator('.toast').waitFor({ state: 'detached', timeout: 8000 });
   await (await drag(tree('단가표'), () => pane(0)))();
   ok('왼쪽 칸에 끌어다 놓아 연다', await title(0) === '단가표' && await title(1) === '현장 실측', `${await title(0)} / ${await title(1)}`);
   await link('Inbox');

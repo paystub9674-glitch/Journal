@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { setupVault, unlockVault, useStore } from '../core/store';
 
 /** 잠금 비밀번호를 처음 만들거나, 이미 있으면 입력받는다 */
-export function VaultForm({ onDone }: { onDone?: () => void }) {
+export function VaultForm({ onDone, quiet }: { onDone?: () => void; /** 다른 내용과 함께 보일 때는 커서를 가져오지 않는다 */ quiet?: boolean }) {
   const exists = useStore((s) => !!s.meta.vault);
   const [a, setA] = useState('');
   const [b, setB] = useState('');
@@ -29,7 +29,7 @@ export function VaultForm({ onDone }: { onDone?: () => void }) {
   return (
     <form className="vault-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <b>{exists ? '잠금 비밀번호 입력' : '잠금 비밀번호 만들기'}</b>
-      <input type="password" value={a} onChange={(e) => setA(e.target.value)} placeholder="비밀번호" aria-label="비밀번호" autoFocus autoComplete={exists ? 'current-password' : 'new-password'} />
+      <input type="password" value={a} onChange={(e) => setA(e.target.value)} placeholder="비밀번호" aria-label="비밀번호" autoFocus={!quiet} autoComplete={exists ? 'current-password' : 'new-password'} />
       {!exists && (
         <>
           <input type="password" value={b} onChange={(e) => setB(e.target.value)} placeholder="한 번 더 입력" aria-label="비밀번호 확인" autoComplete="new-password" />

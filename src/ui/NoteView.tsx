@@ -1,9 +1,9 @@
 import type { JSONContent } from '@tiptap/core';
-import { ArchiveRestore, BellRing, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Undo2 } from 'lucide-react';
+import { ArchiveRestore, BellRing, BookOpenText, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, TriangleAlert, Undo2 } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { folderPath, trashLeft, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
-import { setContent, useStore } from '../core/store';
+import { awayFolder, setContent, toast, useStore } from '../core/store';
 import { urlsOf } from '../core/urls';
 import { sheetKind } from '../sheet/kind';
 import { useAttachmentUrl } from './files';
@@ -30,6 +30,10 @@ export const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
   const [i, ...rest] = path;
   return { ...doc, content: doc.content!.map((c, k) => (k === i ? toggleAt(c, rest) : c)) };
 };
+
+/** 체크리스트의 칸을 켜거나 끈다 */
+export const check = (n: Note, path: number[]) =>
+  n.readOnly ? toast('읽기 모드인 노트라 고칠 수 없습니다') : void setContent(n.id, toggleAt(n.content!, path));
 
 const inline = (n: JSONContent, k: number): ReactNode => {
   if (n.type === 'hardBreak') return <br key={k} />;
@@ -65,7 +69,7 @@ function Body({ note }: { note: Note }) {
         return (
           <div key={key} className={`task${n.attrs?.checked ? ' done' : ''}`}>
             <input type="checkbox" checked={!!n.attrs?.checked} aria-label={n.attrs?.checked ? '완료 해제' : '완료'}
-              onClick={(e) => e.stopPropagation()} onChange={() => void setContent(note.id, toggleAt(note.content!, path))} />
+              onClick={(e) => e.stopPropagation()} onChange={() => check(note, path)} />
             <div>{kids()}</div>
           </div>
         );
@@ -108,7 +112,8 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
   const tags = meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id));
   const when = reminderLabel(note);
   const todo = [...(note.todos ?? [])].filter((t) => !t.done).sort((a, b) => a.date.localeCompare(b.date))[0];
-  if (!folder && !tags.length && !when && !note.firedAt && !todo && !note.trashed && !note.surfaced) return null;
+  const back = awayFolder(note);
+  if (!folder && !tags.length && !when && !note.firedAt && !todo && !note.trashed && !note.surfaced && !note.alert) return null;
   return (
     <div className="chips">
       {note.firedAt && (
@@ -116,12 +121,13 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
           {(close) => <SnoozeMenu note={note} close={close} />}
         </PopButton>
       )}
+      {note.alert && <span className="chip fired"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
       {when && <span className="chip"><Clock size={13} /> {when}</span>}
       {todo && <span className="chip"><CalendarCheck size={13} /> {todoLabel(todo)}</span>}
       {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 보관함으로 돌아갑니다"><ArchiveRestore size={13} /> 보관함에서 나옴</span>}
       {folder && (
-        <span className="chip" title={note.surfaced === 'folder' ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
-          {note.surfaced === 'folder' ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}
+        <span className="chip" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
+          {back ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}
         </span>
       )}
       {note.trashed && <span className="chip">{trashLeft(note)}일 뒤 지워짐</span>}
@@ -153,7 +159,12 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
           {photos.slice(0, 3).map((id) => <Thumb key={id} note={note} attId={id} />)}
         </div>
       )}
-      {note.pinned && <Pin size={16} className="pin-mark" aria-label="고정됨" />}
+      {(note.pinned || note.readOnly) && (
+        <span className="pin-mark">
+          {note.readOnly && <BookOpenText size={16} aria-label="읽기 모드" />}
+          {note.pinned && <Pin size={16} aria-label="고정됨" />}
+        </span>
+      )}
       {note.title && <h3>{note.title}</h3>}
       {note.locked ? <p className="locked-line"><Lock size={15} /> 잠긴 메모</p> : <Body note={note} />}
       {!note.locked && <WebMini note={note} />}
@@ -174,6 +185,7 @@ export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note
       <div className="row-main">
         <h3>
           {note.pinned && <Pin size={14} aria-label="고정됨" />}
+          {note.readOnly && <BookOpenText size={14} aria-label="읽기 모드" />}
           {note.locked && <Lock size={14} aria-label="잠김" />}
           <span>{title}</span>
         </h3>

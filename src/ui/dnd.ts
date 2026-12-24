@@ -40,6 +40,67 @@ export function installTouchGuard(el: HTMLElement) {
   return () => el.removeEventListener('touchmove', f);
 }
 
+/** 비어 있는 곳에서 시작하거나 Ctrl, Shift를 누르고 끌면 네모 안의 메모를 한꺼번에 고른다. 손가락으로는 목록을 굴려야 하므로 마우스에서만 한다. */
+export function marqueeStart(e: React.PointerEvent, box: HTMLElement, o: { onHits: (ids: string[]) => void; onEmpty: () => void }) {
+  if (e.button !== 0 || e.pointerType !== 'mouse' || drag) return;
+  const t = e.target as HTMLElement;
+  const keys = e.ctrlKey || e.metaKey || e.shiftKey;
+  if (t.closest('button, input, a, textarea, select') || (!keys && t.closest('[data-id]'))) return;
+  const r0 = box.getBoundingClientRect();
+  // 스크롤 막대를 잡은 것이다
+  if (e.clientY >= r0.top && e.clientX >= r0.left + box.clientWidth) return;
+  // 목록이 굴러가도 시작한 자리가 따라가게 목록 안의 좌표로 적는다
+  const from = { x: e.clientX - r0.left, y: e.clientY - r0.top + box.scrollTop };
+  let [x, y] = [e.clientX, e.clientY];
+  let el: HTMLDivElement | null = null;
+  let raf = 0;
+  let last = '';
+  const frame = () => {
+    const r = box.getBoundingClientRect();
+    if (y < r.top + 32) box.scrollTop -= 10;
+    else if (y > r.bottom - 32) box.scrollTop += 10;
+    const [ax, ay] = [from.x + r.left, from.y + r.top - box.scrollTop];
+    const [l, t, right, b] = [Math.min(ax, x), Math.min(ay, y), Math.max(ax, x), Math.max(ay, y)];
+    const [cl, ct] = [Math.max(l, r.left), Math.max(t, r.top)];
+    Object.assign(el!.style, { left: `${cl}px`, top: `${ct}px`, width: `${Math.max(0, Math.min(right, r.right) - cl)}px`, height: `${Math.max(0, Math.min(b, r.bottom) - ct)}px` });
+    const hits = [...box.querySelectorAll<HTMLElement>('article[data-id]')].filter((a) => {
+      const c = a.getBoundingClientRect();
+      return c.left < right && c.right > l && c.top < b && c.bottom > t;
+    });
+    const ids = hits.map((a) => a.dataset.id!);
+    if (ids.join() !== last) {
+      last = ids.join();
+      o.onHits(ids);
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
+    [x, y] = [ev.clientX, ev.clientY];
+    if (el || Math.hypot(x - e.clientX, y - e.clientY) < 6) return;
+    el = document.createElement('div');
+    el.className = 'marquee';
+    document.body.append(el);
+    document.body.classList.add('marking');
+    getSelection()?.removeAllRanges();
+    frame();
+  };
+  const end = (ev: Event) => {
+    if (ev instanceof PointerEvent && ev.pointerId !== e.pointerId) return;
+    if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
+    cancelAnimationFrame(raf);
+    for (const k of ['pointerup', 'pointercancel', 'keydown']) window.removeEventListener(k, end);
+    window.removeEventListener('pointermove', move);
+    document.body.classList.remove('marking');
+    if (el) {
+      el.remove();
+      suppressUntil = Date.now() + 80;
+    } else if (!keys && ev.type === 'pointerup') o.onEmpty();
+  };
+  window.addEventListener('pointermove', move);
+  for (const k of ['pointerup', 'pointercancel', 'keydown']) window.addEventListener(k, end);
+}
+
 export interface Source {
   kind: Drag['kind'];
   ids: () => string[];

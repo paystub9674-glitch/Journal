@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { Auth } from './dropbox';
-import type { Note } from './model';
+import { allKeywords, derivedText, type Note } from './model';
+import { hash } from './records';
 import { nextDue } from './reminders';
 
 export interface NativeItem {
@@ -25,12 +26,37 @@ export interface NativeStatus {
   batteryFree: boolean;
 }
 
+/** 휴대폰의 검색(삼성 Finder)이 찾아볼 메모 */
+export interface IndexItem {
+  id: string;
+  title: string;
+  body: string;
+  /** 내용이 바뀌었는지 견주는 값 */
+  mark: string;
+  edited: number;
+}
+export interface FinderState {
+  /** 넣어 둔 메모와 그 mark */
+  marks: Record<string, string>;
+  /** Finder가 마지막으로 물어본 때. 아직 없으면 0 */
+  asked: number;
+}
+/** 프로그램이 보낸 알림의 메모. 화면에서 이미 본 것은 알림창에 다시 띄우지 않는다. */
+export interface NativeAlert {
+  id: string;
+  key: string;
+  seen: string[];
+}
+
 interface RemindersPlugin {
   /** dirty: 아직 올리지 못한 메모, cursor: 드롭박스에서 어디까지 받았는지 */
-  setAll(o: { items: NativeItem[]; dirty: string[]; cursor: string | null }): Promise<void>;
+  setAll(o: { items: NativeItem[]; alerts: NativeAlert[]; dirty: string[]; cursor: string | null }): Promise<void>;
   setAuth(o: { appKey: string; refreshToken: string }): Promise<void>;
   clearAuth(): Promise<void>;
-  takeActions(): Promise<{ actions: NativeAction[]; openId: string | null }>;
+  takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null }>;
+  finderState(): Promise<FinderState>;
+  /** on이 false면 넣어 둔 것을 모두 지우고 물어봐도 답하지 않는다 */
+  setFinder(o: { on: boolean; put: IndexItem[]; drop: string[] }): Promise<void>;
   status(): Promise<NativeStatus>;
   askNotifications(): Promise<NativeStatus>;
   askExactAlarm(): Promise<void>;
@@ -60,6 +86,26 @@ export function nativeItems(notes: Note[]): NativeItem[] {
       snoozeAt: n.snoozeAt ?? 0,
       firedAt: n.firedAt ?? 0
     }));
+}
+
+export const nativeAlerts = (notes: Note[]): NativeAlert[] =>
+  notes.filter((n) => n.alert && n.pinned && !n.archived && !n.trashed).map((n) => ({ id: n.id, key: n.alert!.key, seen: n.alert!.seen }));
+
+const INDEX_MAX = 20_000;
+const memo = new WeakMap<Note, IndexItem>();
+/** SyncWorker.java의 toIndex와 같은 모양. 잠근 메모와 휴지통은 넣지 않는다. */
+export function indexItems(notes: Note[]): IndexItem[] {
+  return notes
+    .filter((n) => !n.trashed && !n.locked)
+    .map((n) => {
+      const had = memo.get(n);
+      if (had) return had;
+      const body = [n.text, allKeywords(n).join(' '), derivedText(n)].filter(Boolean).join('\n').slice(0, INDEX_MAX);
+      const item = { id: n.id, title: n.title, body, mark: hash(`${n.title}\n${body}`), edited: n.editedAt };
+      memo.set(n, item);
+      return item;
+    })
+    .filter((x) => x.title || x.body);
 }
 
 export const nativeAuth = (a: Auth | null) =>

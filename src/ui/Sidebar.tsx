@@ -1,6 +1,6 @@
 import {
   Archive, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
-  History, Inbox, ListChecks, ListTree, Lock, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2
+  Clock, History, Inbox, ListChecks, ListTree, Lock, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { nameOf } from '../core/calendar';
@@ -19,7 +19,7 @@ import { PopButton } from './Popover';
 import { useSuggestions } from './SuggestView';
 
 export type Section =
-  | { k: 'inbox' } | { k: 'reminders' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
+  | { k: 'inbox' } | { k: 'reminders' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
   | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'color'; id: string }
   | { k: 'wiki'; id: WikiTab; doc?: string };
 const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
@@ -271,6 +271,7 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
     <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
+      {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, '캘린더')}
       {item({ k: 'suggest' }, <Sparkles size={19} />, '제안', undefined, suggestions)}
 

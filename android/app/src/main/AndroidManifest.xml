@@ -10,6 +10,12 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- 노트를 물어본 앱이 진짜 삼성 검색인지 확인하는 데 쓴다 -->
+    <queries>
+        <package android:name="com.samsung.android.app.galaxyfinder" />
+        <package android:name="com.sec.android.app.launcher" />
+    </queries>
+
     <!-- 메모와 드롭박스 연결 정보가 구글 백업으로 나가지 않게 한다. 백업은 드롭박스가 맡는다. -->
     <application
         android:allowBackup="false"
@@ -32,6 +38,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 휴대폰의 검색(삼성 Finder)이 노트를 찾고 여는 곳 -->
+        <activity-alias
+            android:name=".SearchActivity"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="journal" android:host="note" />
+            </intent-filter>
+            <meta-data android:name="android.app.searchable" android:resource="@xml/searchable" />
+        </activity-alias>
+        <provider
+            android:name=".FinderProvider"
+            android:authorities="app.journal.personal.finder"
+            android:exported="true"
+            android:readPermission="android.permission.GLOBAL_SEARCH" />
 
         <receiver android:name=".TickReceiver" android:exported="false">
             <intent-filter>

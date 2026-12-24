@@ -40,6 +40,19 @@ export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
   return out.toDataURL('image/webp', 0.72);
 }
 
+/** 이전 버전에 딸린 첨부의 미리보기. 메모에 적어 두지 않고 볼 때마다 만든다. */
+export async function thumbFor(a: Attachment): Promise<string> {
+  const kind = sheetKind(a);
+  if (!kind) return '';
+  const ink = await loadInk(a);
+  const src = await openSource(kind, kind === 'paper' ? null : await readAttachment(a), ink);
+  try {
+    return await makeThumb(src, ink);
+  } finally {
+    src.close();
+  }
+}
+
 const needsThumb = (a: Attachment, d: Derived | undefined) => {
   const kind = sheetKind(a);
   if (!kind) return false;

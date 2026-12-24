@@ -237,19 +237,22 @@ export function Keywords({ note }: { note: Note }) {
     if (s.trim()) void addKeywords(note.id, s.split(','));
     setV('');
   };
+  const mine = note.keywords ?? [];
+  const auto = (note.autoKeywords ?? []).filter((w) => !mine.includes(w));
+  const fixed = note.trashed || note.readOnly;
+  if (fixed && !mine.length && !auto.length) return null;
   const chip = (w: string, auto: boolean) => (
     <span className={`chip word${auto ? ' auto' : ''}`} key={w} title={auto ? 'Claude가 붙인 키워드' : undefined}>
       {auto && <Sparkles size={12} aria-label="Claude가 붙임" />}{w}
-      {!note.trashed && <button type="button" onClick={() => void removeKeyword(note.id, w)} aria-label={`키워드 ${w} 빼기`}><X size={13} /></button>}
+      {!fixed && <button type="button" onClick={() => void removeKeyword(note.id, w)} aria-label={`키워드 ${w} 빼기`}><X size={13} /></button>}
     </span>
   );
-  const mine = note.keywords ?? [];
   return (
     <div className="keywords">
       <KeyRound size={15} aria-hidden="true" />
       {mine.map((w) => chip(w, false))}
-      {(note.autoKeywords ?? []).filter((w) => !mine.includes(w)).map((w) => chip(w, true))}
-      {!note.trashed && (
+      {auto.map((w) => chip(w, true))}
+      {!fixed && (
         <input value={v} placeholder="키워드 추가" aria-label="키워드 추가" enterKeyHint="done" onBlur={() => put(v)}
           onChange={(e) => (/[,，]$/.test(e.target.value) && !(e.nativeEvent as InputEvent).isComposing ? put(e.target.value.slice(0, -1)) : setV(e.target.value))}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); put(v); } }} />

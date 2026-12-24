@@ -93,6 +93,8 @@ export function dateHits(n: Note): DateHit[] {
   if (had) return had;
   const base = new Date(n.createdAt);
   const out: DateHit[] = [];
+  // 프로그램이 보낸 알림에는 시각이 잔뜩 적혀 있지만 일정이 아니다
+  if (n.alert) return out;
   const seen = new Set<string>();
   const scan = (text: string, task?: DateHit['task']) => {
     for (const line of text.split('\n')) {

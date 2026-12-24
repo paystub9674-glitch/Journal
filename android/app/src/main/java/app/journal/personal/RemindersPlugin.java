@@ -2,6 +2,7 @@ package app.journal.personal;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.SearchManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -29,6 +30,7 @@ import org.json.JSONObject;
 public class RemindersPlugin extends Plugin {
     private static WeakReference<RemindersPlugin> live = new WeakReference<>(null);
     private String openId;
+    private String query;
 
     @Override
     public void load() {
@@ -42,10 +44,18 @@ public class RemindersPlugin extends Plugin {
     }
 
     private boolean readIntent(Intent i) {
-        String id = i == null ? null : i.getStringExtra(Reminders.EXTRA_ID);
-        if (id == null) return false;
+        if (i == null) return false;
+        String id = i.getStringExtra(Reminders.EXTRA_ID);
+        Uri link = i.getData();
+        // 휴대폰의 검색에서 노트를 눌렀거나, 찾던 말을 그대로 들고 들어왔다
+        if (id == null && link != null && "journal".equals(link.getScheme()) && "note".equals(link.getAuthority())) id = link.getLastPathSegment();
+        String text = Intent.ACTION_SEARCH.equals(i.getAction()) ? i.getStringExtra(SearchManager.QUERY) : null;
+        if (id == null && text == null) return false;
         i.removeExtra(Reminders.EXTRA_ID);
+        i.removeExtra(SearchManager.QUERY);
+        i.setData(null);
         openId = id;
+        query = text;
         return true;
     }
 
@@ -69,6 +79,7 @@ public class RemindersPlugin extends Plugin {
             synchronized (Reminders.class) {
                 e.commit();
                 Reminders.replaceAll(getContext(), items);
+                Alerts.replaceAll(getContext(), call.getArray("alerts"));
             }
             call.resolve();
         } catch (JSONException e) {
@@ -99,8 +110,32 @@ public class RemindersPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("actions", a);
         r.put("openId", openId);
+        r.put("query", query);
         openId = null;
+        query = null;
         call.resolve(r);
+    }
+
+    @PluginMethod
+    public void finderState(PluginCall call) {
+        try {
+            JSObject r = new JSObject();
+            r.put("marks", NoteIndex.of(getContext()).marks());
+            r.put("asked", Reminders.prefs(getContext()).getLong("finderAsked", 0));
+            call.resolve(r);
+        } catch (JSONException e) {
+            call.reject("검색할 노트를 읽지 못했습니다", e);
+        }
+    }
+
+    @PluginMethod
+    public void setFinder(PluginCall call) {
+        try {
+            NoteIndex.of(getContext()).change(Boolean.TRUE.equals(call.getBoolean("on")), call.getArray("put"), call.getArray("drop"));
+            call.resolve();
+        } catch (JSONException e) {
+            call.reject("검색할 노트를 넣지 못했습니다", e);
+        }
     }
 
     @PluginMethod

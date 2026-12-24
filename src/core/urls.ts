@@ -25,10 +25,10 @@ export function cleanUrl(s: string): string | null {
   }
 }
 
-/** 본문과 링크에 있는 주소를 나온 차례대로. 글이 바뀌지 않으면 다시 훑지 않는다. */
+/** 본문과 링크에 있는 주소를 나온 차례대로. 글이 바뀌지 않으면 다시 훑지 않는다. 프로그램이 보낸 알림의 주소는 가져올 것이 아니다. */
 const memo = new WeakMap<JSONContent, string[]>();
 export function urlsOf(n: Note): string[] {
-  if (!n.content || n.locked) return [];
+  if (!n.content || n.locked || n.alert) return [];
   const had = memo.get(n.content);
   if (had) return had;
   const out = new Set<string>();

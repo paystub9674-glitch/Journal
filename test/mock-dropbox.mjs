@@ -106,6 +106,11 @@ export async function startMock(port = 0) {
     }
     if (url === '/2/files/move_v2') {
       const [from, to] = [arg.from_path, arg.to_path];
+      if (files.has(from.toLowerCase())) {
+        if (files.has(to.toLowerCase())) return err(res, 409, 'to/conflict/file/..');
+        move(from, to);
+        return send(res, 200, { metadata: {} });
+      }
       if (!exists(from)) return err(res, 409, 'from_lookup/not_found/..');
       if (exists(to)) return err(res, 409, 'to/conflict/folder/..');
       const inside = [...files].filter(([k]) => k.startsWith(`${from.toLowerCase()}/`)).map(([, f]) => f);

@@ -3,12 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { calendarItems, type CalItem } from '../core/calendar';
 import { addDays, afterDate, dayKey, dayOf, WEEKDAYS, weekStart } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
-import { answer, addTodo, editTodo, markDate, setContent, setSettings, useStore, type CalView } from '../core/store';
+import { answer, addTodo, editTodo, markDate, setSettings, useStore, type CalView } from '../core/store';
 import { openSuggestions, readSuggestions } from '../core/suggest';
 import { live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
 import { MonthGrid } from './DateField';
-import { toggleAt } from './NoteView';
+import { check } from './NoteView';
 import { PopButton } from './Popover';
 
 const KIND = { reminder: '알림', todo: '할 일', text: '본문 날짜', suggest: 'Claude 제안', event: '' };
@@ -30,7 +30,7 @@ export function calendarDays(view: CalView, base: string): string[] {
 
 function toggle(x: CalItem) {
   if (x.todo) void editTodo(x.note!.id, x.todo.id, { done: !x.todo.done });
-  else if (x.hit?.task && x.note!.content) void setContent(x.note!.id, toggleAt(x.note!.content, x.hit.task.path));
+  else if (x.hit?.task && x.note!.content) check(x.note!, x.hit.task.path);
   else if (x.hit) void markDate(x.note!.id, x.hit.key, x.done ? null : 'done');
 }
 export const takeTodo = (x: { note?: { id: string }; suggestion?: { id: string; date?: string; time?: string; text: string } }) => {
@@ -39,11 +39,12 @@ export const takeTodo = (x: { note?: { id: string }; suggestion?: { id: string; 
   void answer(s.id);
 };
 
-export function CalendarView({ openNote, create }: { openNote: (id: string) => void; create: (date: string) => void }) {
+export function CalendarView({ phone, openNote, create }: { phone: boolean; openNote: (id: string) => void; create: (date: string) => void }) {
   const notes = useStore((s) => s.notes);
   const meta = useStore((s) => s.meta);
   const files = useStore((s) => s.wiki.files);
   const view = useStore((s) => s.settings.calView);
+  const beside = useStore((s) => s.settings.calSide) || phone;
   const grabber = useGrabber();
   const today = dayKey(new Date());
   /** 고른 날. 화면에 보이는 기간도 이 날을 따라간다. */
@@ -82,7 +83,7 @@ export function CalendarView({ openNote, create }: { openNote: (id: string) => v
   const step = view === 'month' ? '달' : view === 1 ? '주' : `${view}주`;
   const row = (x: CalItem, dated = false) => <Row key={x.key} x={x} dated={dated} openNote={openNote} />;
   return (
-    <main className="main cal">
+    <main className={`main cal${beside ? '' : ' alone'}`}>
       <div className="cal-main">
         <div className="head cal-head">
           <PopButton label="날짜로 가기" className="cal-title-btn" icon={<h1>{title}</h1>}>
@@ -124,7 +125,7 @@ export function CalendarView({ openNote, create }: { openNote: (id: string) => v
           </div>
         </div>
       </div>
-      <section className="cal-side" aria-label="고른 날">
+      {beside && <section className="cal-side" aria-label="고른 날">
         <div className="head">
           <h2>{dayTitle(day)}</h2>
           <span className="grow" />
@@ -134,7 +135,7 @@ export function CalendarView({ openNote, create }: { openNote: (id: string) => v
           {here.length ? here.map((x) => row(x)) : <p className="side-empty">예정된 일이 없습니다</p>}
           {late.length > 0 && <><h3 className="warn">지난 할 일 {late.length}</h3>{late.slice(-30).reverse().map((x) => row(x, true))}</>}
         </div>
-      </section>
+      </section>}
     </main>
   );
 }

@@ -1,5 +1,7 @@
 import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, getFeed, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
+import { takeAlerts } from './alerts';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
+import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
 import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from './model';
 import { settle } from './reminders';
@@ -11,6 +13,8 @@ import { exportRecords, syncWiki } from './wiki';
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
  *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정
+ *   /Journal/history/…             이전 버전. history.ts에서 다룬다
+ *   /Journal/alerts/…              내가 만든 프로그램이 보낸 알림. alerts.ts에서 다룬다
  *   /업무위키/…                    wiki.ts에서 다룬다
  */
 const FOLDER = '/Journal';
@@ -75,6 +79,7 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
       snoozeAt: null,
       firedAt: null,
       record: null,
+      alert: undefined,
       web,
       updatedAt: Date.now()
     };
@@ -103,7 +108,8 @@ async function moveHome(dbx: Dropbox) {
   await kvSet('root', ROOT);
 }
 
-async function pull(dbx: Dropbox) {
+/** @returns 프로그램이 보낸 알림이 적힌 메모 */
+async function pull(dbx: Dropbox): Promise<string[]> {
   let cursor = (await kvGet<string>('cursor')) ?? null;
   let page: { entries: Entry[]; cursor: string };
   try {
@@ -136,8 +142,9 @@ async function pull(dbx: Dropbox) {
       if (r.rev && !latest.has(notePath(r.id))) latest.set(notePath(r.id), { '.tag': 'deleted', path_lower: notePath(r.id) });
   }
 
-  await pool([...latest.values()], 8, async (e) => {
-    if (queued.has(e.path_lower)) return;
+  const live = [...latest.values()].filter((e) => !queued.has(e.path_lower));
+  await pullVersions(live, !cursor);
+  await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), 8, async (e) => {
     if (e.path_lower === META && e['.tag'] === 'file') {
       if ((await loadMeta()).rev === e.rev) return;
       const d = await dbx.download(META);
@@ -177,7 +184,9 @@ async function pull(dbx: Dropbox) {
       if (gone) for (const f of noteFiles((gone as Rec).note)) await dropFile(f);
     }
   });
+  const alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
   await kvSet('cursor', page.cursor);
+  return alerted;
 }
 
 const modeFor = (rev: string | null): WriteMode => (rev ? { '.tag': 'update', update: rev } : 'add');
@@ -277,14 +286,16 @@ async function pushDeletes(dbx: Dropbox) {
 /**
  * 받기 → 올리기. 첨부를 메모보다 먼저 올려 다른 기기에서 빈 사진이 보이지 않게 한다.
  * now: 방금 고친 메모도 기다리지 않고 업무 기록으로 내보낸다.
- * @returns 업무위키 문서가 바뀌었는지
+ * @returns wiki: 업무위키 문서가 바뀌었는지, alerted: 프로그램이 보낸 알림이 적힌 메모
  */
-export async function syncOnce(dbx: Dropbox, now = false): Promise<boolean> {
+export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boolean; alerted: string[] }> {
   await moveHome(dbx);
-  await pull(dbx);
+  const alerted = await pull(dbx);
   await pushMeta(dbx);
   await pushFeeds(dbx);
   await pushFiles(dbx);
+  // 다른 기기가 고친 메모를 받았을 때 고치기 전의 내용도 이미 있게 한다
+  await pushVersions(dbx);
   await pushNotes(dbx);
   await pushDeletes(dbx);
   let changed = await syncWiki(dbx);
@@ -292,7 +303,7 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<boolean> {
     changed = true;
     await pushNotes(dbx);
   }
-  return changed;
+  return { wiki: changed, alerted };
 }
 
 /** 다른 계정에 연결해도 이 기기의 메모가 '지워진 메모'로 취급되지 않도록 동기화 기록을 비운다 */
@@ -302,6 +313,7 @@ export async function forgetRemote() {
   await kvSet('wikiFound', null);
   await clearWiki();
   await kvSet('deletes', []);
+  await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));
   for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });

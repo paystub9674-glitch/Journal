@@ -35,6 +35,7 @@ import org.json.JSONObject;
 public class SyncWorker extends Worker {
     /** src/core/sync.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
     private static final String NOTES = "/journal/notes/";
+    private static final String ALERTS = "/journal/alerts/";
     private static final String META = "/journal/meta.json";
     private static final Pattern NOTE = Pattern.compile("^" + NOTES + "(.+)\\.json$");
     @VisibleForTesting static String api = "https://api.dropboxapi.com";
@@ -82,6 +83,7 @@ public class SyncWorker extends Worker {
 
         String cursor = start;
         Map<String, JSONObject> latest = new LinkedHashMap<>();
+        Map<String, JSONObject> alerts = new LinkedHashMap<>();
         boolean meta = false;
         for (boolean more = true; more; ) {
             Reply r = post(api + "/2/files/list_folder/continue", token, "application/json", null,
@@ -97,6 +99,7 @@ public class SyncWorker extends Worker {
                 JSONObject e = entries.getJSONObject(i);
                 Matcher m = NOTE.matcher(e.optString("path_lower"));
                 if (m.matches()) latest.put(m.group(1), e);
+                if (e.optString("path_lower").startsWith(ALERTS)) alerts.put(e.optString("path_lower"), e);
                 if (e.optString("path_lower").equals(META) && e.getString(".tag").equals("file")) meta = true;
             }
             cursor = page.getString("cursor");
@@ -107,15 +110,26 @@ public class SyncWorker extends Worker {
         for (Map.Entry<String, JSONObject> e : latest.entrySet()) {
             String id = e.getKey();
             if (dirty.contains(id)) continue;
-            JSONObject item = null;
+            JSONObject note = null;
             if (e.getValue().getString(".tag").equals("file")) {
                 Reply r = download(token, NOTES + id + ".json");
                 if (r.code != 409) {
                     r.check();
-                    item = toItem(new JSONObject(r.body));
+                    note = new JSONObject(r.body);
                 }
             }
-            Reminders.upsert(c, id, item);
+            Reminders.upsert(c, id, note == null ? null : toItem(note));
+            Alerts.note(c, id, note);
+            NoteIndex.of(c).upsert(id, note);
+        }
+        // 다른 기기가 노트로 만든 것은 위에서 이미 띄웠고, 아직 아무도 가져가지 않은 것만 남아 있다
+        for (JSONObject e : alerts.values()) {
+            String id = Alerts.idOf(e);
+            if (id == null) continue;
+            Reply r = download(token, e.getString("path_lower"));
+            if (r.code == 409) continue;
+            r.check();
+            Alerts.file(c, id, Alerts.parse(e.optString("name"), r.body));
         }
         // PC에서 정리 주기를 바꿨으면 앱을 열지 않아도 따른다
         if (meta) {

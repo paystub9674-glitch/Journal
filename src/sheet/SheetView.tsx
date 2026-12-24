@@ -37,7 +37,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   const note = useStore((s) => s.notes.find((n) => n.id === noteId));
   const a = note?.attachments.find((x) => x.id === attId);
   const kind = a ? sheetKind(a) : null;
-  const readOnly = !!note?.trashed;
+  const readOnly = !!note && (note.trashed || !!note.readOnly);
   const host = useRef<HTMLDivElement>(null);
   const board = useRef<Board | null>(null);
   const source = useRef<PageSource | null>(null);

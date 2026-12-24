@@ -6,6 +6,12 @@
 
 - 메모: 태그, 색상, 체크리스트, 표, 사진과 파일, 알림, 잠금, 사본, 메모 안에서 찾기, 카드·목록·나란히 보기. 휴지통의 메모는 30일 뒤 완전히 지운다.
 - To Do와 Notes: 서로 다른 폴더 묶음 두 개. 폴더 안에 폴더를 계속 만들고, 왼쪽 트리에서 메모를 끌어 옮긴다. 휴대폰에서는 메모 위쪽 메뉴로 고른다. 분류하지 않은 메모는 Inbox에 있다.
+- 고정: 고정한 메모는 폴더에 있던 것도 Inbox 맨 위에 보이고, 보관하면 고정이 풀리며 원래 폴더로 돌아간다.
+- Recent: 최근에 쓰거나 고친 메모 200개를 날짜로 나눠 보여 준다.
+- 읽기 모드: 켜 둔 메모는 어느 기기에서도 제목과 본문을 고칠 수 없다.
+- 이전 버전: 고치기 전의 내용을 최근 30일은 모두, 그 뒤로는 하루에 하나씩 1년 동안 두고 되돌린다. 그때의 사진과 필기도 함께 돌아온다.
+- 프로그램 알림: 직접 만든 프로그램이 보낸 오류를 Inbox에 고정된 메모로 받는다(아래 '프로그램 알림').
+- 삼성 Finder: 갤럭시의 앱 서랍 검색에서 메모를 찾아 바로 연다.
 - 정렬: 고친 순, 만든 순, 제목순, 사용자 지정. 사용자 지정에서는 메모를 끌어 자리를 옮기고, 새 메모는 맨 위에 온다.
 - Search: 검색어를 적기 전에 Lists, Images, URLs, 색상, 폴더, 태그를 고르면 모두 맞는 메모만 나오고, 그 안에서 다시 찾는다.
 - 두 메모 나란히: 폭이 900px 이상인 화면(태블릿 가로, PC)에서 메모 두 개를 함께 고친다.
@@ -30,6 +36,35 @@
 - 펜 옆 버튼은 브라우저에서는 지우개로 쓸 수 없다. 브라우저가 버튼을 넘겨주지 않는다.
 - 손글씨 인식 자료는 처음 한 번 받는다. 글과 사진은 밖으로 보내지 않지만, 인식 도구(ML Kit)가 사용 통계를 구글로 보낼 수 있다.
 
+- `Ctrl+N`은 브라우저 탭에서는 브라우저가 먼저 가져간다. 앱으로 설치한 창과 안드로이드 앱에서는 되고, 탭에서는 `Alt+N`을 쓴다.
+- Finder에서 메모가 나오지 않으면 Finder의 설정에서 검색할 앱 가운데 Journal을 켠다. 노트를 물어봐도 되는 앱은 삼성 검색뿐이고, 잠근 메모는 알려 주지 않는다.
+
+## 단축어와 마우스
+
+| 누르는 것 | 하는 일 |
+|---|---|
+| `Ctrl+N` / `Alt+N` | 새 메모 |
+| `Ctrl+F` | 목록에서는 Search, 메모를 연 상태에서는 메모 안에서 찾기. 한 번 더 누르면 Search |
+| `Ctrl+E` | 연 메모나 고른 메모를 보관 |
+| `Ctrl+D` | 연 메모나 고른 메모를 휴지통으로 |
+| `Ctrl`+클릭, `Shift`+클릭 | 하나씩 더 고르기, 이어서 고르기 |
+| 빈 곳에서 끌기 | 네모 안의 메모를 모두 고르기. `Ctrl`이나 `Shift`를 누르고 끌면 메모 위에서도 된다 |
+
+## 프로그램 알림
+
+설정의 **프로그램 알림 받기**에서 `journal-alert.zip`을 받는다(`tools/alert`). 처음 한 번 연결하면 명령 한 줄로 알림을 보낸다.
+
+```
+journal-alert -Connect
+journal-alert "백업 실패" "디스크가 가득 참" -Source 백업
+python journal_alert.py run --source 백업 -- python backup.py
+```
+
+- 스크립트는 본인 드롭박스의 `/Journal/alerts`에 파일을 하나 놓는다. 중간에 거치는 서버가 없다. 열려 있는 Journal이나 휴대폰이 그 파일을 메모로 바꾸고 지운다.
+- 스크립트의 연결은 드롭박스에 쓰기만 할 수 있어 메모를 읽지 못한다. 토큰은 윈도우가 그 사용자만 풀 수 있게 암호화해 `%LOCALAPPDATA%\JournalAlert`에 둔다.
+- 보낸 곳과 제목이 같으면 메모 하나에 모이고(최근 50번), 그 메모를 보관하거나 지운 뒤에 온 알림은 새 메모가 된다. 알림 메모는 업무위키로 내보내지 않는다.
+- 드롭박스 프로그램이 `Journal` 폴더를 PC에 맞춰 두고 있으면 연결하지 않아도 된다. 다른 도구에서는 그 폴더의 `alerts`에 `.txt` 파일(첫 줄이 제목)이나 `{"source","title","body","time"}` 모양의 `.json` 파일을 놓아도 된다.
+
 ## 데이터가 있는 곳
 
 - 메모는 쓰는 기기와 본인의 드롭박스에만 있다. 따로 운영하는 서버는 없고, 저장소와 웹 주소에는 프로그램만 있다. 다른 사람이 웹 주소를 열면 빈 앱이 나온다.
@@ -45,15 +80,17 @@
 - `src/core/records.ts`, `wiki.ts`, `routine.ts` 업무 기록 내보내기, 업무위키 읽기, 예약 작업 시작
 - `src/core/suggest.ts`, `calendar.ts`, `dates.ts` 제안 읽기(`/업무위키/06_제안`), 캘린더, 본문의 날짜 찾기
 - `src/core/ics.ts`, `src/web/feeds.ts` 구독한 캘린더 읽기와 받아 오기
+- `src/core/history.ts`, `alerts.ts` 이전 버전, 프로그램이 보낸 알림 받기
 - `src/core/filter.ts`, `rank.ts` Search 조건, 사용자 지정 순서
 - `src/core/vault.ts` 메모 잠금 (AES-GCM)
 - `src/core/keepImport.ts`, `pdfImport.ts` 구글 킵과 삼성 노트 가져오기
 - `src/sheet` 도면·PDF 보기와 필기. `cad`는 DWG·DXF를 읽어 그리는 부분, `shapes.ts`는 반듯한 도형, `read.ts`는 글자 인식
 - `src/web`, `extension` 사이트 제목과 그림, MHTML 저장과 보기, PC용 확장 프로그램
 - `src/editor`, `src/ui` 화면
-- `android/app/src/main/java/app/journal/personal` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인, 글자 인식(`ReaderPlugin`), 웹페이지 저장(`WebPagesPlugin`), 정한 시각에 정리 시작(`Tidy`), 펜 옆 버튼(`PenButton`)
+- `android/app/src/main/java/app/journal/personal` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인, 글자 인식(`ReaderPlugin`), 웹페이지 저장(`WebPagesPlugin`), 정한 시각에 정리 시작(`Tidy`), 펜 옆 버튼(`PenButton`), 프로그램 알림(`Alerts`), 삼성 Finder(`FinderProvider`, `NoteIndex`)
+- `tools/alert` 알림을 보내는 스크립트
 
-드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`로 저장된다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다.
+드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`으로 저장된다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다.
 
 3.0까지는 앱 이름이 리메모였다. 새 버전이 드롭박스에 처음 연결될 때 `/리메모` 폴더의 이름을 `/Journal`로 바꾼다. 4.0에서 앱 식별자를 `app.journal.personal`로, 기기 안 저장소를 `journal`로 바꾸었으므로 휴대폰에서는 옛 앱을 지우고 새로 설치해 드롭박스에 다시 연결한다.
 
@@ -73,6 +110,7 @@ npx cap sync android && cd android && ./gradlew :app:assembleRelease   # APK
 npm test
 node test/e2e.mjs            # 메모와 동기화
 node test/e2e-organize.mjs   # 폴더, 키워드, 캘린더, 제안, 두 메모 편집, 휴지통
+node test/e2e-inbox.mjs      # Recent, 고정, 읽기 모드, 단축어, 다중 선택, 이전 버전, 프로그램 알림
 node test/e2e-plan.mjs       # Search 조건, 노트 메뉴, 정렬, 주 보기, 캘린더 구독, 정리 주기
 node test/e2e-web.mjs        # 웹페이지 저장과 PC 확장 프로그램
 node test/e2e-keep.mjs       # 킵 가져오기
@@ -86,5 +124,7 @@ cd android && ./gradlew :app:testDebugUnitTest
 `test/e2e*.mjs`는 Playwright가 있어야 한다. APK를 새로 만들 때는 `android/app/build.gradle`의 `versionCode`를 올린다. 서명 열쇠(`android/app/journal.keystore`)와 비밀번호(`android/keystore.properties`)는 저장소에 없으며, 따로 보관한 것을 그 자리에 두어야 설치된 앱 위에 업데이트된다.
 
 ## 라이선스
+
+화면 글꼴 나눔스퀘어라운드는 네이버가 [SIL Open Font License 1.1](src/fonts/OFL.txt)로 배포한다.
 
 GPL-3.0-or-later. DWG를 읽는 [LibreDWG](https://www.gnu.org/software/libredwg/)가 GPL이라 앱 전체가 이를 따른다.
