@@ -24,7 +24,7 @@ async function newDevice(opts) {
   ctx.setDefaultTimeout(3500);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`pageerror ${e.message}`));
-  page.on('console', (m) => m.type() === 'error' && !m.text().includes('status of 4') && errors.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !/status of 4|INTERNET_DISCONNECTED/.test(m.text()) && errors.push(m.text()));
   page.on('dialog', (d) => d.accept());
   await page.goto(URL_);
   return { ctx, page, shot: (n) => page.screenshot({ path: `${out}/${n}.png` }) };
@@ -326,6 +326,27 @@ await step('어두운 화면', async () => {
   await P.getByRole('button', { name: '설정' }).click();
   await P.getByRole('button', { name: '어둡게' }).click();
   await pc.shot('12-pc-settings-dark');
+});
+
+await step('연결 끊기', async () => {
+  await P.getByRole('button', { name: '닫기' }).last().click();
+  await M.getByRole('button', { name: '메뉴', exact: true }).click();
+  await M.getByRole('button', { name: '설정' }).click();
+  await M.getByRole('button', { name: '연결 끊기' }).click();
+  await M.getByText('드롭박스 연결을 끊었습니다').waitFor();
+  const left = await M.evaluate(() => new Promise((ok) => {
+    const q = indexedDB.open('rememo');
+    q.onsuccess = () => {
+      const g = q.result.transaction('kv').objectStore('kv').get('auth');
+      g.onsuccess = () => ok(g.result ?? null);
+    };
+  }));
+  ok('연결을 끊으면 이 기기와 드롭박스 양쪽에서 접근 권한이 사라진다', mock.state.revoked === 1 && left === null, JSON.stringify([mock.state.revoked, left]));
+  await pc.ctx.setOffline(true);
+  await P.getByRole('button', { name: '설정' }).click();
+  await P.getByRole('button', { name: '연결 끊기' }).click();
+  await P.getByText('연결된 앱에서 리메모를 해제').waitFor({ timeout: 12000 });
+  ok('인터넷이 없으면 남은 할 일을 알린다', mock.state.revoked === 1);
 });
 
 ok('화면 오류 없음', errors.length === 0, [...new Set(errors)].slice(0, 5).join(' || '));

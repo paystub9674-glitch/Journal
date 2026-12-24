@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import { devices, start } from './e2e-lib.mjs';
-const { mock, ok, step, device, connect, synced, finish } = await start('sheet', 8797);
+const { mock, ok, step, device, connect, synced, finish } = await start('sheet', 8801);
 const dwgs = process.argv.slice(3);
 
 async function makePdf() {

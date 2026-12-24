@@ -7,7 +7,7 @@ export async function startMock(port = 0) {
   const sessions = new Map();
   const calls = [];
   let n = 0;
-  const state = { failNext: 0, pageSize: 7, token: 'refresh-ok' };
+  const state = { failNext: 0, pageSize: 7, token: 'refresh-ok', revoked: 0 };
   const rev = () => (++n).toString(16).padStart(9, '0');
   const entry = (f) => ({ '.tag': 'file', path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev });
   const put = (path, body) => {
@@ -80,6 +80,10 @@ export async function startMock(port = 0) {
     }
     const arg = req.headers['dropbox-api-arg'] ? JSON.parse(req.headers['dropbox-api-arg']) : body.length && url.startsWith('/2/files/') && req.headers['content-type'] === 'application/json' ? JSON.parse(body) : {};
 
+    if (url === '/2/auth/token/revoke') {
+      state.revoked++;
+      return send(res, 200, null);
+    }
     if (url === '/2/files/list_folder' || url === '/2/files/list_folder/continue') {
       const [kind, dir, at, skip] = arg.cursor ? arg.cursor.split('|') : ['P', arg.path, log.length, 0];
       if (!arg.cursor && !exists(dir)) return err(res, 409, 'path/not_found/..');

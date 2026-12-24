@@ -66,9 +66,47 @@ const offline = (): Plugin => ({
   }
 });
 
+/**
+ * 화면이 드롭박스 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
+ * 메모나 가져온 파일에 나쁜 내용이 섞여 있어도 밖으로 새지 않게 하는 마지막 울타리다.
+ */
+const guard = (): Plugin => ({
+  name: 'guard',
+  apply: 'build',
+  enforce: 'post',
+  // PC판의 코드를 화면 안에 넣은 다음에 돌아야 한다
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      const page = bundle['index.html'];
+      if (page?.type !== 'asset') return this.error('index.html이 없습니다');
+      const html = String(page.source);
+      // 파일 하나짜리 PC판은 코드가 화면 안에 들어 있어 그 내용만 허용한다
+      const own = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].filter((m) => m[1]).map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+      const dropbox = [process.env.VITE_DBX_API ?? 'https://api.dropboxapi.com', process.env.VITE_DBX_CONTENT ?? 'https://content.dropboxapi.com'];
+      const csp = [
+        "default-src 'none'",
+        // DWG를 읽는 라이브러리가 실행 중에 함수를 만들어 쓰므로 'unsafe-eval'이 필요하다
+        ["script-src 'self' 'unsafe-eval'", ...own].join(' '),
+        "worker-src 'self' blob:",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' blob: data:",
+        "font-src 'self' blob: data:",
+        "media-src 'self' blob: data:",
+        ["connect-src 'self' blob: data:", ...new Set(dropbox)].join(' '),
+        "manifest-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'"
+      ].join('; ');
+      page.source = html.replace('<meta charset="utf-8" />', (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />\n    <meta name="referrer" content="no-referrer" />`);
+      if (page.source === html) this.error('보안 규칙을 넣을 자리를 찾지 못했습니다');
+    }
+  }
+});
+
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline()])],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline()]), guard()],
   worker: { plugins: () => [noWasmUrl()] },
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4000 }
 }));

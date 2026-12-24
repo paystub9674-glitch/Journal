@@ -69,7 +69,7 @@ function DropboxPart() {
         {sync.status === 'error' && <p className="error">{sync.message}</p>}
         <div className="field-row">
           <button type="button" className="btn" disabled={sync.status === 'busy'} onClick={() => void syncNow()}>{sync.status === 'busy' ? '동기화하는 중…' : '지금 동기화'}</button>
-          <button type="button" className="btn ghost" onClick={() => window.confirm('이 기기의 연결을 끊을까요? 이 기기와 드롭박스에 있는 메모는 그대로 남습니다.') && void disconnect()}>연결 끊기</button>
+          <button type="button" className="btn ghost" onClick={() => window.confirm('이 기기의 연결을 끊고 드롭박스 접근 권한을 없앨까요? 이 기기와 드롭박스에 있는 메모는 그대로 남습니다.') && void disconnect()}>연결 끊기</button>
         </div>
       </section>
     );

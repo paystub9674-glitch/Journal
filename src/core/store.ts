@@ -580,13 +580,20 @@ export async function connect(auth: Auth) {
 export async function disconnect() {
   clearTimeout(soon);
   await running;
+  const old = dbx;
   dbx = null;
   await kvSet('auth', null);
+  // 인터넷이 없어도 이 기기에서는 바로 끊는다
+  const revoked = await Promise.race([
+    old?.revoke().then(() => true, (e) => e instanceof AuthLostError) ?? true,
+    new Promise<boolean>((r) => setTimeout(r, 8000, false))
+  ]);
   await forgetRemote();
   await markFilesPending();
   if (isNative) await nativeAuth(null);
   await loadWiki();
   set({ auth: null, sync: { status: 'off', at: null, message: '' } });
+  toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 리메모를 해제해 주세요');
 }
 
 function syncSoon() {

@@ -152,6 +152,11 @@ export class Dropbox {
     return (await r.json()) as T;
   }
 
+  /** 이 기기에 준 접근 권한을 드롭박스 쪽에서 없앤다. 다른 기기의 연결은 그대로다. */
+  async revoke(): Promise<void> {
+    await this.rpc('auth/token/revoke', null);
+  }
+
   /** cursor가 없으면 폴더 안 전체 목록을 받는다 */
   async list(path: string, cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
     type Page = { entries: Entry[]; cursor: string; has_more: boolean };
