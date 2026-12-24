@@ -87,5 +87,13 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
       ['Ctrl + Z, Ctrl + Y', '실행 취소, 다시 실행'],
       ['Ctrl + Shift + V', '서식 없이 글자만 붙여넣기']
     ]
+  },
+  {
+    title: '도면 재기',
+    keys: [
+      ['Enter', '잰 것을 치수로 남기기'],
+      ['Backspace', '마지막에 찍은 점 지우기'],
+      ['Esc', '재던 것 지우기']
+    ]
   }
 ];

@@ -1,0 +1,264 @@
+import 'fake-indexeddb/auto';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startMock } from './mock-dropbox.mjs';
+
+const PW = 'correct-horse-9';
+const text = (s: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: s }] }] });
+
+let mock: Awaited<ReturnType<typeof startMock>>;
+beforeEach(async () => {
+  mock = await startMock();
+  mock.state.pageSize = 100;
+  vi.stubEnv('VITE_DBX_API', mock.url);
+  vi.stubEnv('VITE_DBX_CONTENT', mock.url);
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T09:00:00+09:00') });
+  return () => mock.close();
+});
+afterEach(() => vi.useRealTimers());
+afterAll(() => vi.unstubAllEnvs());
+const wait = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+async function device() {
+  vi.resetModules();
+  globalThis.indexedDB = new IDBFactory();
+  const db = await import('../src/core/db');
+  await db.db();
+  const store = await import('../src/core/store');
+  const backup = await import('../src/core/backup');
+  const note = (id: string) => store.getState().notes.find((n) => n.id === id);
+  const link = () => store.connect({ appKey: 'k', refreshToken: 'refresh-ok', account: 'a' });
+  const save = async (o: { password?: string; history?: boolean; signal?: AbortSignal } = {}) => {
+    const parts: Uint8Array[] = [];
+    let ended = '';
+    const sink = new WritableStream<Uint8Array>({ write: (u) => void parts.push(u.slice()), close: () => void (ended = 'close'), abort: () => void (ended = 'abort') });
+    const made = await store.saveBackup({ password: PW, history: true, signal: new AbortController().signal, on: () => {}, ...o, sink }).catch((e: Error) => e);
+    return { made, ended, file: new Blob(parts as Uint8Array<ArrayBuffer>[]) };
+  };
+  const load = async (file: Blob, password = PW) => {
+    const b = await backup.openBackup(file, password);
+    const r = await store.applyBackup(b, () => {});
+    await b.close();
+    return r;
+  };
+  return { db, store, backup, note, link, save, load, past: async (id: string) => (await store.listVersions(id)).map((v) => v.body?.text ?? null) };
+}
+type Device = Awaited<ReturnType<typeof device>>;
+
+/** 폴더, 첨부, 이전 버전, 잠겨진 노트가 다 있는 기기 */
+async function filled(d: Device) {
+  const folder = await d.store.addFolder('현장', null);
+  const { id } = await d.store.addNote({ folderId: folder });
+  await d.store.setTitle(id, '회의: 3층/4층');
+  await d.store.setContent(id, text('처음 쓴 글'));
+  await d.store.attach(id, new Blob([new Uint8Array(5000).fill(7)], { type: 'application/pdf' }), '도면 1.pdf');
+  wait(20 * 60_000);
+  d.store.beginEditing(id);
+  await d.store.setContent(id, text('고쳐 쓴 글'));
+  await d.store.setupVault('vault-pass');
+  const secret = await d.store.addNote({});
+  await d.store.setTitle(secret.id, '통장');
+  await d.store.setContent(secret.id, text('비밀번호는 바나나'));
+  await d.store.setLocked(secret.id, true);
+  return { folder, id, secret: secret.id };
+}
+
+describe('백업 파일', () => {
+  it('바깥에서는 노트 제목도 파일 이름도 보이지 않고, 7-Zip으로 암호를 넣으면 풀린다', async () => {
+    const d = await device();
+    await filled(d);
+    const { made, ended, file } = await d.save();
+    expect(made).toMatchObject({ notes: 2, files: 1, versions: 1, missing: [] });
+    expect(ended).toBe('close');
+    const raw = Buffer.from(await file.arrayBuffer());
+    for (const s of ['회의', '도면', '통장', 'data/notes.json', '고쳐 쓴 글']) expect(raw.includes(Buffer.from(s))).toBe(false);
+    // 압축 방식 99는 AES, 덧붙은 정보의 세기 3은 256비트
+    expect(raw.readUInt16LE(8)).toBe(99);
+    const extra = raw.indexOf(Buffer.from([0x01, 0x99, 7, 0]));
+    expect(raw[extra + 8]).toBe(3);
+
+    const seven = process.env.SEVENZIP;
+    if (!seven) return;
+    const dir = mkdtempSync(join(tmpdir(), 'journal-'));
+    try {
+      const run = (...a: string[]) => execFileSync(seven, a, { stdio: 'pipe', env: { LC_ALL: 'C.UTF-8' } }).toString();
+      writeFileSync(join(dir, 'b.zip'), raw);
+      expect(run('l', '-slt', `-p${PW}`, join(dir, 'b.zip'))).toContain('AES-256');
+      expect(() => run('x', '-y', '-pwrong-password', `-o${dir}/no`, join(dir, 'b.zip'))).toThrow();
+      run('x', '-y', `-p${PW}`, `-o${dir}`, join(dir, 'b.zip'));
+      const inner = readdirSync(dir).find((f) => f.startsWith('Journal-data'))!;
+      run('x', '-y', `-o${dir}/in`, join(dir, inner));
+      const md = readFileSync(join(dir, 'in/노트/Notes/현장/회의_ 3층_4층.md'), 'utf8');
+      expect(md).toContain('고쳐 쓴 글');
+      expect(md).toContain('첨부/회의_ 3층_4층/도면 1.pdf');
+      expect(readFileSync(join(dir, 'in/첨부/회의_ 3층_4층/도면 1.pdf')).length).toBe(5000);
+      expect(readFileSync(join(dir, 'in/노트/Inbox/통장.md'), 'utf8')).toContain('잠겨진 노트입니다');
+      for (const f of readdirSync(join(dir, 'in'), { recursive: true, withFileTypes: true }))
+        if (f.isFile()) expect(readFileSync(join(f.parentPath, f.name), 'utf8')).not.toContain('바나나');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('토큰은 넣지 않는다', async () => {
+    const d = await device();
+    await filled(d);
+    await d.link();
+    await d.store.setSettings({ backupAt: 5 });
+    const { file } = await d.save();
+    const b = await d.backup.openBackup(file, PW);
+    for (const p of b.paths) expect(await (await b.read(p))!.text()).not.toMatch(/refresh-ok|sk-ant|trig_/);
+  });
+
+  it('비밀번호가 틀리면 그렇다고 알리고, 상한 파일과 다른 zip은 백업이 아니라고 한다', async () => {
+    const d = await device();
+    await filled(d);
+    const { file } = await d.save();
+    await expect(d.backup.openBackup(file, 'not-the-password')).rejects.toBeInstanceOf(d.backup.WrongPassword);
+    await expect(d.backup.openBackup(file, '')).rejects.toBeInstanceOf(d.backup.WrongPassword);
+    await expect(d.backup.openBackup(new Blob(['그냥 글']), PW)).rejects.toThrow('Journal 백업이 아니거나');
+    const u = new Uint8Array(await file.arrayBuffer());
+    u[Math.floor(u.length / 2)] ^= 1;
+    await expect(d.backup.openBackup(new Blob([u]), PW)).rejects.toThrow('손상된');
+  });
+
+  it('그만두면 쓰던 파일을 버린다', async () => {
+    const d = await device();
+    await filled(d);
+    const c = new AbortController();
+    c.abort();
+    const r = await d.save({ signal: c.signal });
+    expect((r.made as Error).name).toBe('AbortError');
+    expect(r.ended).toBe('abort');
+  });
+
+  it('만들어 주는 암호는 길고 압축 프로그램이 모두 읽는 글자로만 되어 있다', async () => {
+    const { backup } = await device();
+    const many = Array.from({ length: 50 }, backup.makePassword);
+    expect(new Set(many).size).toBe(50);
+    for (const p of many) expect(p).toMatch(/^([a-hj-km-np-z2-9]{5}-){4}[a-hj-km-np-z2-9]{5}$/);
+    expect(backup.plainPassword('한글암호입니다열두자리')).toBe(false);
+  });
+});
+
+describe('되살리기', () => {
+  it('빈 기기에서 폴더, 첨부, 이전 버전, 잠겨진 노트까지 되살린다', async () => {
+    const a = await device();
+    const ids = await filled(a);
+    await a.store.setSettings({ theme: 'terminal' });
+    const { file } = await a.save();
+    const b = await device();
+    expect(await b.load(file)).toMatchObject({ added: 2, same: 0, files: 1, versions: 1, skipped: 0 });
+    const n = b.note(ids.id)!;
+    expect(n.text).toBe('고쳐 쓴 글');
+    expect(n.folderId).toBe(ids.folder);
+    expect(b.store.getState().meta.folders.find((f) => f.id === ids.folder)!.name).toBe('현장');
+    expect((await b.store.readAttachment(n.attachments[0])).size).toBe(5000);
+    expect(await b.past(ids.id)).toEqual(['처음 쓴 글']);
+    expect(b.store.getState().settings.theme).toBe('terminal');
+    expect(await b.store.unlockVault('vault-pass')).toBe(true);
+    expect(JSON.stringify(await b.store.readSecret(b.note(ids.secret)!))).toContain('바나나');
+    // 한 번 더 되살려도 늘어나지 않는다
+    expect(await b.load(file)).toMatchObject({ added: 0, same: 2, files: 0, versions: 0 });
+  });
+
+  it('되살린 노트와 첨부는 드롭박스에도 다시 올라간다', async () => {
+    const a = await device();
+    const ids = await filled(a);
+    const { file } = await a.save();
+    const b = await device();
+    await b.link();
+    await b.load(file);
+    await b.store.syncNow();
+    expect(mock.files.has(`/journal/notes/${ids.id}.json`)).toBe(true);
+    expect([...mock.files.keys()].filter((k) => k.startsWith('/journal/files/'))).toHaveLength(1);
+  });
+
+  it('더 새로 쓴 쪽을 남기고 다른 쪽은 이전 버전에 둔다', async () => {
+    const d = await device();
+    const { id, secret } = await filled(d);
+    const { file } = await d.save();
+    wait(60 * 60_000);
+    d.store.beginEditing(id);
+    await d.store.setContent(id, text('백업한 뒤에 쓴 글'));
+    // 백업에만 있던 내용이 이전 버전에 이미 있으면 또 남기지 않는다
+    expect(await d.load(file)).toMatchObject({ added: 0, older: 1, same: 1 });
+    expect(d.note(id)!.text).toBe('백업한 뒤에 쓴 글');
+    expect((await d.past(id)).filter((t) => t === '고쳐 쓴 글')).toHaveLength(1);
+    expect(d.note(secret)!.locked).toBe(true);
+
+    const late = await d.save();
+    const e = await device();
+    await e.load(file);
+    expect(await e.load(late.file)).toMatchObject({ newer: 1, same: 1 });
+    expect(e.note(id)!.text).toBe('백업한 뒤에 쓴 글');
+    expect(await e.past(id)).toContain('고쳐 쓴 글');
+  });
+
+  it('지운 노트와 그 폴더를 되살린다', async () => {
+    const d = await device();
+    await d.link();
+    const { id, folder } = await filled(d);
+    await d.store.syncNow();
+    const { file } = await d.save();
+    wait(60_000);
+    await d.store.setTrashed([id], true);
+    await d.store.deleteForever([id]);
+    await d.store.removeFolder(folder);
+    expect(d.note(id)).toBeUndefined();
+    await d.load(file);
+    await d.store.syncNow();
+    expect(d.note(id)!.folderId).toBe(folder);
+    expect(d.store.getState().meta.folders.find((f) => f.id === folder)!.deleted).toBeFalsy();
+    expect((await d.store.readAttachment(d.note(id)!.attachments[0])).size).toBe(5000);
+    expect(mock.files.has(`/journal/notes/${id}.json`)).toBe(true);
+  });
+
+  it('잠금 비밀번호를 새로 만든 기기에서는 열리지 않는 노트를 건너뛴다', async () => {
+    const a = await device();
+    await filled(a);
+    const { file } = await a.save();
+    const b = await device();
+    await b.store.setupVault('other-pass');
+    b.store.lockNow();
+    await expect(b.load(file)).rejects.toThrow('먼저 잠금을 풀어');
+    expect(b.store.getState().notes).toHaveLength(0);
+    await b.store.unlockVault('other-pass');
+    expect(await b.load(file)).toMatchObject({ added: 1, skipped: 1 });
+    expect(await b.store.unlockVault('other-pass')).toBe(true);
+  });
+
+  it('이 기기에 없는 첨부와 이전 버전은 드롭박스에서 받아 담고, 기기에는 남기지 않는다', async () => {
+    const a = await device();
+    await a.link();
+    const { id } = await filled(a);
+    await a.store.syncNow();
+    const att = a.note(id)!.attachments[0].id;
+    const b = await device();
+    await b.link();
+    const before = await b.db.getFile(att);
+    const { made, file } = await b.save();
+    expect(made).toMatchObject({ files: 1, versions: 1, missing: [] });
+    if (!before) expect(await b.db.getFile(att)).toBeUndefined();
+    // 드롭박스에서도 사라진 파일은 빼고 만들되 이름을 알린다
+    for (const k of [...mock.files.keys()]) if (k.startsWith('/journal/files/')) mock.files.delete(k);
+    if (!before) expect((await b.save()).made).toMatchObject({ files: 0, missing: ['도면 1.pdf'] });
+
+    const c = await device();
+    await c.load(file);
+    expect((await c.store.readAttachment(c.note(id)!.attachments[0])).size).toBe(5000);
+  });
+});
+
+it('쓴 것을 견주는 값은 zip의 CRC-32와 같다', async () => {
+  const { backup } = await device();
+  const t = new backup.Tally();
+  t.add(new TextEncoder().encode('1234'));
+  t.add(new TextEncoder().encode('56789'));
+  expect([t.size, t.crc]).toEqual([9, 0xcbf43926]);
+  expect((await backup.tallyOf(new Blob(['123456789']))).crc).toBe(0xcbf43926);
+});

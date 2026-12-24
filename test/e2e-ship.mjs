@@ -171,6 +171,17 @@ try {
   await f.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
   ok('PC판에서 DWG 읽기 프로그램이 돈다', warned.some((w) => w.includes('도면을 읽지 못했습니다')) && !warned.some((w) => w.includes('Content Security Policy')), warned.join(' | '));
   await f.screenshot({ path: `${out}/60-single.png` });
+  // 저장할 자리를 묻는 창은 시험에서 누를 수 없으므로 내려받는 방식으로 본다
+  await f.evaluate(() => { delete window.showSaveFilePicker; window.showSaveFilePicker = undefined; });
+  await f.getByRole('button', { name: 'Setting' }).first().click();
+  await f.getByRole('button', { name: '백업 만들기' }).click();
+  await f.getByLabel('백업 암호', { exact: true }).fill('long-enough-1');
+  await f.getByLabel('백업 암호 한 번 더', { exact: true }).fill('long-enough-1');
+  await f.getByText('암호를 따로 적어 두었습니다').click();
+  const [zip] = await Promise.all([f.waitForEvent('download', { timeout: 15000 }), f.getByRole('button', { name: '저장할 곳 고르기' }).click()]);
+  const made = readFileSync(await zip.path());
+  ok('PC판에서 백업을 만든다', made.subarray(0, 2).toString() === 'PK' && made.length > 1000 && !made.includes('PDF.json'), String(made.length));
+  await f.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).first().click();
   await one.setOffline(false);
   const pcLeaks = await leaks(f);
   ok('PC판도 드롭박스 말고 다른 곳으로 데이터를 보낼 수 없다', !pcLeaks.length, pcLeaks.join());

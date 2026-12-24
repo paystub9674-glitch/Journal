@@ -45,6 +45,11 @@ final class Reminders {
         }
     }
 
+    /** 이 기기가 알고 있는 알림. id마다 at, repeat, snoozeAt, firedAt */
+    static JSONObject items(Context c) {
+        return map(c, "items");
+    }
+
     private static void save(Context c, String key, Object v) {
         prefs(c).edit().putString(key, v.toString()).commit();
     }
@@ -143,6 +148,7 @@ final class Reminders {
             save(c, "shown", shown);
             save(c, "acked", acked);
             arm(c, next);
+            Widgets.refresh(c);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -173,7 +179,7 @@ final class Reminders {
         }
     }
 
-    private static List<String> keys(JSONObject o) {
+    static List<String> keys(JSONObject o) {
         List<String> k = new ArrayList<>();
         for (Iterator<String> i = o.keys(); i.hasNext(); ) k.add(i.next());
         return k;

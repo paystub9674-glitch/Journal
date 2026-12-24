@@ -28,6 +28,8 @@ interface Prim {
   dash: number[] | null;
   /** 바탕색으로 덮는 면 */
   mask: boolean;
+  /** 해치 무늬의 선 */
+  hatch?: boolean;
   runs?: Run[];
   /** 길이가 무한한 선은 도면 크기를 잴 때 뺀다 */
   endless?: boolean;
@@ -203,6 +205,7 @@ class Flattener implements AcGiRenderer<Item> {
       const h = this.prim(0, seg.map((_, i) => (i % 2)).slice(0, seg.length / 2), seg);
       h.prims[0].dash = null;
       h.prims[0].weight = 0;
+      h.prims[0].hatch = true;
       out.addChild(h);
     } else {
       // 무늬가 너무 촘촘하면 옅은 면으로 대신한다
@@ -250,7 +253,7 @@ export async function readDrawing(bytes: ArrayBuffer, type: 'dwg' | 'dxf', measu
   const xy: number[] = [];
   const ops: number[] = [];
   const styles = new Map<string, number>();
-  const out: Drawing = { xy: new Float64Array(), ops: new Uint8Array(), items: new Float64Array(), styles: [], texts: [], box: [0, 0, 0, 0], home: [0, 0, 0, 0], text: '', skipped: 0 };
+  const out: Drawing = { xy: new Float64Array(), ops: new Uint8Array(), items: new Float64Array(), styles: [], texts: [], box: [0, 0, 0, 0], home: [0, 0, 0, 0], text: '', skipped: 0, unit: db.insunits };
   /** 한 항목 = 모양 번호, xy 시작, xy 끝, ops 시작, ops 끝, 최소 x·y, 최대 x·y */
   const items: number[] = [];
   const words: string[] = [];
@@ -308,7 +311,7 @@ export async function readDrawing(bytes: ArrayBuffer, type: 'dwg' | 'dxf', measu
             grow(X, Y);
           }
           for (const o of p.ops) ops.push(o);
-          items.push(styleOf({ kind: p.kind, rgb, weight: p.weight, alpha: p.alpha, dash: p.dash, mask: p.mask }), x0, xy.length, o0, ops.length, ...box);
+          items.push(styleOf({ kind: p.kind, rgb, weight: p.weight, alpha: p.alpha, dash: p.dash, mask: p.mask, ...(p.hatch ? { hatch: true } : {}) }), x0, xy.length, o0, ops.length, ...box);
         }
         if (!endless && Number.isFinite(box[0]) && Number.isFinite(box[3])) seen.push(box);
       }

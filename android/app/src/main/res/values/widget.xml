@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 위젯 색. 앱의 밝게·어둡게 테마와 같은 회색 -->
+<resources>
+    <color name="w_back">#FFFFFF</color>
+    <color name="w_text">#1C1C1C</color>
+    <color name="w_dim">#666666</color>
+    <color name="w_line">#E2E2E2</color>
+    <dimen name="w_radius">16dp</dimen>
+</resources>

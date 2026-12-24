@@ -14,6 +14,8 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -36,10 +38,13 @@ public class RemindersPlugin extends Plugin {
     private static WeakReference<RemindersPlugin> live = new WeakReference<>(null);
     private String openId;
     private String query;
+    /** 위젯에서 누른 것: 새 노트를 무엇으로 시작할지, 어느 화면을 열지 */
+    private String go;
 
     @Override
     public void load() {
         live = new WeakReference<>(this);
+        Shared.pageLoaded();
         readIntent(getActivity().getIntent());
     }
 
@@ -55,12 +60,15 @@ public class RemindersPlugin extends Plugin {
         // 휴대폰의 검색에서 노트를 눌렀거나, 찾던 말을 그대로 들고 들어왔다
         if (id == null && link != null && "journal".equals(link.getScheme()) && "note".equals(link.getAuthority())) id = link.getLastPathSegment();
         String text = Intent.ACTION_SEARCH.equals(i.getAction()) ? i.getStringExtra(SearchManager.QUERY) : null;
-        if (id == null && text == null) return false;
+        String to = i.getStringExtra(Widgets.EXTRA_GO);
+        if (id == null && text == null && to == null) return false;
         i.removeExtra(Reminders.EXTRA_ID);
+        i.removeExtra(Widgets.EXTRA_GO);
         i.removeExtra(SearchManager.QUERY);
         i.setData(null);
         openId = id;
         query = text;
+        go = id == null ? to : null;
         return true;
     }
 
@@ -116,9 +124,52 @@ public class RemindersPlugin extends Plugin {
         r.put("actions", a);
         r.put("openId", openId);
         r.put("query", query);
+        r.put("go", go);
         openId = null;
         query = null;
+        go = null;
         call.resolve(r);
+    }
+
+    /** 다른 앱에서 공유한 것과 위젯에서 찍은 사진. 화면이 저장소에 넣고 나면 doneShared로 알린다. */
+    @PluginMethod
+    public void takeShared(PluginCall call) {
+        try {
+            JSObject r = new JSObject();
+            r.put("list", Shared.take(getContext()));
+            call.resolve(r);
+        } catch (JSONException e) {
+            call.reject("공유로 받은 것을 읽지 못했습니다", e);
+        }
+    }
+
+    /** ok가 false면 다음에 다시 넘긴다 */
+    @PluginMethod
+    public void doneShared(PluginCall call) {
+        if (Boolean.FALSE.equals(call.getBoolean("ok"))) Shared.back(call.getString("id"));
+        else Shared.done(getContext(), call.getString("id"));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void pinWidget(PluginCall call) {
+        call.resolve(new JSObject().put("ok", Widgets.pin(getContext(), call.getString("kind", Widgets.ALL))));
+    }
+
+    @PluginMethod
+    public void showKeyboard(PluginCall call) {
+        View page = getBridge().getWebView();
+        page.post(() -> {
+            page.requestFocus();
+            getContext().getSystemService(InputMethodManager.class).showSoftInput(page, InputMethodManager.SHOW_IMPLICIT);
+        });
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setWidget(PluginCall call) {
+        Widgets.replaceAll(getContext(), call.getArray("items"), call.getArray("pins"));
+        call.resolve();
     }
 
     @PluginMethod

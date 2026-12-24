@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, Download, Eraser, FileDown, Hand, Highlighter, Maximize, MoreHorizontal, Pen, Redo2, Trash2, Undo2
+  ArrowLeft, Download, Eraser, FileDown, Hand, Highlighter, Maximize, MoreHorizontal, Pen, Redo2, Ruler, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { kvGet, kvSet } from '../core/db';
@@ -7,10 +7,13 @@ import { putNow } from '../core/draft';
 import { getState, readAttachment, saveInk, toast, useStore } from '../core/store';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
-import { Board, PEN_DEFAULTS, type BoardInfo, type PenSettings, type Tool } from './board';
+import { Board, PEN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenSettings, type Tool } from './board';
+import type { Unit } from './cad/snap';
 import { deriveAll, loadInk } from './derive';
+import { Gauge, scaleName } from './Gauge';
 import { inkCount, type InkDoc, type Pattern } from './ink';
 import { sheetKind } from './kind';
+import { PT } from './measure';
 import { openSource, type PageSource } from './source';
 
 const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
@@ -19,6 +22,9 @@ const SIZES = [1.5, 2.5, 4, 7, 12];
 const MARK_SIZES = [10, 16, 26];
 const RUBS = [8, 14, 28];
 const PATTERNS: [Pattern, string][] = [['blank', '무늬 없음'], ['grid', '모눈'], ['lines', '줄']];
+
+const UNIT_NAMES: Record<Unit, string> = { mm: 'mm', cm: 'cm', m: 'm', in: '인치', ft: '피트' };
+const NO_GAUGE: GaugeInfo = { page: 0, points: 0, scale: null, length: 0, closing: 0, area: 0, crossed: false, rough: 0 };
 
 interface Draft { of: string | null; doc: InkDoc }
 const lastUsed = (d: InkDoc) => Math.max(-1, ...Object.keys(d.pages).filter((k) => d.pages[+k]?.length).map(Number));
@@ -50,17 +56,23 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   const [info, setInfo] = useState<BoardInfo>({ page: 0, pages: 1, zoom: 100, undo: false, redo: false });
   const [o, setO] = useState<PenSettings>(PEN_DEFAULTS);
   const [exporting, setExporting] = useState(false);
+  const [gauge, setGauge] = useState<GaugeInfo>(NO_GAUGE);
+  /** 이미 맞춘 축척을 다시 맞추는 중 */
+  const [refit, setRefit] = useState(false);
+  const fitting = refit || gauge.scale === null;
   const [, bump] = useState(0);
   const draftKey = `draft:${attId}`;
 
+  const latest = useRef(o);
   const set = useCallback((p: Partial<PenSettings>) => {
-    setO((x) => {
-      const n = { ...x, ...p };
-      if (board.current) board.current.o = n;
-      void kvSet('pen', n);
-      return n;
-    });
+    const n = { ...latest.current, ...p };
+    latest.current = n;
+    setO(n);
+    board.current?.use(n);
+    void kvSet('pen', n);
   }, []);
+  // 축척을 맞추는 동안에는 면적을 고르고 있어도 두 점 사이를 잰다
+  useEffect(() => board.current?.use({ ...o, area: o.area && !fitting }), [o, fitting, state]);
 
   const save = useCallback(async () => {
     const d = doc.current;
@@ -68,7 +80,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     dirty.current = false;
     const paper = !!d.size;
     const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : d;
-    const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank');
+    const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank') || !!Object.keys(d.scale ?? {}).length;
     try {
       await saveInk(noteId, attId, worth ? new Blob([JSON.stringify(out)], { type: 'application/json' }) : null);
       await kvSet(draftKey, null);
@@ -97,12 +109,14 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
         if (src.frame) ink.frame ??= src.frame;
         const settings: PenSettings = { ...PEN_DEFAULTS, ...pen };
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
-        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (settings.tool === 'hand' ? 'pen' : settings.tool) : 'hand';
+        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (settings.tool === 'hand' || settings.tool === 'measure' ? 'pen' : settings.tool) : 'hand';
         source.current = src;
         doc.current = ink;
+        latest.current = settings;
         setO(settings);
         board.current = new Board(host.current, src, ink, settings, readOnly, {
           info: setInfo,
+          gauge: setGauge,
           tool: (tool) => set({ tool }),
           changed: () => {
             dirty.current = true;
@@ -140,6 +154,17 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      const b = board.current;
+      if (b && latest.current.tool === 'measure' && b.points && !(e.target as Element).closest?.('input, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // 단추에 초점이 있을 때의 Enter는 그 단추의 것이다
+        const act = e.key === 'Escape' ? () => b.gaugeClear() : e.key === 'Backspace' ? () => b.gaugeBack() : e.key === 'Enter' && !(e.target as Element).closest?.('button') ? () => b.gaugeKeep() : null;
+        if (act) {
+          e.preventDefault();
+          e.stopPropagation();
+          act();
+          return;
+        }
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'z' || k === 'y') {
@@ -176,20 +201,49 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     <button type="button" key={n} className={`icon${on ? ' on' : ''}`} onClick={pick} aria-label={label} title={label}><i className="dot" style={{ width: Math.min(22, n + 3), height: Math.min(22, n + 3) }} /></button>
   );
   const mark = o.tool === 'mark';
+  const measuring = o.tool === 'measure';
+  const unit = source.current?.unit;
+  const scaled = (n: number, all: boolean) => {
+    board.current?.setScale(n * PT, all ? Array.from({ length: info.pages }, (_, i) => i) : [gauge.page]);
+    board.current?.gaugeClear();
+    setRefit(false);
+  };
+  const setUnit = (u: Unit) => board.current?.setScale(unit!.mm[u], [0]);
+  const unitNow = unit && gauge.scale !== null ? (Object.keys(unit.mm) as Unit[]).find((u) => Math.abs(unit.mm[u] / gauge.scale! - 1) < 1e-6) : undefined;
 
   return (
     <div className="sheet" role="dialog" aria-label={`${a.name} 보기`}>
       <div className="sheet-bar">
         <button type="button" className="icon" onClick={() => onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current))} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
         <b className="sheet-name">{kind === 'paper' ? (note?.title || '필기') : a.name}</b>
-        {ready && !readOnly && (
+        {ready && (!readOnly || kind !== 'paper') && (
           <div className="sheet-tools">
             {T('hand', Hand, '이동')}
-            {T('pen', Pen, '펜')}
-            {T('mark', Highlighter, '형광펜')}
-            {T('erase', Eraser, '지우개')}
+            {!readOnly && T('pen', Pen, '펜')}
+            {!readOnly && T('mark', Highlighter, '형광펜')}
+            {!readOnly && T('erase', Eraser, '지우개')}
+            {kind !== 'paper' && T('measure', Ruler, '재기')}
             {o.tool !== 'hand' && <span className="sep" />}
-            {o.tool === 'erase' ? (
+            {measuring ? (
+              <>
+                <button type="button" className={`btn ghost${o.area ? '' : ' on'}`} aria-pressed={!o.area} onClick={() => set({ area: false })}>길이</button>
+                <button type="button" className={`btn ghost${o.area ? ' on' : ''}`} aria-pressed={o.area} onClick={() => set({ area: true })}>면적</button>
+                <span className="sep" />
+                {unit ? (
+                  <PopButton label="도면 단위" className="btn ghost" t={`단위 ${unitNow ?? ''}`} icon={<span>단위 {unitNow ? UNIT_NAMES[unitNow] : ''}</span>}>
+                    {(close) => (
+                      <div className="menu">
+                        {(Object.keys(unit.mm) as Unit[]).map((u) => (
+                          <button type="button" key={u} className={`menu-item${u === unitNow ? ' on' : ''}`} onClick={() => { close(); setUnit(u); }}>도면의 1이 {u === 'mm' || u === 'cm' || u === 'm' ? `1 ${u}` : `1${UNIT_NAMES[u]}`}</button>
+                        ))}
+                      </div>
+                    )}
+                  </PopButton>
+                ) : gauge.scale !== null && (
+                  <button type="button" className={`btn ghost${refit ? ' on' : ''}`} title="축척 다시 맞추기" onClick={() => { board.current?.gaugeClear(); setRefit(!refit); }}>{scaleName(kind, gauge.scale)}</button>
+                )}
+              </>
+            ) : o.tool === 'erase' ? (
               <>
                 {RUBS.map((n) => dot(n * 0.7, o.eraser === n, `지우개 크기 ${n}`, () => set({ eraser: n })))}
                 <button type="button" className={`btn ghost${o.whole ? '' : ' on'}`} onClick={() => set({ whole: !o.whole })}>{o.whole ? '획 전체' : '닿은 만큼'}</button>
@@ -245,6 +299,13 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
         {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
         {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
       </div>
+      {ready && measuring && (
+        <Gauge key={fitting ? 'fit' : 'value'} kind={kind} pages={info.pages} info={gauge} area={o.area} fitting={fitting} fixed={readOnly}
+          guess={unit && !unit.sure && !doc.current?.scale ? '도면의 단위가 분명하지 않아 mm로 보았습니다. 다르면 위에서 바꾸세요' : null}
+          back={() => board.current?.gaugeBack()} clear={() => board.current?.gaugeClear()} keep={() => board.current?.gaugeKeep()}
+          calibrate={(mm, all) => { if (board.current?.calibrate(mm, all)) setRefit(false); }}
+          setRatio={scaled} cancelFit={() => { board.current?.gaugeClear(); setRefit(false); }} />
+      )}
     </div>
   );
 }

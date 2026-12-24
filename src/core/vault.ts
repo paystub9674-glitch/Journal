@@ -33,6 +33,13 @@ async function wrap(password: string, raw: Uint8Array<ArrayBuffer>): Promise<Vau
   return { salt: toB64(salt), iter: ITER, iv: toB64(iv), wrapped: toB64(wrapped), updatedAt: Date.now() };
 }
 
+/** 데이터 열쇠 그대로. 휴대폰이 지문으로 잠가 둘 때만 쓴다. */
+export async function rawKey(v: Vault, password: string): Promise<string | null> {
+  const raw = await unwrap(v, password);
+  return raw && toB64(raw);
+}
+export const keyFrom = (raw: string) => importData(fromB64(raw));
+
 const importData = (raw: BufferSource) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 
 export async function createVault(password: string): Promise<{ vault: Vault; key: CryptoKey }> {

@@ -13,4 +13,26 @@
     <string name="tidy_failed">업무위키 정리를 시작하지 못했습니다</string>
     <string name="action_done">확인</string>
     <string name="action_snooze">1시간 뒤</string>
+    <string name="share_saving">Journal에 저장하는 중입니다</string>
+    <string name="share_saved">Journal Inbox에 저장했습니다</string>
+    <string name="share_empty">저장할 내용이 없습니다</string>
+    <string name="share_failed">Journal에 저장하지 못했습니다</string>
+    <string name="snap_none">사진을 찍을 카메라 앱이 없습니다</string>
+    <string name="w_note">새 노트</string>
+    <string name="w_photo">사진 찍어 새 노트</string>
+    <string name="w_pen">필기로 새 노트</string>
+    <string name="w_all">Journal 한눈에</string>
+    <string name="w_today">Journal 오늘</string>
+    <string name="w_plan">Journal 일정</string>
+    <string name="w_pins">Journal 고정 노트</string>
+    <string name="w_all_what">오늘 알림과 할 일, 앞으로 2주 일정, 고정 노트</string>
+    <string name="w_today_what">오늘 알림과 할 일, 날짜가 지난 것</string>
+    <string name="w_plan_what">오늘부터 2주 동안의 일정</string>
+    <string name="w_pins_what">Inbox 맨 위에 고정한 노트</string>
+    <string name="lock_title">Journal 열기</string>
+    <string name="lock_note">잠겨진 노트 열기</string>
+    <string name="lock_keep">지문으로 잠겨진 노트 열기</string>
+    <string name="lock_cancel">비밀번호로 열기</string>
+    <string name="lock_stop">취소</string>
+    <string name="lock_open">열기</string>
 </resources>

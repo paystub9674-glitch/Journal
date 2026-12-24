@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="w_back">#1E1E1E</color>
+    <color name="w_text">#EDEDED</color>
+    <color name="w_dim">#A6A6A6</color>
+    <color name="w_line">#383838</color>
+</resources>

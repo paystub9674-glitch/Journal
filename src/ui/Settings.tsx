@@ -9,6 +9,8 @@ import { deriveAll } from '../sheet/derive';
 import { capturing, captureAll, leftOver, onCapture } from '../web/capture';
 import { useGrabber } from '../web/grab';
 import { prepareNow, Reader, waiting, type ReaderStatus } from '../sheet/read';
+import { BackupPart } from './BackupPart';
+import { FingerPart } from './FingerPart';
 import { FeedSettings } from './FeedSettings';
 import { pickFiles } from './files';
 import { KEY_GROUPS } from './keys';
@@ -43,12 +45,15 @@ export function Settings({ keys, close }: { keys: boolean; close: () => void }) 
           {isNative && <HeardPart />}
           <AlertPart />
           <ClaudePart />
+          {isNative && <WidgetPart />}
           {isNative && <FinderPart />}
           <WebPart />
           <ReadPart />
           <KeepPart />
           <SamsungPart />
           <VaultPart />
+          {isNative && <FingerPart />}
+          <BackupPart />
         </div>
       </div>
     </div>
@@ -502,6 +507,31 @@ function SamsungPart() {
           {res.bad.length > 0 && <p className="warn">PDF가 아닌 파일은 옮기지 않았습니다: {res.bad.join(', ')}</p>}
         </div>
       )}
+    </section>
+  );
+}
+
+const WIDGETS = [
+  ['all', '한눈에', '오늘 할 것, 앞으로 2주 일정, 고정 노트'],
+  ['today', '오늘', '오늘 알림과 할 일, 날짜가 지난 것'],
+  ['plan', '일정', '오늘부터 2주 동안의 일정'],
+  ['pins', '고정 노트', 'Inbox 맨 위에 고정한 노트']
+] as const;
+function WidgetPart() {
+  const [msg, setMsg] = useState('');
+  const pin = async (kind: (typeof WIDGETS)[number][0]) =>
+    setMsg((await Native.pinWidget({ kind })).ok ? '' : '홈 화면의 빈 곳을 길게 누르고 위젯에서 Journal을 골라 주세요');
+  return (
+    <section>
+      <h3>홈 화면 위젯</h3>
+      <p className="dim">어느 위젯에나 새 노트, 필기, 사진 단추가 있습니다. 잠겨진 노트는 제목만 보입니다.</p>
+      {WIDGETS.map(([kind, name, what]) => (
+        <div className="check-row" key={kind}>
+          <span className="grow"><b>{name}</b> <span className="dim">{what}</span></span>
+          <button type="button" className="btn ghost" aria-label={`${name} 위젯 놓기`} onClick={() => void pin(kind)}>홈 화면에 놓기</button>
+        </div>
+      ))}
+      {msg && <p>{msg}</p>}
     </section>
   );
 }

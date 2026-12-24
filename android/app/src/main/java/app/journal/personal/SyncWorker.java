@@ -12,6 +12,8 @@ import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -71,6 +73,7 @@ public class SyncWorker extends Worker {
             Reminders.tick(c);
             Tidy.tick(c);
             Heard.kick(c);
+            Shared.kick(c);
         }
     }
 
@@ -124,6 +127,7 @@ public class SyncWorker extends Worker {
             NoteIndex.of(c).upsert(id, note);
             Learn.upsert(c, id, note);
             Bought.note(c, id, note);
+            Widgets.note(c, id, note);
         }
         // 다른 기기가 노트로 만든 것은 위에서 이미 띄웠고, 아직 아무도 가져가지 않은 것만 남아 있다
         for (JSONObject e : alerts.values()) {
@@ -189,6 +193,21 @@ public class SyncWorker extends Worker {
         return post(content + "/2/files/upload", token, null, ascii(new JSONObject().put("path", path).put("mode", mode).put("mute", true).toString()), body);
     }
 
+    /** 파일을 올린다. 같은 내용이 이미 있으면 드롭박스가 그대로 받아 준다. */
+    static Reply uploadFile(String token, String path, File f) throws IOException, JSONException {
+        HttpURLConnection h = open(content + "/2/files/upload", token, null, ascii(new JSONObject().put("path", path).put("mode", "add").put("mute", true).toString()));
+        try {
+            h.setFixedLengthStreamingMode(f.length());
+            h.setReadTimeout(120_000);
+            try (InputStream in = new FileInputStream(f)) {
+                Shared.pipe(in, h.getOutputStream());
+            }
+            return reply(h);
+        } finally {
+            h.disconnect();
+        }
+    }
+
     static Reply call(String token, String path, JSONObject arg) throws IOException {
         return post(api + path, token, "application/json", null, arg.toString());
     }
@@ -222,27 +241,33 @@ public class SyncWorker extends Worker {
     }
 
     private static Reply post(String url, String token, String type, String arg, String body) throws IOException {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection h = open(url, token, type, arg);
         try {
-            h.setRequestMethod("POST");
-            h.setConnectTimeout(20_000);
-            h.setReadTimeout(30_000);
-            h.setDoOutput(true);
-            if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);
-            // 내려받기 요청은 본문이 없으므로 종류를 application/octet-stream으로 둔다
-            h.setRequestProperty("Content-Type", type == null ? "application/octet-stream" : type);
-            if (arg != null) h.setRequestProperty("Dropbox-API-Arg", arg);
             h.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
-            int code = h.getResponseCode();
-            InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            if (in != null) {
-                byte[] buf = new byte[8192];
-                for (int k; (k = in.read(buf)) > 0; ) out.write(buf, 0, k);
-            }
-            return new Reply(code, out.toString("UTF-8"), h.getHeaderField("Dropbox-API-Result"));
+            return reply(h);
         } finally {
             h.disconnect();
         }
+    }
+
+    private static HttpURLConnection open(String url, String token, String type, String arg) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        h.setRequestMethod("POST");
+        h.setConnectTimeout(20_000);
+        h.setReadTimeout(30_000);
+        h.setDoOutput(true);
+        if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);
+        // 내려받기 요청은 본문이 없으므로 종류를 application/octet-stream으로 둔다
+        h.setRequestProperty("Content-Type", type == null ? "application/octet-stream" : type);
+        if (arg != null) h.setRequestProperty("Dropbox-API-Arg", arg);
+        return h;
+    }
+
+    private static Reply reply(HttpURLConnection h) throws IOException {
+        int code = h.getResponseCode();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream();
+        if (in != null) Shared.pipe(in, out);
+        return new Reply(code, out.toString("UTF-8"), h.getHeaderField("Dropbox-API-Result"));
     }
 }

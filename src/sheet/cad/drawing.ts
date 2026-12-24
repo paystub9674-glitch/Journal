@@ -4,11 +4,13 @@ export interface Drawing {
   ops: Uint8Array;
   /** 9개씩: 모양, xy 시작·끝, ops 시작·끝, 상자(최소 x·y, 최대 x·y). 글자는 xy 시작 자리에 texts 번호가 온다. */
   items: Float64Array;
-  styles: { kind: 0 | 1 | 2; rgb: number; weight: number; alpha: number; dash: number[] | null; mask: boolean }[];
+  styles: { kind: 0 | 1 | 2; rgb: number; weight: number; alpha: number; dash: number[] | null; mask: boolean; hatch?: boolean }[];
   texts: DrawText[];
   box: [number, number, number, number];
   home: [number, number, number, number];
   text: string;
+  /** 도면에 적힌 단위의 번호(INSUNITS) */
+  unit?: number;
   /** 그리지 못한 객체 수 */
   skipped: number;
   /** 파일이 손상되어 일부만 읽었다 */

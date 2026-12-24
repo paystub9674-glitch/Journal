@@ -11,10 +11,14 @@ export interface Stroke {
   /** x, y, 필압이 번갈아 들어간다. 도형이면 윤곽점이다. */
   p: number[];
   g?: Geo;
+  /** 잰 치수. 있으면 g는 잰 선이나 둘레다. */
+  n?: Label[];
   /** 쓰기 시작한 시각과 걸린 시간. 글자 인식에 쓴다. */
   at: number;
   ms: number;
 }
+/** 치수로 적은 글. (x, y)는 글의 가운데, h는 글자 높이, a는 기울기다. */
+export interface Label { s: string; x: number; y: number; h: number; a: number }
 export type Pattern = 'blank' | 'grid' | 'lines';
 
 /** 첨부 하나 위의 필기 전체 */
@@ -23,6 +27,8 @@ export interface InkDoc {
   pages: Record<number, Stroke[]>;
   /** 도면 좌표에서 필기 바탕이 된 자리. 필기가 도면과 어긋나지 않게 처음 값을 지킨다. */
   frame?: [number, number, number, number];
+  /** 쪽마다 맞춘 축척. 쪽 좌표 1이 실제로 몇 mm인지다. */
+  scale?: Record<number, number>;
   /** 종이일 때 */
   size?: [number, number];
   bg?: Pattern;
@@ -38,6 +44,9 @@ export type Box = [number, number, number, number];
 interface Shape { path: Path2D; box: Box; line: number }
 const cache = new WeakMap<Stroke, Shape>();
 
+/** 치수 글 폭의 절반쯤 */
+const halfWide = (l: Label) => l.s.length * l.h * 0.31;
+
 export function boxOf(s: Stroke): Box {
   const b: Box = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < s.p.length; i += 3) {
@@ -47,13 +56,30 @@ export function boxOf(s: Stroke): Box {
     b[3] = Math.max(b[3], s.p[i + 1]);
   }
   const r = s.w * 3;
+  for (const l of s.n ?? []) {
+    const n = halfWide(l) + l.h * 0.6;
+    b[0] = Math.min(b[0], l.x - n);
+    b[1] = Math.min(b[1], l.y - n);
+    b[2] = Math.max(b[2], l.x + n);
+    b[3] = Math.max(b[3], l.y + n);
+  }
   return [b[0] - r, b[1] - r, b[2] + r, b[3] + r];
+}
+
+/** 치수선의 점마다 긋는 빗금 */
+function ticks(o: number[][], r: number): number[][][] {
+  return o.map(([x, y], i) => {
+    const [a, b] = i ? [o[i - 1], o[i]] : [o[0], o[1] ?? o[0]];
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.PI / 4;
+    return [[x - Math.cos(t) * r, y - Math.sin(t) * r], [x + Math.cos(t) * r, y + Math.sin(t) * r]];
+  });
 }
 
 /** 선으로 긋는 획(형광펜과 도형)의 꺾인 선들 */
 export function trails(s: Stroke): number[][][] {
   if (s.g) {
     const o = outline(s.g);
+    if (s.n && s.g.k === 'poly' && !s.g.closed) return [o, ...ticks(o, s.w * 4.5)];
     if (s.g.k !== 'arrow') return [o];
     const [a, b] = head(s.g, s.w);
     return [o, [a, o[1], b]];
@@ -104,6 +130,31 @@ function shapeOf(s: Stroke): Shape {
 }
 
 export const MARK_ALPHA = 0.38;
+/** 잰 넓이를 칠하는 정도 */
+export const AREA_ALPHA = 0.13;
+
+/** 치수 글. 도면 선 위에서도 읽히게 흰 테두리를 두른다. */
+export function paintLabel(g: CanvasRenderingContext2D, l: Label, color: string) {
+  const m = g.getTransform();
+  // 읽을 수 없이 작으면 그리지 않는다
+  if (l.h * Math.hypot(m.a, m.b) < 3) return;
+  g.save();
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+  g.translate(l.x, l.y);
+  g.rotate(l.a);
+  g.scale(l.h / 100, l.h / 100);
+  g.font = "700 100px 'NanumSquareRound', sans-serif";
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = 26;
+  g.strokeStyle = 'rgb(255 255 255 / 0.92)';
+  g.strokeText(l.s, 0, 0);
+  g.fillStyle = color;
+  g.fillText(l.s, 0, 0);
+  g.restore();
+}
 
 /** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획은 건너뛴다. */
 export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box) {
@@ -117,11 +168,18 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
     if (line) {
       g.lineWidth = line;
       g.strokeStyle = s.c;
+      if (s.n && s.g?.k === 'poly' && s.g.closed) {
+        g.globalAlpha = AREA_ALPHA;
+        g.fillStyle = s.c;
+        g.fill(path);
+        g.globalAlpha = 1;
+      }
       g.stroke(path);
     } else {
       g.fillStyle = s.c;
       g.fill(path);
     }
+    for (const l of s.n ?? []) paintLabel(g, l, s.c);
   }
   g.restore();
 }
@@ -155,10 +213,12 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
     const b = boxOf(s);
     if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) { out.push(s); continue; }
     const ways = trails(s);
-    const touched = ways.some((t) => t.some(([ax, ay], i) => near(x, y, ax, ay, ...((t[i + 1] ?? t[i]) as [number, number])) <= reach));
+    const touched = ways.some((t) => t.some(([ax, ay], i) => near(x, y, ax, ay, ...((t[i + 1] ?? t[i]) as [number, number])) <= reach))
+      || !!s.n?.some((l) => near(x, y, l.x - Math.cos(l.a) * halfWide(l), l.y - Math.sin(l.a) * halfWide(l), l.x + Math.cos(l.a) * halfWide(l), l.y + Math.sin(l.a) * halfWide(l)) <= r + l.h / 2);
     if (!touched) { out.push(s); continue; }
     hit = true;
-    if (whole) continue;
+    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다
+    if (whole || s.n) continue;
     // 도형은 점이 듬성듬성하므로 잘게 나눈 뒤 닿은 점을 뺀다
     const lines = s.g ? ways.map((t) => t.flatMap(([px, py]) => [px, py, 0.5])) : [s.p];
     for (const p of lines) {

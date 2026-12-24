@@ -1,5 +1,5 @@
-import type { Stroke } from './ink';
-import { boxOf, inkCount, MARK_ALPHA, penOutline, trails, type Box, type InkDoc } from './ink';
+import type { Label, Stroke } from './ink';
+import { AREA_ALPHA, boxOf, inkCount, MARK_ALPHA, penOutline, trails, type Box, type InkDoc } from './ink';
 import type { PageSource } from './source';
 
 /** 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다. */
@@ -15,6 +15,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   }
   const keep = !!doc;
   doc ??= await PDFDocument.create();
+  const font = Object.values(ink.pages).some((l) => l.some((s) => s.n)) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
   const last = src.kind === 'paper' ? Math.max(0, ...Object.keys(ink.pages).map(Number)) : src.pages.length - 1;
 
   for (let i = 0; i <= last; i++) {
@@ -53,7 +54,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
       c.width = c.height = 0;
       map = (x, y) => [(x - x0) * f, (y1 - y) * f];
     }
-    draw(lib, page, ink.pages[i] ?? [], map);
+    draw(lib, page, ink.pages[i] ?? [], map, font);
   }
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 }
@@ -62,12 +63,15 @@ const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[
 
 type Lib = typeof import('pdf-lib');
 type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPage']>;
+type Font = Awaited<ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['embedFont']>>;
 
-function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number]) {
+function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number], font: Font | null) {
   if (!list.length) return;
   const { PDFName, pushGraphicsState, popGraphicsState, setFillingRgbColor, setStrokingRgbColor, setLineWidth, setLineCap, setLineJoin, moveTo, lineTo, closePath, fill, stroke, setGraphicsState } = lib;
   const gs = PDFName.of('JournalMark');
   page.node.setExtGState(gs, page.doc.context.obj({ Type: 'ExtGState', CA: MARK_ALPHA, BM: 'Multiply' }));
+  const faint = PDFName.of('JournalArea');
+  page.node.setExtGState(faint, page.doc.context.obj({ Type: 'ExtGState', ca: AREA_ALPHA }));
   const unit = Math.hypot(...([map(1, 0), map(0, 0)].reduce((a, b) => [a[0] - b[0], a[1] - b[1]]) as [number, number]));
   const ops = [];
   for (const s of list) {
@@ -79,10 +83,31 @@ function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) 
     const ways = line ? trails(s) : [penOutline(s)];
     if (line) ops.push(setStrokingRgbColor(r, g, b), setLineWidth(s.w * unit), setLineCap(1), setLineJoin(1));
     else ops.push(setFillingRgbColor(r, g, b));
+    if (s.n && s.g?.k === 'poly' && s.g.closed) {
+      ops.push(pushGraphicsState(), setGraphicsState(faint), setFillingRgbColor(r, g, b));
+      ways[0].forEach(([x, y], i) => ops.push(i ? lineTo(...map(x, y)) : moveTo(...map(x, y))));
+      ops.push(closePath(), fill(), popGraphicsState());
+    }
     for (const t of ways) t.forEach(([x, y], i) => ops.push(i ? lineTo(...map(x, y)) : moveTo(...map(x, y))));
     if (line) ops.push(stroke());
     else ops.push(closePath(), fill());
     ops.push(popGraphicsState());
   }
   page.pushOperators(...ops);
+  if (font) for (const s of list) for (const l of s.n ?? []) label(lib, page, l, s.c, map, font, unit);
+}
+
+/** 치수 글은 PDF에서도 글자로 남아 찾거나 옮길 수 있다 */
+function label(lib: Lib, page: Page, l: Label, color: string, map: (x: number, y: number) => [number, number], font: Font, unit: number) {
+  const size = l.h * unit;
+  const wide = font.widthOfTextAtSize(l.s, size);
+  const [a, b] = [map(l.x, l.y), map(l.x + Math.cos(l.a), l.y + Math.sin(l.a))];
+  const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  // 가운데에서 글의 왼쪽 아래까지
+  const at = (dx: number, dy: number) => ({ x: a[0] + Math.cos(t) * dx - Math.sin(t) * dy, y: a[1] + Math.sin(t) * dx + Math.cos(t) * dy });
+  const rotate = lib.radians(t);
+  const pad = size * 0.14;
+  page.drawRectangle({ ...at(-wide / 2 - pad, -size * 0.36 - pad), width: wide + pad * 2, height: size * 0.72 + pad * 2, rotate, color: lib.rgb(1, 1, 1), opacity: 0.8 });
+  const n = parseInt(color.slice(1), 16);
+  page.drawText(l.s, { ...at(-wide / 2, -size * 0.36), size, font, rotate, color: lib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255) });
 }

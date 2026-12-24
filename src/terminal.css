@@ -221,7 +221,8 @@
   .md .todo { background: none; color: var(--accent); }
   .suggestion, .quick, .qa { border-color: var(--line); }
   .board { background: #0a0a0a; }
-  .sheet-bar { background: #000; }
+  .sheet-bar, .gauge { background: #000; }
+  .sheet-tools .btn.on { background: var(--accent); color: var(--accent-text); }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
 }
 

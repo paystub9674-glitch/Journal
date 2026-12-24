@@ -4,6 +4,7 @@ import { loadBin } from '../bin';
 import type { Box } from '../ink';
 import { stopped, TEXT_LIMIT, type PageSource } from '../source';
 import { paintDrawing, type Drawing } from './drawing';
+import { snapTo, unitOf, UNITS, type Unit } from './snap';
 import CadWorker from './worker?worker&inline';
 
 /** 쪽의 긴 변 길이 */
@@ -29,6 +30,7 @@ export async function openCad(blob: Blob, type: 'dwg' | 'dxf', frame?: Drawing['
   const f = frame ?? d.box;
   const s = LONG / Math.max(f[2] - f[0], f[3] - f[1]);
   const px = (q: Drawing['box']): Box => [(q[0] - f[0]) * s, (f[3] - q[3]) * s, (q[2] - f[0]) * s, (f[3] - q[1]) * s];
+  const size = Math.max(d.home[2] - d.home[0], d.home[3] - d.home[1]);
   return {
     kind: type,
     pages: [{ w: (f[2] - f[0]) * s, h: (f[3] - f[1]) * s }],
@@ -43,6 +45,11 @@ export async function openCad(blob: Blob, type: 'dwg' | 'dxf', frame?: Drawing['
       g.fillRect(0, 0, c.width, c.height);
       const done = await paintDrawing(g, d, { k: at.k * s, x: f[0] + at.x / s, y: f[3] - at.y / s, w: c.width, h: c.height, hair: Math.max(1, dpr * 0.8) }, () => signal.aborted);
       if (!done) throw stopped();
+    },
+    unit: { ...unitOf(d.unit, size), mm: Object.fromEntries(Object.entries(UNITS).map(([u, mm]) => [u, mm / s])) as Record<Unit, number> },
+    snap(x, y, r, from) {
+      const q = snapTo(d, f[0] + x / s, f[3] - y / s, r / s, from && [f[0] + from[0] / s, f[3] - from[1] / s]);
+      return q && { k: q.k, x: (q.x - f[0]) * s, y: (f[3] - q.y) * s };
     },
     text: async () => ({ text: d.text.slice(0, TEXT_LIMIT), scan: false }),
     close() {}

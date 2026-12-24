@@ -27,6 +27,11 @@
 - 글자 찾기: PDF와 도면 속 글자, 손글씨, 사진 속 글자로 메모를 찾는다. 손글씨와 사진은 안드로이드 앱이 기기 안에서 읽고, 읽은 글자를 PC로 동기화한다.
 - 업무위키: 잠그지 않은 메모를 드롭박스 `/업무위키/01_기록`으로 보내고, Claude 예약 작업이 정리한 위키·매뉴얼·체크리스트·인수인계서를 보여 준다.
 - 정리 주기: 업무위키 정리를 매일 또는 고른 요일, 정한 시각에 한다. 설정에서 바꾸고, **지금 정리**로 바로 시작할 수도 있다.
+- 도면 재기: 길이, 이어진 길이, 면적과 둘레를 잰다. DWG와 DXF는 도면 좌표로 재고 선의 끝과 가운데, 만나는 점에 붙는다. PDF와 사진은 아는 치수 하나로 축척을 맞춘다. **남기기**를 누르면 치수선으로 저장한다.
+- 공유로 받기: 다른 앱에서 글, 주소, 사진, 파일을 공유하면 묻지 않고 Inbox에 새 메모로 둔다. 앱이 닫혀 있어도 드롭박스에 올라간다.
+- 홈 화면 위젯: 한눈에, 오늘, 일정, 고정 노트. 모두 새 노트, 필기, 사진 단추가 있다.
+- 지문으로 열기: 앱을 열 때와 잠겨진 노트를 열 때 지문을 쓴다. 휴대폰과 태블릿에서만 되고 PC에서는 비밀번호로 연다.
+- 백업: 메모, 첨부, 필기, 이전 버전, 업무위키 문서를 암호(AES-256)를 건 zip 하나에 담고, 그 파일에서 되살린다.
 - 가져오기: 구글 킵(테이크아웃 zip), 삼성 노트(PDF)
 
 ## 알아 둘 것
@@ -42,6 +47,11 @@
 
 - `Ctrl+N`은 브라우저 탭에서는 브라우저가 먼저 가져간다. 앱으로 설치한 창과 안드로이드 앱에서는 되고, 탭에서는 `Alt+N`을 쓴다.
 - Finder에서 메모가 나오지 않으면 Finder의 설정에서 검색할 앱 가운데 Journal을 켠다. 노트를 물어봐도 되는 앱은 삼성 검색뿐이고, 잠겨진 노트는 알려 주지 않는다.
+- 잰 값은 참고용이다. 단위를 적지 않은 도면은 mm로 보고, PDF와 사진에서 잰 값은 어림값이라 `~`를 붙인다. 확정 치수는 CAD에서 확인한다.
+- 위젯의 글꼴은 휴대폰의 것이다. 안드로이드가 위젯에 앱의 글꼴을 쓰지 못하게 한다.
+- 앱 잠금을 켜도 위젯, 알림, 삼성 Finder에는 제목이 보인다. 안드로이드 12까지는 앱 잠금을 켜면 화면 캡처도 막힌다.
+- 지문을 새로 등록하면 휴대폰이 맡긴 열쇠를 없애므로, 잠겨진 노트를 지문으로 여는 것을 비밀번호로 다시 켠다.
+- 백업 암호를 잊으면 그 백업은 되살릴 수 없다. 윈도우 탐색기는 AES-256 zip을 풀지 못하므로 7-Zip이나 반디집으로 연다. 업무위키 문서는 사본만 담고 앱에서 되살리지는 않는다.
 
 ## 단축키
 
@@ -118,6 +128,8 @@ python journal_alert.py run --source 백업 -- python backup.py
 - 화면은 드롭박스 말고 다른 곳으로 데이터를 보낼 수 없다. 웹페이지를 저장할 때는 앱이나 확장 프로그램이 그 주소에만 접속한다. 빌드할 때 넣는 보안 규칙(`vite.config.ts`의 `guard`)이 막고, `test/e2e-ship.mjs`가 확인한다.
 - 구독한 캘린더의 비공개 주소는 드롭박스 `/Journal/meta.json`과 기기에만 저장한다. 받은 일정에서는 초대한 사람의 이메일을 뺀다. 예약 작업 토큰은 넣은 기기에만 저장한다.
 - 잠겨진 노트는 암호화해 저장하므로 드롭박스에서 파일을 열어도 읽을 수 없다. 잠그지 않은 메모는 드롭박스 계정에 들어갈 수 있으면 읽을 수 있다.
+- 백업 파일은 고른 자리에만 저장한다. 안에 든 파일의 이름과 수도 드러나지 않게 한 번 더 묶어 암호화한다. 드롭박스 연결 정보와 예약 작업 토큰은 담지 않는다. 잠겨진 노트는 잠긴 채로 담는다.
+- 지문으로 여는 열쇠는 휴대폰의 Keystore로 잠가 그 휴대폰에만 둔다. 지문은 휴대폰이 확인하고 앱은 맞는지만 전달받는다.
 
 ## 구조
 
@@ -133,11 +145,12 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `src/core/history.ts`, `alerts.ts` 이전 버전, 프로그램이 보낸 알림 받기
 - `src/core/filter.ts`, `rank.ts` Search 조건, 사용자 지정 순서
 - `src/core/vault.ts` 메모 잠금 (AES-GCM)
+- `src/core/backup.ts`, `src/ui/saveStream.ts` 암호를 건 백업과 되살리기, 큰 파일을 나눠 저장하기
 - `src/core/keepImport.ts`, `pdfImport.ts` 구글 킵과 삼성 노트 가져오기
-- `src/sheet` 도면·PDF 보기와 필기. `cad`는 DWG·DXF를 읽어 그리는 부분, `shapes.ts`는 반듯한 도형, `read.ts`는 글자 인식
+- `src/sheet` 도면·PDF 보기와 필기. `cad`는 DWG·DXF를 읽어 그리는 부분, `shapes.ts`는 반듯한 도형, `measure.ts`와 `cad/snap.ts`는 재기, `read.ts`는 글자 인식
 - `src/web`, `extension` 사이트 제목과 그림, MHTML 저장과 보기, PC용 확장 프로그램
 - `src/editor`, `src/ui` 화면
-- `android/app/src/main/java/app/journal/personal` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인, 글자 인식(`ReaderPlugin`), 웹페이지 저장(`WebPagesPlugin`), 정한 시각에 정리 시작(`Tidy`), 펜 옆 버튼(`PenButton`), 프로그램 알림(`Alerts`), 삼성 Finder(`FinderProvider`, `NoteIndex`), 결제 알림(`HeardService`, `Heard`, `Money`), 산 물품 묻기(`Bought`, `Learn`)
+- `android/app/src/main/java/app/journal/personal` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인, 글자 인식(`ReaderPlugin`), 웹페이지 저장(`WebPagesPlugin`), 정한 시각에 정리 시작(`Tidy`), 펜 옆 버튼(`PenButton`), 프로그램 알림(`Alerts`), 삼성 Finder(`FinderProvider`, `NoteIndex`), 결제 알림(`HeardService`, `Heard`, `Money`), 산 물품 묻기(`Bought`, `Learn`), 공유로 받기(`ShareActivity`, `Shared`), 위젯(`Widgets`, `SnapActivity`), 지문(`Lock`), 파일 저장(`SaverPlugin`)
 - `tools/alert` 알림을 보내는 스크립트
 
 드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`으로 저장된다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 Claude가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
@@ -170,6 +183,9 @@ node test/e2e-keep.mjs       # 킵 가져오기
 node test/e2e-wiki.mjs       # 업무위키
 node test/e2e-sheet.mjs      # 도면과 필기 (둘째 인자부터 시험할 DWG 파일)
 node test/e2e-read.mjs       # 글자 인식, 삼성 노트 가져오기, 휴대폰의 알림 받기 설정
+node test/e2e-measure.mjs    # 도면 재기 (둘째 인자부터 시험할 DWG 파일)
+node test/e2e-backup.mjs     # 백업과 되살리기
+node test/e2e-phone.mjs      # 공유로 받기, 위젯, 지문, 휴대폰에 저장
 node test/e2e-ship.mjs       # 빌드한 결과물 (두 가지 build를 먼저 한다)
 cd android && ./gradlew :app:testDebugUnitTest
 ```
@@ -179,5 +195,7 @@ cd android && ./gradlew :app:testDebugUnitTest
 ## 라이선스
 
 나눔스퀘어라운드(밝게, 어둡게)와 나눔고딕코딩(터미널)은 네이버가 [SIL Open Font License 1.1](src/fonts/OFL.txt)로 배포한다.
+
+암호를 건 zip은 [zip.js](https://github.com/gildas-lormeau/zip.js)(Copyright (c) 2023, Gildas Lormeau, BSD 3-Clause)로 만든다.
 
 GPL-3.0-or-later. DWG를 읽는 [LibreDWG](https://www.gnu.org/software/libredwg/)가 GPL이라 앱 전체가 이를 따른다.

@@ -255,7 +255,7 @@ await step('편집 단축키가 소개한 대로 움직인다', async () => {
 
 await step('Setting', async () => {
   await key('Control+/');
-  ok('Ctrl+/로 단축키 목록을 펼쳐서 보여 준다', await settings.locator('.key-group[open]').count() === 5 && await settings.getByText('Ctrl + Shift + F').isVisible());
+  ok('Ctrl+/로 단축키 목록을 펼쳐서 보여 준다', await settings.locator('.key-group[open]').count() === 6 && await settings.getByText('Ctrl + Shift + F').isVisible());
   await pc.shot('302-keys');
   await key('Control+n');
   ok('설정이 떠 있으면 노트를 건드리지 않는다', await editor.count() === 0);

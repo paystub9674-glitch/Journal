@@ -1,9 +1,13 @@
 import type { Box, InkDoc } from './ink';
 import { paintPattern } from './ink';
 import type { SheetKind } from './kind';
+import type { Unit } from './cad/snap';
 
 /** 그릴 자리. 쪽 좌표 1이 k px이고, 쪽의 (x, y)가 캔버스 왼쪽 위에 온다. */
 export interface Spot { k: number; x: number; y: number }
+
+/** 재는 점이 달라붙은 자리 */
+export interface Catch { k: 'end' | 'mid' | 'cross' | 'perp' | 'near'; x: number; y: number }
 
 /** 필기의 바탕이 되는 것(PDF, 도면, 사진, 종이) */
 export interface PageSource {
@@ -17,6 +21,10 @@ export interface PageSource {
   render(page: number, c: HTMLCanvasElement, at: Spot, dpr: number, signal: AbortSignal): Promise<void>;
   /** 들어 있는 글자. scan이면 글자 정보 없이 그림만 있는 문서다. */
   text(): Promise<{ text: string; scan: boolean }>;
+  /** 도면에 적힌 단위. sure가 아니면 짐작한 것이다. mm는 쪽 좌표 1의 실제 길이다. */
+  unit?: { unit: Unit; sure: boolean; mm: Record<Unit, number> };
+  /** 쪽 좌표 (x, y)에서 r 안에 있는, 잴 만한 자리 */
+  snap?(x: number, y: number, r: number, from?: [number, number]): Catch | null;
   /** 일부를 그리지 못했을 때 알릴 말 */
   notice?: string;
   close(): void;

@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import type { JSONContent } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
 import { file as fileAlert, sendAlert } from './alerts';
@@ -6,20 +7,23 @@ import {
   allFeeds, allRecs, allWiki, dropFeed, dropFile, editFeed, editVersions, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, versionsOf,
   type FeedRec, type Rec, type Version, type VersionBody, type WikiFile
 } from './db';
+import { addDays, dayKey } from './dates';
 import { diaryOf, ledgerTitle, newDiary } from './diary';
 import { allDrafts, dropDraft } from './draft';
 import { AuthLostError, Dropbox, type Auth } from './dropbox';
+import type { Made, Opened, Progress, Restored } from './backup';
 import { extend, markdownDoc, rewrite } from './fromMarkdown';
 import { dropHistory, heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
 import {
   barePath, docAttachmentIds, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
   type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Tidy, type Todo, type WebPage
 } from './model';
-import { indexItems, isNative, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned } from './native';
+import { feedEvents, type FeedEvent } from './ics';
+import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned, widgetData, type Go } from './native';
 import { ranksFor } from './rank';
 import { nextDue, settle } from './reminders';
 import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
-import { changePassword, createVault, openVault, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
+import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { urlsOf } from './urls';
 import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
@@ -46,6 +50,8 @@ export interface Settings {
   webFrom: number;
   /** PC에서 Claude에게 물을 때 여는 곳 */
   claudeAt: 'app' | 'web';
+  /** 이 기기에서 마지막으로 백업한 때 */
+  backupAt?: number;
 }
 const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', openFolders: [], closedGroups: [], calView: 'month', calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
 
@@ -557,7 +563,7 @@ function pushNativeSoon() {
     });
   }, 200);
   clearTimeout(finderTimer);
-  finderTimer = setTimeout(() => (indexing = indexing.then(pushFinder).catch(() => {}).then(pushLearned).catch(() => {})), 2500);
+  finderTimer = setTimeout(() => (indexing = indexing.then(pushFinder).catch(() => {}).then(pushLearned).catch(() => {}).then(pushWidget).catch(() => {})), 2500);
 }
 
 let finderTimer: ReturnType<typeof setTimeout>;
@@ -581,6 +587,23 @@ async function pushLearned() {
   await Native.setLearned({ list });
   learned = now;
 }
+let widgeted = '';
+let parsed: { of: unknown[]; day: string; events: FeedEvent[] } | null = null;
+/** 홈 화면 위젯에 보일 것이 바뀌었을 때만 넘긴다. 구독한 달력은 바뀌었거나 날이 바뀌었을 때만 다시 읽는다. */
+async function pushWidget() {
+  const day = dayKey(new Date());
+  const live = state.meta.feeds.filter((f) => !f.deleted && state.feeds[f.id]?.text);
+  const of = live.flatMap((f) => [f.name, state.feeds[f.id].text]);
+  if (parsed?.day !== day || parsed.of.length !== of.length || parsed.of.some((x, i) => x !== of[i])) {
+    const all = await Promise.all(live.map((f) => feedEvents(f, state.feeds[f.id].text, day, addDays(day, 45)).catch(() => [])));
+    parsed = { of, day, events: all.flat() };
+  }
+  const data = widgetData(state.notes, parsed.events);
+  const now = JSON.stringify(data);
+  if (now === widgeted) return;
+  await Native.setWidget(data);
+  widgeted = now;
+}
 /** 휴대폰의 검색에 노트를 보여 줄지 */
 export async function setFinder(on: boolean) {
   await setSettings({ finder: on });
@@ -593,10 +616,41 @@ export const setOpenHandler = (f: typeof openHandler) => (openHandler = f);
 let searchHandler: (q: string) => void = () => {};
 export const setSearchHandler = (f: typeof searchHandler) => (searchHandler = f);
 
+/** 위젯에서 새 노트나 화면을 고르면 부른다 */
+let goHandler: (to: Go) => void = () => {};
+export const setGoHandler = (f: typeof goHandler) => (goHandler = f);
+
+let sharing: Promise<unknown> = Promise.resolve();
+/** 다른 앱에서 공유한 것과 위젯에서 찍은 사진을 새 노트로 넣는다 */
+const takeShared = () => (sharing = sharing.then(async () => {
+  const { list } = await Native.takeShared();
+  for (const { note, dir } of list) {
+    let ok = true;
+    try {
+      for (const a of note.attachments) {
+        const r = await fetch(Capacitor.convertFileSrc(`${dir}/${a.id}`));
+        if (!r.ok) throw new Error('공유로 받은 파일을 읽지 못했습니다');
+        await putFile({ id: a.id, blob: new Blob([await r.blob()], { type: a.mime }), uploaded: false });
+      }
+      // 이름이 정해져 있어, 넣고 나서 끊겼던 것이면 이미 있다
+      if (!findNote(note.id)) await addNote(note);
+    } catch {
+      ok = false;
+    }
+    await Native.doneShared({ id: note.id, ok });
+  }
+  if (!list.length) return;
+  await settleAll();
+  pushNativeSoon();
+  syncSoon();
+}).catch(() => {}));
+
 /** 알림창에서 누른 '확인', '1시간 뒤'와 알림을 눌러 연 메모를 가져온다 */
 async function takeNativeActions() {
   if (!isNative) return;
-  const { actions, openId, query } = await Native.takeActions();
+  const { actions, openId, query, go } = await Native.takeActions();
+  // 화면이 보이지 않을 때는 휴대폰이 드롭박스에 바로 올린다. 방금 찍은 사진을 열려는 것이면 기다리지 않고 가져온다.
+  if (document.visibilityState === 'visible' || (openId && !findNote(openId))) await takeShared();
   await settleAll();
   for (const a of actions) {
     if (!findNote(a.id)) continue;
@@ -608,6 +662,7 @@ async function takeNativeActions() {
   if (openId && !findNote(openId)) await Promise.race([syncNow(true), new Promise((r) => setTimeout(r, 8000))]);
   if (openId) openHandler(openId);
   else if (query) searchHandler(query);
+  else if (go) goHandler(go);
 }
 
 /* ---------- 폴더와 태그 ---------- */
@@ -700,6 +755,7 @@ export async function removeFeed(f: Feed) {
   await loadFeeds();
   channel?.postMessage('feeds');
   syncSoon();
+  pushNativeSoon();
 }
 /** 달력에서 새로 받은 일정이나 받지 못한 까닭을 적는다 */
 export async function saveFeed(id: string, got: { text: string } | { error: string }) {
@@ -707,6 +763,7 @@ export async function saveFeed(id: string, got: { text: string } | { error: stri
   await loadFeeds();
   channel?.postMessage('feeds');
   if (state.feeds[id]?.dirty) syncSoon();
+  pushNativeSoon();
 }
 export const setTidy = (t: Omit<Tidy, 'updatedAt'>) => changeMeta((m) => ({ ...m, tidy: { ...t, updatedAt: Date.now() } }));
 
@@ -1043,6 +1100,26 @@ export async function unlockVault(password: string): Promise<boolean> {
   if (k) setKey(k);
   return !!k;
 }
+/* 지문으로 잠겨진 노트 열기(휴대폰 앱) */
+/** 비밀번호를 한 번 확인하고, 열쇠를 지문으로 잠가 이 휴대폰에 둔다. 비밀번호가 틀리면 false */
+export async function keepFinger(password: string): Promise<boolean> {
+  const raw = state.meta.vault && (await rawKey(state.meta.vault, password));
+  if (raw) await Lock.keepVault({ key: raw });
+  return !!raw;
+}
+/** 지문으로 잠금을 푼다. 지문을 새로 등록했거나 잠금을 다른 비밀번호로 새로 만들었으면 false이고, 비밀번호로 다시 켜야 한다. */
+export async function openFinger(): Promise<boolean> {
+  const { key: raw } = await Lock.openVault();
+  if (!raw) return false;
+  const k = await keyFrom(raw);
+  const one = state.notes.find((n) => n.locked && n.enc);
+  if (one && !(await unseal(k, one.enc!).then(() => true, () => false))) {
+    await Lock.forgetVault();
+    return false;
+  }
+  setKey(k);
+  return true;
+}
 export async function changeVaultPassword(oldPw: string, newPw: string): Promise<boolean> {
   const v = state.meta.vault && (await changePassword(state.meta.vault, oldPw, newPw));
   if (v) await changeMeta((m) => ({ ...m, vault: v }));
@@ -1303,6 +1380,24 @@ async function runSync() {
     const status = e instanceof AuthLostError ? 'lost' : e instanceof TypeError ? 'offline' : 'error';
     set({ sync: { ...state.sync, status, message } });
   }
+}
+
+/* ---------- 백업 ---------- */
+/** 지금까지 쓴 것을 모두 zip 하나에 담아 sink에 쓴다 */
+export async function saveBackup(o: { password: string; sink: WritableStream<Uint8Array>; history: boolean; on: (p: Progress) => void; signal: AbortSignal }): Promise<Made> {
+  await keeping;
+  return (await import('./backup')).makeBackup({ ...o, dbx });
+}
+export async function applyBackup(b: Opened, on: (p: Progress) => void): Promise<Restored> {
+  const { restoreBackup } = await import('./backup');
+  const r = await writing(() => restoreBackup(b, key, on));
+  set({ settings: { ...DEFAULTS, ...(await kvGet<Settings>('settings')) } });
+  await Promise.all([reload(), loadFeeds()]);
+  await settleAll();
+  announce();
+  pushNativeSoon();
+  void syncNow();
+  return r;
 }
 
 /* ---------- 업무위키 ---------- */

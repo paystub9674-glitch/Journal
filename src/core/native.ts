@@ -1,6 +1,9 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { calendarItems, nameOf, type CalItem } from './calendar';
+import { addDays, dayKey } from './dates';
 import { isLedger } from './diary';
 import type { Auth } from './dropbox';
+import type { FeedEvent } from './ics';
 import { knownOf, type Known } from './learn';
 import { allKeywords, derivedText, type Note } from './model';
 import { hash } from './records';
@@ -69,7 +72,8 @@ interface RemindersPlugin {
   setAll(o: { items: NativeItem[]; alerts: NativeAlert[]; dirty: string[]; cursor: string | null }): Promise<void>;
   setAuth(o: { appKey: string; refreshToken: string }): Promise<void>;
   clearAuth(): Promise<void>;
-  takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null }>;
+  /** go: 위젯에서 누른 것 */
+  takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null; go?: Go | null }>;
   finderState(): Promise<FinderState>;
   /** on이 false면 넣어 둔 것을 모두 지우고 물어봐도 답하지 않는다 */
   setFinder(o: { on: boolean; put: IndexItem[]; drop: string[] }): Promise<void>;
@@ -91,8 +95,56 @@ interface RemindersPlugin {
   openHeardSettings(o: { page: 'access' | 'app' }): Promise<void>;
   /** 앱이 닫혀 있어도 거래처와 물품을 채우고 물을 수 있게 전에 적은 것을 넘긴다. 물품을 적은 내역의 물음은 알림창에서 치운다. */
   setLearned(o: { list: Known[] }): Promise<void>;
+  /** 다른 앱에서 공유한 것과 위젯에서 찍은 사진. 저장소에 넣은 다음 doneShared를 부른다. ok가 false면 다음에 다시 준다. */
+  takeShared(): Promise<{ list: { note: Note; dir: string }[] }>;
+  doneShared(o: { id: string; ok: boolean }): Promise<void>;
+  /** 손으로 누르지 않고 연 새 노트에 글자판을 띄운다 */
+  showKeyboard(): Promise<void>;
+  /** 홈 화면 위젯에 보일 것. 알림은 setAll로 넘긴 것을 쓴다. */
+  setWidget(o: WidgetData): Promise<void>;
+  /** 위젯을 홈 화면에 놓을지 휴대폰이 묻게 한다. 그렇게 할 수 없는 홈 화면이면 ok가 false다. */
+  pinWidget(o: { kind: 'all' | 'today' | 'plan' | 'pins' }): Promise<{ ok: boolean }>;
   addListener(event: 'wake', fn: () => void): Promise<PluginListenerHandle>;
 }
+
+/** 위젯에서 누른 것. text, draw는 새 노트, 나머지는 열 화면 */
+export type Go = 'text' | 'draw' | 'calendar' | 'home';
+interface WidgetItem { note: string; kind: string; date: string; time?: string; title: string; from?: string; done?: boolean }
+export interface WidgetData {
+  items: WidgetItem[];
+  pins: { id: string; title: string; body: string }[];
+}
+
+/** 큰 파일을 사용자가 고른 자리에 나눠 쓴다 */
+interface SaverPlugin {
+  /** 저장할 자리를 묻는다. 고르지 않으면 ok가 false다. */
+  start(o: { name: string }): Promise<{ ok: boolean }>;
+  write(o: { data: string }): Promise<void>;
+  /** 저장된 파일을 다시 읽어 크기와 CRC-32를 돌려준다. cancel이면 쓰던 파일을 지운다. */
+  end(o: { cancel?: boolean }): Promise<{ size: number; crc: number }>;
+}
+
+export interface LockState {
+  /** 지문: ok 쓸 수 있음, empty 등록한 것이 없음, none 읽는 장치가 없음 */
+  finger: 'ok' | 'empty' | 'none';
+  /** 지문이나 휴대폰 화면 잠금 가운데 하나라도 쓸 수 있는지 */
+  screen: boolean;
+  /** 앱을 열 때 확인하는지 */
+  app: boolean;
+  /** 잠겨진 노트의 열쇠를 지문으로 잠가 두었는지 */
+  vault: boolean;
+}
+/** 지문을 대지 않고 그만두면 code가 cancel인 오류가 난다 */
+interface LockPlugin {
+  state(): Promise<LockState>;
+  setApp(o: { on: boolean }): Promise<LockState>;
+  keepVault(o: { key: string }): Promise<LockState>;
+  /** 지문을 새로 등록해 쓸 수 없게 되었으면 key가 없다 */
+  openVault(): Promise<{ key?: string }>;
+  forgetVault(): Promise<LockState>;
+}
+export const Saver = registerPlugin<SaverPlugin>('Saver');
+export const Lock = registerPlugin<LockPlugin>('Lock');
 
 export const isNative = Capacitor.isNativePlatform();
 export const Native = registerPlugin<RemindersPlugin>('Reminders');
@@ -111,6 +163,29 @@ export function nativeItems(notes: Note[]): NativeItem[] {
       snoozeAt: n.snoozeAt ?? 0,
       firedAt: n.firedAt ?? 0
     }));
+}
+
+/** 이만큼 지난 할 일까지, 이만큼 앞의 일정까지 위젯에 넘긴다. 앱을 오래 열지 않아도 비지 않게 넉넉히 준다. */
+const [BACK, AHEAD] = [30, 45];
+/** 위젯에 보일 할 일과 일정, 고정 노트. 잠겨진 노트는 제목만 넘긴다. */
+export function widgetData(notes: Note[], events: FeedEvent[], now = Date.now()): WidgetData {
+  const today = dayKey(new Date(now));
+  /** 끝냈다고 표시할 때까지 남겨 둘 것. 본문에 적기만 한 날짜는 그날이 지나면 위젯에서 사라진다. */
+  const task = (x: CalItem) => x.kind === 'todo' || !!x.hit?.task;
+  const items = calendarItems(notes, [], addDays(today, -BACK), addDays(today, AHEAD), events)
+    .filter((x) => ['todo', 'text', 'event'].includes(x.kind) && x.done !== true && (x.date >= today || task(x)))
+    .map((x) => ({ note: x.note?.id ?? '', kind: x.kind, date: x.date, time: x.time, title: x.title.slice(0, 200), from: x.from?.slice(0, 80), ...(task(x) ? { done: false } : {}) }));
+  const pins = notes
+    .filter((n) => n.pinned && !n.archived && !n.trashed)
+    .sort((a, b) => b.editedAt - a.editedAt)
+    .slice(0, 30)
+    .map((n) => {
+      const title = nameOf(n);
+      const text = n.locked ? '' : n.text.trim();
+      // 제목으로 쓴 첫 줄은 되풀이하지 않는다
+      return { id: n.id, title, body: (text.startsWith(title) ? text.slice(title.length) : text).replace(/\s*\n\s*/g, '\n').trim().slice(0, 200) };
+    });
+  return { items: items.slice(0, 1500), pins };
 }
 
 export const nativeAlerts = (notes: Note[]): NativeAlert[] =>

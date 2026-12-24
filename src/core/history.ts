@@ -43,11 +43,14 @@ export function keepVersions<T extends { saved: number }>(list: T[], now: number
   return list.filter((v) => now - v.saved <= ALL || (now - v.saved <= DAILY && lastOfDay.get(dayOf(v.saved)) === v.saved));
 }
 
+/** 버전의 내용을 드롭박스에서 읽기만 한다 */
+export const bodyOf = async (v: Version, dbx: Dropbox): Promise<VersionBody> => JSON.parse(await (await dbx.download(versionPath(v))).blob.text());
+
 /** 다른 기기가 남긴 버전은 볼 때 받는다 */
 export async function loadBody(v: Version, dbx: Dropbox | null): Promise<VersionBody> {
   if (v.body) return v.body;
   if (!dbx) throw new Error('이 버전은 아직 이 기기에 없습니다. 드롭박스에 연결되면 받아옵니다');
-  const body = JSON.parse(await (await dbx.download(versionPath(v))).blob.text()) as VersionBody;
+  const body = await bodyOf(v, dbx);
   await editVersions([{ ...v, body }]);
   return body;
 }

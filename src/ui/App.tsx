@@ -12,10 +12,10 @@ import { allKeywords, derivedText, folderPath, inDiary, placeOf, TRASH_DAYS, uid
 import { dayKey } from '../core/dates';
 import { filler } from '../core/diary';
 import { passes, sameFilter, toggleFilter, withChildren, type Filter } from '../core/filter';
-import { isNative } from '../core/native';
+import { isNative, Native, type Go } from '../core/native';
 import { nextDue } from '../core/reminders';
 import {
-  addNote, deleteForever, getState, moveToFolder, onToast, openDiary, placeNotes, putAway, setAlertHandler, setColor, setFiredHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings,
+  addNote, deleteForever, getState, moveToFolder, onToast, openDiary, placeNotes, putAway, setAlertHandler, setColor, setFiredHandler, setGoHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings,
   setTrashed, syncNow, takeOut, toast, undoLast, useStore, type SortKey, type Toast, type ViewMode
 } from '../core/store';
 import { entries, searchDocs, TABS } from '../core/wikiDocs';
@@ -150,6 +150,7 @@ export function App() {
   const showRef = useRef(show);
   showRef.current = show;
   const openNote = useCallback((id: string) => showRef.current(id), []);
+  const widgetRef = useRef<(to: Go) => void>(() => {});
   const closePane = (i: number) => {
     setPanes([pair ? panes[1 - i] : null]);
     setActive(0);
@@ -170,6 +171,7 @@ export function App() {
       setAsk(false);
       setQ(text);
     });
+    setGoHandler((to) => widgetRef.current(to));
     setFiredHandler((f) => announceFired(f, openNote));
     setAlertHandler((f) => announceAlerts(f, openNote));
   }, [openNote]);
@@ -329,6 +331,17 @@ export function App() {
     if (['archive', 'trash', 'reminders', ...OWN].includes(section.k)) setSection({ k: 'inbox' });
     stopSearch();
     show(n.id, { isNew: true, startWith });
+  };
+  /** 홈 화면 위젯에서 누른 것. 보던 폴더와 상관없이 Inbox에 만든다. */
+  widgetRef.current = async (to) => {
+    setShowSettings(false);
+    if (to === 'calendar') go({ k: 'calendar' });
+    if (to !== 'text' && to !== 'draw') return;
+    const n = await addNote();
+    setSection({ k: 'inbox' });
+    stopSearch();
+    show(n.id, { isNew: true, startWith: to });
+    if (to === 'text') setTimeout(() => void Native.showKeyboard(), 400);
   };
   const createTodo = async (date: string) => {
     const n = await addNote({ todos: [{ id: uid(), date, text: '', done: false }] });
