@@ -14,6 +14,8 @@ export interface Entry {
   path_lower: string;
   path_display?: string;
   rev?: string;
+  /** 내용이 같은지 견주는 값 */
+  content_hash?: string;
 }
 
 /** 설정하면서 흔히 하는 실수는 무엇을 고치면 되는지 알려준다 */
@@ -187,6 +189,17 @@ export class Dropbox {
       body: typeof body === 'string' ? new Blob([body]) : body
     });
     return (await r.json()).rev;
+  }
+
+  /** 화면이 닫히는 중에 답을 기다리지 않고 작은 파일 하나를 올린다. 브라우저가 창을 닫은 뒤에도 마저 보낸다. */
+  parting(path: string, body: string, mode: WriteMode) {
+    if (!this.token || Date.now() >= this.expires) return;
+    void fetch(`${CONTENT}/2/files/upload`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': headerJson({ path, mode, autorename: false, mute: true }) },
+      body
+    }).catch(() => {});
   }
 
   /** 여러 파일을 한 번에 저장한다. 킵에서 옮겨온 메모 수백 개를 올릴 때 쓴다. */

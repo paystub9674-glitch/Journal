@@ -1,4 +1,4 @@
-import { Bell, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, FileText, MapPin, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
+import { Bell, BookHeart, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, FileText, MapPin, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { calendarItems, type CalItem } from '../core/calendar';
 import { addDays, afterDate, dayKey, dayOf, WEEKDAYS, weekStart } from '../core/dates';
@@ -11,8 +11,8 @@ import { MonthGrid } from './DateField';
 import { check } from './NoteView';
 import { PopButton } from './Popover';
 
-const KIND = { reminder: '알림', todo: '할 일', text: '본문 날짜', suggest: 'Claude 제안', event: '' };
-const ICON = { reminder: Bell, todo: Check, text: FileText, suggest: Sparkles, event: CalendarDays };
+const KIND = { reminder: '알림', todo: '할 일', text: '본문 날짜', suggest: 'Claude 제안', event: '', diary: '일기' };
+const ICON = { reminder: Bell, todo: Check, text: FileText, suggest: Sparkles, event: CalendarDays, diary: BookHeart };
 const VIEWS: [CalView, string][] = [['month', '월'], [1, '1주'], [2, '2주'], [3, '3주'], [4, '4주']];
 
 const dayTitle = (key: string) => dayOf(key).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
@@ -190,7 +190,7 @@ function Row({ x, dated, openNote }: { x: CalItem; dated: boolean; openNote: (id
           {(close) => (
             <div className="menu">
               {x.todo && <><p className="menu-title">날짜 바꾸기</p><MonthGrid value={x.todo.date} onPick={(date) => { close(); void editTodo(id, x.todo!.id, { date }); }} /></>}
-              <button type="button" className="menu-item" onClick={() => { close(); void (x.todo ? editTodo(id, x.todo.id, null) : markDate(id, x.hit!.key, 'hidden')); }}>{x.todo ? '할 일 지우기' : '캘린더에서 숨기기'}</button>
+              <button type="button" className="menu-item" onClick={() => { close(); void (x.todo ? editTodo(id, x.todo.id, null) : markDate(id, x.hit!.key, 'hidden')); }}>{x.todo ? '할 일 지우기' : 'Calendar에서 숨기기'}</button>
             </div>
           )}
         </PopButton>

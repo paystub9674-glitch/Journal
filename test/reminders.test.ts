@@ -5,8 +5,8 @@ import { nextAfter, nextDue, occurrence, settle } from '../src/core/reminders';
 const t = (s: string) => new Date(s).getTime();
 const note = (p: object) => newNote({ title: '메모', ...p });
 
-describe('보관함 규칙', () => {
-  it('보관한 메모는 알림 시각이 되면 보관함에서 나온다', () => {
+describe('Archive 규칙', () => {
+  it('보관한 메모는 알림 시각이 되면 Archive에서 나온다', () => {
     const n = note({ archived: true, archivedAt: t('2027-01-01T09:00'), reminder: { start: t('2027-01-02T10:00'), at: t('2027-01-02T10:00'), repeat: 'none' } });
     expect(settle(n, t('2027-01-02T09:59'))).toBeNull();
     const s = settle(n, t('2027-01-02T10:00'))!;
@@ -32,12 +32,12 @@ describe('보관함 규칙', () => {
     expect(settle(n, t('2027-01-03T09:00'))).toBeNull();
     expect(settle(n, t('2027-01-03T10:00'))!.archived).toBe(false);
   });
-  it('다시 알림도 보관함에서 꺼낸다', () => {
+  it('다시 알림도 Archive에서 꺼낸다', () => {
     const n = note({ archived: true, archivedAt: t('2027-01-01T00:00'), snoozeAt: t('2027-01-01T01:00') });
     const s = settle(n, t('2027-01-01T01:00'))!;
     expect([s.archived, s.snoozeAt, s.firedAt]).toEqual([false, null, t('2027-01-01T01:00')]);
   });
-  it('휴지통의 메모는 울리지 않는다', () => {
+  it('Deleted의 메모는 울리지 않는다', () => {
     const n = note({ trashed: true, reminder: { start: 1, at: 1, repeat: 'none' } });
     expect(nextDue(n)).toBeNull();
     expect(settle(n, 5)).toBeNull();

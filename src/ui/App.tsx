@@ -1,28 +1,31 @@
 import { App as CapApp } from '@capacitor/app';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import {
-  Archive, ArchiveRestore, ArrowUpDown, Bell, Brush, CloudOff, Columns2, Folder, ImagePlus, LayoutGrid, ListChecks, Menu as Burger, Palette, PanelRightClose,
+  Archive, ArchiveRestore, ArrowUpDown, Bell, Brush, CloudOff, Columns2, Folder, ImagePlus, LayoutGrid, ListChecks, Menu as Burger, MessageCircleQuestion, Palette, PanelRightClose,
   PanelRightOpen, Pin,
   Plus, RefreshCw, Rows3, Search, Tag, Trash2, TriangleAlert, X
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { allKeywords, COLORS, derivedText, folderPath, placeOf, TRASH_DAYS, uid, type Note } from '../core/model';
+import { allKeywords, derivedText, folderPath, inDiary, placeOf, TRASH_DAYS, uid, type Note } from '../core/model';
 import { dayKey } from '../core/dates';
 import { passes, sameFilter, toggleFilter, withChildren, type Filter } from '../core/filter';
 import { isNative } from '../core/native';
 import { nextDue } from '../core/reminders';
 import {
-  addNote, deleteForever, getState, moveToFolder, onToast, placeNotes, putAway, setAlertHandler, setColor, setFiredHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings,
+  addNote, deleteForever, getState, moveToFolder, onToast, openDiary, placeNotes, putAway, setAlertHandler, setColor, setFiredHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings,
   setTrashed, syncNow, takeOut, toast, undoLast, useStore, type SortKey, type Toast, type ViewMode
 } from '../core/store';
 import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { sheetKind } from '../sheet/kind';
+import { AskPanel, askClaude } from './Ask';
 import { CalendarView } from './CalendarView';
+import { DiaryView } from './DiaryView';
 import { clickSuppressed, installTouchGuard, marqueeStart, pressStart, useDrag } from './dnd';
 import { Finder, FilterChips } from './Finder';
 import { commandOf, typing, type Cmd } from './keys';
+import { LedgerView } from './Ledger';
 import { ColorMenu, flatFolders, FolderMenu, TagMenu } from './menus';
 import { announceAlerts, announceFired } from './notify';
 import { NoteCard, NoteRow } from './NoteView';
@@ -42,7 +45,7 @@ interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boole
 /** 화면 테마마다 상태 표시줄에 쓰는 색 */
 const BARS = { light: '#f4f4f4', dark: '#181818', terminal: '#000000' };
 /** 목록 말고 따로 만든 화면 */
-const OWN = ['wiki', 'calendar', 'suggest'];
+const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger'];
 const SORTS: Record<SortKey, string> = { edited: '최근 수정순', created: '최근 작성순', title: '제목순', manual: '사용자 지정' };
 
 /** Recent에 보여 줄 메모 수 */
@@ -99,14 +102,19 @@ export function App() {
   const [bar, setBar] = useState<HTMLElement | null>(null);
   /** 터미널 화면에서 /로 시작하는 명령을 치는 중. 숫자는 고른 줄 */
   const [cmdAt, setCmdAt] = useState(0);
-  const slash = term && q.startsWith('/');
+  /** 검색창에 적은 말을 노트에서 찾지 않고 Claude에게 보낸다 */
+  const [ask, setAsk] = useState(false);
+  const slash = term && !ask && q.startsWith('/');
+  /** 노트에서 찾을 말 */
+  const needle = slash || ask ? '' : q.trim();
 
   /** 찾는 중이면 어느 화면에서든 찾기 결과를 보여 준다 */
-  const searching = (!!q.trim() && !slash) || filters.length > 0 || !!within;
+  const searching = !!needle || filters.length > 0 || !!within;
   const wiki = section.k === 'wiki' && !searching ? section : null;
   const own = OWN.includes(section.k) && !searching;
   const stopSearch = () => {
     setQ('');
+    setAsk(false);
     setFilters([]);
     setWithin(null);
     setFinding(false);
@@ -158,6 +166,7 @@ export function App() {
     setOpenHandler(openNote);
     setSearchHandler((text) => {
       setPanes([null]);
+      setAsk(false);
       setQ(text);
     });
     setFiredHandler((f) => announceFired(f, openNote));
@@ -199,6 +208,7 @@ export function App() {
     else if (slash) setQ('');
     else if (dual ? !esc : open && (view !== 'split' || term)) close();
     else if (drawer) setDrawer(false);
+    else if (ask) { setAsk(false); setQ(''); setFinding(false); }
     else if (finding && !q) setFinding(false);
     else if (picked.size) setPicked(new Set());
     else if (q) setQ('');
@@ -232,14 +242,13 @@ export function App() {
   }, [finding]);
 
   const groups = useMemo(() => {
-    const words = slash ? [] : q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const needle = words.length > 0 || filters.length > 0 || !!within;
+    const words = needle.toLowerCase().split(/\s+/).filter(Boolean);
     const pass = passes(filters, meta.folders);
     const folderSet = section.k === 'folder' ? withChildren(meta.folders, section.id) : null;
     const tagNames = new Map(meta.tags.filter((t) => !t.deleted).map((t) => [t.id, `#${t.name.toLowerCase()}`]));
     const live = new Set(meta.folders.filter((f) => !f.deleted).map((f) => f.id));
     const inSection = (n: Note) => {
-      if (needle) {
+      if (searching) {
         if (section.k === 'trash' ? !n.trashed : n.trashed) return false;
         if (!pass(n) || (within && !within.includes(n.id))) return false;
         const read = `${allKeywords(n).join('\n')}\n${derivedText(n)}`.toLowerCase();
@@ -250,40 +259,53 @@ export function App() {
       if (n.trashed) return section.k === 'trash';
       switch (section.k) {
         case 'trash': return false;
-        case 'archive': return n.archived;
+        case 'archive': return n.archived && !inDiary(n);
         case 'reminders': return nextDue(n) !== null || n.firedAt !== null;
         case 'folder': return !!n.folderId && folderSet!.has(n.folderId) && (n.archived || (!n.surfaced && !n.pinned));
-        case 'recent': return true;
+        case 'recent': return !n.ledger;
         case 'tag': return n.tags.includes(section.id);
-        case 'color': return n.color === section.id && !n.archived;
         default: return placeOf(n, live) === 'inbox';
       }
     };
     const list = notes.filter(inSection).sort(compareNotes(settings.sort));
     if (section.k === 'trash') return [{ title: '', notes: list }];
-    if (section.k === 'archive' && !needle) return [{ title: '', notes: list }];
-    if (section.k === 'reminders' && !needle) {
+    if (section.k === 'archive' && !searching) return [{ title: '', notes: list }];
+    if (section.k === 'reminders' && !searching) {
       const due = list.filter((n) => nextDue(n) !== null && !n.firedAt).sort((a, b) => nextDue(a)! - nextDue(b)!);
       return [
         { title: '확인할 알림', notes: list.filter((n) => n.firedAt).sort((a, b) => b.firedAt! - a.firedAt!) },
         { title: '예정', notes: due }
       ].filter((g) => g.notes.length);
     }
-    if (section.k === 'recent' && !needle) return recentGroups(list.sort(compareNotes('edited')).slice(0, RECENT));
-    const pinned = list.filter((n) => n.pinned && !n.archived);
-    const fired = list.filter((n) => n.firedAt && !n.pinned && !n.archived).sort((a, b) => b.firedAt! - a.firedAt!);
-    const rest = list.filter((n) => !n.firedAt && !n.pinned && !n.archived);
-    const arch = list.filter((n) => n.archived);
+    if (section.k === 'recent' && !searching) return recentGroups(list.sort(compareNotes('edited')).slice(0, RECENT));
+    /** 가계부 내역은 언제나 보관된 것이지만 고정하거나 알림이 울리면 위에 나온다 */
+    const away = (n: Note) => n.archived && !inDiary(n);
+    const pinned = list.filter((n) => n.pinned && !away(n));
+    const fired = list.filter((n) => n.firedAt && !n.pinned && !away(n)).sort((a, b) => b.firedAt! - a.firedAt!);
+    const plain = list.filter((n) => !n.firedAt && !n.pinned && !away(n));
+    const rest = plain.filter((n) => !n.ledger);
+    const paid = plain.filter((n) => n.ledger);
+    const arch = list.filter(away);
     const g = [
       { title: '고정됨', notes: pinned },
       { title: '알림이 온 메모', notes: fired },
-      { title: fired.length || pinned.length || arch.length ? '메모' : '', notes: rest },
+      { title: fired.length || pinned.length || arch.length || paid.length ? '메모' : '', notes: rest },
+      { title: '가계부', notes: paid },
       { title: '보관됨', notes: arch }
     ];
     return g.filter((x) => x.notes.length);
-  }, [notes, meta, section, q, slash, filters, within, settings.sort]);
+  }, [notes, meta, section, needle, searching, filters, within, settings.sort]);
 
-  const words = useMemo(() => (slash ? [] : q.trim().toLowerCase().split(/\s+/).filter(Boolean)), [q, slash]);
+  const words = useMemo(() => needle.toLowerCase().split(/\s+/).filter(Boolean), [needle]);
+  /** 열어 둔 폴더의 바로 아래 폴더. 노트보다 위에 보여 준다. */
+  const kids = useMemo(() => {
+    if (section.k !== 'folder' || searching) return [];
+    const live = meta.folders.filter((f) => !f.deleted);
+    return live
+      .filter((f) => f.parentId === section.id)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }))
+      .map((f) => { const all = withChildren(live, f.id); return { f, n: notes.filter((x) => !x.trashed && !!x.folderId && all.has(x.folderId) && placeOf(x, new Set(all)) === 'folder').length }; });
+  }, [section, searching, meta.folders, notes]);
   const found = useMemo(() => {
     if (!words.length || filters.length || within || section.k === 'trash') return null;
     const docs = searchDocs(s.wiki.files, words);
@@ -299,8 +321,7 @@ export function App() {
   const create = async (startWith: StartWith) => {
     const n = await addNote({
       folderId: section.k === 'folder' ? section.id : null,
-      tags: section.k === 'tag' ? [section.id] : [],
-      ...(section.k === 'color' ? { color: section.id as Note['color'] } : {})
+      tags: section.k === 'tag' ? [section.id] : []
     });
     if (['archive', 'trash', 'reminders', ...OWN].includes(section.k)) setSection({ k: 'inbox' });
     stopSearch();
@@ -309,6 +330,25 @@ export function App() {
   const createTodo = async (date: string) => {
     const n = await addNote({ todos: [{ id: uid(), date, text: '', done: false }] });
     show(n.id, { isNew: true, startWith: 'text' });
+  };
+  const writeDiary = async (date: string) => {
+    const { id, isNew } = await openDiary(date);
+    show(id, { isNew });
+  };
+  /** 지금 보고 있는 노트. Claude에게 물을 때 함께 알려 준다. */
+  const looking = notes.filter((n) => (picked.size ? picked.has(n.id) : panes.some((p) => p?.id === n.id)));
+  const startAsk = () => {
+    setFinding(true);
+    setAsk(true);
+    focusSearch();
+  };
+  const sendAsk = (text: string) => {
+    if (!text.trim()) return;
+    void askClaude(text.trim(), looking);
+    setQ('');
+    setAsk(false);
+    setFinding(false);
+    (document.activeElement as HTMLElement | null)?.blur();
   };
   const drop = (t: string, ids: string[]) => {
     const list = groups.flatMap((g) => g.notes.map((n) => n.id));
@@ -442,13 +482,15 @@ export function App() {
       case 'new':
         setPicked(new Set());
         return void create('text');
+      case 'ask': return startAsk();
       case 'findAll':
+        setAsk(false);
         setWithin(null);
         setPicked(new Set());
         if (here && !dual && view !== 'split') close();
         if (section.k === 'trash') setSection({ k: 'inbox' });
         return focusSearch();
-      case 'inbox': case 'reminders': case 'recent': case 'calendar': case 'suggest':
+      case 'inbox': case 'reminders': case 'recent': case 'calendar': case 'suggest': case 'diary': case 'ledger':
         if (here && !dual && view !== 'split') close();
         return go({ k: c });
       case 'prev': case 'next': return stepNote(c === 'next' ? 1 : -1);
@@ -470,6 +512,7 @@ export function App() {
       if (!list.length) return run('findAll');
       if (list.length > 1) {
         setPicked(new Set());
+        setAsk(false);
         setQ('');
         setFilters([]);
         setWithin(ids);
@@ -481,7 +524,7 @@ export function App() {
       return list[0].locked && !s.unlocked ? toast('잠긴 노트입니다. 먼저 잠금을 풀어 주세요') : show(ids[0], { find: true });
     }
     if (!list.length) return toast('노트를 열거나 고른 다음 눌러 주세요');
-    if (list.some((n) => n.trashed)) return toast('휴지통에 있는 노트입니다');
+    if (list.some((n) => n.trashed)) return toast('Deleted에 있는 노트입니다');
     if (c === 'move') {
       const box = document.querySelector(chosen ? '.head.select' : dual ? '.edit-pane.on' : '.editor');
       const button = box?.querySelector<HTMLElement>(chosen ? '[aria-label="폴더"]' : '.place');
@@ -531,7 +574,7 @@ export function App() {
     }
     // 글을 치는 중의 Ctrl+A와 Ctrl+Z, 도면이나 저장한 페이지의 Ctrl+F는 원래 하던 일을 한다
     if ((c === 'all' || c === 'undo') && (typing() || busy || own || (c === 'all' && (dual || (!!here && view !== 'split'))))) return;
-    if (busy && (c === 'find' || c === 'findAll' || c === 'date' || c === 'time')) return;
+    if (busy && (c === 'find' || c === 'findAll' || c === 'ask' || c === 'date' || c === 'time')) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat && c !== 'prev' && c !== 'next') return;
@@ -568,18 +611,21 @@ export function App() {
       { name: '필기', en: 'draw', run: () => void create('draw') },
       { name: '사진', en: 'photo', run: () => void create('photo') },
       ...own,
+      { name: 'Claude에게 묻기', en: 'claude', hint: 'Alt+C', run: startAsk },
+      { name: '오늘 일기 쓰기', en: 'diary', run: () => void writeDiary(dayKey(new Date())) },
       { name: '조건으로 찾기', en: 'find', run: () => { setFinding(true); focusSearch(); } },
       { name: '동기화', en: 'sync', hint: 'Ctrl+S', run: () => run('save') },
       place('Inbox', { k: 'inbox' }, 'Alt+1'), place('Reminders', { k: 'reminders' }, 'Alt+2'), place('Recent', { k: 'recent' }, 'Alt+3'),
-      { ...place('캘린더', { k: 'calendar' }, 'Alt+4'), en: 'cal' }, place('제안', { k: 'suggest' }, 'Alt+5'),
+      { ...place('Calendar', { k: 'calendar' }, 'Alt+4'), en: '캘린더' }, { ...place('Proposal', { k: 'suggest' }, 'Alt+5'), en: '제안' },
       ...flatFolders(meta.folders).map(({ f }) => place(folderPath(meta.folders, f.id), { k: 'folder', id: f.id })),
       ...meta.tags.filter((t) => !t.deleted).map((t) => place(`#${t.name}`, { k: 'tag', id: t.id })),
+      place('Diary/일기', { k: 'diary' }, 'Alt+6'), { ...place('Diary/가계부', { k: 'ledger' }, 'Alt+7'), en: 'ledger' },
       ...TABS.map((t) => place(`Wiki/${t.name}`, { k: 'wiki', id: t.id })),
-      place('보관함', { k: 'archive' }), { ...place('휴지통', { k: 'trash' }), en: 'trash' },
+      place('Archive', { k: 'archive' }), { ...place('Deleted', { k: 'trash' }), en: 'trash' },
       ...(Object.keys(SORTS) as SortKey[]).map((k): Command => ({ name: `정렬 ${SORTS[k]}`, en: `sort ${k}`, run: () => void setSettings({ sort: k }) })),
       { name: '왼쪽 목록', en: 'tree', run: () => (phone ? setDrawer(true) : setShowSide(!showSide)) },
       { name: '단축키', en: 'keys', hint: 'Ctrl+/', run: () => setShowSettings('keys') },
-      { name: '설정', en: 'settings', hint: 'Ctrl+,', run: () => setShowSettings(true) },
+      { name: 'Setting', en: '설정', hint: 'Ctrl+,', run: () => setShowSettings(true) },
       { name: '밝게', en: 'light', run: () => void setSettings({ theme: 'light' }) },
       { name: '어둡게', en: 'dark', run: () => void setSettings({ theme: 'dark' }) }
     ];
@@ -594,6 +640,11 @@ export function App() {
   /** 찾는 칸에서 누른 글쇠 */
   const searchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter' && !slash && (ask || e.ctrlKey)) {
+      e.preventDefault();
+      return sendAsk(q);
+    }
+    if (ask) return;
     const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (slash && (d || e.key === 'Enter')) {
       e.preventDefault();
@@ -610,20 +661,19 @@ export function App() {
   };
 
   const heading =
-    within ? `고른 노트 ${within.length}개에서 ${q.trim() ? `‘${q.trim()}’ ` : ''}찾기`
-    : q.trim() && !slash ? `‘${q.trim()}’ 찾기`
+    within ? `고른 노트 ${within.length}개에서 ${needle ? `‘${needle}’ ` : ''}찾기`
+    : needle ? `‘${needle}’ 찾기`
     : filters.length ? '찾은 메모'
     : section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? '폴더')
     : section.k === 'tag' ? `#${meta.tags.find((t) => t.id === section.id)?.name ?? ''}`
-    : section.k === 'color' ? `${COLORS.find((c) => c.id === section.id)?.name} 메모`
-    : { inbox: 'Inbox', reminders: 'Reminders', recent: 'Recent', calendar: '캘린더', suggest: '제안', archive: '보관함', trash: '휴지통', wiki: 'Wiki' }[section.k];
+    : { inbox: 'Inbox', reminders: 'Reminders', recent: 'Recent', calendar: 'Calendar', suggest: 'Proposal', diary: '일기', ledger: '가계부', archive: 'Archive', trash: 'Deleted', wiki: 'Wiki' }[section.k];
 
   /** 터미널 화면의 목록 위에 적는 명령 */
   const prompt =
-    within ? <Prompt>grep &quot;{q.trim()}&quot; <span className="ps">(고른 노트 {within.length}개)</span></Prompt>
-    : q.trim() && !slash ? <Prompt>grep &quot;{q.trim()}&quot;</Prompt>
+    within ? <Prompt>grep &quot;{needle}&quot; <span className="ps">(고른 노트 {within.length}개)</span></Prompt>
+    : needle ? <Prompt>grep &quot;{needle}&quot;</Prompt>
     : filters.length ? <Prompt>find</Prompt>
-    : <Prompt at={section.k === 'folder' ? pathIn(meta.folders, section.id) : `/${heading}`}>ls</Prompt>;
+    : <Prompt at={section.k === 'folder' ? pathIn(meta.folders, section.id) : `/${section.k === 'diary' || section.k === 'ledger' ? `Diary/${heading}` : heading}`}>ls</Prompt>;
 
   const trash = section.k === 'trash';
   const canCreate = !trash && section.k !== 'archive' && !own;
@@ -634,11 +684,11 @@ export function App() {
   );
 
   const listing = (
-    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} showFolder={showFolder} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${slash ? '' : q}`}
-      extra={found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
+    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
+      extra={kids.length ? <FolderRows list={kids} go={(id) => go({ k: 'folder', id })} /> : found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
-  const placeholder = within ? `고른 노트 ${within.length}개에서 찾기` : term ? (phone ? '찾기나 /명령' : '찾을 말이나 /명령을 적으세요') : 'Search';
+  const placeholder = ask ? 'Claude에게 묻거나 시킬 말' : within ? `고른 노트 ${within.length}개에서 찾기` : term ? (phone ? '찾기나 /명령' : '찾을 말이나 /명령을 적으세요') : 'Search';
   const sortMenu = !own && (section.k !== 'recent' || searching) && (
     <PopButton label="정렬" t={phone ? '/정렬' : `/정렬 ${SORTS[settings.sort]}`} icon={<ArrowUpDown size={19} />}>
       {(close) => (
@@ -659,13 +709,15 @@ export function App() {
         {(!term || phone || !showSide) && <button type="button" className="icon" data-t="tree" onClick={() => (phone ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title="메뉴"><Burger size={22} /></button>}
         <div className="search-box" ref={searchBox}>
           <label className="search">
-            {term ? <b className="gt">&gt;</b> : <Search size={18} />}
+            {term ? <b className="gt">{ask ? 'claude>' : '>'}</b> : ask ? <MessageCircleQuestion size={18} /> : <Search size={18} />}
             <input value={q} onChange={(e) => { setQ(e.target.value); setCmdAt(0); }} onFocus={() => !term && setFinding(true)} onClick={() => !term && setFinding(true)} onKeyDown={searchKey} placeholder={placeholder} aria-label="Search" enterKeyHint="search" autoComplete="off" />
-            {(searching || slash) && <button type="button" className="icon small" data-t="x" onClick={() => { if (q) setQ(''); else stopSearch(); setFinding(false); }} aria-label="찾기 지우기"><X size={16} /></button>}
+            {(searching || slash || ask) && <button type="button" className="icon small" data-t="x" onClick={() => { if (ask) { setAsk(false); setQ(''); } else if (q) setQ(''); else stopSearch(); setFinding(false); }} aria-label={ask ? 'Claude에게 묻기 그만두기' : '찾기 지우기'}><X size={16} /></button>}
+            {!ask && !searching && !slash && <button type="button" className="icon small" data-t="/claude" onClick={startAsk} aria-label="Claude에게 묻기" title={`Claude에게 묻기${phone ? '' : ' (Alt+C)'}`}><MessageCircleQuestion size={18} /></button>}
           </label>
+          {ask && <AskPanel q={q} open={looking} pick={setQ} go={() => sendAsk(q)} />}
           {slash && <CommandList list={matches} at={cmdAt} pick={exec} />}
-          {finding && !q && !within && (
-            <Finder meta={meta} filters={filters} pick={(f) => {
+          {finding && !q && !within && !ask && (
+            <Finder meta={meta} filters={filters} ask={startAsk} pick={(f) => {
               setFilters(toggleFilter(filters, f));
               setFinding(false);
               // 휴대폰에서는 자판이 결과를 가리지 않게 내린다
@@ -731,6 +783,10 @@ export function App() {
         <CalendarView phone={phone} openNote={openNote} create={(d) => void createTodo(d)} />
       ) : own && section.k === 'suggest' ? (
         <SuggestView openNote={openNote} openSettings={() => setShowSettings(true)} />
+      ) : own && section.k === 'diary' ? (
+        <DiaryView openNote={openNote} write={(d) => void writeDiary(d)} heading={term ? prompt : heading} />
+      ) : own && section.k === 'ledger' ? (
+        <LedgerView openNote={openNote} heading={term ? prompt : heading} />
       ) : wiki ? (
         <main className={`main wiki${phone || wiki.id === 'records' ? '' : ' split'}`}>
           <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={openNote} openSettings={() => setShowSettings(true)} />
@@ -747,7 +803,7 @@ export function App() {
               <span className="grow" />
               {term && sortMenu}
               {trash && total > 0 && (
-                <button type="button" className="btn ghost" onClick={() => window.confirm(`휴지통의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>휴지통 비우기</button>
+                <button type="button" className="btn ghost" onClick={() => window.confirm(`Deleted의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>Deleted 비우기</button>
               )}
               {canCreate && !phone && !term && (
                 <div className="create">
@@ -764,9 +820,10 @@ export function App() {
               <span className="chip word">고른 노트 {within.length}개<button type="button" onClick={() => setWithin(null)} aria-label="고른 노트에서 찾기 끝내기" title="전체에서 찾기"><X size={14} /></button></span>
             </div>
           )}
+          {needle && !within && !trash && <button type="button" className="ask-row" data-t="claude&gt;" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
           {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
-          {trash && total > 0 && <p className="dim pane-note">휴지통에 넣은 지 {TRASH_DAYS}일이 지난 메모는 완전히 지워집니다</p>}
-          {s.ready && total === 0 && !found ? <Empty section={section} q={searching} none={!notes.some((n) => !n.trashed)} /> : listing}
+          {trash && total > 0 && <p className="dim pane-note">Deleted에 넣은 지 {TRASH_DAYS}일이 지난 메모는 완전히 지워집니다</p>}
+          {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!notes.some((n) => !n.trashed)} /> : listing}
         </div>
         {view === 'split' && (!term || shown) && (
           <div className="edit-pane" data-drop={beside && 'pane:1'}>
@@ -845,7 +902,7 @@ function Empty({ section, q, none }: { section: Section; q: boolean; none: boole
   const text =
     q ? '조건에 맞는 메모가 없습니다'
     : section.k === 'archive' ? '보관한 메모가 없습니다. 알림이 있는 메모는 보관해도 시간이 되면 다시 나타납니다'
-    : section.k === 'trash' ? '휴지통이 비어 있습니다'
+    : section.k === 'trash' ? 'Deleted가 비어 있습니다'
     : section.k === 'recent' ? '최근에 쓰거나 고친 노트가 여기에 차례로 나옵니다'
     : section.k === 'reminders' ? '예정된 알림이 없습니다. 메모를 열고 종 모양 버튼을 눌러 만드세요'
     : section.k === 'folder' ? '비어 있는 폴더입니다. 메모를 끌어다 놓거나 여기서 새로 만드세요'
@@ -900,8 +957,8 @@ function SelectionBar({ ids, trash, clear }: { ids: string[]; trash: boolean; cl
           <PopButton label="색상" icon={<Palette size={19} />}>{(close) => <ColorMenu value={null} onPick={(c) => { close(); act(() => setColor(ids, c))(); }} />}</PopButton>
           <PopButton label="폴더" title="폴더 (Ctrl+M)" icon={<Folder size={19} />}>{(close) => <FolderMenu value={sel.every((n) => n.folderId === sel[0]?.folderId) ? (sel[0]?.folderId ?? null) : ''} onPick={(f) => { close(); act(() => moveToFolder(ids, f))(); }} />}</PopButton>
           <PopButton label="태그" icon={<Tag size={19} />}>{() => <TagMenu notes={sel} />}</PopButton>
-          <button type="button" className="icon" onClick={act(() => (allArchived ? takeOut(ids) : putAway(ids)))} aria-label={allArchived ? '보관함에서 꺼내기' : '보관'} title={`${allArchived ? '보관함에서 꺼내기' : '보관'} (Ctrl+E)`}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
-          <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} data-t="/삭제" aria-label="휴지통으로" title="휴지통으로 (Ctrl+D)"><Trash2 size={19} /></button>
+          <button type="button" className="icon" onClick={act(() => (allArchived ? takeOut(ids) : putAway(ids)))} aria-label={allArchived ? 'Archive에서 꺼내기' : '보관'} title={`${allArchived ? 'Archive에서 꺼내기' : '보관'} (Ctrl+E)`}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
+          <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} data-t="/삭제" aria-label="Deleted로" title="Deleted로 (Ctrl+D)"><Trash2 size={19} /></button>
         </>
       )}
     </div>
@@ -921,6 +978,8 @@ interface ListProps {
   click: (e: React.MouseEvent, id: string) => void;
   press: (e: React.PointerEvent, n: Note) => void;
   showFolder: boolean;
+  /** 보고 있는 폴더. 그 아래 폴더에 든 노트에는 폴더 이름을 붙인다. */
+  home?: string;
   term: boolean;
   /** 끌어서 순서를 바꿀 수 있는지 */
   movable: boolean;
@@ -929,7 +988,7 @@ interface ListProps {
   extra?: React.ReactNode;
 }
 
-function NoteList({ groups, view, picked, active, term, click, press, showFolder, movable, resetKey, extra }: ListProps) {
+function NoteList({ groups, view, picked, active, term, click, press, showFolder: always, home, movable, resetKey, extra }: ListProps) {
   const box = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(2);
@@ -963,8 +1022,9 @@ function NoteList({ groups, view, picked, active, term, click, press, showFolder
 
   let left = limit;
   const render = (n: Note) => {
+    const showFolder = always || (!!home && n.folderId !== home);
     const on = picked.has(n.id);
-    const cls = `${view === 'cards' ? 'card' : term ? 'row t-row' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.includes(n.id) ? ' dragged' : ''}${n.archived ? ' faded' : ''}${over === n.id ? ` drop-${half}` : ''}`;
+    const cls = `${view === 'cards' ? 'card' : term ? 'row t-row' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.includes(n.id) ? ' dragged' : ''}${n.archived && !inDiary(n) ? ' faded' : ''}${over === n.id ? ` drop-${half}` : ''}`;
     return (
       <article key={n.id} className={cls} data-color={n.color} data-id={n.id} data-drop={movable ? `place:${n.id}` : undefined} tabIndex={0} aria-label={n.title || n.text.slice(0, 40) || '메모'}
         onClick={(e) => click(e, n.id)}
@@ -1004,6 +1064,20 @@ function NoteList({ groups, view, picked, active, term, click, press, showFolder
       })}
       {total > limit && <div ref={more} className="more" />}
     </div>
+  );
+}
+
+/** 열어 둔 폴더 안의 폴더. 노트를 끌어다 놓을 수도 있다. */
+function FolderRows({ list, go }: { list: { f: { id: string; name: string }; n: number }[]; go: (id: string) => void }) {
+  const over = useDrag((d) => d?.over ?? null);
+  return (
+    <section className="folder-rows" aria-label="하위 폴더">
+      {list.map(({ f, n }) => (
+        <button type="button" key={f.id} className={`folder-row${over === `folder:${f.id}` ? ' over' : ''}`} data-drop={`folder:${f.id}`} onClick={() => !clickSuppressed() && go(f.id)}>
+          <Folder size={19} /><span className="grow">{f.name}</span>{n > 0 && <span className="count">{n}</span>}
+        </button>
+      ))}
+    </section>
   );
 }
 

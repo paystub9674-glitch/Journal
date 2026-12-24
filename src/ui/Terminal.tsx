@@ -45,7 +45,7 @@ export function TermRow({ note, showFolder }: { note: Note; showFolder: boolean 
     todo && `할 일 ${todo.date.slice(5)}${todo.time ? ` ${todo.time}` : ''}`,
     note.attachments.length > 0 && `+${note.attachments.length}`,
     ...meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id)).map((t) => `#${t.name}`),
-    note.surfaced === 'archive' && !note.trashed && '보관함에서 나옴',
+    note.surfaced === 'archive' && !note.trashed && 'Archive에서 나옴',
     folder && `~/${folder}`,
     note.trashed && `${trashLeft(note)}일 뒤 지워짐`
   ].filter(Boolean);

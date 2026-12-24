@@ -37,8 +37,8 @@ const drag = async (from, to, wait = 0) => {
 await step('왼쪽 순서와 접기', async () => {
   await connect(P);
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim()).filter(Boolean);
-  const at = ['Inbox', 'Reminders', 'Recent', '캘린더', '제안', 'To Do', 'Notes', 'Tag', 'Wiki', '보관함', '휴지통'].map((x) => t.indexOf(x));
-  ok('To Do, Notes, Tag, Wiki 순서로 놓인다', at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), t.join());
+  const at = ['Inbox', 'Reminders', 'Recent', 'Calendar', 'Proposal', 'To do', 'Notes', 'Tag', 'Diary', 'Wiki', 'Archive', 'Deleted'].map((x) => t.indexOf(x));
+  ok('To do, Notes, Tag, Wiki 순서로 놓인다', at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), t.join());
   await P.getByRole('button', { name: 'Wiki', exact: true }).click();
   await P.getByRole('button', { name: 'Tag', exact: true }).click();
   await P.waitForTimeout(150);
@@ -97,7 +97,7 @@ await step('알림과 원래 폴더', async () => {
   await P.locator('article').first().click();
   await P.locator('.editor').getByRole('button', { name: '보관' }).click();
   await P.waitForTimeout(250);
-  ok('보관을 누르면 원래 폴더로 돌아간다', await P.getByText('‘2층’ 폴더로 돌려놓았습니다').count() === 1 && await side('2층').locator('.count').innerText() === '1' && await side('보관함').locator('.count').count() === 0);
+  ok('보관을 누르면 원래 폴더로 돌아간다', await P.getByText('‘2층’ 폴더로 돌려놓았습니다').count() === 1 && await side('2층').locator('.count').innerText() === '1' && await side('Archive').locator('.count').count() === 0);
 });
 
 await step('키워드', async () => {
@@ -117,15 +117,15 @@ await step('키워드', async () => {
   await P.getByLabel('찾기 지우기').click();
 });
 
-await step('캘린더', async () => {
-  await link('캘린더');
+await step('Calendar', async () => {
+  await link('Calendar');
   ok('본문에 적은 날짜가 달력에 보인다', await P.locator('.cal-item.text', { hasText: '견적 제출' }).count() === 1);
   await P.getByRole('button', { name: /^12월 28일 .요일/ }).click();
   await P.getByRole('button', { name: '이날 할 일', exact: true }).click();
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
-  await P.getByRole('button', { name: '캘린더에 할 일로 올리기' }).click();
+  await P.getByRole('button', { name: 'Calendar에 할 일로 올리기' }).click();
   await P.getByLabel('할 일', { exact: true }).fill('영수증 정리');
   await P.getByRole('button', { name: /할 날짜/ }).click();
   await P.getByRole('button', { name: '2026년 12월 29일' }).click();
@@ -141,7 +141,7 @@ await step('캘린더', async () => {
   await P.getByRole('button', { name: /^12월 30일 .요일/ }).click();
   await pc.shot('82-calendar');
   await P.getByRole('button', { name: /견적 제출.* 메뉴/ }).click();
-  await P.getByRole('button', { name: '캘린더에서 숨기기' }).click();
+  await P.getByRole('button', { name: 'Calendar에서 숨기기' }).click();
   await P.waitForTimeout(150);
   ok('본문 날짜를 달력에서 숨긴다', await P.locator('.cal-item.text').count() === 0);
   await synced(P);
@@ -164,8 +164,8 @@ await step('Claude 제안', async () => {
   }));
   await synced(P);
   await P.waitForTimeout(300);
-  ok('제안이 온 수를 보여 준다', await side('제안').locator('.count').innerText() === '4');
-  await link('제안');
+  ok('제안이 온 수를 보여 준다', await side('Proposal').locator('.count').innerText() === '4');
+  await link('Proposal');
   await pc.shot('83-suggest');
   await P.locator('.suggestion', { hasText: '같은 벽' }).getByRole('button', { name: '서로 잇기' }).click();
   await P.locator('.suggestion', { hasText: '공사 / 자료' }).getByRole('button', { name: '옮기기' }).click();
@@ -173,7 +173,7 @@ await step('Claude 제안', async () => {
   await P.waitForTimeout(300);
   ok('답한 제안은 사라진다', await P.locator('.suggestion').count() === 1);
   ok('없는 폴더는 만들어 옮긴다', await side('자료').locator('.count').innerText() === '1');
-  await link('캘린더');
+  await link('Calendar');
   await P.getByRole('button', { name: /^12월 31일 .요일/ }).click();
   ok('찾아 준 할 일은 달력에 흐리게 보인다', await P.locator('.cal-item.suggest', { hasText: '전화' }).count() === 1);
   await P.locator('.cal-row.suggest').getByRole('button', { name: '올리기' }).click();
@@ -279,19 +279,19 @@ await step('휴대폰', async () => {
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
   await M.waitForTimeout(250);
   await m.shot('87-phone-tree');
-  await M.locator('.side-item', { hasText: '캘린더' }).locator('.side-link').click();
+  await M.locator('.side-item', { hasText: 'Calendar' }).locator('.side-link').click();
   await M.waitForTimeout(250);
   await m.shot('88-phone-calendar');
   ok('화면이 옆으로 넘치지 않는다', await M.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
-await step('휴지통 30일', async () => {
+await step('Deleted 30일', async () => {
   await P.locator('.side-item', { hasText: '자료' }).locator('.side-link').click();
   await P.locator('article', { hasText: '단가표' }).click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
   await P.getByRole('button', { name: '노트 삭제' }).click();
   await P.waitForTimeout(200);
-  await link('휴지통');
+  await link('Deleted');
   ok('남은 날을 보여 준다', (await P.locator('article').innerText()).includes('30일 뒤 지워짐') && await P.getByText('30일이 지난 메모는 완전히 지워집니다').count() === 1);
   await synced(P);
   await P.clock.setSystemTime(new Date('2027-01-23T09:00:00+09:00'));

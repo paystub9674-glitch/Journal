@@ -1,14 +1,14 @@
 /** 단축키로 하는 일 */
 export type Cmd =
   | 'new' | 'find' | 'findAll' | 'pin' | 'read' | 'move' | 'archive' | 'trash' | 'save' | 'date' | 'time'
-  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys';
+  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'diary' | 'ledger' | 'ask' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys';
 
 const CTRL: Record<string, Cmd> = {
   KeyN: 'new', KeyF: 'find', KeyP: 'pin', KeyM: 'move', KeyE: 'archive', KeyD: 'trash', KeyS: 'save', KeyA: 'all', KeyZ: 'undo', Semicolon: 'date', Comma: 'settings', Slash: 'keys'
 };
 const CTRL_SHIFT: Record<string, Cmd> = { KeyF: 'findAll', Semicolon: 'time' };
 const ALT: Record<string, Cmd> = {
-  KeyN: 'new', KeyR: 'read', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', ArrowUp: 'prev', ArrowDown: 'next'
+  KeyN: 'new', KeyR: 'read', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', Digit6: 'diary', Digit7: 'ledger', KeyC: 'ask', ArrowUp: 'prev', ArrowDown: 'next'
 };
 const MARKS: Record<string, string> = { ';': 'Semicolon', ':': 'Semicolon', ',': 'Comma', '/': 'Slash' };
 
@@ -35,7 +35,9 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
     keys: [
       ['Ctrl + F', '열어 둔 노트에서 찾기. 목록에서 노트를 여러 개 골랐으면 고른 노트 안에서만 찾습니다'],
       ['Ctrl + Shift + F', '전체 노트에서 찾기'],
-      ['Enter, Shift + Enter', '노트에서 찾는 중에 다음, 이전으로 가기']
+      ['Enter, Shift + Enter', '노트에서 찾는 중에 다음, 이전으로 가기'],
+      ['Alt + C', 'Claude에게 묻거나 시키기'],
+      ['Ctrl + Enter', '전체 노트에서 찾던 말을 Claude에게 묻기']
     ]
   },
   {
@@ -45,9 +47,9 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
       ['Ctrl + P', '고정하거나 풀기'],
       ['Alt + R', '읽기 모드 켜거나 끄기'],
       ['Ctrl + M', '폴더로 옮기기'],
-      ['Ctrl + E', '보관하거나 보관함에서 꺼내기'],
-      ['Ctrl + D', '휴지통으로 옮기기'],
-      ['Ctrl + S', '바로 저장하고 동기화. 누르지 않아도 저절로 저장됩니다'],
+      ['Ctrl + E', '보관하거나 Archive에서 꺼내기'],
+      ['Ctrl + D', 'Deleted로 옮기기'],
+      ['Ctrl + S', '바로 동기화. 저장은 글자를 칠 때마다 저절로 됩니다'],
       ['Ctrl + ;', '오늘 날짜 넣기'],
       ['Ctrl + Shift + ;', '지금 시각 넣기']
     ]
@@ -55,10 +57,10 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
   {
     title: '화면 옮기기',
     keys: [
-      ['Alt + 1 ~ 5', 'Inbox, Reminders, Recent, 캘린더, 제안'],
+      ['Alt + 1 ~ 7', 'Inbox, Reminders, Recent, Calendar, Proposal, 일기, 가계부'],
       ['Alt + ↑, Alt + ↓', '목록의 이전 노트, 다음 노트'],
       ['Esc', '맨 위에 떠 있는 창이나 노트 닫기'],
-      ['Ctrl + ,', '설정 열고 닫기'],
+      ['Ctrl + ,', 'Setting 열고 닫기'],
       ['Ctrl + /', '이 단축키 목록 열고 닫기']
     ]
   },

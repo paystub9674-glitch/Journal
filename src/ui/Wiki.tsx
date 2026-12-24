@@ -423,7 +423,7 @@ export function TidyBar({ count, openSettings, suggest = false }: { count: numbe
       {step === 'open' && routine && (
         <p>
           <Check size={15} className="inline-ok" /> 기록을 모두 보냈습니다. <a href={routinePage(routine)} target="_blank" rel="noopener noreferrer">예약 작업 화면</a>을 열고 <b>업무위키 정리</b>에서 <b>Run now</b>를 누르세요.{suggest && !count && <> 새 기록이 없을 때는 Claude 대화창에 ‘업무위키에서 제안 찾아줘’라고 적으면 됩니다.</>}
-          {openSettings && canFireLater(routine) && <> <button type="button" className="doc-link" onClick={openSettings}>설정에서 토큰을 넣으면</button> 이 버튼으로 바로 시작합니다.</>}
+          {openSettings && canFireLater(routine) && <> <button type="button" className="doc-link" onClick={openSettings}>Setting에서 토큰을 넣으면</button> 이 버튼으로 바로 시작합니다.</>}
         </p>
       )}
       {step === 'started' && <p><Check size={15} className="inline-ok" /> 정리를 시작했습니다. 보통 몇 분 걸리며, 끝나면 {suggest ? '제안이' : '문서가'} 여기에 나타납니다. {link && <a href={link} target="_blank" rel="noopener noreferrer">진행 상황 보기</a>}</p>}

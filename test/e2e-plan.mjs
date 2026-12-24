@@ -42,7 +42,7 @@ const write = async (title, body) => {
 const close = async () => { await P.locator('.editor-top').getByRole('button', { name: '닫기' }).click(); await P.waitForTimeout(200); };
 const menu = () => P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
 const titles = async (page = P) => (await page.locator('article').evaluateAll((l) => l.map((a) => a.getAttribute('aria-label') ?? a.innerText.split('\n')[0]))).map((t) => t.trim());
-const settings = async (page = P) => { await page.getByRole('button', { name: '설정' }).click(); return page.getByRole('dialog', { name: '설정' }); };
+const settings = async (page = P) => { await page.getByRole('button', { name: 'Setting' }).click(); return page.getByRole('dialog', { name: 'Setting' }); };
 const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => mock.json(k));
 
 await step('메모 화면 위쪽 메뉴', async () => {
@@ -74,15 +74,15 @@ await step('메모 화면 위쪽 메뉴', async () => {
   ok('사본이 색상과 내용까지 똑같이 생긴다', await P.locator('article', { hasText: '석고보드 단가' }).count() === 2 && await P.locator('article[data-color]:not([data-color=default])').count() === 2);
 });
 
-await step('To Do와 Notes', async () => {
-  for (const [root, name] of [['To Do', '이번 주'], ['Notes', '공사']]) {
+await step('To do와 Notes', async () => {
+  for (const [root, name] of [['To do', '이번 주'], ['Notes', '공사']]) {
     await P.getByRole('button', { name: `${root}에 새 폴더` }).click();
     await P.getByLabel('폴더 이름').fill(name);
     await P.keyboard.press('Enter');
     await P.waitForTimeout(150);
   }
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim());
-  ok('폴더가 저마다 To Do와 Notes 아래에 생긴다', t.indexOf('To Do') < t.indexOf('이번 주') && t.indexOf('이번 주') < t.indexOf('Notes') && t.indexOf('Notes') < t.indexOf('공사'), t.join());
+  ok('폴더가 저마다 To do와 Notes 아래에 생긴다', t.indexOf('To do') < t.indexOf('이번 주') && t.indexOf('이번 주') < t.indexOf('Notes') && t.indexOf('Notes') < t.indexOf('공사'), t.join());
   await P.getByRole('button', { name: '새 체크리스트' }).click();
   await P.locator('.ProseMirror').click();
   await P.keyboard.type('줄자');
@@ -92,11 +92,11 @@ await step('To Do와 Notes', async () => {
   await P.locator('.note-menu .menu-item', { hasText: '폴더' }).click();
   await P.locator('.popover').getByRole('button', { name: '이번 주', exact: true }).click();
   await P.waitForTimeout(200);
-  ok('메모 메뉴에서 To Do 폴더로 옮긴다', (await P.locator('.place').innerText()).includes('To Do / 이번 주'), await P.locator('.place').innerText());
+  ok('메모 메뉴에서 To do 폴더로 옮긴다', (await P.locator('.place').innerText()).includes('To do / 이번 주'), await P.locator('.place').innerText());
   await close();
-  await P.locator('.side-head', { hasText: 'To Do' }).locator('.side-fold').click();
+  await P.locator('.side-head', { hasText: 'To do' }).locator('.side-fold').click();
   await P.waitForTimeout(200);
-  ok('To Do를 누르면 그 아래 메모가 모두 보인다', (await titles()).join() === '준비물', (await titles()).join());
+  ok('To do를 누르면 그 아래 메모가 모두 보인다', (await titles()).join() === '준비물', (await titles()).join());
   await write('참고 주소', 'https://example.com/a 참고');
   await close();
   await synced(P);
@@ -173,7 +173,7 @@ await step('캘린더 보기', async () => {
   await d.getByRole('heading', { name: '구글 캘린더 함께 보기' }).scrollIntoViewIfNeeded();
   await pc.shot('95-feed-settings');
   await d.getByRole('button', { name: '닫기' }).click();
-  await link('캘린더');
+  await link('Calendar');
   await P.locator('.cal-item.event').first().waitFor();
   ok('월요일부터 시작한다', (await P.locator('.cal-week span').allInnerTexts()).join('') === '월화수목금토일' && await P.locator('.cal-day').first().getAttribute('data-day') === '2026-11-30');
   const day = (k) => P.locator(`.cal-day[data-day="${k}"]`);
@@ -269,7 +269,7 @@ await step('휴대폰', async () => {
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
   await M.waitForTimeout(300);
   await m.shot('a2-phone-side');
-  await M.locator('.side-item', { hasText: '캘린더' }).locator('.side-link').click();
+  await M.locator('.side-item', { hasText: 'Calendar' }).locator('.side-link').click();
   await M.locator('.cal-item.event').first().waitFor();
   ok('확장 프로그램이 없는 기기도 드롭박스로 받은 일정을 본다', true);
   await M.waitForTimeout(200);

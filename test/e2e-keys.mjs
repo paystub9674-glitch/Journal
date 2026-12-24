@@ -24,7 +24,7 @@ const opened = async () => (await editor.count()) ? P.getByLabel('제목', { exa
 const heading = () => P.locator('.head h1').innerText();
 const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => mock.json(k));
 const note = (t) => notes().find((n) => n.title === t);
-const settings = P.getByRole('dialog', { name: '설정' });
+const settings = P.getByRole('dialog', { name: 'Setting' });
 const ctrlClick = async (...l) => { for (const t of l) await card(t).click({ modifiers: ['Control'] }); };
 
 await step('준비', async () => {
@@ -197,7 +197,7 @@ await step('노트 단축키', async () => {
   await key('Control+a');
   ok('Ctrl+A는 목록을 모두 고른다', (await picked()).split(',').length === 6, await picked());
   await key('Control+d');
-  ok('모두 휴지통으로 간다', (await titles()).length === 0);
+  ok('모두 Deleted로 간다', (await titles()).length === 0);
   await P.clock.fastForward(20_000);
   await key('Control+z');
   ok('알림 메시지가 사라진 뒤에도 Ctrl+Z로 되돌린다', (await titles()).length === 6, (await titles()).join());
@@ -207,7 +207,7 @@ await step('화면 옮기기', async () => {
   const on = async () => (await P.locator('.side-item.on').first().innerText()).trim().split('\n')[0];
   const seen = [];
   for (const k of [2, 3, 4, 5, 1]) { await key(`Alt+${k}`); seen.push(await on()); }
-  ok('Alt+1~5로 화면을 바꾼다', seen.join() === 'Reminders,Recent,캘린더,제안,Inbox', seen.join());
+  ok('Alt+1~5로 화면을 바꾼다', seen.join() === 'Reminders,Recent,Calendar,Proposal,Inbox', seen.join());
   await P.getByRole('button', { name: '목록형' }).click();
   const order = await titles();
   await key('Alt+ArrowDown');
@@ -220,7 +220,7 @@ await step('화면 옮기기', async () => {
   await key('Alt+ArrowUp');
   ok('이전 노트로도 간다', await opened() === order[0], await opened());
   await key('Alt+4');
-  ok('노트를 연 상태에서 화면을 바꾸면 노트가 닫힌다', await editor.count() === 0 && await on() === '캘린더');
+  ok('노트를 연 상태에서 화면을 바꾸면 노트가 닫힌다', await editor.count() === 0 && await on() === 'Calendar');
   await key('Alt+1');
   await P.getByRole('button', { name: '목록과 본문 나란히' }).click();
   await card('천장').click();
@@ -253,7 +253,7 @@ await step('편집 단축키가 소개한 대로 움직인다', async () => {
   await key('Escape');
 });
 
-await step('설정', async () => {
+await step('Setting', async () => {
   await key('Control+/');
   ok('Ctrl+/로 단축키 목록을 펼쳐서 보여 준다', await settings.locator('.key-group[open]').count() === 5 && await settings.getByText('Ctrl + Shift + F').isVisible());
   await pc.shot('302-keys');

@@ -115,7 +115,7 @@ export function writeAlert(n: Note, a: Alert, now = Date.now()): Note {
 }
 
 /** 아직 Inbox에 있는 같은 알림의 메모에 모은다. 보관하거나 지웠으면 새 메모를 만든다. */
-async function file(a: Alert, folders: Set<string>): Promise<string> {
+export async function file(a: Alert, folders: Set<string>): Promise<string> {
   const now = Date.now();
   const same = (await allRecs())
     .map((r) => r.note)
@@ -134,29 +134,38 @@ async function file(a: Alert, folders: Set<string>): Promise<string> {
   return note.id;
 }
 
-/** @returns 알림이 적힌 메모 */
-export async function takeAlerts(dbx: Dropbox, entries: Iterable<Entry>, folders: Set<string>): Promise<string[]> {
-  const found = [...entries].filter((e) => e['.tag'] === 'file' && e.path_lower.startsWith(ALERTS) && KIND.test(e.path_lower) && !e.path_lower.slice(ALERTS.length).includes('/'));
+export interface Claimed { id: string; name: string; path: string; text: string }
+/** 폴더에 놓인 파일의 이름을 바꿔 이 기기가 맡고 내용을 읽는다. 다른 기기가 먼저 맡은 것은 건너뛴다. */
+export async function claim(dbx: Dropbox, entries: Iterable<Entry>, dir: string): Promise<Claimed[]> {
+  const found = [...entries].filter((e) => e['.tag'] === 'file' && e.path_lower.startsWith(dir) && KIND.test(e.path_lower) && !e.path_lower.slice(dir.length).includes('/'));
   if (!found.length) return [];
   const me = await kvUpdate<string>('device', '', (v) => v || crypto.randomUUID().slice(0, 8));
-  const got: Alert[] = [];
-  const paths: string[] = [];
+  const got: Claimed[] = [];
   for (const e of found) {
     let path = e.path_lower;
-    let m = TAKEN.exec(path.slice(ALERTS.length));
+    let m = TAKEN.exec(path.slice(dir.length));
     if (m && m[1] !== me) continue;
     if (!m) {
-      const name = `taken.${me}.${e.rev}.${path.slice(ALERTS.length)}`;
-      if ((await dbx.move(path, ALERTS + name)) !== 'moved') continue;
-      path = ALERTS + name;
+      const name = `taken.${me}.${e.rev}.${path.slice(dir.length)}`;
+      if ((await dbx.move(path, dir + name)) !== 'moved') continue;
+      path = dir + name;
       m = TAKEN.exec(name)!;
     }
     const { blob } = await dbx.download(path);
-    got.push(parseAlert(`${m[2]}.${m[3]}`, (e.path_display ?? path).split('/').pop()!.replace(/^taken\.[^.]+\.[^.]+\./, ''), decodeText(new Uint8Array(await blob.arrayBuffer()))));
-    paths.push(path);
+    got.push({
+      id: `${m[2]}.${m[3]}`, path, name: (e.path_display ?? path).split('/').pop()!.replace(/^taken\.[^.]+\.[^.]+\./, ''),
+      text: decodeText(new Uint8Array(await blob.arrayBuffer()))
+    });
   }
+  return got;
+}
+
+/** @returns 알림이 적힌 메모 */
+export async function takeAlerts(dbx: Dropbox, entries: Iterable<Entry>, folders: Set<string>): Promise<string[]> {
+  const files = await claim(dbx, entries, ALERTS);
+  const paths = files.map((f) => f.path);
   const ids = new Set<string>();
-  for (const a of got.sort((x, y) => x.at - y.at)) ids.add(await file(a, folders));
+  for (const a of files.map((f) => parseAlert(f.id, f.name, f.text)).sort((x, y) => x.at - y.at)) ids.add(await file(a, folders));
   // 메모에 적은 다음에 지운다. 지우지 못하고 꺼져도 seen으로 두 번 적지 않는다.
   for (const p of paths) await dbx.remove(p);
   return [...ids];

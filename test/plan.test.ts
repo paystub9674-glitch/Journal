@@ -13,14 +13,14 @@ import { calendarDays } from '../src/ui/CalendarView';
 const F = (id: string, parentId: string | null, p: Partial<Folder> = {}): Folder => ({ id, name: id, parentId, updatedAt: 1, ...p });
 const shuffle = <T,>(l: T[]) => [...l].sort((a, b) => String(a).localeCompare(String(b)));
 
-describe('To Do와 Notes', () => {
+describe('To do와 Notes', () => {
   it('부모가 없던 옛 폴더는 Notes 아래에 둔다', () => {
     const t = folderTree([F('공사', null), F('2층', '공사'), F('장보기', TODO), F('지움', null, { deleted: true }), F('외톨이', '지움')]);
     const up = (id: string) => t.find((f) => f.id === id)?.parentId;
     expect([up('공사'), up('2층'), up('장보기'), up('외톨이'), up('지움')]).toEqual([NOTES, '공사', TODO, NOTES, undefined]);
     expect(folderPath(t, '2층')).toBe('Notes/공사/2층');
     expect(barePath('Notes/공사/2층')).toBe('공사/2층');
-    expect(barePath('To Do/장보기')).toBe('To Do/장보기');
+    expect(barePath('To do/장보기')).toBe('To do/장보기');
     expect(barePath('Notes')).toBe('');
   });
   it('두 기기에서 서로의 안으로 옮겨 물린 폴더도 사라지지 않고, 어느 기기나 똑같이 푼다', () => {
@@ -32,9 +32,9 @@ describe('To Do와 Notes', () => {
     for (const f of list) expect(folderPath(a, f.id).startsWith('Notes/')).toBe(true);
   });
   it('저장하면 뿌리 폴더에 넣은 메모와 폴더 경로가 이어진다', async () => {
-    const id = await store.ensureFolder('To Do/이번 주/월요일');
-    expect(folderPath(store.getState().meta.folders, id)).toBe('To Do/이번 주/월요일');
-    expect(await store.ensureFolder('To Do/이번 주/월요일')).toBe(id);
+    const id = await store.ensureFolder('To do/이번 주/월요일');
+    expect(folderPath(store.getState().meta.folders, id)).toBe('To do/이번 주/월요일');
+    expect(await store.ensureFolder('To do/이번 주/월요일')).toBe(id);
     const [a, b] = [await store.ensureFolder('공사/자료'), await store.ensureFolder('Notes/공사')];
     expect(folderPath(store.getState().meta.folders, a)).toBe('Notes/공사/자료');
     expect(folderPath(store.getState().meta.folders, b)).toBe('Notes/공사');

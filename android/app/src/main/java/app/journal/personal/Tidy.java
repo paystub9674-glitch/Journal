@@ -149,8 +149,8 @@ final class Tidy {
                 return Result.DONE;
             }
             error = code == 400 ? "예약 작업이 꺼져 있습니다. 예약 작업 화면에서 다시 켜 주세요"
-                : code == 401 || code == 403 ? "토큰이 맞지 않습니다. 설정에서 새 토큰을 넣어 주세요"
-                : code == 404 ? "예약 작업을 찾지 못했습니다. 설정에서 주소를 확인해 주세요"
+                : code == 401 || code == 403 ? "토큰이 맞지 않습니다. Setting에서 새 토큰을 넣어 주세요"
+                : code == 404 ? "예약 작업을 찾지 못했습니다. Setting에서 주소를 확인해 주세요"
                 : null;
             if (error == null) {
                 if (attempt + 1 < TRIES) return Result.RETRY;

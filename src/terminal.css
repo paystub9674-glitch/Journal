@@ -54,7 +54,7 @@
   :is(.topbar, .editor-top) .icon.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
   .icon.danger, .menu-item.danger { color: var(--red); }
   .btn { min-height: 34px; padding: 0 1ch; background: none; color: var(--accent); font-weight: 700; &::before { content: '['; margin-right: -6px; } &::after { content: ']'; margin-left: -6px; } }
-  .btn.quiet { color: var(--dim); }
+  .btn.quiet { color: var(--dim); } .btn.danger { background: none; color: var(--red); }
   @media (hover: hover) {
     :is(.icon, .btn, .menu-item, .side-link .grow, .side-fold .grow, .related-row button):hover:not(:disabled, .on) { background: var(--text); color: #000; .dim { color: inherit; } }
     .side-link:hover { background: none; }
@@ -114,7 +114,6 @@
   .side :is(.side-item, .side-head).on { background: none; .side-link .grow, .side-fold .grow { background: var(--accent); color: var(--accent-text); font-weight: 700; } }
   .side :is(.side-item, .side-head).over { .side-link .grow, .side-fold .grow { background: var(--text); color: #000; } }
   .side .icon { min-height: var(--row); color: var(--dim); }
-  .side-colors { align-items: center; gap: 1ch; padding: 0; .swatch { width: 16px; height: 16px; } }
   .side-empty { padding: 0 0 0 4ch; color: var(--dim); }
   .side > nav .name-input { width: calc(100% - 4ch); margin: 2px 0 2px 4ch; }
   .drawer { border-right: 1px solid var(--dim); background: #000; }
@@ -185,7 +184,7 @@
 
   /* 캘린더 */
   .main.cal { grid-template-rows: minmax(0, 1fr); }
-  .cal-title-btn { min-height: 0; margin: 0; padding: 0; h1::before { content: 'journal:~/캘린더$ cal '; color: var(--dim); font-weight: 400; } h1 { color: var(--accent); font-weight: 700; } }
+  .cal-title-btn { min-height: 0; margin: 0; padding: 0; h1::before { content: 'journal:~/Calendar$ cal '; color: var(--dim); font-weight: 400; } h1 { color: var(--accent); font-weight: 700; } }
   .cal-item.event { border-left-color: var(--kd); background: none; }
   .cal-item.reminder { background: var(--accent-soft); }
   .cal-item.text { background: none; }
@@ -194,6 +193,19 @@
   .seg { border-color: var(--line); button { min-height: 34px; padding: 0 1.5ch; } }
   .event-where::before { content: '@'; }
   .event { --k: transparent; }
+
+  /* 하위 폴더, 묻기, 일기, 가계부 */
+  .folder-rows { gap: 0; margin: 0 0 4px; }
+  .folder-row { gap: 0; min-height: 28px; padding: 0 8px; border: 0; background: none; font-weight: 400; &::before { content: 'd'; width: 3ch; color: var(--dim); } .grow { flex: 0 1 auto; color: var(--accent); } .grow::after { content: '/'; } .count { margin-left: 2ch; } &:hover { background: var(--hover); } }
+  .ask-row { gap: 1ch; min-height: 34px; padding: 0 1ch; background: none; font-weight: 400; color: var(--accent); }
+  .list-pane > .ask-row { margin: 0 7px 4px; }
+  .compare > div { border: 1px solid var(--line); background: none; }
+  .ledger-list h2 { background: none; &::before { content: '# '; color: var(--dim); } span:first-child { flex: 1; } }
+  .ledger-list section { border-width: 1px 0 0; background: none; }
+  .ledger-row { min-height: 34px; border-top-color: transparent; time { width: 6ch; } .grow { display: flex; gap: 2ch; } b { color: var(--accent); } &:hover { background: var(--hover); } }
+  .ledger-sum > div { border-color: var(--line); }
+  .ledger-form label > span { width: 5ch; }
+  .diary .card { border-color: var(--line); }
 
   /* 위키, 설정, 도면 */
   .wiki .head h1::before, .main > .list-pane > .head h1:not(:has(.ps))::before { content: 'journal:~$ cd '; color: var(--dim); }
@@ -216,6 +228,7 @@
     --row: 34px;
     .icon, .icon.small, .btn, .menu-item { min-height: 44px; }
     .side-link, .side-fold, .side-head.root .side-fold, .side-note .side-link { min-height: 40px; }
+    .folder-row, .ask-row, .ledger-row { min-height: 44px; }
     .side .icon { min-height: 40px; }
     .t-row { min-height: 44px; }
   }
@@ -238,6 +251,7 @@
       time { grid-column: 2; grid-row: 2; }
       .t-info { grid-column: 3; grid-row: 2; justify-content: flex-start; padding-left: 0; }
     }
+    .btn .wide { display: inline; }
     .modal > .editor, .editor, .settings, .versions { border: 0; }
     .seg.themes button { padding: 0 3px; }
     .editor-top > [aria-label='닫기'] { order: 0; }

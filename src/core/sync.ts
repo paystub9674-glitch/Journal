@@ -1,5 +1,6 @@
 import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, getFeed, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
 import { takeAlerts } from './alerts';
+import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
@@ -15,6 +16,8 @@ import { exportRecords, syncWiki } from './wiki';
  *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정
  *   /Journal/history/…             이전 버전. history.ts에서 다룬다
  *   /Journal/alerts/…              내가 만든 프로그램이 보낸 알림. alerts.ts에서 다룬다
+ *   /Journal/claude/…              Claude가 읽을 자료와 시킨 일. claude.ts에서 다룬다
+ *   /Journal/heard/…               휴대폰이 받은 알림을 어느 기기가 맡았는지. 안드로이드의 Heard.java에서 다룬다
  *   /업무위키/…                    wiki.ts에서 다룬다
  */
 const FOLDER = '/Journal';
@@ -80,6 +83,9 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
       firedAt: null,
       record: null,
       alert: undefined,
+      // 같은 결제가 합계에 두 번 들어가지 않게 한다
+      ledger: undefined,
+      asked: undefined,
       web,
       updatedAt: Date.now()
     };
@@ -108,8 +114,8 @@ async function moveHome(dbx: Dropbox) {
   await kvSet('root', ROOT);
 }
 
-/** @returns 프로그램이 보낸 알림이 적힌 메모 */
-async function pull(dbx: Dropbox): Promise<string[]> {
+/** @returns alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일 가운데 이 기기가 맡은 것 */
+async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFile[] }> {
   let cursor = (await kvGet<string>('cursor')) ?? null;
   let page: { entries: Entry[]; cursor: string };
   try {
@@ -144,6 +150,7 @@ async function pull(dbx: Dropbox): Promise<string[]> {
 
   const live = [...latest.values()].filter((e) => !queued.has(e.path_lower));
   await pullVersions(live, !cursor);
+  await seeClaude(live, !cursor);
   await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), 8, async (e) => {
     if (e.path_lower === META && e['.tag'] === 'file') {
       if ((await loadMeta()).rev === e.rev) return;
@@ -185,8 +192,9 @@ async function pull(dbx: Dropbox): Promise<string[]> {
     }
   });
   const alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
+  const orders = await takeOrders(dbx, live);
   await kvSet('cursor', page.cursor);
-  return alerted;
+  return { alerted, orders };
 }
 
 const modeFor = (rev: string | null): WriteMode => (rev ? { '.tag': 'update', update: rev } : 'add');
@@ -286,11 +294,11 @@ async function pushDeletes(dbx: Dropbox) {
 /**
  * 받기 → 올리기. 첨부를 메모보다 먼저 올려 다른 기기에서 빈 사진이 보이지 않게 한다.
  * now: 방금 고친 메모도 기다리지 않고 업무 기록으로 내보낸다.
- * @returns wiki: 업무위키 문서가 바뀌었는지, alerted: 프로그램이 보낸 알림이 적힌 메모
+ * @returns wiki: 업무위키 문서가 바뀌었는지, alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일
  */
-export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boolean; alerted: string[] }> {
+export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boolean; alerted: string[]; orders: OrderFile[] }> {
   await moveHome(dbx);
-  const alerted = await pull(dbx);
+  const { alerted, orders } = await pull(dbx);
   await pushMeta(dbx);
   await pushFeeds(dbx);
   await pushFiles(dbx);
@@ -303,7 +311,8 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boole
     changed = true;
     await pushNotes(dbx);
   }
-  return { wiki: changed, alerted };
+  await pushClaude(dbx, (await allRecs()).map((r) => r.note), (await loadMeta()).meta, now);
+  return { wiki: changed, alerted, orders };
 }
 
 /** 다른 계정에 연결해도 이 기기의 메모가 '지워진 메모'로 취급되지 않도록 동기화 기록을 비운다 */
@@ -313,6 +322,8 @@ export async function forgetRemote() {
   await kvSet('wikiFound', null);
   await clearWiki();
   await kvSet('deletes', []);
+  await kvSet('claudeSeen', {});
+  await kvSet('claudeAt', null);
   await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));

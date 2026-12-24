@@ -6,7 +6,7 @@ import type { Suggestion } from './suggest';
 
 export interface CalItem {
   key: string;
-  kind: 'reminder' | 'todo' | 'text' | 'suggest' | 'event';
+  kind: 'reminder' | 'todo' | 'text' | 'suggest' | 'event' | 'diary';
   date: string;
   time?: string;
   title: string;
@@ -41,6 +41,7 @@ export function calendarItems(notes: Note[], todos: Suggestion[], from: string, 
   for (const n of notes) {
     if (n.trashed) continue;
     const name = nameOf(n);
+    if (n.diary && inside(n.diary)) out.push({ key: `${n.id}:diary`, kind: 'diary', date: n.diary, title: n.locked ? '잠긴 일기' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80) || '일기', note: n, done: null });
     const bell = (ms: number, k: string) => ms >= start && ms <= end && out.push({ key: `${n.id}:${k}`, kind: 'reminder', ...at(ms), title: name, note: n, done: null });
     if (n.firedAt) bell(n.firedAt, 'fired');
     if (n.snoozeAt) bell(n.snoozeAt, 'snooze');

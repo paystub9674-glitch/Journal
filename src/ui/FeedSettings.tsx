@@ -42,7 +42,7 @@ export function FeedSettings() {
   return (
     <section>
       <h3>구글 캘린더 함께 보기</h3>
-      <p>구글 캘린더의 일정을 Journal 캘린더에 함께 보여 줍니다. 보기만 하고, 고치는 것은 구글 캘린더에서 합니다.</p>
+      <p>구글 캘린더의 일정을 Journal Calendar에 함께 보여 줍니다. 보기만 하고, 고치는 것은 구글 캘린더에서 합니다.</p>
       {feeds.map((f) => (
         <div className="check-row" key={f.id}>
           <PopButton label={`${f.name || '캘린더'} 색상`} className="icon small" icon={<i className={`feed-dot feed-${f.color}`} />}>

@@ -214,7 +214,7 @@ await step('휴대폰 동기화', async () => {
   await phone.shot('05-phone-cards');
 });
 
-await step('핵심: 시간이 되면 보관함에서 나온다', async () => {
+await step('핵심: 시간이 되면 Archive에서 나온다', async () => {
   // 두 기기의 시계를 내일 오전 9시 직후로 옮긴다
   const t = new Date();
   t.setDate(t.getDate() + 1);
@@ -312,7 +312,7 @@ await step('보기 방식', async () => {
   ok('나란히 보기에서 다른 메모로 바뀐다', await P.getByLabel('제목', { exact: true }).inputValue() === '배치 스케치');
 });
 
-await step('찾기와 휴지통', async () => {
+await step('찾기와 Deleted', async () => {
   await P.getByLabel('Search', { exact: true }).fill('달걀');
   await P.waitForTimeout(150);
   ok('본문으로 찾는다', await P.locator('article').count() === 1);
@@ -321,8 +321,8 @@ await step('찾기와 휴지통', async () => {
   await P.locator('.side-note', { hasText: '배치 스케치' }).locator('.side-link').click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
   await P.getByRole('button', { name: '노트 삭제' }).click();
-  await P.locator('.side-item', { hasText: '휴지통' }).locator('.side-link').click();
-  await P.getByRole('button', { name: '휴지통 비우기' }).click();
+  await P.locator('.side-item', { hasText: 'Deleted' }).locator('.side-link').click();
+  await P.getByRole('button', { name: 'Deleted 비우기' }).click();
   await P.waitForTimeout(200);
   await synced(P);
   // 먼저 버린 메모까지 메모 2개와 필기 파일 1개
@@ -332,7 +332,7 @@ await step('찾기와 휴지통', async () => {
 await step('어두운 화면', async () => {
   await P.getByRole('button', { name: /^Inbox/ }).click();
   await P.getByRole('button', { name: '카드형' }).click();
-  await P.getByRole('button', { name: '설정' }).click();
+  await P.getByRole('button', { name: 'Setting' }).click();
   await P.getByRole('button', { name: '어둡게' }).click();
   await pc.shot('12-pc-settings-dark');
 });
@@ -340,7 +340,7 @@ await step('어두운 화면', async () => {
 await step('연결 끊기', async () => {
   await P.getByRole('button', { name: '닫기' }).last().click();
   await M.getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: '설정' }).click();
+  await M.getByRole('button', { name: 'Setting' }).click();
   await M.getByRole('button', { name: '연결 끊기' }).click();
   await M.getByText('드롭박스 연결을 끊었습니다').waitFor();
   const left = await M.evaluate(() => new Promise((ok) => {
@@ -352,7 +352,7 @@ await step('연결 끊기', async () => {
   }));
   ok('연결을 끊으면 이 기기와 드롭박스 양쪽에서 접근 권한이 사라진다', mock.state.revoked === 1 && left === null, JSON.stringify([mock.state.revoked, left]));
   await pc.ctx.setOffline(true);
-  await P.getByRole('button', { name: '설정' }).click();
+  await P.getByRole('button', { name: 'Setting' }).click();
   await P.getByRole('button', { name: '연결 끊기' }).click();
   await P.getByText('연결된 앱에서 Journal용으로 만든 앱을 해제').waitFor({ timeout: 12000 });
   ok('인터넷이 없으면 남은 할 일을 알린다', mock.state.revoked === 1);

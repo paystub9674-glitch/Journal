@@ -3,6 +3,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { kvGet, kvSet } from '../core/db';
+import { putNow } from '../core/draft';
 import { getState, readAttachment, saveInk, toast, useStore } from '../core/store';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
@@ -43,7 +44,8 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   const source = useRef<PageSource | null>(null);
   const doc = useRef<InkDoc | null>(null);
   const dirty = useRef(false);
-  const drafting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** 초안을 적는 중인지, 적는 사이 더 썼는지 */
+  const drafting = useRef<'idle' | 'busy' | 'again'>('idle');
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
   const [info, setInfo] = useState<BoardInfo>({ page: 0, pages: 1, zoom: 100, undo: false, redo: false });
   const [o, setO] = useState<PenSettings>(PEN_DEFAULTS);
@@ -61,7 +63,6 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   }, []);
 
   const save = useCallback(async () => {
-    clearTimeout(drafting.current);
     const d = doc.current;
     if (!d || !dirty.current) return;
     dirty.current = false;
@@ -105,9 +106,8 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
           tool: (tool) => set({ tool }),
           changed: () => {
             dirty.current = true;
-            clearTimeout(drafting.current);
-            // 갑자기 꺼져도 남도록 잠깐 뒤 이 기기에 적어 둔다. 잠긴 메모는 풀린 내용을 남기지 않는다.
-            if (!a.enc) drafting.current = setTimeout(() => void kvSet(draftKey, { of: getInk() ?? null, doc: doc.current } satisfies { of: string | null; doc: InkDoc | null }), 1200);
+            // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠긴 메모는 풀린 내용을 남기지 않는다.
+            if (!a.enc) void keepDraft();
           }
         });
         setState('ready');
@@ -116,6 +116,15 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
         if (live) setState(e instanceof Error ? e.message : '열지 못했습니다');
       }
     })();
+    /** 획을 빠르게 그어도 한 번에 하나씩 적고, 밀린 것은 마지막 모습만 적는다 */
+    const keepDraft = async () => {
+      if (drafting.current !== 'idle') return void (drafting.current = 'again');
+      do {
+        drafting.current = 'busy';
+        await putNow(draftKey, { of: getInk() ?? null, doc: doc.current } satisfies { of: string | null; doc: InkDoc | null });
+      } while ((drafting.current as string) === 'again' && dirty.current);
+      drafting.current = 'idle';
+    };
     const getInk = () => getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId)?.ink;
     const hide = () => { if (document.visibilityState === 'hidden') void save(); };
     document.addEventListener('visibilitychange', hide);

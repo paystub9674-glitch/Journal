@@ -19,7 +19,15 @@ export function DateField({ value, onChange, label, max }: { value: string; onCh
   );
 }
 
-export function MonthGrid({ value, onPick, max }: { value: string; onPick: (key: string) => void; max?: string }) {
+export function MonthGrid({ value, onPick, max, marks, onMonth }: {
+  value: string;
+  onPick: (key: string) => void;
+  max?: string;
+  /** 점을 찍어 보여 줄 날 */
+  marks?: Set<string>;
+  /** 달을 넘길 때마다 부른다 */
+  onMonth?: (month: string) => void;
+}) {
   const [month, setMonth] = useState(value.slice(0, 7));
   const today = dayKey(new Date());
   const days = useMemo(() => {
@@ -28,7 +36,9 @@ export function MonthGrid({ value, onPick, max }: { value: string; onPick: (key:
   }, [month]);
   const move = (n: number) => {
     const [y, m] = month.split('-').map(Number);
-    setMonth(dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7));
+    const next = dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7);
+    setMonth(next);
+    onMonth?.(next);
   };
   return (
     <div className="mini-cal" role="group" aria-label="달력">
@@ -41,7 +51,7 @@ export function MonthGrid({ value, onPick, max }: { value: string; onPick: (key:
         {WEEKDAYS.map((w) => <span key={w} aria-hidden="true">{w}</span>)}
         {days.map((d) => (
           <button type="button" key={d} disabled={!!max && d > max} onClick={() => onPick(d)} aria-pressed={d === value} aria-current={d === today ? 'date' : undefined}
-            aria-label={dayOf(d).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })} className={d.slice(0, 7) === month ? '' : 'other'}>
+            aria-label={dayOf(d).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })} className={`${d.slice(0, 7) === month ? '' : 'other'}${marks?.has(d) ? ' mark' : ''}`}>
             {Number(d.slice(8))}
           </button>
         ))}

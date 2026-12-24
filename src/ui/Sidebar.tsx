@@ -1,14 +1,14 @@
 import {
-  Archive, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
-  Clock, History, Inbox, ListChecks, ListTree, Lock, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2
+  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
+  Clock, History, Inbox, ListChecks, ListTree, Lock, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { nameOf } from '../core/calendar';
-import { COLORS, isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
+import { isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
-  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setColor, setSettings,
+  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
   setTrashed, tagNotes, useStore, type SortKey
 } from '../core/store';
 import { isPending } from '../core/wiki';
@@ -21,7 +21,7 @@ import { Prompt, useTerm, useTree } from './Terminal';
 
 export type Section =
   | { k: 'inbox' } | { k: 'reminders' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
-  | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'color'; id: string }
+  | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'diary' } | { k: 'ledger' }
   | { k: 'wiki'; id: WikiTab; doc?: string };
 const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
 
@@ -34,7 +34,6 @@ export function dropNotes(target: string, ids: string[]) {
   const id = target.slice(i + 1);
   if (kind === 'folder') void moveToFolder(ids, id);
   else if (kind === 'tag') void tagNotes(ids, id, true);
-  else if (kind === 'color') void setColor(ids, id as (typeof COLORS)[number]['id']);
   else if (kind === 'archive') void putAway(ids, true);
   else if (kind === 'trash') void setTrashed(ids, true);
   else if (kind === 'inbox') void moveToFolder(ids, null);
@@ -87,7 +86,8 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   const openFolders = useStore((s) => s.settings.openFolders);
   const closedGroups = useStore((s) => s.settings.closedGroups);
   const waiting = useStore((s) => s.wiki.files.filter((f) => isPending(f.path)).length);
-  const suggestions = useSuggestions().length;
+  /** Claude가 찾은 제안과, 시킨 일 가운데 확인해야 하는 것 */
+  const suggestions = useSuggestions().length + notes.reduce((k, n) => k + (n.trashed ? 0 : (n.asked?.filter((a) => a.want).length ?? 0)), 0);
   const over = useDrag((d) => d?.over ?? null);
   const dragging = useDrag((d) => d?.kind ?? null);
   const [adding, setAdding] = useState<{ kind: 'folder'; parent: string } | { kind: 'tag' } | null>(null);
@@ -98,7 +98,7 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   const term = useTerm();
   useTree(box, term);
 
-  // To Do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 펼친 것을 기억한다.
+  // To do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 펼친 것을 기억한다.
   const opened = useMemo(() => new Set([...openFolders, ...[TODO, NOTES].filter((x) => !closedGroups.includes(x))]), [openFolders, closedGroups]);
   const setFolderOpen = (id: string, on: boolean) => {
     const s = getState().settings;
@@ -126,9 +126,8 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
       if (nextDue(n) !== null || n.firedAt) c.reminders++;
       if (place === 'archive') { c.archive++; continue; }
       if (place === 'inbox') c.inbox++;
-      else inside.set(n.folderId!, [...(inside.get(n.folderId!) ?? []), n]);
+      else if (place === 'folder') inside.set(n.folderId!, [...(inside.get(n.folderId!) ?? []), n]);
       for (const t of n.tags) add(t);
-      add(`c:${n.color}`);
     }
     const by = compareNotes(sort);
     for (const [id, list] of inside) {
@@ -163,9 +162,8 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
   const hidden = new Set<string>();
   for (const { f } of folders) if (f.parentId && (!opened.has(f.parentId) || hidden.has(f.parentId)) && folders.some((x) => x.f.id === f.parentId)) hidden.add(f.id);
   const tags = meta.tags.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  const usedColors = COLORS.filter((c) => c.id !== 'default' && (count[`c:${c.id}`] || dragging === 'note'));
   const confirmDelete = (text: string, run: () => void) => { if (window.confirm(text)) run(); };
-  /** To Do와 Notes는 제목 줄이므로 그 아래 폴더부터 들여쓰기를 센다 */
+  /** To do와 Notes는 제목 줄이므로 그 아래 폴더부터 들여쓰기를 센다 */
   const indent = (depth: number) => ({ paddingLeft: Math.min(Math.max(depth - 1, 0), 10) * 14 });
 
   const noteRows = (folder: string, depth: number) => {
@@ -276,8 +274,8 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
-      {item({ k: 'calendar' }, <CalendarDays size={19} />, '캘린더')}
-      {item({ k: 'suggest' }, <Sparkles size={19} />, '제안', undefined, suggestions)}
+      {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar')}
+      {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
       {tree}
 
@@ -305,28 +303,20 @@ export function Sidebar({ section, go, openNote, openIds, drop, treeOnly, openSe
       )}
       {adding?.kind === 'tag' && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(null); if (v) void addTag(v); }} />}
 
+      {group('diary', 'Diary')}
+      {groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined, 0, 1)}
+      {groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined, 0, 1)}
+
       {group('wiki', 'Wiki', waiting)}
       {groupOpen('wiki') && TABS.map((t) => {
         const I = WIKI_ICONS[t.id];
         return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, t.id === 'records' ? waiting : 0, 1);
       })}
 
-      {(usedColors.length > 0 || dragging === 'note') && (
-        <>
-          <div className="side-head" data-depth={0}><span className="grow">색상</span></div>
-          <div className="side-colors" data-depth={1}>
-            {(dragging === 'note' ? [COLORS[0], ...usedColors] : usedColors).map((c) => (
-              <button type="button" key={c.id} className={`swatch${section.k === 'color' && section.id === c.id ? ' on' : ''}${over === `color:${c.id}` ? ' over' : ''}`} data-color={c.id} data-drop={`color:${c.id}`}
-                onClick={() => !clickSuppressed() && go({ k: 'color', id: c.id })} aria-label={`${c.name} 메모`} title={c.name} />
-            ))}
-          </div>
-        </>
-      )}
-
       <hr />
-      {item({ k: 'archive' }, <Archive size={19} />, '보관함', 'archive', count.archive)}
-      {item({ k: 'trash' }, <Trash2 size={19} />, '휴지통', 'trash')}
-      <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={openSettings}><Gear size={19} /><span className="grow">설정</span></button></div>
+      {item({ k: 'archive' }, <Archive size={19} />, 'Archive', 'archive', count.archive)}
+      {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
+      <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={openSettings}><Gear size={19} /><span className="grow">Setting</span></button></div>
     </nav>
   );
 }

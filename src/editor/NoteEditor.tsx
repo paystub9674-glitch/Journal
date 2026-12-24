@@ -2,13 +2,15 @@ import type { JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import {
   Archive, ArchiveRestore, ArrowLeft, Bell, Bold, BookOpenText, Brush, ChevronDown, Code, Columns2, Folder, Heading, Inbox, Highlighter, ImagePlus, Italic, Link as LinkIcon,
-  List, ListChecks, ListOrdered, Lock, Minus, Paperclip, Pin, PinOff, Quote, Redo2, Strikethrough, Table as TableIcon,
+  List, ListChecks, ListOrdered, Lock, Minus, NotebookPen, Paperclip, Pin, PinOff, Quote, Redo2, Strikethrough, Table as TableIcon,
   Trash2, Underline as UnderlineIcon, Undo2, Unlink, X
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { nameOf } from '../core/calendar';
-import { allKeywords, folderPath, type Note, type WebPage } from '../core/model';
+import { categories, LEDGER_KIND, signed } from '../core/diary';
+import { dropDraft, keepDraft } from '../core/draft';
+import { allKeywords, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
 import { nextDue } from '../core/reminders';
 import {
   addPaper, attach, awayFolder, beginEditing, finishEditing, forkCopy, getState, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk,
@@ -19,6 +21,7 @@ import { fromDrawing, type OldDrawing } from '../sheet/ink';
 import { isSheet } from '../sheet/kind';
 import { SheetView } from '../sheet/SheetView';
 import { pickFiles, saveBlob } from '../ui/files';
+import { LedgerForm } from '../ui/Ledger';
 import { FolderMenu, Keywords, ReminderMenu } from '../ui/menus';
 import { Chips } from '../ui/NoteView';
 import { PopButton } from '../ui/Popover';
@@ -113,14 +116,20 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
   /** 저장소에 있는 본문으로 마지막에 확인한 값. 다른 기기의 변경이 들어왔는지 가리는 기준 */
   const seen = useRef(JSON.stringify(note.locked ? note.enc : note.content));
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 아직 노트에 옮겨 적지 않은 글을 치기 시작한 때 */
+  const since = useRef(0);
+  const line = useRef<Promise<void>>(Promise.resolve());
+  /** 아직 노트에 옮겨 적지 않은 제목 */
+  const naming = useRef<string | null>(null);
   /** 저장 중에는 내가 저장한 값이 '새로 도착한 변경'으로 보여 입력을 되돌리는 일을 막는다 */
   const saving = useRef(false);
   const editorRef = useRef<Editor | null>(null);
 
-  const flush = useCallback(async () => {
+  const put = useCallback(async () => {
     if (!pending.current) return;
     clearTimeout(pending.current);
     pending.current = null;
+    since.current = 0;
     const cur = getState().notes.find((n) => n.id === id);
     const ed = editorRef.current;
     if (!cur || !ed) return;
@@ -131,11 +140,36 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       await setContent(id, doc);
       const after = getState().notes.find((n) => n.id === id);
       seen.current = JSON.stringify(after?.locked ? after.enc : after?.content);
+      // 옮겨 적는 사이 더 친 글이 있으면 초안을 남겨 둔다
+      if (!pending.current && naming.current === null) await dropDraft(id);
     } finally {
       saving.current = false;
     }
     webSoon();
   }, [id]);
+  /** 앞의 저장이 끝난 다음에 이어서 한다. 겹치면 내가 방금 쓴 글을 다른 기기에서 온 글로 잘못 본다. */
+  const flush = useCallback(() => {
+    const next = saving.current ? line.current.then(put, put) : put();
+    line.current = next.catch(() => {});
+    return next;
+  }, [put]);
+
+  /** 글자마다 초안을 적어 바로 꺼져도 잃지 않는다. 잠근 노트의 본문은 적지 않는다. */
+  const draft = (ed: Editor | null) => keepDraft({
+    id,
+    at: Date.now(),
+    ...(naming.current !== null ? { title: naming.current } : {}),
+    ...(pending.current && ed && !note.locked ? { content: ed.getJSON() } : {})
+  });
+  const rename = async (v: string) => {
+    setLocalTitle(v);
+    naming.current = v;
+    draft(editorRef.current);
+    await setTitle(id, v);
+    if (naming.current !== v) return;
+    naming.current = null;
+    if (!pending.current && !saving.current) await dropDraft(id);
+  };
 
   const addFiles = useCallback(async (files: File[], at?: number) => {
     setBusy(true);
@@ -194,9 +228,13 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
         return true;
       }
     },
-    onUpdate: () => {
+    onUpdate: ({ editor: ed }) => {
       if (pending.current) clearTimeout(pending.current);
-      pending.current = setTimeout(() => void flush(), 400);
+      const now = Date.now();
+      since.current ||= now;
+      // 잠근 노트는 초안을 남기지 않으므로 곧바로 암호화해 적는다
+      pending.current = setTimeout(() => void flush(), note.locked ? 0 : now - since.current > 2000 ? 0 : 400);
+      draft(ed);
     }
   });
   editorRef.current = editor;
@@ -328,10 +366,11 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
           readOnly={fixed}
           onFocus={() => (titleFocus.current = true)}
           onBlur={() => (titleFocus.current = false)}
-          onChange={(e) => { setLocalTitle(e.target.value); void setTitle(id, e.target.value); }}
+          onChange={(e) => void rename(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
         /></div>
         {!note.trashed && !term && <Place note={note} />}
+        {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} />}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
@@ -345,7 +384,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
         {term && <Status note={note} />}
         {note.trashed && (
           <div className="editor-foot">
-            <span className="grow dim">휴지통에 있는 메모는 고칠 수 없습니다</span>
+            <span className="grow dim">Deleted에 있는 메모는 고칠 수 없습니다</span>
             <button type="button" className="btn" onClick={() => void setTrashed([id], false)}>되살리기</button>
           </div>
         )}
@@ -364,9 +403,9 @@ function Status({ note }: { note: Note }) {
   const words = [...meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id)).map((t) => t.name), ...allKeywords(note)];
   return (
     <p className="term-status">
-      <b>{note.trashed ? '휴지통' : note.readOnly ? '읽기' : '편집'}</b>
+      <b>{note.trashed ? 'Deleted' : note.readOnly ? '읽기' : '편집'}</b>
       <span className="grow">
-        {[`${pathIn(meta.folders, note.folderId).slice(1)}/${nameOf(note)}`, note.locked && '잠김', note.archived && '보관함', due !== null && `@${stamp(due)}`, ...new Set(words.map((w) => `#${w}`))].filter(Boolean).join('  ')}
+        {[`${note.diary ? 'Diary/일기' : note.ledger ? 'Diary/가계부' : pathIn(meta.folders, note.folderId).slice(1)}/${nameOf(note)}`, note.locked && '잠김', note.archived && !inDiary(note) && 'Archive', due !== null && `@${stamp(due)}`, ...new Set(words.map((w) => `#${w}`))].filter(Boolean).join('  ')}
       </span>
       <span>저장됨 {clock(note.editedAt)}</span>
     </p>
@@ -377,18 +416,37 @@ function Status({ note }: { note: Note }) {
 function Place({ note, term }: { note: Note; term?: boolean }) {
   const folders = useStore((s) => s.meta.folders);
   const path = folderPath(folders, note.folderId);
+  if (inDiary(note)) {
+    const where = note.diary ? '일기' : '가계부';
+    if (term) return <span className="ps">~/{note.trashed ? 'Deleted' : `Diary/${where}`}</span>;
+    return <div className="place-row"><span className="place"><NotebookPen size={15} /><span>Diary / {where}</span></span>{note.heard && <span className="dim">{note.heard.app} 알림</span>}{note.locked && <span className="dim lock-note"><Lock size={14} /> 잠긴 노트</span>}{note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}</div>;
+  }
   const pick = (
     <PopButton label="폴더 고르기" title="폴더 고르기 (Ctrl+M)" className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : <Inbox size={15} />}<span>{path ? path.replaceAll('/', ' / ') : 'Inbox'}</span><ChevronDown size={14} /></>}>
       {(close) => <FolderMenu value={path ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || note.archived || note.surfaced) void moveToFolder([note.id], f); }} />}
     </PopButton>
   );
-  if (term) return note.trashed ? <span className="ps">~/휴지통</span> : pick;
+  if (term) return note.trashed ? <span className="ps">~/Deleted</span> : pick;
   return (
     <div className="place-row">
       {pick}
       {note.locked && <span className="dim lock-note"><Lock size={14} /> 잠긴 노트</span>}
-      {note.archived && <span className="dim">보관함에 있음</span>}
+      {note.archived && <span className="dim">Archive에 있음</span>}
+      {note.heard && <span className="dim">{note.heard.app} 알림</span>}
       {note.readOnly && <span className="dim lock-note"><BookOpenText size={14} /> 읽기 모드</span>}
+    </div>
+  );
+}
+
+/** 가계부 내역이면 제목 아래에 금액과 분류를 보여 주고 바로 고치게 한다 */
+function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
+  const notes = useStore((s) => s.notes);
+  const what = [`${ledger.date}${ledger.time ? ` ${ledger.time}` : ''}`, LEDGER_KIND[ledger.kind], categories(notes)(ledger), ledger.method].filter(Boolean).join(' · ');
+  return (
+    <div className="ledger-bar">
+      <b>{signed(ledger)}</b>
+      <span className="grow dim">{what}</span>
+      <PopButton label="가계부 내역 고치기" t="/고치기" className="btn ghost" icon="고치기">{(close) => <LedgerForm note={note} close={close} inNote />}</PopButton>
     </div>
   );
 }
@@ -519,7 +577,7 @@ function TopActions({ note, leave, flush }: { note: Note; leave: (f: () => Promi
   const ids = [note.id];
   const z = 20;
   const pin = note.pinned ? '상단 고정 해제' : '상단 고정';
-  const away = note.archived ? '보관함에서 꺼내기' : '보관';
+  const away = note.archived && !inDiary(note) ? 'Archive에서 꺼내기' : '보관';
   const back = awayFolder(note);
   const read = note.readOnly ? '읽기 모드 끄기' : '읽기 모드';
   return (
@@ -531,9 +589,9 @@ function TopActions({ note, leave, flush }: { note: Note; leave: (f: () => Promi
       <button type="button" className={`icon${note.readOnly ? ' on' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} data-t="/읽기" aria-label={read} title={`${note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'} (Alt+R)`}>
         <BookOpenText size={z} />
       </button>
-      <button type="button" className="icon" onClick={() => void leave(() => (note.archived ? takeOut(ids) : putAway(ids)))} data-t={note.archived ? '/꺼내기' : '/보관'} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
-        {note.archived ? <ArchiveRestore size={z} /> : <Archive size={z} />}
-      </button>
+      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className="icon" onClick={() => void leave(() => (note.archived && !inDiary(note) ? takeOut(ids) : putAway(ids)))} data-t={away === '보관' ? '/보관' : '/꺼내기'} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
+        {away === '보관' ? <Archive size={z} /> : <ArchiveRestore size={z} />}
+      </button>}
     </>
   );
 }

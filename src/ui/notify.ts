@@ -7,7 +7,7 @@ export async function ensureNotifications() {
   if (isNative) {
     const s = await Native.status();
     if (!s.notifications && !(await Native.askNotifications()).notifications)
-      toast('알림이 꺼져 있습니다. 설정에서 켤 수 있습니다');
+      toast('알림이 꺼져 있습니다. Setting에서 켤 수 있습니다');
     return;
   }
   if (!('Notification' in window)) return;

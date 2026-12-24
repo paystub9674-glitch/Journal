@@ -62,7 +62,7 @@ await step('Recent', async () => {
   await close();
   await link('Recent');
   ok('마지막에 고친 노트가 맨 위에 오고, 고친 날로 나뉜다', (await titles())[0] === '둘' && (await heads()).join() === '오늘,어제', `${await titles()} / ${await heads()}`);
-  ok('폴더나 보관함에 있는 노트도 나온다', (await titles()).length === 6);
+  ok('폴더나 Archive에 있는 노트도 나온다', (await titles()).length === 6);
   await pc.shot('100-recent');
   await link('Inbox');
 });
@@ -180,7 +180,7 @@ await step('단축키', async () => {
   await card('넷').click({ modifiers: ['Control'] });
   await card('다섯').click({ modifiers: ['Control'] });
   await key('Control+d');
-  ok('Ctrl+D는 고른 노트를 휴지통으로 보낸다', !(await titles()).some((t) => ['넷', '다섯'].includes(t)) && await picked() === '');
+  ok('Ctrl+D는 고른 노트를 Deleted로 보낸다', !(await titles()).some((t) => ['넷', '다섯'].includes(t)) && await picked() === '');
   await P.getByRole('button', { name: '되돌리기' }).click();
   await P.waitForTimeout(200);
   ok('되돌릴 수 있다', (await titles()).includes('넷') && (await titles()).includes('다섯'));
@@ -188,10 +188,10 @@ await step('단축키', async () => {
   await P.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ㅜ', code: 'KeyN', altKey: true, bubbles: true, cancelable: true })));
   await P.locator('.ProseMirror-focused').waitFor();
   await close();
-  await P.getByRole('button', { name: '설정' }).click();
+  await P.getByRole('button', { name: 'Setting' }).click();
   await key('Control+n');
-  ok('설정이 떠 있으면 움직이지 않는다', await editor.count() === 0 && await P.getByRole('dialog', { name: '설정' }).count() === 1);
-  await P.getByRole('dialog', { name: '설정' }).getByText('단축키', { exact: true }).scrollIntoViewIfNeeded();
+  ok('설정이 떠 있으면 움직이지 않는다', await editor.count() === 0 && await P.getByRole('dialog', { name: 'Setting' }).count() === 1);
+  await P.getByRole('dialog', { name: 'Setting' }).getByText('단축키', { exact: true }).scrollIntoViewIfNeeded();
   await pc.shot('103-settings-keys');
   await key('Escape');
 });
@@ -239,8 +239,8 @@ await step('프로그램 알림', async () => {
   mock.put('/Journal/alerts/a3.json', JSON.stringify({ source: '백업', title: '백업 실패', body: '또 실패' }));
   await synced(P);
   ok('보관한 뒤에 온 알림은 새 노트다', notes().filter((n) => n.title === '[백업] 백업 실패').length === 2 && (await titles())[0].includes('백업'));
-  await P.getByRole('button', { name: '설정' }).click();
-  const s = P.getByRole('dialog', { name: '설정' });
+  await P.getByRole('button', { name: 'Setting' }).click();
+  const s = P.getByRole('dialog', { name: 'Setting' });
   await s.getByText('PC에서 보내는 방법').click();
   await s.getByRole('button', { name: '시험 알림 보내기' }).scrollIntoViewIfNeeded();
   await pc.shot('107-alert-settings');
@@ -257,7 +257,7 @@ await step('프로그램 알림', async () => {
 
 await step('캘린더 접기', async () => {
   await P.setViewportSize({ width: 1180, height: 800 });
-  await link('캘린더');
+  await link('Calendar');
   const order = await P.locator('.topbar > button, .topbar > .icon').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
   ok('동기화 버튼이 있는 줄의 맨 오른쪽에 있다', order.at(-1) === '이날 할 일 접기' && order.length >= 2, order.join());
   const w = async () => (await P.locator('.cal-grid').boundingBox()).width;
@@ -267,7 +267,7 @@ await step('캘린더 접기', async () => {
   ok('접으면 달력이 넓어진다', await P.locator('.cal-side').count() === 0 && await w() > before + 200, `${before} ${await w()}`);
   await pc.shot('108-cal-fold');
   await P.reload();
-  await link('캘린더');
+  await link('Calendar');
   ok('다시 열어도 접혀 있다', await P.locator('.cal-side').count() === 0);
   // 태블릿을 세웠을 때
   await P.setViewportSize({ width: 820, height: 1180 });

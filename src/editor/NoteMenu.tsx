@@ -2,7 +2,7 @@ import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { COLORS, folderPath, type Note } from '../core/model';
+import { COLORS, folderPath, inDiary, type Note } from '../core/model';
 import { duplicate, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
 import { ColorMenu, FolderMenu, TagMenu } from '../ui/menus';
 import { PopButton } from '../ui/Popover';
@@ -63,9 +63,9 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
   return (
     <div className="menu note-menu">
       {item(<Palette size={18} />, '노트 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
-      {item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
+      {!inDiary(note) && item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
-      {item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
+      {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {item(<CopyPlus size={18} />, '노트 사본 만들기', () => void copy())}
       {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
       {item(<History size={18} />, '이전 버전', () => { close(); past(); })}

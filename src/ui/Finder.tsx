@@ -1,4 +1,4 @@
-import { Globe, Image as ImageIcon, ListChecks, Plus, X } from 'lucide-react';
+import { Globe, Image as ImageIcon, ListChecks, MessageCircleQuestion, Plus, X } from 'lucide-react';
 import { sameFilter, type Filter } from '../core/filter';
 import { COLORS, folderPath, isRoot, NOTES, TODO, type Meta } from '../core/model';
 import { flatFolders } from './menus';
@@ -17,7 +17,7 @@ export function filterName(f: Filter, meta: Meta): string {
 }
 
 /** 검색창을 누르고 아직 아무것도 적지 않았을 때 나오는 창. 고른 조건에 모두 맞는 메모를 보여 준다. */
-export function Finder({ meta, filters, pick }: { meta: Meta; filters: Filter[]; pick: (f: Filter) => void }) {
+export function Finder({ meta, filters, pick, ask }: { meta: Meta; filters: Filter[]; pick: (f: Filter) => void; ask: () => void }) {
   const on = (f: Filter) => filters.some((x) => sameFilter(x, f));
   const folders = flatFolders(meta.folders);
   const tags = meta.tags.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
@@ -36,6 +36,7 @@ export function Finder({ meta, filters, pick }: { meta: Meta; filters: Filter[];
   return (
     // 누를 때 검색창이 커서를 잃지 않아야 바로 이어서 칠 수 있다
     <div className="finder" role="group" aria-label="찾을 조건" onMouseDown={(e) => e.preventDefault()}>
+      <button type="button" className="ask-row" data-t="claude&gt;" onClick={ask}><MessageCircleQuestion size={20} /><span className="grow">Claude에게 묻거나 시키기</span></button>
       <div className="finder-kinds">
         {KINDS.map(({ f, name, icon: I }) => (
           <button type="button" key={name} className={on(f) ? 'on' : ''} aria-pressed={on(f)} onClick={() => pick(f)}><I size={22} />{name}</button>

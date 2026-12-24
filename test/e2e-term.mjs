@@ -82,7 +82,7 @@ if (only !== 'phone') {
 
   await step('목록과 나무', async () => {
     const tree = await P.locator('.side [data-tree]').evaluateAll((l) => l.map((e) => e.dataset.tree + e.innerText.replace(/\s+/g, ' ').trim()));
-    ok('폴더가 나무 모양이다', tree.includes('|-- Notes 1') && tree.some((x) => x.startsWith('|   |-- 공사')) && tree.some((x) => x.startsWith('|   `-- 회의')) && tree.at(-1) === '`-- 설정', tree.join(' ⏎ '));
+    ok('폴더가 나무 모양이다', tree.includes('|-- Notes 1') && tree.some((x) => x.startsWith('|   |-- 공사')) && tree.some((x) => x.startsWith('|   `-- 회의')) && tree.at(-1) === '`-- Setting' && tree.includes('|   `-- 가계부'), tree.join(' ⏎ '));
     ok('목록 위에 명령이 보인다', (await P.locator('.head h1').innerText()) === 'journal:~/Inbox$ ls');
     const row = await card('3층').innerText();
     ok('한 줄에 체크한 수와 알림이 보인다', row.includes('2/4') && row.includes('@12-28 09:00') && (await card('3층').boundingBox()).height <= 32, row);
@@ -235,7 +235,7 @@ if (only !== 'pc') {
     await connect(M);
     await M.locator('article', { hasText: '3층' }).waitFor();
     await tap(M.getByRole('button', { name: '메뉴' }).first());
-    await tap(M.locator('.drawer').getByText('설정', { exact: true }));
+    await tap(M.locator('.drawer').getByText('Setting', { exact: true }));
     await tap(M.getByRole('button', { name: '터미널' }));
     await ph.shot('230-term-phone-settings');
     await tap(M.getByRole('dialog').getByRole('button', { name: '닫기' }));

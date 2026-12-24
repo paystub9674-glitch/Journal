@@ -1,4 +1,4 @@
-import type { Derived, Meta, Note, WebPage } from './model';
+import { isBlank, type Derived, type Meta, type Note, type WebPage } from './model';
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -13,7 +13,9 @@ const GROUPS: (keyof Note)[][] = [
   ['rank'],
   ['dates'],
   ['readOnly'],
-  ['alert']
+  ['alert'],
+  ['ledger'],
+  ['asked']
 ];
 /** 두 기기에서 더하고 뺀 것을 모두 살리는 묶음 */
 const SETS = ['tags', 'keywords', 'autoKeywords', 'hiddenKeywords', 'related'] as const;
@@ -105,9 +107,11 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
   const lc = changed(local, base, CONTENT_CMP);
   const rc = changed(remote, base, CONTENT_CMP);
   if (lc && rc && !CONTENT_CMP.every((k) => eq(local[k], remote[k]))) {
-    const win = local.editedAt > remote.editedAt ? local : remote;
+    // 같은 날 일기를 두 기기에서 열기만 해도 겹치므로, 아무것도 쓰지 않은 쪽은 남기지 않는다
+    const win = isBlank(remote) ? local : isBlank(local) ? remote : local.editedAt > remote.editedAt ? local : remote;
+    const lost = win === local ? remote : local;
     take(out, win, CONTENT);
-    loser = win === local ? remote : local;
+    loser = isBlank(lost) ? null : lost;
   } else if (lc && !rc) take(out, local, CONTENT);
 
   const derived = mergeDerived(base, local, remote, new Set(out.attachments.map((a) => a.id)));

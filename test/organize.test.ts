@@ -51,7 +51,7 @@ describe('본문에서 날짜 찾기', () => {
   });
 });
 
-describe('캘린더', () => {
+describe('Calendar', () => {
   it('알림, 할 일, 본문 날짜를 함께 보여 주고 같은 날은 겹치지 않게 한다', () => {
     const at = new Date(2026, 11, 28, 9).getTime();
     const a = note({ title: '반복', reminder: { start: at, at, repeat: 'daily' } });
@@ -78,7 +78,7 @@ describe('메모가 놓인 곳', () => {
     expect([placeOf(fired, live), fired.surfaced, fired.folderId]).toEqual(['inbox', 'folder', 'f']);
   });
   it('지워진 폴더의 메모는 Inbox에서 보인다', () => expect(placeOf(note({ folderId: 'gone' }), new Set())).toBe('inbox'));
-  it('휴지통은 30일을 채워야 비운다', () => {
+  it('Deleted는 30일을 채워야 비운다', () => {
     const n = note({ trashed: true, trashedAt: at });
     expect(trashLeft(n, at)).toBe(30);
     expect(trashExpired(n, at + 29.9 * 86_400_000)).toBe(false);

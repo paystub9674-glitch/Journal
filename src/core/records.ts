@@ -1,4 +1,5 @@
 import { docMarkdown } from './markdown';
+import { ledgerLine } from './diary';
 import { barePath, folderPath, folderTree, isBlank, type Meta, type Note } from './model';
 
 /*
@@ -29,14 +30,14 @@ export function hash(s: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-/** 기록으로 내보낼 메모인지. 잠근 메모, 휴지통, 프로그램이 보낸 알림은 내보내지 않는다. */
+/** 기록으로 내보낼 메모인지. 잠근 메모, Deleted, 프로그램이 보낸 알림은 내보내지 않는다. */
 export const exportable = (n: Note) => !n.locked && !n.trashed && !n.alert && !isBlank(n);
 
 /** 첨부 하나에서 기록에 옮길 글자 수. 도면집을 통째로 옮기지 않는다. */
 const READ_MAX = 3000;
 
 export function recordBody(n: Note): string {
-  const parts = [docMarkdown(n.content)];
+  const parts = [n.ledger ? ledgerLine(n.ledger) : '', docMarkdown(n.content)];
   for (const a of n.attachments) {
     const d = n.derived?.[a.id];
     const read = [d?.text, d?.inkText && `(손으로 쓴 글) ${d.inkText}`].filter(Boolean).join('\n').trim();
@@ -58,7 +59,7 @@ export const recordHash = (n: Note) => hash(`${n.title}\n${recordBody(n)}`);
 /** 분류에는 메모의 태그와 폴더 이름을 쓴다 */
 export function categoryOf(n: Note, meta: Meta): string {
   const tags = n.tags.map((id) => meta.tags.find((t) => t.id === id && !t.deleted)?.name).filter(Boolean);
-  return [...tags, barePath(folderPath(folderTree(meta.folders), n.folderId))].filter(Boolean).join(', ');
+  return [...tags, n.diary ? 'Diary/일기' : n.ledger ? 'Diary/가계부' : '', barePath(folderPath(folderTree(meta.folders), n.folderId))].filter(Boolean).join(', ');
 }
 
 /** 기록 한 건. id는 '날짜 기록번호' */

@@ -124,7 +124,7 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
       {note.alert && <span className="chip fired" data-t="!"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
       {when && <span className="chip" data-t="@"><Clock size={13} /> {when}</span>}
       {todo && <span className="chip" data-t="할 일"><CalendarCheck size={13} /> {todoLabel(todo)}</span>}
-      {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 보관함으로 돌아갑니다"><ArchiveRestore size={13} /> 보관함에서 나옴</span>}
+      {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 Archive로 돌아갑니다"><ArchiveRestore size={13} /> Archive에서 나옴</span>}
       {folder && (
         <span className="chip" data-t="~/" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
           {back ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}

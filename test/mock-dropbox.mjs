@@ -1,5 +1,10 @@
 // 시험용 모의 드롭박스. 공식 SDK 문서의 요청/응답 형식과 충돌 규칙을 따른다.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+
+const sha = (b) => createHash('sha256').update(b).digest();
+/** 드롭박스 문서의 content_hash: 4MB씩 끊어 구한 값을 이어 다시 구한다 */
+export const contentHash = (b) => sha(Buffer.concat(Array.from({ length: Math.ceil(b.length / 4194304) }, (_, i) => sha(b.subarray(i * 4194304, (i + 1) * 4194304))))).toString('hex');
 
 export async function startMock(port = 0) {
   const files = new Map(); // path -> {rev, data}
@@ -9,7 +14,7 @@ export async function startMock(port = 0) {
   let n = 0;
   const state = { failNext: 0, pageSize: 7, token: 'refresh-ok', revoked: 0 };
   const rev = () => (++n).toString(16).padStart(9, '0');
-  const entry = (f) => ({ '.tag': 'file', path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev });
+  const entry = (f) => ({ '.tag': 'file', path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev, content_hash: contentHash(f.data) });
   const put = (path, body) => {
     const f = { path, rev: rev(), data: Buffer.isBuffer(body) ? body : Buffer.from(body) };
     files.set(path.toLowerCase(), f);

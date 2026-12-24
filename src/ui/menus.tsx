@@ -89,7 +89,7 @@ function AlarmMenu({ note, close, more }: { note: Note; close: () => void; more:
         <button type="button" className="btn" disabled={past} onClick={() => void save(at)}>저장</button>
       </div>
       <hr />
-      <button type="button" className="menu-item" onClick={more}><CalendarPlus size={17} /><span className="grow">캘린더에 할 일로 올리기</span>{!!note.todos?.length && <span className="dim">{note.todos.length}</span>}</button>
+      <button type="button" className="menu-item" onClick={more}><CalendarPlus size={17} /><span className="grow">Calendar에 할 일로 올리기</span>{!!note.todos?.length && <span className="dim">{note.todos.length}</span>}</button>
     </div>
   );
 }
@@ -116,7 +116,7 @@ export const reminderLabel = (n: Note) => {
   return `${formatWhen(due)}${n.reminder && n.reminder.repeat !== 'none' ? ` · ${REPEAT_LABEL[n.reminder.repeat]}` : ''}`;
 };
 
-/** 부모 아래 자식이 오도록 펼친 폴더 목록. To Do와 Notes가 맨 위에 있다. */
+/** 부모 아래 자식이 오도록 펼친 폴더 목록. To do와 Notes가 맨 위에 있다. */
 export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
   const live = folders.filter((f) => !f.deleted);
   const ids = new Set(live.map((f) => f.id));
@@ -125,7 +125,7 @@ export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
   const walk = (parent: string | null, depth: number) => {
     live
       .filter((f) => (f.parentId && ids.has(f.parentId) ? f.parentId : null) === parent)
-      .sort((a, b) => (parent === null ? 0 : a.name.localeCompare(b.name, 'ko')))
+      .sort((a, b) => (parent === null ? 0 : a.name.localeCompare(b.name, 'ko', { numeric: true })))
       .forEach((f) => {
         if (seen.has(f.id)) return;
         seen.add(f.id);

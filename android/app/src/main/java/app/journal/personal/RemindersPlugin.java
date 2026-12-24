@@ -3,12 +3,17 @@ package app.journal.personal;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.SearchManager;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -162,6 +167,65 @@ public class RemindersPlugin extends Plugin {
         r.put("done", p.getLong("tidyRan", 0));
         r.put("error", p.getString("tidyError", ""));
         call.resolve(r);
+    }
+
+    @PluginMethod
+    public void heardState(PluginCall call) {
+        try {
+            call.resolve(JSObject.fromJSONObject(Heard.state(getContext())));
+        } catch (JSONException e) {
+            call.reject("알림 받기 설정을 읽지 못했습니다", e);
+        }
+    }
+
+    @PluginMethod
+    public void setHeard(PluginCall call) {
+        try {
+            Heard.set(getContext(), call.getBoolean("on"), call.getString("key"), call.getString("app"), call.getBoolean("appOn"));
+            // 앱을 새로 깔았거나 꺼 두었던 사이에 끊긴 연결을 다시 잇는다
+            if (Heard.on(getContext()) && Heard.access(getContext())) NotificationListenerService.requestRebind(new ComponentName(getContext(), HeardService.class));
+            heardState(call);
+        } catch (JSONException e) {
+            call.reject("알림 받기 설정을 바꾸지 못했습니다", e);
+        }
+    }
+
+    @PluginMethod
+    public void openHeardSettings(PluginCall call) {
+        Intent i;
+        if ("app".equals(call.getString("page"))) i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self());
+        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(getContext(), HeardService.class).flattenToString());
+        else i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+        try {
+            open(i);
+        } catch (ActivityNotFoundException e) {
+            open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        }
+        call.resolve();
+    }
+
+    /** 글을 Claude 앱에 넘긴다. 앱이 글을 받지 않는 판일 수 있어 복사도 해 둔다. */
+    @PluginMethod
+    public void openClaude(PluginCall call) {
+        String text = call.getString("text", "");
+        getContext().getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Journal", text));
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage("com.anthropic.claude").putExtra(Intent.EXTRA_TEXT, text);
+        Intent app = getContext().getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+        Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new").buildUpon().appendQueryParameter("q", text).build());
+        JSObject r = new JSObject();
+        for (Intent i : new Intent[] {send, app, web}) {
+            if (i == null) continue;
+            try {
+                open(i);
+                call.resolve(r.put("how", i == web ? "web" : "app"));
+                return;
+            } catch (ActivityNotFoundException e) {
+                // 다음 방법으로 연다
+            }
+        }
+        call.reject("Claude를 열지 못했습니다. 질문은 복사해 두었습니다");
     }
 
     private JSObject state() {

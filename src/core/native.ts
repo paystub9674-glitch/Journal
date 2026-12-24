@@ -48,6 +48,21 @@ export interface NativeAlert {
   seen: string[];
 }
 
+/** 알림을 읽을 수 있는 다른 앱. money: 카드·은행, talk: 메신저·문자·메일 */
+export interface HeardApp { id: string; name: string; kind: 'money' | 'talk' | 'other'; on: boolean }
+export interface HeardState {
+  on: boolean;
+  /** 휴대폰 설정에서 알림 접근을 허용했는지 */
+  access: boolean;
+  /** Claude API 키를 넣어 두었는지. 키 자체는 화면으로 넘기지 않는다. */
+  key: boolean;
+  apps: HeardApp[];
+  /** 마지막으로 노트에 적은 때와 그 앱 */
+  last: number;
+  lastApp: string;
+  error: string;
+}
+
 interface RemindersPlugin {
   /** dirty: 아직 올리지 못한 메모, cursor: 드롭박스에서 어디까지 받았는지 */
   setAll(o: { items: NativeItem[]; alerts: NativeAlert[]; dirty: string[]; cursor: string | null }): Promise<void>;
@@ -66,6 +81,13 @@ interface RemindersPlugin {
   clearTidy(): Promise<void>;
   /** done: 마지막으로 정리를 시작한 때, error: 시작하지 못한 까닭 */
   tidyState(): Promise<{ done: number; error: string }>;
+  /** Claude 앱에 글을 넘긴다. 앱이 없으면 브라우저로 연다. */
+  openClaude(o: { text: string }): Promise<{ how: 'app' | 'web' }>;
+  heardState(): Promise<HeardState>;
+  /** 준 것만 바꾼다. key가 빈 글이면 지운다. */
+  setHeard(o: { on?: boolean; key?: string; app?: string; appOn?: boolean }): Promise<HeardState>;
+  /** access: 알림 접근 허용 화면, app: 이 앱의 정보 화면(제한된 설정 허용이 있는 곳) */
+  openHeardSettings(o: { page: 'access' | 'app' }): Promise<void>;
   addListener(event: 'wake', fn: () => void): Promise<PluginListenerHandle>;
 }
 
@@ -93,7 +115,7 @@ export const nativeAlerts = (notes: Note[]): NativeAlert[] =>
 
 const INDEX_MAX = 20_000;
 const memo = new WeakMap<Note, IndexItem>();
-/** SyncWorker.java의 toIndex와 같은 모양. 잠근 메모와 휴지통은 넣지 않는다. */
+/** SyncWorker.java의 toIndex와 같은 모양. 잠근 메모와 Deleted는 넣지 않는다. */
 export function indexItems(notes: Note[]): IndexItem[] {
   return notes
     .filter((n) => !n.trashed && !n.locked)

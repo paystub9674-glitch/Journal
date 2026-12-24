@@ -102,6 +102,41 @@ export interface AlertInfo {
   seen: string[];
 }
 
+/** 가계부 한 줄 */
+export interface Ledger {
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:MM */
+  time?: string;
+  /** out: 쓴 돈, in: 들어온 돈, cancel: 결제 취소 */
+  kind: 'out' | 'in' | 'cancel';
+  /** 언제나 0보다 크다. cur가 없으면 원 */
+  amount: number;
+  /** 외화로 결제했을 때 USD처럼 적는다. 합계에는 넣지 않는다. */
+  cur?: string;
+  /** 가게나 보낸 사람 */
+  shop: string;
+  /** 직접 고른 분류. 없으면 가게 이름으로 짐작한다. */
+  category?: string;
+  /** 카드나 통장 이름 */
+  method?: string;
+  /** 카드 결제가 아니라 계좌에서 오간 돈 */
+  transfer?: boolean;
+}
+
+/** Claude에게 시켜서 생긴 일. 이미 한 일이면 undo가, 사용자의 확인을 기다리는 일이면 want가 있다. */
+export interface Asked {
+  id: string;
+  at: number;
+  /** 무엇을 했거나 하려는지 한 줄로 적은 것 */
+  what: string;
+  why?: string;
+  /** 바꾸려는 내용. body는 마크다운이고, append면 지금 본문 뒤에 붙인다. */
+  want?: { title?: string; body?: string; append?: boolean; trash?: boolean };
+  /** 되돌릴 때 다시 넣을 값 */
+  undo?: Partial<Note>;
+}
+
 export interface Note {
   id: string;
   title: string;
@@ -149,6 +184,12 @@ export interface Note {
   /** 읽기 모드. 제목과 본문을 고칠 수 없다. */
   readOnly?: boolean;
   alert?: AlertInfo;
+  /** 일기를 쓴 날(YYYY-MM-DD). 하루에 하나이고 id도 날짜로 정한다. */
+  diary?: string;
+  ledger?: Ledger;
+  asked?: Asked[];
+  /** 다른 앱의 알림을 적은 노트 */
+  heard?: { app: string; at: number };
   createdAt: number;
   editedAt: number;
   updatedAt: number;
@@ -212,7 +253,7 @@ export interface Meta {
 /* 왼쪽 메뉴의 두 묶음. 폴더처럼 쓰지만 이름을 바꾸거나 옮기거나 지울 수 없어 드롭박스에는 적지 않는다. */
 export const TODO = 'todo';
 export const NOTES = 'notes';
-const ROOTS: Folder[] = [{ id: TODO, name: 'To Do', parentId: null, updatedAt: 0 }, { id: NOTES, name: 'Notes', parentId: null, updatedAt: 0 }];
+const ROOTS: Folder[] = [{ id: TODO, name: 'To do', parentId: null, updatedAt: 0 }, { id: NOTES, name: 'Notes', parentId: null, updatedAt: 0 }];
 export const isRoot = (id: string | null) => id === TODO || id === NOTES;
 
 /** 화면에서 쓰는 폴더 목록. 모든 폴더가 두 묶음 가운데 하나에 달린다. 부모가 없거나 서로 물려 있는 폴더는 Notes에 둔다. */
@@ -232,7 +273,7 @@ export function folderTree(folders: Folder[]): Folder[] {
   return [...ROOTS, ...live.map((f) => (up.get(f.id) === f.parentId ? f : { ...f, parentId: up.get(f.id)! }))];
 }
 
-/** 'To Do/2층 공사'처럼 적은 자리 */
+/** 'To do/2층 공사'처럼 적은 자리 */
 export function folderPath(folders: Folder[], id: string | null): string {
   const out: string[] = [];
   for (let f = folders.find((x) => x.id === id && !x.deleted); f && out.length < 20; f = folders.find((x) => x.id === f!.parentId && !x.deleted)) out.unshift(f.name);
@@ -289,8 +330,14 @@ export function newNote(init: Partial<Note> = {}): Note {
 
 export const emptyMeta = (): Meta => ({ folders: [], tags: [], vault: null, answered: [], feeds: [], tidy: null });
 
+/** 일기의 제목. 직접 바꾸지 않았으면 이 제목만 있는 일기는 빈 노트로 본다. */
+export function diaryTitle(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${y}년 ${m}월 ${d}일 (${'일월화수목금토'[new Date(y, m - 1, d).getDay()]})`;
+}
+
 export function isBlank(n: Note): boolean {
-  return !n.locked && !n.title.trim() && !n.text.trim() && n.attachments.length === 0 && !hasStructure(n.content);
+  return !n.locked && !n.ledger && (!n.title.trim() || (!!n.diary && n.title === diaryTitle(n.diary))) && !n.text.trim() && n.attachments.length === 0 && !hasStructure(n.content);
 }
 
 function hasStructure(doc: JSONContent | null): boolean {
@@ -351,14 +398,17 @@ export const derivedText = (n: Note): string =>
 
 export const allKeywords = (n: Note): string[] => [...new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? [])])];
 
+export const inDiary = (n: Note) => !!n.diary || !!n.ledger;
+
 /**
  * 메모가 놓인 곳. Inbox에는 아직 폴더에 넣지 않은 메모와, 고정한 메모, 알림이 울려 나온 메모가 있다.
  * 다른 기기에서 지운 폴더에 들어 있던 메모도 Inbox에서 보인다.
+ * 일기와 가계부는 폴더나 보관 대신 Diary에 있고, 고정했거나 알림이 울렸을 때만 Inbox에 함께 나온다.
  */
-export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'archive' | 'trash' =>
-  n.trashed ? 'trash' : n.archived ? 'archive' : n.folderId && folders.has(n.folderId) && !n.surfaced && !n.pinned ? 'folder' : 'inbox';
+export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'archive' | 'trash' | 'diary' =>
+  n.trashed ? 'trash' : inDiary(n) ? (n.pinned || n.firedAt ? 'inbox' : 'diary') : n.archived ? 'archive' : n.folderId && folders.has(n.folderId) && !n.surfaced && !n.pinned ? 'folder' : 'inbox';
 
 export const TRASH_DAYS = 30;
-/** 휴지통에서 완전히 지워질 때까지 남은 날 */
+/** Deleted에서 완전히 지워질 때까지 남은 날 */
 export const trashLeft = (n: Note, now = Date.now()) => Math.max(0, Math.ceil(((n.trashedAt ?? n.updatedAt) + TRASH_DAYS * 86_400_000 - now) / 86_400_000));
 export const trashExpired = (n: Note, now = Date.now()) => n.trashed && (n.trashedAt ?? n.updatedAt) + TRASH_DAYS * 86_400_000 <= now;

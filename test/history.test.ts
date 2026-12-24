@@ -266,7 +266,7 @@ describe('잠금', () => {
 });
 
 describe('고정과 보관', () => {
-  it('고정한 노트를 보관하면 원래 폴더로, 보관함에서 고정한 노트는 보관함으로 돌아간다', async () => {
+  it('고정한 노트를 보관하면 원래 폴더로, Archive에서 고정한 노트는 Archive로 돌아간다', async () => {
     const d = await device();
     const f = await d.store.addFolder('공사', null);
     const live = new Set([f]);
@@ -291,7 +291,7 @@ describe('고정과 보관', () => {
     expect(at()).toBe('inbox');
     await d.store.putAway([id]);
     expect(at()).toBe('folder');
-    // 폴더가 없는 고정 노트는 보관함으로 간다
+    // 폴더가 없는 고정 노트는 Archive로 간다
     const b = await d.store.addNote({ title: 'b', pinned: true });
     await d.store.putAway([b.id]);
     expect(placeOf(d.note(b.id), live)).toBe('archive');

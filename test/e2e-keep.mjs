@@ -60,7 +60,7 @@ try {
     return page.locator('.result').innerText();
   };
   const r1 = await pick();
-  ok('메모 604개를 가져온다', r1.includes('604개를 가져왔습니다') && r1.includes('1개는 보관함'), r1);
+  ok('메모 604개를 가져온다', r1.includes('604개를 가져왔습니다') && r1.includes('1개는 Archive'), r1);
   ok('찾지 못한 첨부를 알려준다', r1.includes('찾지 못한 첨부 1개'), r1);
   await page.locator('.result').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${out}/20-keep-result.png` });
@@ -74,7 +74,7 @@ try {
   await page.locator('article .thumbs img').waitFor();
   ok('확장자가 다른 사진도 찾아 옮긴다', true);
   await page.getByLabel('Search', { exact: true }).fill('');
-  await page.locator('.side-item', { hasText: '보관함' }).locator('.side-link').click();
+  await page.locator('.side-item', { hasText: 'Archive' }).locator('.side-link').click();
   ok('보관 상태와 체크를 옮긴다', (await page.locator('article .task.done').count()) === 1 && (await page.locator('article').count()) === 1);
   await page.locator('.side-item', { hasText: 'Inbox' }).locator('.side-link').click();
   await page.waitForTimeout(200);

@@ -94,7 +94,7 @@ export function dateHits(n: Note): DateHit[] {
   const base = new Date(n.createdAt);
   const out: DateHit[] = [];
   // 프로그램이 보낸 알림에는 시각이 잔뜩 적혀 있지만 일정이 아니다
-  if (n.alert) return out;
+  if (n.alert || n.ledger) return out;
   const seen = new Set<string>();
   const scan = (text: string, task?: DateHit['task']) => {
     for (const line of text.split('\n')) {
@@ -108,7 +108,8 @@ export function dateHits(n: Note): DateHit[] {
       }
     }
   };
-  scan(n.title);
+  // 일기의 제목은 쓴 날이지 할 일이 아니다
+  if (!n.diary) scan(n.title);
   if (!n.locked) {
     const walk = (x: JSONContent, path: number[], task?: DateHit['task']) => {
       if (x.type === 'paragraph' || x.type === 'heading') scan(inlineText(x), task);

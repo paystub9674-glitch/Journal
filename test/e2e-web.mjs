@@ -48,9 +48,9 @@ const files = () => [...mock.files.keys()].filter((k) => k.endsWith('.mhtml'));
 
 await step('확장 프로그램 연결', async () => {
   await connect(P);
-  await P.getByRole('button', { name: '설정' }).click();
+  await P.getByRole('button', { name: 'Setting' }).click();
   ok('확장 프로그램이 연결된 것을 알려 준다', await P.getByText('PC 확장 프로그램이 연결되어 있습니다').count() === 1);
-  await P.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
+  await P.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 });
 
 await step('다른 내용이 있는 메모', async () => {
@@ -143,9 +143,9 @@ await step('다른 기기와 잠금', async () => {
   ok('확장 프로그램이 없는 기기에서도 저장한 페이지를 본다', true);
   await B.getByRole('button', { name: '페이지 닫기' }).click();
   await B.keyboard.press('Escape');
-  await B.getByRole('button', { name: '설정' }).click();
+  await B.getByRole('button', { name: 'Setting' }).click();
   ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get('http://localhost:8812/journal-extension.zip')).ok());
-  await B.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' }).click();
+  await B.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 
   await P.locator('article', { hasText: '참고 자료' }).first().click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();

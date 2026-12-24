@@ -1,10 +1,11 @@
-import { CalendarPlus, FolderInput, Link2, Lightbulb } from 'lucide-react';
+import { CalendarPlus, FolderInput, Link2, Lightbulb, MessageCircleQuestion } from 'lucide-react';
 import { useMemo } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { nameOf } from '../core/calendar';
 import { dayOf } from '../core/dates';
-import { docText } from '../core/model';
-import { addNote, answer, ensureFolder, linkNotes, moveToFolder, toast, useStore } from '../core/store';
+import { markdownDoc } from '../core/fromMarkdown';
+import { docText, type Asked, type Note } from '../core/model';
+import { acceptAsked, addNote, answer, askedList, clearAsked, ensureFolder, linkNotes, moveToFolder, toast, undoAsked, useStore } from '../core/store';
 import { openSuggestions, readSuggestions, type Suggestion, type SuggestKind } from '../core/suggest';
 import { isPending } from '../core/wiki';
 import { takeTodo } from './CalendarView';
@@ -25,12 +26,48 @@ export function useSuggestions(): Suggestion[] {
   return useMemo(() => openSuggestions(readSuggestions(files, notes).items, notes, meta), [files, notes, meta]);
 }
 
+/** Claude에게 시킨 일. 본문을 고치거나 지우는 것은 여기에서 확인해야 바뀐다. */
+function AskedCard({ note, a, openNote }: { note: Note; a: Asked; openNote: (id: string) => void }) {
+  const w = a.want;
+  const body = w?.body === undefined ? '' : docText(markdownDoc(w.body));
+  const yes = w?.trash ? '지우기' : w?.append ? '덧붙이기' : '바꾸기';
+  return (
+    <article className="suggestion asked" data-id={note.id}>
+      <b>{a.what}</b>
+      {a.why && <p className="dim">{a.why}</p>}
+      <div className="chips"><button type="button" className="chip" onClick={() => openNote(note.id)}>{nameOf(note)}</button></div>
+      {w && !w.trash && (
+        <div className="compare">
+          {w.title !== undefined && w.title !== note.title && <><div><h3>지금 제목</h3><p>{note.title || '(없음)'}</p></div><div><h3>바꿀 제목</h3><p>{w.title}</p></div></>}
+          {w.body !== undefined && (w.append ? <div className="whole"><h3>뒤에 덧붙일 글</h3><p>{body}</p></div> : <><div><h3>지금 글</h3><p>{note.text || '(없음)'}</p></div><div><h3>바꿀 글</h3><p>{body || '(없음)'}</p></div></>)}
+        </div>
+      )}
+      <div className="field-row end">
+        {w ? (
+          <>
+            <button type="button" className="btn ghost quiet" onClick={() => void clearAsked(note.id, a.id)}>그대로 두기</button>
+            <button type="button" className={w.trash ? 'btn danger' : 'btn'} onClick={() => void acceptAsked(note.id, a.id).catch((e: Error) => toast(e.message))}>{yes}</button>
+          </>
+        ) : (
+          <>
+            {a.undo && <button type="button" className="btn ghost" onClick={() => void undoAsked(note.id, a.id).then(() => toast('되돌렸습니다'))}>되돌리기</button>}
+            <button type="button" className="btn ghost quiet" onClick={() => void clearAsked(note.id, a.id)}>확인</button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export function SuggestView({ openNote, openSettings }: { openNote: (id: string) => void; openSettings: () => void }) {
   const all = useSuggestions();
   const notes = useStore((s) => s.notes);
   const files = useStore((s) => s.wiki.files);
   const found = useStore((s) => s.wiki.found);
   const waiting = files.filter((f) => isPending(f.path)).length;
+  const asked = useMemo(() => askedList(notes), [notes]);
+  const want = asked.filter((x) => x.a.want);
+  const did = asked.filter((x) => !x.a.want);
 
   const accept = async (s: Suggestion) => {
     if (s.kind === 'todo') return takeTodo({ note: { id: s.notes[0] }, suggestion: s });
@@ -47,12 +84,14 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
     }
     await answer(s.id);
   };
-  const yes: Record<SuggestKind, string> = { todo: '캘린더에 올리기', link: '서로 잇기', pattern: '메모로 남기기', move: '옮기기' };
+  const yes: Record<SuggestKind, string> = { todo: 'Calendar에 올리기', link: '서로 잇기', pattern: '메모로 남기기', move: '옮기기' };
   return (
     <main className="main">
       <div className="list-pane">
-        <div className="head"><h1>제안</h1><span className="count">{all.length || ''}</span></div>
+        <div className="head"><h1>Proposal</h1><span className="count">{all.length + want.length || ''}</span></div>
         <div className="notes list suggest">
+          {want.length > 0 && <section><h2><MessageCircleQuestion size={15} /> Claude가 바꾸려는 것 {want.length}</h2>{want.map((x) => <AskedCard key={x.a.id} {...x} openNote={openNote} />)}</section>}
+          {did.length > 0 && <section><h2><MessageCircleQuestion size={15} /> Claude가 한 일 {did.length}</h2>{did.map((x) => <AskedCard key={x.a.id} {...x} openNote={openNote} />)}</section>}
           {found && <TidyBar count={waiting} openSettings={openSettings} suggest />}
           {ORDER.map((k) => {
             const list = all.filter((s) => s.kind === k);
@@ -81,7 +120,7 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
               </section>
             );
           })}
-          {!all.length && <p className="empty">{found ? '새 제안이 없습니다. 정해 둔 때에 정리하면서 Claude가 메모 사이의 연관과 되풀이되는 일, 할 일을 찾아 여기에 올립니다' : '드롭박스의 업무위키에 연결하면 Claude가 메모를 정리하면서 찾은 제안이 여기에 올라옵니다'}</p>}
+          {!all.length && !asked.length && <p className="empty">{found ? '새 제안이 없습니다. 정해 둔 때에 정리하면서 Claude가 메모 사이의 연관과 되풀이되는 일, 할 일을 찾아 여기에 올립니다' : '드롭박스의 업무위키에 연결하면 Claude가 메모를 정리하면서 찾은 제안이 여기에 올라옵니다'}</p>}
         </div>
       </div>
     </main>

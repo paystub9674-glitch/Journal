@@ -36,8 +36,8 @@ export async function fireRoutine(r: Routine, suggest = false): Promise<string |
     : await fire(id, r.token, text);
   if (res.status === 200) return res.data?.claude_code_session_url ?? null;
   if (res.status === 400) throw new Error('예약 작업이 꺼져 있습니다. 예약 작업 화면에서 다시 켜 주세요');
-  if (res.status === 401 || res.status === 403) throw new Error('토큰이 맞지 않습니다. 설정에서 새 토큰을 넣어 주세요');
-  if (res.status === 404) throw new Error('예약 작업을 찾지 못했습니다. 설정에서 주소를 확인해 주세요');
+  if (res.status === 401 || res.status === 403) throw new Error('토큰이 맞지 않습니다. Setting에서 새 토큰을 넣어 주세요');
+  if (res.status === 404) throw new Error('예약 작업을 찾지 못했습니다. Setting에서 주소를 확인해 주세요');
   if (res.status === 429) throw new Error('실행할 수 있는 횟수를 다 썼습니다. 한 시간쯤 뒤에 다시 눌러 주세요');
   throw new Error(`정리를 시작하지 못했습니다(오류 ${res.status})`);
 }
