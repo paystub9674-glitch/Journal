@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { isNative } from './core/native';
+import { loadLock, onHide, watch } from './core/lock';
 import { finishLogin, takeReply } from './core/login';
 import { followTidy } from './core/routine';
 import { addAutoKeywords, connect, getState, init, setSyncedHandler, toast } from './core/store';
@@ -9,12 +10,15 @@ import './sheet/read';
 import './styles.css';
 import './terminal.css';
 import { App } from './ui/App';
+import { LockScreen } from './ui/LockScreen';
+import { installNames } from './ui/names';
 import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';
 import { listenExtension } from './web/grab';
 
 const reply = takeReply();
-createRoot(document.getElementById('root')!).render(<App />);
+installNames();
+const root = createRoot(document.getElementById('root')!);
 /** 정리할 때 Claude가 고른 키워드를 메모에 붙인다 */
 async function applyKeywords() {
   const { wiki, notes } = getState();
@@ -39,13 +43,23 @@ async function endLogin(q: URLSearchParams) {
     toast(e instanceof TypeError ? '인터넷 연결을 확인하고 다시 로그인해 주세요' : (e as Error).message);
   }
 }
-void init().then(() => {
-  if (reply) void endLogin(reply);
-  follow();
-  listenExtension(() => {
-    webSoon();
-    void refreshFeeds();
+function start() {
+  root.render(<App />);
+  void init().then(() => {
+    if (reply) void endLogin(reply);
+    follow();
+    listenExtension(() => {
+      webSoon();
+      void refreshFeeds();
+    });
   });
+}
+// PC 웹에서 브라우저 잠금을 켰으면 암호로 연 다음에 시작한다
+onHide(() => root.render(<LockScreen />));
+void (isNative ? Promise.resolve(null) : loadLock().catch(() => null)).then((lock) => {
+  if (!lock) return start();
+  document.documentElement.dataset.theme = localStorage.getItem('look') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  root.render(<LockScreen open={() => { start(); watch(); }} />);
 });
 window.addEventListener('online', () => webSoon());
 

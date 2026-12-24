@@ -1,27 +1,54 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+/** 상태 표시줄 같은 것이 가리는 폭. styles.css가 재는 요소의 여백으로 알려 준다. */
+export function safeArea() {
+  const probe = document.createElement('div');
+  probe.className = 'safe-probe';
+  document.body.append(probe);
+  const s = getComputedStyle(probe);
+  const px = (v: string) => parseFloat(v) || 0;
+  const out = { top: px(s.paddingTop), right: px(s.paddingRight), bottom: px(s.paddingBottom), left: px(s.paddingLeft) };
+  probe.remove();
+  return out;
+}
+
 /** 버튼 옆에 뜨는 작은 창. 화면 밖으로 나가지 않게 위치를 맞춘다. */
 export function Popover({ anchor, onClose, children, label, keyboard }: { anchor: HTMLElement; onClose: () => void; children: ReactNode; label: string; /** 자판으로 열었으면 커서를 안으로 옮기고, 닫을 때 제자리로 돌려놓는다 */ keyboard?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     const place = () => {
       const a = anchor.getBoundingClientRect();
-      const p = ref.current!.getBoundingClientRect();
+      const el = ref.current!;
       const vw = document.documentElement.clientWidth;
       const vh = window.visualViewport?.height ?? window.innerHeight;
-      const below = a.bottom + 6 + p.height <= vh - 8;
-      setPos({
-        left: Math.max(8, Math.min(a.left, vw - p.width - 8)),
-        top: Math.max(8, below ? a.bottom + 6 : Math.min(a.top - p.height - 6, vh - p.height - 8))
-      });
+      // 상태 표시줄, 카메라 구멍, 아래쪽 이동 막대에 걸치지 않게 한다
+      const safe = safeArea();
+      const [min, max] = [safe.top + 8, Math.max(safe.top + 120, vh - Math.max(8, vh < window.innerHeight - 80 ? 0 : safe.bottom + 8))];
+      const w = el.offsetWidth;
+      const h = Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, max - min);
+      const below = a.bottom + 6 + h <= max;
+      const next = {
+        left: Math.max(safe.left + 8, Math.min(a.left, vw - safe.right - w - 8)),
+        top: Math.max(min, below ? a.bottom + 6 : a.top - 6 - h >= min ? a.top - 6 - h : max - h),
+        maxHeight: max - min
+      };
+      setPos((was) => (was && was.left === next.left && was.top === next.top && was.maxHeight === next.maxHeight ? was : next));
     };
     place();
     const ro = new ResizeObserver(place);
     ro.observe(ref.current!);
-    return () => ro.disconnect();
+    // 자판이 올라오거나 기기를 돌리면 자리를 다시 잡는다
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', place);
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      vv?.removeEventListener('resize', place);
+      window.removeEventListener('resize', place);
+    };
   }, [anchor]);
 
   useEffect(() => {

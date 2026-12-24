@@ -20,6 +20,8 @@ export interface CalItem {
   todo?: Todo;
   hit?: DateHit;
   suggestion?: Suggestion;
+  /** 여러 날에 이어지는 일정에서 며칠째인지 */
+  nth?: number;
   /** 알림이면 울리는 시각과 종류. fired: 울렸고 아직 확인하지 않음, snooze: 다시 알림, next: 앞으로 울릴 것 */
   bell?: { at: number; kind: 'fired' | 'snooze' | 'next' };
 }
@@ -30,6 +32,8 @@ const at = (ms: number) => {
   return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 };
 export const nameOf = (n: Note) => n.title || (n.locked ? '잠겨진 노트' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
+
+export const daysBetween = (a: string, b: string) => Math.round((dayOf(b).getTime() - dayOf(a).getTime()) / 86_400_000);
 
 /** 하루 종일인 구독 일정을 맨 위에, 시각이 없는 할 일은 맨 아래에 둔다 */
 const rank = (x: CalItem) => x.time ?? (x.event ? '' : '99');
@@ -70,6 +74,6 @@ export function calendarItems(notes: Note[], todos: Suggestion[], from: string, 
   }
   for (const e of events)
     for (let d = e.date < from ? from : e.date; d <= e.last && d <= to; d = addDays(d, 1))
-      out.push({ key: `${e.key}:${d}`, kind: 'event', date: d, time: d === e.date ? e.time : undefined, title: e.title, from: e.feed.name || undefined, event: e, done: null });
+      out.push({ key: `${e.key}:${d}`, kind: 'event', date: d, time: d === e.date ? e.time : undefined, title: e.title, from: e.feed.name || undefined, event: e, done: null, nth: e.date === e.last ? undefined : daysBetween(e.date, d) });
   return out.sort((a, b) => a.date.localeCompare(b.date) || rank(a).localeCompare(rank(b)) || a.title.localeCompare(b.title, 'ko'));
 }

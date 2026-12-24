@@ -49,10 +49,10 @@ await step('메모 화면 위쪽 메뉴', async () => {
   await connect(P);
   await write('가벽 공사', '석고보드 두 겹. 석고보드 단가 확인. 석고보드 주문');
   const top = await P.locator('.editor-top button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
-  ok('오른쪽 위에 상단 고정, 리마인더, 읽기 모드, 보관, 메뉴 순으로 놓인다', top.slice(-5).join() === '상단 고정,리마인더,읽기 모드,보관,메뉴', top.join());
+  ok('오른쪽 위에 상단 고정, Favourite, 리마인더, 읽기 모드, 보관, 메뉴 순으로 놓인다', top.slice(-6).join() === '상단 고정,Favourite,리마인더,읽기 모드,보관,메뉴', top.join());
   await menu();
   const items = (await P.locator('.note-menu .menu-item .grow').allInnerTexts()).join();
-  ok('메뉴에 여덟 가지가 순서대로 있다', items === '노트 색상,폴더,태그,노트 잠금,노트 사본 만들기,노트에서 찾기,이전 버전,노트 삭제', items);
+  ok('메뉴에 아홉 가지가 순서대로 있다', items === '노트 색상,폴더,태그,노트 잠금,노트 사본 만들기,노트에서 찾기,키워드,이전 버전,노트 삭제', items);
   const [r, g, b] = (await P.locator('.note-menu .menu-item').last().evaluate((e) => getComputedStyle(e.querySelector('svg')).color)).match(/[\d.]+/g).map(Number);
   ok('삭제 아이콘은 빨간색이다', r > 190 && g < 60 && b < 60, [r, g, b].join());
   await pc.shot('90-note-menu');
@@ -170,12 +170,12 @@ await step('캘린더 보기', async () => {
   await d.getByLabel('iCal 형식의 비공개 주소').fill(FEED);
   await d.getByRole('button', { name: '구독', exact: true }).click();
   await d.getByText('현장 일정').waitFor();
-  await d.getByRole('heading', { name: '구글 캘린더 함께 보기' }).scrollIntoViewIfNeeded();
+  await d.getByRole('heading', { name: '캘린더 함께 보기' }).scrollIntoViewIfNeeded();
   await pc.shot('95-feed-settings');
   await d.getByRole('button', { name: '닫기' }).click();
   await link('Calendar');
   await P.locator('.cal-item.event').first().waitFor();
-  ok('월요일부터 시작한다', (await P.locator('.cal-week span').allInnerTexts()).join('') === '월화수목금토일' && await P.locator('.cal-day').first().getAttribute('data-day') === '2026-11-30');
+  ok('월요일부터 시작한다', (await P.locator('.cal-week span').allInnerTexts()).join('') === '월화수목금토일' && (await P.locator('.cal-day').evaluateAll((l) => l.map((x) => x.dataset.day))).filter((_, i) => i % 7 === 0).every((k) => new Date(`${k}T00:00`).getDay() === 1));
   const day = (k) => P.locator(`.cal-day[data-day="${k}"]`);
   ok('한 날에 일정이 많아도 모두 보인다', await day('2026-12-16').locator('.cal-item').count() === 11 && await day('2026-12-16').locator('.cal-item').last().isVisible());
   const over = await P.locator('.cal-day').evaluateAll((l) => l.filter((x) => x.scrollHeight > x.clientHeight + 1).map((x) => x.dataset.day));
@@ -183,17 +183,10 @@ await step('캘린더 보기', async () => {
   const h = async (k) => (await day(k).boundingBox()).height;
   ok('일정이 많은 주만 키가 커진다', await h('2026-12-16') > await h('2026-12-24') * 1.5 && await h('2026-12-16') === await h('2026-12-18'), `${await h('2026-12-16')} ${await h('2026-12-24')}`);
   ok('되풀이하는 일정과 빠진 날을 지킨다', await day('2026-12-14').locator('.event', { hasText: '주간 회의' }).count() === 1 && await day('2026-12-21').locator('.event').count() === 0 && await day('2026-12-28').locator('.event', { hasText: '주간 회의' }).count() === 1);
-  ok('여러 날 일정은 날마다 보인다', await day('2026-12-29').locator('.event', { hasText: '연말 휴가' }).count() === 1 && await day('2026-12-31').locator('.event', { hasText: '연말 휴가' }).count() === 1 && await day('2027-01-01').locator('.event').count() === 0);
+  const trip = await P.locator('.cal-item.event', { hasText: '연말 휴가' }).boundingBox();
+  const [from, to] = [await day('2026-12-29').boundingBox(), await day('2026-12-31').boundingBox()];
+  ok('여러 날 일정은 하나로 이어진다', await P.locator('.cal-item.event', { hasText: '연말 휴가' }).count() === 1 && Math.abs(trip.x - from.x) < 6 && Math.abs(trip.x + trip.width - to.x - to.width) < 6, JSON.stringify([trip, from, to]));
   await pc.shot('96-month');
-  for (const [name, n, from] of [['1주', 7, '2026-12-21'], ['2주', 14, '2026-12-21'], ['3주', 21, '2026-12-21'], ['4주', 28, '2026-12-21']]) {
-    await P.getByRole('group', { name: '보기 기간' }).getByRole('button', { name }).click();
-    await P.waitForTimeout(120);
-    ok(`${name}씩 본다`, await P.locator('.cal-day').count() === n && await P.locator('.cal-day').first().getAttribute('data-day') === from);
-    if (name === '1주' || name === '2주') await pc.shot(`97-${n}`);
-  }
-  await P.getByRole('group', { name: '보기 기간' }).getByRole('button', { name: '2주' }).click();
-  await P.getByRole('button', { name: '이전 2주' }).click();
-  ok('고른 기간만큼 넘긴다', await P.locator('.cal-day').first().getAttribute('data-day') === '2026-12-07');
   await day('2026-12-14').locator('.event', { hasText: '주간 회의' }).click();
   ok('일정을 누르면 내용이 보인다', (await P.locator('.event-card').innerText()).includes('3층 회의실'));
   await P.keyboard.press('Escape');
@@ -274,9 +267,6 @@ await step('휴대폰', async () => {
   ok('확장 프로그램이 없는 기기도 드롭박스로 받은 일정을 본다', true);
   await M.waitForTimeout(200);
   await m.shot('a3-phone-month');
-  await M.getByRole('group', { name: '보기 기간' }).getByRole('button', { name: '1주' }).click();
-  await M.waitForTimeout(200);
-  await m.shot('a4-phone-week');
   ok('휴대폰 캘린더가 옆으로 넘치지 않는다', await fits());
 });
 await finish();

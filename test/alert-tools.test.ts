@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -93,7 +93,7 @@ describe('파이썬 판', () => {
 });
 
 describe.skipIf(!process.env.PWSH)('PowerShell 판', () => {
-  const ps = (args: string[], env = KEY as Record<string, string>) => run(process.env.PWSH!, ['-NoProfile', '-File', 'journal-alert.ps1', ...args], env);
+  const ps = (args: string[], env = KEY as Record<string, string>, input = '') => run(process.env.PWSH!, ['-NoProfile', '-File', 'journal-alert.ps1', ...args], env, input);
   it('제목, 내용, 기록 파일의 끝을 보낸다', async () => {
     expect(await ps(['백업 실패', '디스크가 "가득" 참', '-Source', '백업'])).toMatchObject({ code: 0, err: '' });
     writeFileSync(join(dir, 'log.txt'), `${'긴 줄입니다 '.repeat(20)}\n`.repeat(3000) + '마지막 원인');
@@ -116,5 +116,15 @@ describe.skipIf(!process.env.PWSH)('PowerShell 판', () => {
     expect((await ps(['셋째'])).code).toBe(0);
     expect(got().map((a) => a.title)).toEqual(['첫째', '둘째', '셋째']);
     expect((await ps([])).code).toBe(2);
+  }, 30_000);
+  it('다른 곳에 넣을 연결 값은 보여 주기만 하고 이 컴퓨터에 남기지 않는다', async () => {
+    const r = await ps(['-Connect', '-Show'], {}, 'testkey\ngood-code\n');
+    expect(r.code).toBe(0);
+    const key = r.out.trim().split('\n').at(-1)!.trim();
+    expect(key).toMatch(/^testkey:\S+$/);
+    expect(existsSync(join(dir, '.journal-alert/connection.json'))).toBe(false);
+    expect(got()).toEqual([]);
+    expect((await ps(['다른 곳에서'], { JOURNAL_ALERT_KEY: key })).code).toBe(0);
+    expect(got().map((a) => a.title)).toEqual(['다른 곳에서']);
   }, 30_000);
 });

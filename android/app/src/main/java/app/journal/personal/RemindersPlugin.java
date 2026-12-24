@@ -9,9 +9,13 @@ import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.CalendarContract;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.view.View;
@@ -33,7 +37,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-@CapacitorPlugin(name = "Reminders", permissions = @Permission(alias = "notifications", strings = Manifest.permission.POST_NOTIFICATIONS))
+@CapacitorPlugin(name = "Reminders", permissions = {
+    @Permission(alias = "notifications", strings = Manifest.permission.POST_NOTIFICATIONS),
+    @Permission(alias = "calendar", strings = {Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR})
+})
 public class RemindersPlugin extends Plugin {
     private static WeakReference<RemindersPlugin> live = new WeakReference<>(null);
     private String openId;
@@ -45,6 +52,7 @@ public class RemindersPlugin extends Plugin {
     public void load() {
         live = new WeakReference<>(this);
         Shared.pageLoaded();
+        watchCalendar();
         readIntent(getActivity().getIntent());
     }
 
@@ -70,6 +78,74 @@ public class RemindersPlugin extends Plugin {
         query = text;
         go = id == null ? to : null;
         return true;
+    }
+
+    private ContentObserver watcher;
+
+    /** 구글 캘린더나 삼성 캘린더에서 고친 것을 화면에 알린다. 한꺼번에 여러 번 바뀌므로 잠잠해지면 한 번만 알린다. */
+    private void watchCalendar() {
+        if (watcher != null || !Calendars.allowed(getContext())) return;
+        Handler h = new Handler(Looper.getMainLooper());
+        Runnable tell = () -> notifyListeners("calendar", new JSObject());
+        watcher = new ContentObserver(h) {
+            @Override
+            public void onChange(boolean self) {
+                h.removeCallbacks(tell);
+                h.postDelayed(tell, 1500);
+            }
+        };
+        getContext().getContentResolver().registerContentObserver(CalendarContract.CONTENT_URI, true, watcher);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (watcher != null) getContext().getContentResolver().unregisterContentObserver(watcher);
+        watcher = null;
+    }
+
+    @PluginMethod
+    public void calState(PluginCall call) {
+        call.resolve(new JSObject().put("ok", Calendars.allowed(getContext())));
+    }
+
+    @PluginMethod
+    public void calAsk(PluginCall call) {
+        if (!Calendars.allowed(getContext()) && getPermissionState("calendar") != PermissionState.DENIED) {
+            requestPermissionForAlias("calendar", call, "calAsked");
+            return;
+        }
+        // 이미 거절한 뒤에는 시스템이 다시 묻지 않으므로 앱의 권한 화면을 연다
+        boolean ok = Calendars.allowed(getContext());
+        if (!ok) open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self()));
+        else watchCalendar();
+        call.resolve(new JSObject().put("ok", ok).put("asked", ok));
+    }
+
+    @PermissionCallback
+    private void calAsked(PluginCall call) {
+        watchCalendar();
+        call.resolve(new JSObject().put("ok", Calendars.allowed(getContext())).put("asked", true));
+    }
+
+    @PluginMethod
+    public void calRead(PluginCall call) {
+        try {
+            JSObject have = call.getObject("have", new JSObject());
+            JSArray drop = call.getArray("drop", new JSArray());
+            watchCalendar();
+            call.resolve(new JSObject().put("list", Calendars.read(getContext(), have, drop.<String>toList())));
+        } catch (JSONException | RuntimeException e) {
+            call.reject("휴대폰의 캘린더를 읽지 못했습니다", new Exception(e));
+        }
+    }
+
+    @PluginMethod
+    public void calApply(PluginCall call) {
+        try {
+            call.resolve(new JSObject().put("ok", Calendars.apply(getContext(), call.getObject("edit"))));
+        } catch (JSONException | RuntimeException e) {
+            call.reject("휴대폰의 캘린더가 받지 않았습니다", new Exception(e));
+        }
     }
 
     /** 앱 화면이 떠 있으면 알림창에서 누른 동작을 바로 가져가게 한다. */

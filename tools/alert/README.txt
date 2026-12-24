@@ -37,6 +37,13 @@
 
      python journal_alert.py run --source 백업 -- python backup.py
 
+4. GitHub Actions처럼 이 컴퓨터가 아닌 곳에서 보내기
+   아래를 실행하면 마지막에 나오는 한 줄이 연결 값입니다. 그곳의 비밀값(Secrets) JOURNAL_ALERT_KEY에 넣습니다.
+
+     journal-alert -Connect -Show
+
+   비밀번호처럼 다루고 채팅이나 코드에 적지 마세요.
+
 알아 둘 것
 - 연결할 때와 같은 윈도우 사용자로 실행해야 합니다. 작업 스케줄러에서 SYSTEM으로 돌리면 연결 정보를 풀지 못합니다.
 - 이 연결은 드롭박스에 쓰기만 할 수 있고 노트를 읽지 못합니다. 필요 없어지면 드롭박스의 '연결된 앱'에서 끊습니다.

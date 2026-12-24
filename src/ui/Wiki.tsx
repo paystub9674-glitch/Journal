@@ -13,6 +13,7 @@ import {
 import { DateField } from './DateField';
 import { saveBlob } from './files';
 import { checkItems, Markdown, type MdHandlers } from './Markdown';
+import { Backdrop } from './Modal';
 
 export interface WikiNav {
   tab: WikiTab;
@@ -249,7 +250,7 @@ function CheckRun({ doc, on, bodyRef }: { doc: Doc; on: MdHandlers; bodyRef: Rea
 function RecordPopup({ id, all, close, openNote }: { id: string; all: Entry[]; close: () => void; openNote: (id: string) => void }) {
   const r = all.find((x) => x.id === id);
   return (
-    <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <Backdrop close={close}>
       <div className="settings record-pop" role="dialog" aria-label="원본 기록">
         <div className="editor-top">
           <h2 className="grow">{r?.title || '원본 기록'}</h2>
@@ -268,7 +269,7 @@ function RecordPopup({ id, all, close, openNote }: { id: string; all: Entry[]; c
           <button type="button" className="btn" onClick={close}>닫기</button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

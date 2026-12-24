@@ -1,6 +1,6 @@
 // 휴대폰 앱에서만 되는 것 시험: node test/e2e-phone.mjs [스크린샷 폴더]
 // 공유로 받기, 위젯, 지문, 파일 저장. 휴대폰이 하는 일은 가짜로 바꾸고, 주고받는 값과 그 뒤의 흐름을 본다. 휴대폰 쪽은 Robolectric 시험이 본다.
-import { devices, seed, start } from './e2e-lib.mjs';
+import { devices, seed, start, fakeAndroid } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('phone', 8874);
 
 const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
@@ -9,68 +9,6 @@ seed(mock, [
   { title: '현장 일지', body: `${today} 14:00 감리 회의\n[ ] ${late} 견적서 보내기\n[x] ${today} 끝낸 일\n${late} 지난 점검\n${soon} 콘크리트 타설`, at: '2026-12-01T09:00:00Z', folderId: null },
   { title: '비상 연락처', body: '비상 연락처\n소장 전화\n사무실 전화', at: '2026-12-02T09:00:00Z', pinned: true }
 ]);
-
-function fakeAndroid() {
-  window.wakes = [];
-  window.calls = { widget: [], done: [], keyboard: 0, pin: [], forget: 0, saved: null };
-  window.phone = { shared: [], next: { actions: [], openId: null, query: null, go: null }, finger: 'ok', app: false, key: sessionStorage.getItem('key'), answer: 'ok', pinnable: false, pick: true };
-  const P = window.phone, C = window.calls;
-  const touch = () => { if (P.answer !== 'ok') throw Object.assign(new Error('취소됨'), { code: P.answer }); };
-  const lock = () => ({ finger: P.finger, screen: true, app: P.app, vault: !!P.key });
-  const parts = [];
-  const plugins = {
-    Reader: { status: async () => ({ ink: false, metered: true }) },
-    Reminders: {
-      tidyState: async () => ({ done: 0, error: '' }), setTidy: async () => {}, clearTidy: async () => {},
-      heardState: async () => ({ on: false, access: false, ask: true, last: 0, lastApp: '', apps: [] }), setLearned: async () => {},
-      finderState: async () => ({ marks: {}, asked: 0 }), setFinder: async () => {},
-      setAll: async () => {}, setAuth: async () => {}, clearAuth: async () => {}, askNotifications: async () => {}, askExactAlarm: async () => {}, askBattery: async () => {},
-      takeActions: async () => { const n = P.next; P.next = { actions: [], openId: null, query: null, go: null }; return n; },
-      status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true }),
-      takeShared: async () => ({ list: P.shared.splice(0) }),
-      doneShared: async (o) => { C.done.push(o); },
-      setWidget: async (o) => { C.widget.push(structuredClone(o)); },
-      pinWidget: async (o) => { C.pin.push(o.kind); return { ok: P.pinnable }; },
-      pinQuick: async () => { C.quick = (C.quick ?? 0) + 1; return { ok: false }; },
-      showKeyboard: async () => { C.keyboard++; }
-    },
-    Lock: {
-      state: async () => lock(),
-      setApp: async (o) => { touch(); P.app = o.on; return lock(); },
-      keepVault: async (o) => { touch(); P.key = o.key; sessionStorage.setItem('key', o.key); return lock(); },
-      openVault: async () => { if (!P.key) return {}; C.opened = (C.opened ?? 0) + 1; touch(); return { key: P.key }; },
-      forgetVault: async () => { C.forget++; P.key = null; sessionStorage.removeItem('key'); return lock(); }
-    },
-    Saver: {
-      start: async (o) => { C.saveName = o.name; parts.length = 0; return { ok: P.pick }; },
-      write: async (o) => { parts.push(o.data); },
-      end: async (o) => {
-        if (o.cancel) return { size: 0, crc: 0 };
-        const all = await new Blob(await Promise.all(parts.map(async (d) => (await fetch(`data:application/octet-stream;base64,${d}`)).arrayBuffer()))).arrayBuffer();
-        const u = new Uint8Array(all);
-        let crc = -1;
-        for (const b of u) { crc ^= b; for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0); }
-        let s = '';
-        for (let i = 0; i < u.length; i += 30000) s += String.fromCharCode(...u.subarray(i, i + 30000));
-        C.saved = btoa(s);
-        C.parts = parts.length;
-        return { size: u.length, crc: P.spoil ? 1 : (crc ^ -1) >>> 0 };
-      }
-    },
-    App: { exitApp: async () => {} }
-  };
-  window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
-  window.Capacitor = {
-    PluginHeaders: Object.entries(plugins).map(([name, m]) => ({
-      name,
-      methods: [...Object.keys(m).map((n) => ({ name: n, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }]
-    })),
-    // 휴대폰은 기기의 파일을 이 주소로 내준다
-    convertFileSrc: (p) => p,
-    nativePromise: (p, m, o) => plugins[p][m](o ?? {}),
-    nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); return 'listener'; }
-  };
-}
 
 const m = await device({ ...devices['Galaxy S9+'], viewport: { width: 393, height: 800 }, init: fakeAndroid });
 const M = m.page;

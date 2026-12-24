@@ -2,6 +2,7 @@
 내가 만든 프로그램의 알림을 Journal의 Inbox에 고정한 노트로 보낸다. 윈도우에 들어 있는 PowerShell만 있으면 된다.
 
   journal-alert.cmd -Connect                                처음 한 번, 드롭박스 연결
+  journal-alert.cmd -Connect -Show                          다른 곳(GitHub 등)에 넣을 연결 값을 만들어 보여 줌
   journal-alert.cmd "백업 실패" "디스크가 가득 참" -Source 백업
   journal-alert.cmd "백업 실패" -Log C:\backup\log.txt -Source 백업     기록 파일의 끝부분을 함께 보냄
 
@@ -13,7 +14,8 @@ param(
   [Parameter(Position = 1)][string]$Body = '',
   [string]$Source = '',
   [string]$Log = '',
-  [switch]$Connect
+  [switch]$Connect,
+  [switch]$Show
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -125,6 +127,10 @@ function Connect-Dropbox {
   try { Start-Process $url } catch { }
   $got = Get-Token @{ grant_type = 'authorization_code'; code = (Read-Host '코드').Trim(); client_id = $key; code_verifier = $verifier }
   if ("$($got.scope)" -split ' ' -contains 'files.content.read') { Write-Host '주의: 읽기 권한까지 함께 받았습니다. 이 연결을 다른 사람과 나누지 마세요.' }
+  if ($Show) {
+    Write-Host "`n아래 한 줄이 비밀값입니다. 쓸 곳의 JOURNAL_ALERT_KEY에 넣으세요. 이 컴퓨터에는 저장하지 않았습니다.`n$($key):$($got.refresh_token)"
+    return
+  }
   New-Item -ItemType Directory -Force -Path $Base | Out-Null
   [IO.File]::WriteAllText($ConnectionFile, (@{ app_key = $key; token = (Protect $got.refresh_token) } | ConvertTo-Json -Compress), $Utf8)
   Write-Host '연결했습니다. 시험 알림을 보냅니다…'

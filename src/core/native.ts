@@ -3,7 +3,7 @@ import { calendarItems, nameOf, type CalItem } from './calendar';
 import { addDays, dayKey } from './dates';
 import { isLedger } from './diary';
 import type { Auth } from './dropbox';
-import type { FeedEvent } from './ics';
+import type { EventEdit, FeedEvent } from './ics';
 import { knownOf, type Known } from './learn';
 import { allKeywords, derivedText, type Note, type Rule } from './model';
 import { hash } from './records';
@@ -106,8 +106,30 @@ interface RemindersPlugin {
   /** 위젯을 홈 화면에 놓을지 휴대폰이 묻게 한다. 그렇게 할 수 없는 홈 화면이면 ok가 false다. */
   /** 빠른 노트 바로가기를 홈 화면에 놓을지 묻는다 */
   pinQuick(): Promise<{ ok: boolean }>;
+  /** 휴대폰에 동기화된 캘린더를 읽어도 되는지 */
+  calState(): Promise<{ ok: boolean }>;
+  /** 캘린더 권한을 묻는다. asked가 false면 휴대폰이 더는 묻지 않으므로 앱 정보 화면을 열었다. */
+  calAsk(): Promise<{ ok: boolean; asked: boolean }>;
+  /** have는 전에 받은 것의 표시(mark). 바뀌지 않은 캘린더는 text가 없다. drop은 목록에서 뺀 캘린더 */
+  calRead(o: { have: Record<string, string>; drop: string[] }): Promise<{ list: PhoneCalendar[] }>;
+  /** 캘린더에 옮긴다. 그 캘린더가 이 기기에 없으면 ok가 false다. */
+  calApply(o: { edit: EventEdit }): Promise<{ ok: boolean }>;
+  /** 휴대폰의 캘린더에서 무엇인가 바뀌었다 */
+  addListener(event: 'calendar', fn: () => void): Promise<PluginListenerHandle>;
   pinWidget(o: { kind: 'all' | 'today' | 'plan' | 'pins' }): Promise<{ ok: boolean }>;
   addListener(event: 'wake', fn: () => void): Promise<PluginListenerHandle>;
+}
+
+export interface PhoneCalendar {
+  id: string;
+  name: string;
+  owner: string;
+  edit: boolean;
+  /** 휴대폰의 캘린더 앱에서도 켜 둔 것인지 */
+  shown: boolean;
+  color: string;
+  mark: string;
+  text?: string;
 }
 
 /** 위젯에서 누른 것. text, draw는 새 노트, 나머지는 열 화면 */

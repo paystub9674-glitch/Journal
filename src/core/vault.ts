@@ -10,13 +10,13 @@ const ITER = 600_000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const toB64 = (b: ArrayBuffer | Uint8Array) => {
+export const toB64 = (b: ArrayBuffer | Uint8Array) => {
   const u = b instanceof Uint8Array ? b : new Uint8Array(b);
   let s = '';
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
   return btoa(s);
 };
-const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 async function kek(password: string, salt: Uint8Array<ArrayBuffer>, iter: number) {
   const k = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
@@ -42,12 +42,18 @@ export const keyFrom = (raw: string) => importData(fromB64(raw));
 
 const importData = (raw: BufferSource) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 
-export async function createVault(password: string): Promise<{ vault: Vault; key: CryptoKey }> {
+/** 무작위 열쇠를 만들어 비밀번호로 감싼다 */
+export async function makeKey(password: string): Promise<{ vault: Vault; raw: Uint8Array<ArrayBuffer> }> {
   const raw = crypto.getRandomValues(new Uint8Array(32));
-  return { vault: await wrap(password, raw), key: await importData(raw) };
+  return { vault: await wrap(password, raw), raw };
 }
 
-async function unwrap(v: Vault, password: string): Promise<Uint8Array<ArrayBuffer> | null> {
+export async function createVault(password: string): Promise<{ vault: Vault; key: CryptoKey }> {
+  const { vault, raw } = await makeKey(password);
+  return { vault, key: await importData(raw) };
+}
+
+export async function unwrap(v: Vault, password: string): Promise<Uint8Array<ArrayBuffer> | null> {
   try {
     const k = await kek(password, fromB64(v.salt), v.iter);
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(v.iv) }, k, fromB64(v.wrapped)));

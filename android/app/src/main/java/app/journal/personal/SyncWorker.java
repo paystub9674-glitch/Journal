@@ -20,7 +20,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -32,7 +34,7 @@ import org.json.JSONObject;
 
 /**
  * 앱이 닫혀 있는 동안 PC에서 만들거나 고친 알림을 받아온다.
- * 알림과 정리 주기에 필요한 것만 읽는다. 결제 알림(Heard)과 정리 주기(Tidy)도 여기의 드롭박스 연결을 함께 쓴다.
+ * 알림과 정리 주기에 필요한 것만 읽고, 다른 기기에서 고친 일정(Calendars)을 휴대폰의 캘린더에 옮긴다. 결제 알림(Heard)과 정리 주기(Tidy)도 여기의 드롭박스 연결을 함께 쓴다.
  */
 public class SyncWorker extends Worker {
     /** src/core/sync.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
@@ -88,6 +90,7 @@ public class SyncWorker extends Worker {
         String cursor = start;
         Map<String, JSONObject> latest = new LinkedHashMap<>();
         Map<String, JSONObject> alerts = new LinkedHashMap<>();
+        List<String> edits = new ArrayList<>();
         boolean meta = false;
         for (boolean more = true; more; ) {
             Reply r = post(api + "/2/files/list_folder/continue", token, "application/json", null,
@@ -103,6 +106,8 @@ public class SyncWorker extends Worker {
                 JSONObject e = entries.getJSONObject(i);
                 Matcher m = NOTE.matcher(e.optString("path_lower"));
                 if (m.matches()) latest.put(m.group(1), e);
+                edits.remove(e.optString("path_lower"));
+                if (e.optString("path_lower").startsWith(Calendars.EDITS) && e.getString(".tag").equals("file")) edits.add(e.optString("path_lower"));
                 if (e.optString("path_lower").startsWith(ALERTS)) alerts.put(e.optString("path_lower"), e);
                 if (e.optString("path_lower").equals(META) && e.getString(".tag").equals("file")) meta = true;
             }
@@ -147,6 +152,8 @@ public class SyncWorker extends Worker {
                 if (tidy != null) Tidy.change(c, tidy);
             }
         }
+        Calendars.take(c, token, edits);
+        Calendars.push(c, token);
         // 그 사이 앱 화면이 더 최신 위치를 알려줬다면 그대로 둔다
         synchronized (Reminders.class) {
             if (start.equals(p.getString("cursor", null))) p.edit().putString("cursor", cursor).commit();

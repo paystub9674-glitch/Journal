@@ -173,7 +173,7 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
     for (const n of notes) {
       step();
       const title = clean(n.title || n.text.split('\n')[0].slice(0, 40)) || '제목 없음';
-      const place = n.trashed ? 'Deleted' : n.diary ? 'Diary/일기' : n.ledger ? 'Diary/가계부' : n.archived ? 'Archive' : folderPath(tree.folders, n.folderId).split('/').map(clean).filter(Boolean).join('/') || 'Inbox';
+      const place = n.trashed ? 'Deleted' : n.diary ? 'Diary/일기' : n.ledger ? 'Diary/가계부' : folderPath(tree.folders, n.folderId).split('/').map(clean).filter(Boolean).join('/') || (n.archived ? 'Archive' : 'Inbox');
       const attached = wantAll(n, title);
       const path = free(`노트/${place}`, title, '.md');
       await zip.add(path, new TextReader(noteText(n, tree, attached)), { lastModDate: new Date(n.editedAt) });
@@ -383,7 +383,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
     const text = f.deleted ? null : await b.read(`data/calendar/${f.id}.ics`);
     if (text) {
       const s = await text.text();
-      await editFeed(f.id, (r) => (r.text ? r : { ...r, text: s, dirty: true }));
+      await editFeed(f.id, (r) => (r.text ? r : { ...r, text: s, dirty: !f.phone }));
     }
   }
   if (!have.size) await kvUpdate<object>('settings', {}, (s) => ({ ...s, ...b.settings }));

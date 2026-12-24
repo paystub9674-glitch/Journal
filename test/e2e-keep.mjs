@@ -62,7 +62,7 @@ try {
     return page.locator('.result').innerText();
   };
   const r1 = await pick();
-  ok('메모 604개를 가져온다', r1.includes('604개를 가져왔습니다') && r1.includes('1개는 Archive'), r1);
+  ok('메모 604개를 가져온다', r1.includes('604개를 가져왔습니다') && r1.includes('라벨이 있던 2개는 그 이름의 폴더에'), r1);
   ok('찾지 못한 첨부를 알려준다', r1.includes('찾지 못한 첨부 1개'), r1);
   await page.locator('.result').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${out}/20-keep-result.png` });
@@ -71,7 +71,7 @@ try {
   await page.getByRole('button', { name: '닫기' }).click();
 
   const first = page.locator('article').first();
-  ok('고정, 색상, 라벨, 굵은 글씨를 옮긴다', (await first.getAttribute('data-color')) === 'cerulean' && (await first.locator('b').innerText()) === '굵은 글' && (await first.innerText()).includes('#업무') && (await first.innerText()).includes('#집'), await first.innerText());
+  ok('고정, 색상, 라벨(첫째는 폴더, 나머지는 태그), 굵은 글씨를 옮긴다', (await first.getAttribute('data-color')) === 'cerulean' && (await first.locator('b').innerText()) === '굵은 글' && !(await first.innerText()).includes('#업무') && await page.locator('.side-item', { hasText: '업무' }).count() >= 1 && (await first.innerText()).includes('#집'), await first.innerText());
   await page.getByLabel('Search', { exact: true }).fill('사진');
   await page.locator('article .thumbs img').waitFor();
   ok('확장자가 다른 사진도 찾아 옮긴다', true);
@@ -88,7 +88,7 @@ try {
   ok('가져온 메모가 모두 드롭박스에 올라간다', [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).length === 604);
   await page.reload();
   await page.locator('article').first().waitFor();
-  ok('파일을 다시 열어도 메모와 연결이 남아 있다', (await page.locator('button.sync').count()) === 1);
+  ok('파일을 다시 열어도 메모와 연결이 남아 있다', (await page.locator('.side .sync').count()) === 1);
 } catch (e) {
   ok('진행', false, e.message.split('\n').slice(0, 5).join(' | '));
 }

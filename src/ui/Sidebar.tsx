@@ -1,8 +1,9 @@
 import {
   Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
-  Clock, History, Inbox, ListChecks, ListTree, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Tag as TagIcon, Trash2, Wallet
+  Clock, History, Inbox, ListChecks, ListTree, LockKeyhole, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Star, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lockWeb, webLock } from '../core/lock';
 import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
@@ -13,13 +14,15 @@ import {
 import { isPending } from '../core/wiki';
 import { TABS, type WikiTab } from '../core/wikiDocs';
 import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
+import { CalMenu } from './CalMenu';
 import { flatFolders } from './menus';
 import { PopButton } from './Popover';
 import { useSuggestions } from './SuggestView';
+import { SyncItem } from './Sync';
 import { Prompt, useTerm, useTree } from './Terminal';
 
 export type Section =
-  | { k: 'inbox' } | { k: 'reminders' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
+  | { k: 'inbox' } | { k: 'reminders' } | { k: 'favourite' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
   | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'diary' } | { k: 'ledger' }
   | { k: 'wiki'; id: WikiTab; doc?: string };
 const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
@@ -122,16 +125,18 @@ export function Sidebar({ section, go, away, openSettings }: {
 
   const folders = useMemo(() => flatFolders(meta.folders), [meta.folders]);
   const count = useMemo(() => {
-    const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0 };
+    const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0, favourite: 0 };
     const live = new Set(folders.map(({ f }) => f.id));
     const add = (k: string, n = 1) => (c[k] = (c[k] ?? 0) + n);
     for (const n of notes) {
       const place = placeOf(n, live);
       if (place === 'trash') continue;
       if (nextDue(n) !== null || n.firedAt) c.reminders++;
-      if (place === 'archive') { c.archive++; continue; }
+      if (n.fav) c.favourite++;
       if (place === 'inbox') c.inbox++;
-      else if (place === 'folder') add(n.folderId!);
+      // 폴더에 있는 노트도 보관한 것이다
+      else if (place !== 'diary') c.archive++;
+      if (place === 'folder') add(n.folderId!);
       for (const t of n.tags) add(t);
     }
     // 하위 폴더의 메모까지 센다. 깊은 폴더부터 위로 더한다.
@@ -247,8 +252,10 @@ export function Sidebar({ section, go, away, openSettings }: {
       {term && <p className="term-prompt"><Prompt>tree</Prompt></p>}
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
+      {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar')}
+      {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} openSettings={openSettings} />}
       {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
       {tree}
@@ -290,6 +297,8 @@ export function Sidebar({ section, go, away, openSettings }: {
       <hr />
       {item({ k: 'archive' }, <Archive size={19} />, 'Archive', 'archive', count.archive)}
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
+      <SyncItem openSettings={openSettings} />
+      {webLock() && <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
       <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={openSettings}><Gear size={19} /><span className="grow">Setting</span></button></div>
     </nav>
   );

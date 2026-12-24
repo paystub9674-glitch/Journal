@@ -1,0 +1,17 @@
+# 쓰는 라이브러리에 보안 문제가 알려지면 고치는 요청을 올린다.
+# 새 판이 나왔다는 이유만으로 올라오는 요청은 받지 않는다(limit 0). 워크플로가 쓰는 동작만 한 달에 한 번 묶어서 받는다.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }

@@ -1,14 +1,14 @@
 /** 단축키로 하는 일 */
 export type Cmd =
-  | 'new' | 'find' | 'findAll' | 'pin' | 'read' | 'move' | 'archive' | 'trash' | 'save' | 'date' | 'time'
-  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'diary' | 'ledger' | 'ask' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys';
+  | 'new' | 'find' | 'findAll' | 'pin' | 'fav' | 'read' | 'move' | 'archive' | 'trash' | 'save' | 'date' | 'time'
+  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'diary' | 'ledger' | 'ask' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys' | 'lock';
 
 const CTRL: Record<string, Cmd> = {
   KeyN: 'new', KeyF: 'find', KeyP: 'pin', KeyM: 'move', KeyE: 'archive', KeyD: 'trash', KeyS: 'save', KeyA: 'all', KeyZ: 'undo', Semicolon: 'date', Comma: 'settings', Slash: 'keys'
 };
 const CTRL_SHIFT: Record<string, Cmd> = { KeyF: 'findAll', Semicolon: 'time' };
 const ALT: Record<string, Cmd> = {
-  KeyN: 'new', KeyR: 'read', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', Digit6: 'diary', Digit7: 'ledger', KeyC: 'ask', ArrowUp: 'prev', ArrowDown: 'next'
+  KeyN: 'new', KeyR: 'read', KeyS: 'fav', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', Digit6: 'diary', Digit7: 'ledger', KeyC: 'ask', KeyL: 'lock', ArrowUp: 'prev', ArrowDown: 'next'
 };
 const MARKS: Record<string, string> = { ';': 'Semicolon', ':': 'Semicolon', ',': 'Comma', '/': 'Slash' };
 
@@ -45,6 +45,7 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
     keys: [
       ['Ctrl + N', '새 노트. 브라우저 탭에서는 새 창이 열리므로 Alt + N을 쓰거나 Journal을 앱으로 설치해 쓰세요'],
       ['Ctrl + P', '고정하거나 풀기'],
+      ['Alt + S', 'Favourite로 정하거나 풀기'],
       ['Alt + R', '읽기 모드 켜거나 끄기'],
       ['Ctrl + M', '폴더로 옮기기'],
       ['Ctrl + E', '보관하거나 Archive에서 꺼내기'],
@@ -60,6 +61,7 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
       ['Alt + 1 ~ 7', 'Inbox, Reminders, Recent, Calendar, Proposal, 일기, 가계부'],
       ['Alt + ↑, Alt + ↓', '목록의 이전 노트, 다음 노트'],
       ['Esc', '맨 위에 떠 있는 창이나 노트 닫기'],
+      ['Alt + L', '브라우저 잠금을 켰을 때 바로 잠그기'],
       ['Ctrl + ,', 'Setting 열고 닫기'],
       ['Ctrl + /', '이 단축키 목록 열고 닫기']
     ]

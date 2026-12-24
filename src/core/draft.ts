@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
-import { db, kvDrop } from './db';
+import { isShutText, open, openText, shut, shutText } from './atrest';
+import { db, kvAll, kvDrop } from './db';
 
 /*
  * 글자를 칠 때마다 이 기기에 바로 적어 두는 초안.
@@ -24,7 +25,7 @@ export async function putNow(key: string, value: unknown): Promise<void> {
   base ??= await db();
   try {
     const tx = base.transaction('kv', 'readwrite', { durability: 'relaxed' });
-    void tx.store.put(value, key).catch(() => {});
+    void tx.store.put(shut(value), key).catch(() => {});
     tx.commit();
     await tx.done;
   } catch {
@@ -39,7 +40,7 @@ const QUICK_MAX = 300_000;
 const quick = {
   put(d: Draft) {
     try {
-      const s = JSON.stringify(d);
+      const s = shutText(JSON.stringify(d));
       if (s.length < QUICK_MAX) localStorage.setItem(KEY + d.id, s);
       else localStorage.removeItem(KEY + d.id);
     } catch {
@@ -48,7 +49,7 @@ const quick = {
   },
   all(): Draft[] {
     try {
-      return Object.keys(localStorage).filter((k) => k.startsWith(KEY)).map((k) => JSON.parse(localStorage.getItem(k)!) as Draft);
+      return Object.keys(localStorage).filter((k) => k.startsWith(KEY)).map((k) => JSON.parse(openText(localStorage.getItem(k)!)) as Draft);
     } catch {
       return [];
     }
@@ -70,13 +71,22 @@ export async function dropDraft(id: string, at?: number): Promise<void> {
   quick.drop(id, at);
   if (at === undefined) return kvDrop(KEY + id);
   const tx = (await db()).transaction('kv', 'readwrite');
-  if ((((await tx.store.get(KEY + id)) as Draft | undefined)?.at ?? Infinity) <= at) await tx.store.delete(KEY + id);
+  if ((open((await tx.store.get(KEY + id)) as Draft | undefined)?.at ?? Infinity) <= at) await tx.store.delete(KEY + id);
   await tx.done;
 }
 /** 두 곳에 적힌 것 가운데 나중 것 */
 export async function allDrafts(): Promise<Draft[]> {
   const all = new Map<string, Draft>();
-  for (const d of [...((await (await db()).getAll('kv', IDBKeyRange.bound(KEY, `${KEY}\uffff`))) as Draft[]), ...quick.all()])
+  for (const d of [...(await kvAll<Draft>(KEY)), ...quick.all()])
     if (!all.has(d.id) || d.at > all.get(d.id)!.at) all.set(d.id, d);
   return [...all.values()];
 }
+/** 잠금을 켜거나 끈 뒤 localStorage에 남은 초안도 같은 모양으로 바꾼다 */
+export function turnQuick() {
+  for (const k of Object.keys(localStorage).filter((x) => x.startsWith(KEY))) {
+    const s = localStorage.getItem(k)!;
+    const next = shutText(openText(s));
+    if (isShutText(next) !== isShutText(s)) localStorage.setItem(k, next);
+  }
+}
+export const wipeQuick = () => Object.keys(localStorage).filter((x) => x.startsWith(KEY)).forEach((k) => localStorage.removeItem(k));

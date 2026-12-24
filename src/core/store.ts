@@ -18,19 +18,20 @@ import {
   barePath, docAttachmentIds, folderOrder, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
   type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type Todo, type WebPage
 } from './model';
-import { feedEvents, type FeedEvent } from './ics';
+import { editIcs, feedEvents, type EventEdit, type EventFields, type FeedEvent } from './ics';
+import { canEdit, liveFeeds } from './phonecal';
 import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned, widgetData, type Go } from './native';
 import { ranksFor } from './rank';
 import { joinNotes, whyNotJoin } from './join';
 import { formatWhen, makeReminder, moveOnce, moveRest, nextDue, settle } from './reminders';
-import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, queueDelete, syncOnce } from './sync';
+import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, onEdits, queueDelete, queueEdit, syncOnce } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { urlsOf } from './urls';
 import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
 export type ViewMode = 'cards' | 'list' | 'split';
 export type SortKey = 'edited' | 'created' | 'title' | 'manual';
-export type CalView = 'month' | 1 | 2 | 3 | 4;
+export type CalView = 'month' | 'year';
 export type Theme = 'system' | 'light' | 'dark' | 'terminal';
 
 export interface Settings {
@@ -40,8 +41,11 @@ export interface Settings {
   theme: Theme;
   /** 왼쪽에서 접어 둔 묶음 */
   closedGroups: string[];
-  /** 캘린더에 한 번에 보여 줄 기간. 숫자는 몇 주인지 */
   calView: CalView;
+  /** 캘린더에서 꺼 둔 것. phonecal.ts의 BELLS, OWN이나 달력의 id */
+  calOff: string[];
+  /** 휴대폰의 캘린더를 연결할지 묻는 것을 미뤘다 */
+  calLater?: boolean;
   /** 캘린더 옆에 고른 날의 할 일을 보여 줄지 */
   calSide: boolean;
   /** 삼성 Finder가 이 기기의 메모를 찾을 수 있게 할지 */
@@ -52,8 +56,10 @@ export interface Settings {
   claudeAt: 'app' | 'web';
   /** 이 기기에서 마지막으로 백업한 때 */
   backupAt?: number;
+  /** 노트의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
+  tools?: boolean;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', closedGroups: [], calView: 'month', calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
+const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', closedGroups: [], calView: 'month', calOff: [], calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -150,9 +156,10 @@ async function loadWiki() {
 async function loadFeeds() {
   const next = Object.fromEntries((await allFeeds()).map((f) => [f.id, f]));
   // 바뀐 것이 없으면 달력을 다시 계산하지 않게 그대로 둔다
-  if (JSON.stringify(Object.values(next).map(feedMark)) !== JSON.stringify(Object.values(state.feeds).map(feedMark))) set({ feeds: next });
+  const [a, b] = [Object.values(next), Object.values(state.feeds)];
+  if (a.length !== b.length || a.some((f, i) => !sameFeed(f, b[i]))) set({ feeds: next });
 }
-const feedMark = (f: FeedRec) => [f.id, f.at, f.rev, f.error, f.text.length];
+const sameFeed = (a: FeedRec, b: FeedRec) => a.id === b.id && a.at === b.at && a.rev === b.rev && a.error === b.error && a.text === b.text;
 
 /** 진행 중인 쓰기의 수와, 쓰기가 시작되거나 끝날 때마다 올라가는 번호 */
 let writes = 0;
@@ -320,8 +327,10 @@ async function sweepVersions() {
   if (some) syncSoon();
 }
 
+/** 폴더에 바로 만드는 메모도 보관한 것으로 둔다 */
+const placed = (n: Note): Note => (liveFolder(n.folderId) && !n.pinned && !n.archived && !n.surfaced && !n.trashed ? { ...n, archived: true, archivedAt: Date.now() } : n);
 export async function addNote(init: Partial<Note> = {}): Promise<Note> {
-  const note = newNote(init);
+  const note = placed(newNote(init));
   await writing(async () => {
     unsent.add(note.id);
     set({ notes: [note, ...state.notes] });
@@ -332,10 +341,24 @@ export async function addNote(init: Partial<Note> = {}): Promise<Note> {
 }
 
 export async function addNotes(notes: Note[]) {
-  await putRecs(notes.map((note): Rec => ({ id: note.id, note, base: null, rev: null, dirty: true })));
+  await putRecs(notes.map(placed).map((note): Rec => ({ id: note.id, note, base: null, rev: null, dirty: true })));
   await reload();
   announce();
   syncSoon();
+}
+
+/** 5.3까지 킵에서 가져온 노트에는 라벨이 태그로 붙어 있다. 폴더에 넣지 않은 노트의 첫 태그를 폴더로 바꾼다. */
+export const keepTagged = () => state.notes.filter((n) => n.id.startsWith('keep-') && !n.trashed && !liveFolder(n.folderId) && n.tags.some((t) => state.meta.tags.some((x) => x.id === t && !x.deleted)));
+export async function keepTagsToFolders(): Promise<number> {
+  const list = keepTagged();
+  const before = new Map(list.map((n) => [n.id, { tags: n.tags, ...Object.fromEntries(PLACE.map((k) => [k, n[k] ?? null])) } as Partial<Note>]));
+  for (const n of list) {
+    const tag = state.meta.tags.find((t) => !t.deleted && n.tags.includes(t.id))!;
+    const folderId = await labelFolder(tag.name);
+    await mutate(n.id, (x) => ({ ...x, folderId, tags: x.tags.filter((t) => t !== tag.id), ...(x.pinned || x.surfaced ? {} : { archived: true, archivedAt: x.archivedAt ?? Date.now(), filedAt: Date.now() }) }));
+  }
+  toast(`노트 ${list.length}개를 라벨 이름의 폴더로 옮겼습니다`, { label: '되돌리기', run: () => before.forEach((p, id) => void patchNotes([id], p)) });
+  return list.length;
 }
 
 export const patchNotes = (ids: string[], p: Partial<Note>) => Promise.all(ids.map((id) => mutate(id, (n) => ({ ...n, ...p }))));
@@ -401,7 +424,10 @@ export function setPinned(ids: string[], pinned: boolean): Promise<unknown> {
   if (!far) return patchNotes(ids, { pinned });
   return relocate(
     ids,
-    (n) => (pinned && n.archived ? { pinned, archived: false, archivedAt: null, surfaced: 'archive' } : { pinned }),
+    (n) =>
+      liveFolder(n.folderId) && !n.surfaced ? { pinned, archived: !pinned, archivedAt: pinned ? null : Date.now() }
+      : pinned && n.archived ? { pinned, archived: false, archivedAt: null, surfaced: 'archive' }
+      : { pinned },
     (now) => (pinned ? 'Inbox 맨 위에 고정했습니다' : now.length === 1 ? `고정을 풀어 ${inFolder(now[0].folderId)}로 돌려놓았습니다` : '고정을 풀었습니다')
   );
 }
@@ -413,22 +439,26 @@ function notDiary(ids: string[]): string[] {
   return rest;
 }
 
-/** 폴더로 옮긴다. null이면 폴더에서 빼서 Inbox에 둔다. 보관한 메모는 Archive에서 나온다. */
+/** 폴더에 넣은 메모는 보관한 것이다 */
+const filed = (folderId: string | null): Partial<Note> => ({ folderId, archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, filedAt: Date.now(), firedAt: null });
+/** 폴더로 옮긴다. 폴더에 넣으면 보관한 것이 되고, null이면 폴더에서 빼서 Inbox에 둔다. */
 export const moveToFolder = (list: string[], folderId: string | null) => {
   const ids = notDiary(list);
-  return ids.length ? relocate(ids, () => ({ folderId, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now(), firedAt: null }), (now) =>
-    liveFolder(folderId) && now.some((n) => n.pinned)
-      ? `${inFolder(folderId)}로 정했습니다. 고정한 노트는 Inbox 맨 위에 있다가 보관하면 그리로 갑니다`
-      : `${inFolder(folderId)}로 옮겼습니다`) : Promise.resolve();
+  return ids.length ? relocate(
+    ids,
+    () => (liveFolder(folderId) ? filed(folderId) : { folderId, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now(), firedAt: null }),
+    (now) => `${inFolder(folderId)}로 옮겼습니다${liveFolder(folderId) && now.some((n) => nextDue(n) !== null) ? '. 알림이 울리면 Inbox에 다시 나타납니다' : ''}`
+  ) : Promise.resolve();
 };
 
+/** 폴더나 Archive에 있어 Inbox에 보이지 않는 메모인지 */
+export const isAway = (n: Note) => !inDiary(n) && (n.archived || (!!liveFolder(n.folderId) && !n.surfaced && !n.pinned));
 /** 보관을 누르면 돌아갈 폴더. 없으면 Archive로 간다. */
-export const awayFolder = (n: Note) => (!n.archived && (n.surfaced === 'folder' || (n.pinned && !n.surfaced)) ? liveFolder(n.folderId) : undefined);
+export const awayFolder = (n: Note) => (!n.archived && (n.surfaced || n.pinned) ? liveFolder(n.folderId) : undefined);
 
 /**
- * 보관. 고정했거나 알림이 울려 폴더에서 나온 메모는 그 폴더로, Archive에서 나온 메모는 Archive로 돌아간다.
- * 그 밖의 메모는 Archive로 간다.
- * @param archive Archive에 직접 끌어다 놓았을 때처럼 언제나 Archive로 보낸다
+ * 보관. 고정했거나 알림이 울려 폴더에서 나온 메모는 그 폴더로 돌아가고, 그 밖의 메모는 Archive로 간다.
+ * @param archive Archive에 직접 끌어다 놓았을 때. 폴더에서 빼서 보관한다.
  */
 export const putAway = (list: string[], archive = false) => {
   // 고정했거나 알림이 울려 Inbox에 나온 일기는 Diary로 돌려놓는다
@@ -437,13 +467,10 @@ export const putAway = (list: string[], archive = false) => {
   return ids.length ? relocate(
     ids,
     (n) =>
-      inDiary(n) ? { pinned: false, firedAt: null }
-      : !archive && awayFolder(n)
-        ? { surfaced: null, pinned: false, filedAt: Date.now(), firedAt: null }
-        : { archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, firedAt: null },
+      inDiary(n) ? { pinned: false, firedAt: null } : filed(!archive && liveFolder(n.folderId) ? n.folderId : null),
     (now) => {
       if (now.every(inDiary)) return 'Diary로 돌려놓았습니다';
-      const back = now.filter((n) => !n.archived);
+      const back = now.filter((n) => n.folderId);
       const where =
         back.length === now.length && new Set(back.map((n) => n.folderId)).size === 1 ? `${inFolder(back[0].folderId)}로 돌려놓았습니다`
         : back.length ? '원래 있던 곳으로 돌려놓았습니다'
@@ -452,9 +479,10 @@ export const putAway = (list: string[], archive = false) => {
     }
   ) : Promise.resolve();
 };
+/** Inbox로 꺼낸다. 폴더에 있던 메모는 그 폴더를 기억해 두어 다시 보관하면 돌아간다. */
 export const takeOut = (ids: string[]) =>
-  relocate(ids, () => ({ archived: false, archivedAt: null, surfaced: null, filedAt: Date.now() }), (now) =>
-    now.length === 1 ? `Archive에서 꺼내 ${inFolder(now[0].folderId)}에 두었습니다` : 'Archive에서 꺼냈습니다');
+  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다');
+export const setFav = (ids: string[], fav: boolean) => patchNotes(ids, { fav });
 
 export async function setTrashed(ids: string[], trashed: boolean) {
   await patchNotes(ids, { trashed, trashedAt: trashed ? Date.now() : null, ...(trashed ? { firedAt: null } : {}) });
@@ -609,7 +637,7 @@ let parsed: { of: unknown[]; day: string; events: FeedEvent[] } | null = null;
 /** 홈 화면 위젯에 보일 것이 바뀌었을 때만 넘긴다. 구독한 달력은 바뀌었거나 날이 바뀌었을 때만 다시 읽는다. */
 async function pushWidget() {
   const day = dayKey(new Date());
-  const live = state.meta.feeds.filter((f) => !f.deleted && state.feeds[f.id]?.text);
+  const live = liveFeeds(state.meta.feeds).filter((f) => state.feeds[f.id]?.text && !state.settings.calOff.includes(f.id));
   const of = live.flatMap((f) => [f.name, state.feeds[f.id].text]);
   if (parsed?.day !== day || parsed.of.length !== of.length || parsed.of.some((x, i) => x !== of[i])) {
     const all = await Promise.all(live.map((f) => feedEvents(f, state.feeds[f.id].text, day, addDays(day, 45)).catch(() => [])));
@@ -711,6 +739,8 @@ export async function ensureFolder(path: string): Promise<string> {
   for (const name of names) parent = state.meta.folders.find((f) => same(f.name, name) && f.parentId === parent)?.id ?? (await addFolder(name, parent));
   return parent;
 }
+/** 킵의 라벨과 이름이 같은 폴더. 라벨에 든 빗금은 폴더의 층으로 보지 않는다. */
+export const labelFolder = (name: string): Promise<string> => ensureFolder(name.replaceAll('/', '·'));
 const editFolder = (id: string, p: Partial<Meta['folders'][number]>) =>
   changeMeta((m) => ({ ...m, folders: m.folders.map((f) => (f.id === id ? { ...f, ...p, updatedAt: Date.now() } : f)) }));
 export const renameFolder = (id: string, name: string) => editFolder(id, { name: name.trim() });
@@ -781,7 +811,7 @@ export const putFeed = (f: Omit<Feed, 'updatedAt'>) =>
   changeMeta((m) => ({ ...m, feeds: [...(m.feeds ?? []).filter((x) => x.id !== f.id), { ...f, updatedAt: Date.now() }] }));
 /** 구독을 끊는다. 주소도 남기지 않는다. */
 export async function removeFeed(f: Feed) {
-  await putFeed({ ...f, name: '', url: '', deleted: true });
+  await putFeed({ id: f.id, name: '', url: '', color: f.color, deleted: true });
   await dropFeed(f.id);
   await queueDelete([feedPath(f.id)]);
   await loadFeeds();
@@ -797,6 +827,87 @@ export async function saveFeed(id: string, got: { text: string } | { error: stri
   if (state.feeds[id]?.dirty) syncSoon();
   pushNativeSoon();
 }
+
+/* ---------- 휴대폰의 캘린더 ---------- */
+/** 이 기기에 있어 바로 고칠 수 있는 캘린더 */
+let onPhone = new Set<string>();
+let reading: Promise<void> | null = null;
+/**
+ * 휴대폰에 동기화된 캘린더를 읽어 다른 기기와 나눌 사본을 만든다. 바뀌지 않은 캘린더는 다시 받지 않는다.
+ * @param all 전에 목록에서 뺀 캘린더도 다시 넣는다
+ */
+export const readPhone = (all = false): Promise<void> => (reading ??= readNow(all).finally(() => (reading = null)));
+async function readNow(all: boolean) {
+  if (!isNative || !(await Native.calState()).ok) return;
+  const have = (await kvGet<Record<string, string>>('calMarks')) ?? {};
+  const known = new Map(state.meta.feeds.map((f) => [f.id, f]));
+  const { list } = await Native.calRead({ have: all ? {} : have, drop: all ? [] : state.meta.feeds.filter((f) => f.deleted).map((f) => f.id) });
+  const marks = { ...have };
+  for (const c of list) {
+    const f = known.get(c.id);
+    onPhone.add(c.id);
+    // 휴대폰의 캘린더 앱에서 꺼 둔 것은 여기에서도 꺼 둔 채로 넣는다
+    if ((!f || f.deleted) && !c.shown && !state.settings.calOff.includes(c.id)) await setSettings({ calOff: [...state.settings.calOff, c.id] });
+    if (!f || f.deleted || f.name !== c.name || f.phone?.owner !== c.owner || f.phone.edit !== c.edit)
+      await putFeed({ id: c.id, name: c.name, url: '', color: f && !f.deleted ? f.color : c.color, phone: { owner: c.owner, edit: c.edit } });
+    if (c.text !== undefined) await saveFeed(c.id, { text: c.text });
+    marks[c.id] = c.mark;
+  }
+  await kvSet('calMarks', marks);
+}
+/** 캘린더 권한을 묻고 읽는다. */
+export async function connectPhone(): Promise<boolean> {
+  const { ok, asked } = await Native.calAsk();
+  if (!ok) {
+    toast(asked ? '캘린더 권한을 허용해야 휴대폰의 일정을 보여 줄 수 있습니다' : '권한에서 캘린더를 허용한 다음 Journal로 돌아와 다시 눌러 주세요');
+    return false;
+  }
+  await readPhone(true);
+  toast('휴대폰의 캘린더를 함께 보여 줍니다');
+  return true;
+}
+if (isNative) {
+  onEdits({
+    has: async (feed) => {
+      if (!onPhone.size) await readPhone();
+      return onPhone.has(feed);
+    },
+    apply: async (e) => {
+      const { ok } = await Native.calApply({ edit: e });
+      if (!ok) toast(`PC에서 고친 일정 ‘${e.set?.title ?? ''}’을 캘린더에서 찾지 못했습니다`);
+      await readPhone();
+    }
+  });
+}
+
+/** 일정을 넣거나 고치거나 지운다. 휴대폰이면 캘린더에 바로 쓰고, PC면 휴대폰에 맡기고 이 화면에 먼저 보여 준다. */
+export async function changeEvent(e: { feed: string; op: EventEdit['op']; scope?: EventEdit['scope']; uid?: string; begin?: number; set?: EventFields }): Promise<boolean> {
+  const feed = state.meta.feeds.find((f) => f.id === e.feed && !f.deleted);
+  if (!feed || !canEdit(feed)) return toast('이 캘린더는 고칠 수 없습니다'), false;
+  const id = uid();
+  const order: EventEdit = { id, at: Date.now(), feed: feed.id, op: e.op, scope: e.scope ?? 'all', uid: e.uid ?? id, begin: e.begin, set: e.set };
+  try {
+    const got = await editIcs(state.feeds[feed.id]?.text ?? '', order);
+    if (!got) return toast('그 사이에 지워졌거나 바뀐 일정입니다'), false;
+    if (isNative && onPhone.size === 0) await readPhone();
+    if (onPhone.has(feed.id)) {
+      const { ok } = await Native.calApply({ edit: got.edit });
+      if (!ok) return toast('휴대폰의 캘린더에서 이 일정을 찾지 못했습니다'), false;
+      await readPhone();
+      return true;
+    }
+    await queueEdit(got.edit);
+    await editFeed(feed.id, (r) => ({ ...r, text: got.text }));
+    await loadFeeds();
+    channel?.postMessage('feeds');
+    syncSoon();
+    return true;
+  } catch (err) {
+    toast(`일정을 고치지 못했습니다: ${(err as Error).message}`);
+    return false;
+  }
+}
+
 export const setTidy = (t: Omit<Tidy, 'updatedAt'>) => changeMeta((m) => ({ ...m, tidy: { ...t, updatedAt: Date.now() } }));
 
 /* ---------- 첨부 ---------- */
@@ -1049,11 +1160,11 @@ async function follow(o: Order): Promise<string[]> {
       }
       case 'move':
         if (inDiary(n)) bad.push('일기와 가계부는 폴더로 옮기지 않습니다');
-        else await did(`‘${folderPath(state.meta.folders, folder).replaceAll('/', ' / ')}’ 폴더로 옮겼습니다`, { folderId: folder, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now() }, keep(n, ...PLACE));
+        else await did(`‘${folderPath(state.meta.folders, folder).replaceAll('/', ' / ')}’ 폴더로 옮겼습니다`, filed(folder), keep(n, ...PLACE));
         break;
       case 'archive':
         if (inDiary(n)) bad.push('일기와 가계부는 보관하지 않습니다');
-        else await did('보관했습니다', { archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, firedAt: null }, keep(n, ...PLACE));
+        else await did('보관했습니다', filed(liveFolder(n.folderId) ? n.folderId : null), keep(n, ...PLACE));
         break;
       case 'remind':
         await did(o.at ? '알림을 맞췄습니다' : '알림을 껐습니다', { reminder: bellFor(o), snoozeAt: null, firedAt: null }, keep(n, 'reminder', 'snoozeAt', 'firedAt'));
@@ -1095,7 +1206,7 @@ export const askedList = (notes: Note[]): { note: Note; a: Asked }[] =>
     .sort((x, y) => Number(!!y.a.want) - Number(!!x.a.want) || y.a.at - x.a.at);
 
 /** 이 첨부를 인터넷 없이 바로 읽을 수 있는지 */
-export const hasFile = async (id: string) => !!(await getFile(id));
+export { hasFile } from './db';
 
 const inflight = new Map<string, Promise<Blob>>();
 async function rawFile(id: string): Promise<Blob> {
@@ -1526,6 +1637,7 @@ export async function init() {
     if (visible()) {
       void settleAll();
       void takeNativeActions();
+      void readPhone();
     }
     // 화면을 떠날 때도 남은 변경을 바로 올린다
     void syncNow();
@@ -1534,6 +1646,10 @@ export async function init() {
   // PC에서는 다른 창을 보고 있어도 프로그램이 보낸 알림을 받게 1분마다 확인한다. 앱은 화면을 떠나면 SyncWorker가 맡는다.
   setInterval(() => (visible() || (!isNative && Date.now() - (state.sync.at ?? 0) > 50_000)) && void syncNow(), 25_000);
   if (isNative) await Native.addListener('wake', () => { void takeNativeActions(); void syncNow(); });
+  if (isNative) {
+    await Native.addListener('calendar', () => void readPhone());
+    void readPhone();
+  }
   for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, touchVault, { passive: true });
 }
 

@@ -42,7 +42,7 @@ await step('준비', async () => {
 await step('글꼴', async () => {
   const font = (l) => l.first().evaluate((e) => getComputedStyle(e).fontFamily.split(',')[0].replace(/["']/g, ''));
   await card('하나').click();
-  const ui = [side('Inbox'), P.locator('.search input'), P.locator('.head h1'), editor.locator('.place'), editor.locator('.kw input, .keywords input, input[placeholder="키워드 추가"]')];
+  const ui = [side('Inbox'), P.locator('.search input'), P.locator('.head h1'), editor.locator('.place')];
   const body = [card('둘').locator('h3'), card('둘').locator('.card-body'), editor.getByLabel('제목', { exact: true }), editor.locator('.ProseMirror')];
   const [a, b] = [await Promise.all(ui.map(font)), await Promise.all(body.map(font))];
   ok('제목과 본문을 뺀 화면은 나눔스퀘어라운드다', a.every((x) => x === 'NanumSquareRound'), a.join());
@@ -53,7 +53,7 @@ await step('글꼴', async () => {
 
 await step('Recent', async () => {
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim()).filter(Boolean);
-  ok('Reminders 바로 밑에 있다', t[t.indexOf('Reminders') + 1] === 'Recent', t.slice(0, 8).join());
+  ok('Reminders, Favourite 다음에 있다', t[t.indexOf('Reminders') + 1] === 'Favourite' && t[t.indexOf('Favourite') + 1] === 'Recent', t.slice(0, 8).join());
   await P.clock.fastForward(26 * 3600_000);
   await card('둘').click();
   await P.locator('.ProseMirror').click();
@@ -259,7 +259,8 @@ await step('캘린더 접기', async () => {
   await P.setViewportSize({ width: 1180, height: 800 });
   await link('Calendar');
   const order = await P.locator('.topbar > button, .topbar > .icon').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
-  ok('동기화 버튼이 있는 줄의 맨 오른쪽에 있다', order.at(-1) === '이날 할 일 접기' && order.length >= 2, order.join());
+  const fold = await P.getByRole('button', { name: '이날 할 일 접기' }).boundingBox();
+  ok('달 이름이 있는 줄의 맨 오른쪽에 있다', order.join() === '메뉴' && fold.x + fold.width > 1150 && fold.y < 60, `${order} ${JSON.stringify(fold)}`);
   const w = async () => (await P.locator('.cal-grid').boundingBox()).width;
   const before = await w();
   await P.getByRole('button', { name: '이날 할 일 접기' }).click();

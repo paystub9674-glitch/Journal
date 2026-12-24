@@ -1,13 +1,15 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderPlus, Inbox, KeyRound, Plus, Sparkles, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderPlus, Inbox, Plus, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { dayKey, dayOf } from '../core/dates';
 import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note, type Todo } from '../core/model';
-import { formatWhen, nextDue, repeatLabel } from '../core/reminders';
+import { formatWhen, makeReminder, nextDue, repeatLabel } from '../core/reminders';
 import {
-  acknowledge, addFolder, addKeywords, addTag, addTodo, editTodo, putAway, removeKeyword, snooze, tagNotes, useStore
+  acknowledge, addFolder, addKeywords, addTag, addTodo, editTodo, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
 } from '../core/store';
+import { whensOf } from '../core/when';
 import { AlarmMenu, presets } from './AlarmMenu';
 import { DateField } from './DateField';
+import { ensureNotifications } from './notify';
 
 export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c: ColorId) => void }) {
   return (
@@ -21,9 +23,21 @@ export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c
   );
 }
 
+/** 본문에서 찾은 때로 알림을 걸 수 있는지. 이미 건 알림이 있으면 그대로 둔다. */
+export const offered = (note: Note) => (note.reminder || note.snoozeAt || note.readOnly ? [] : whensOf(note));
+
 export function ReminderMenu({ note, close }: { note: Note; close: () => void }) {
   const [todo, setTodo] = useState(false);
-  if (!todo) return <AlarmMenu note={note} close={close} more={() => setTodo(true)} />;
+  /** 창을 열 때 본문에 적혀 있던 때. 가장 가까운 것으로 곧바로 걸어 두고 창에서 고칠 수 있게 한다. */
+  const [found] = useState(() => offered(note));
+  const [set] = useState(() => (found.length ? makeReminder(found[0].at, 'none', undefined, Date.now()) : null));
+  const done = useRef(false);
+  useEffect(() => {
+    if (!set || done.current) return;
+    done.current = true;
+    void setReminder(note.id, set).then(ensureNotifications);
+  }, [note.id, set]);
+  if (!todo) return <AlarmMenu note={set && !note.reminder && !done.current ? { ...note, reminder: set } : note} found={found} close={close} more={() => setTodo(true)} />;
   return (
     <>
       <button type="button" className="menu-back" onClick={() => setTodo(false)}><ChevronLeft size={17} /> 할 일 날짜</button>
@@ -178,7 +192,6 @@ export function Keywords({ note }: { note: Note }) {
   const mine = note.keywords ?? [];
   const auto = (note.autoKeywords ?? []).filter((w) => !mine.includes(w));
   const fixed = note.trashed || note.readOnly;
-  if (fixed && !mine.length && !auto.length) return null;
   const chip = (w: string, auto: boolean) => (
     <span className={`chip word${auto ? ' auto' : ''}`} key={w} title={auto ? 'Claude가 붙인 키워드' : undefined}>
       {auto && <Sparkles size={12} aria-label="Claude가 붙임" />}{w}
@@ -187,7 +200,7 @@ export function Keywords({ note }: { note: Note }) {
   );
   return (
     <div className="keywords">
-      <KeyRound size={15} aria-hidden="true" />
+      {fixed && !mine.length && !auto.length && <p className="dim">붙인 키워드가 없습니다</p>}
       {mine.map((w) => chip(w, false))}
       {auto.map((w) => chip(w, true))}
       {!fixed && (

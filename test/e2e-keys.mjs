@@ -222,7 +222,7 @@ await step('화면 옮기기', async () => {
   await key('Alt+4');
   ok('노트를 연 상태에서 화면을 바꾸면 노트가 닫힌다', await editor.count() === 0 && await on() === 'Calendar');
   await key('Alt+1');
-  await P.getByRole('button', { name: '목록과 본문 나란히' }).click();
+  await P.getByRole('button', { name: '계층형' }).click();
   await card('천장').click();
   await key('Alt+4');
   ok('나란히 보던 노트가 캘린더를 덮지 않는다', await editor.count() === 0);

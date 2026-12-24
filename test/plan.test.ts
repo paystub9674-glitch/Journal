@@ -8,7 +8,6 @@ import { barePath, emptyMeta, folderPath, folderTree, newNote, NOTES, TODO, type
 import { rankOf, ranksFor } from '../src/core/rank';
 import { cycleText, lastRun, nextRun, type Cycle } from '../src/core/routine';
 import * as store from '../src/core/store';
-import { calendarDays } from '../src/ui/CalendarView';
 
 const F = (id: string, parentId: string | null, p: Partial<Folder> = {}): Folder => ({ id, name: id, parentId, updatedAt: 1, ...p });
 const shuffle = <T,>(l: T[]) => [...l].sort((a, b) => String(a).localeCompare(String(b)));
@@ -126,23 +125,6 @@ describe('정리 주기', () => {
   });
 });
 
-describe('캘린더 기간', () => {
-  it('언제나 월요일부터이고, 월 보기는 그달이 걸친 주만 보여 준다', () => {
-    for (let m = 0; m < 36; m++) {
-      const base = `${2026 + Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}-15`;
-      const d = calendarDays('month', base);
-      expect(new Date(`${d[0]}T00:00`).getDay()).toBe(1);
-      expect(d.length % 7).toBe(0);
-      expect(d.slice(0, 7).some((x) => x.slice(0, 7) === base.slice(0, 7))).toBe(true);
-      expect(d.slice(-7).some((x) => x.slice(0, 7) === base.slice(0, 7))).toBe(true);
-      expect(new Set(d).size).toBe(d.length);
-    }
-    expect(calendarDays('month', '2027-02-10')).toHaveLength(28);
-    expect(calendarDays(1, '2026-12-27')).toEqual(['21', '22', '23', '24', '25', '26', '27'].map((x) => `2026-12-${x}`));
-    expect(calendarDays(3, '2026-12-28').at(-1)).toBe('2027-01-17');
-  });
-});
-
 describe('구글 캘린더 구독', () => {
   const feed: Feed = { id: 'f', name: '', url: '', color: 'blue', updatedAt: 0 };
   const cal = (...ev: string[]) => ['BEGIN:VCALENDAR', 'X-WR-CALNAME:현장\\, 본사', 'BEGIN:VTIMEZONE', 'TZID:America/New_York', 'BEGIN:STANDARD', 'DTSTART:19701101T020000', 'TZOFFSETFROM:-0400', 'TZOFFSETTO:-0500', 'TZNAME:EST', 'END:STANDARD', 'END:VTIMEZONE', ...ev, 'END:VCALENDAR'].join('\r\n');
@@ -156,15 +138,16 @@ describe('구글 캘린더 구독', () => {
     expect(feedUrl('webcal://example.com/a.ics')).toEqual({ url: 'https://example.com/a.ics' });
     for (const bad of ['', '구글', 'http://example.com/a.ics', 'https://calendar.google.com/calendar/u/0/r', 'https://calendar.google.com/calendar/ical/me%40example.com/public/basic.ics']) expect(feedUrl(bad)).toHaveProperty('error');
   });
-  it('이메일과 알람, 오래된 일정은 저장하지 않는다', () => {
+  it('이메일과 알람은 저장하지 않고, 오래된 일정은 남긴다', () => {
     const s = slimIcs(cal(
       ev('UID:1', 'DTSTART:20261224T010000Z', 'DTEND:20261224T020000Z', 'SUMMARY:긴 제목이', '  이어진다', 'ORGANIZER:mailto:boss@example.com', 'ATTENDEE;CN=홍:mailto:hong@example.com', 'BEGIN:VALARM', 'TRIGGER:-PT10M', 'DESCRIPTION:알람', 'END:VALARM', 'X-GOOGLE-CONFERENCE:https://meet.example.com/x'),
       ev('UID:2', 'DTSTART;VALUE=DATE:20200101', 'SUMMARY:옛일')
-    ), now)!;
+    ))!;
     expect(s.name).toBe('현장, 본사');
     expect(s.text).toContain('SUMMARY:긴 제목이 이어진다');
-    for (const no of ['example.com', 'VALARM', '알람', '옛일']) expect(s.text).not.toContain(no);
-    expect(slimIcs('<html>로그인</html>', now)).toBeNull();
+    expect(s.text).toContain('옛일');
+    for (const no of ['example.com', 'VALARM', '알람']) expect(s.text).not.toContain(no);
+    expect(slimIcs('<html>로그인</html>')).toBeNull();
   });
   it('시간대, 종일, 되풀이, 하루만 바꾸거나 지운 날을 맞게 보여 준다', async () => {
     const text = cal(

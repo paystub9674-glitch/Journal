@@ -11,6 +11,8 @@ await P.clock.install({ time: NOW });
 await P.reload();
 const side = (t) => P.locator('.side-item', { hasText: t }).first();
 const link = (t) => side(t).locator('.side-link').click();
+/** 노트 메뉴의 키워드 */
+const words = async () => { await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click(); await P.locator('.note-menu .menu-item', { hasText: '키워드' }).click(); await P.getByLabel('키워드 추가').waitFor(); };
 const write = async (title, body, stay = false) => {
   await P.getByRole('button', { name: '새 메모' }).first().click();
   // 새 메모는 커서를 본문에 두므로 그 뒤에 적는다
@@ -102,16 +104,18 @@ await step('알림과 원래 폴더', async () => {
   await P.locator('article').first().click();
   await P.locator('.editor').getByRole('button', { name: '보관' }).click();
   await P.waitForTimeout(250);
-  ok('보관을 누르면 원래 폴더로 돌아간다', await P.getByText('‘2층’ 폴더로 돌려놓았습니다').count() === 1 && await side('2층').locator('.count').innerText() === '1' && await side('Archive').locator('.count').count() === 0);
+  ok('보관을 누르면 원래 폴더로 돌아간다', await P.getByText('‘2층’ 폴더로 돌려놓았습니다').count() === 1 && await side('2층').locator('.count').innerText() === '1');
 });
 
 await step('키워드', async () => {
   await P.locator('article', { hasText: '업체 연락처' }).click();
+  await words();
   await P.getByLabel('키워드 추가').fill('목공, 협력사');
   await P.keyboard.press('Enter');
   await P.waitForTimeout(150);
   ok('쉼표로 끊어 여러 키워드를 붙인다', await P.locator('.chip.word').count() === 2);
   await P.getByRole('button', { name: '키워드 목공 빼기' }).click();
+  await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');
   await P.getByLabel('Search', { exact: true }).fill('협력사');
   await P.waitForTimeout(200);
@@ -139,7 +143,7 @@ await step('Calendar', async () => {
   await P.waitForTimeout(150);
   await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');
-  ok('고른 날에 할 일을 만든다', await P.locator('.cal-item.todo', { hasText: '자재 주문' }).count() === 1 && await P.locator('.cal-item.todo', { hasText: '15:00' }).count() === 1);
+  ok('고른 날에 할 일을 만든다', await P.locator('.cal-item.todo', { hasText: '자재 주문' }).count() === 1 && await P.locator('.cal-item.todo[title="15:00 영수증 정리"]').count() === 1);
   await P.locator('.cal-row', { hasText: '자재 주문' }).getByRole('checkbox').click();
   await P.waitForTimeout(150);
   ok('달력에서 끝냈다고 표시한다', await P.locator('.cal-item.todo.done').count() === 1);
@@ -186,14 +190,18 @@ await step('Claude 제안', async () => {
   ok('누르면 할 일이 된다', await P.locator('.cal-item.todo', { hasText: '전화' }).count() === 1 && await P.locator('.cal-item.suggest').count() === 0);
   await link('자료');
   await P.locator('article', { hasText: '단가표' }).click();
-  ok('비슷한 키워드를 저절로 붙인다', (await P.locator('.chip.word.auto').allInnerTexts()).join() === '석고보드,내장재');
   ok('이어진 메모가 아래에 보인다', await P.locator('.related-row', { hasText: '현장 실측' }).count() === 1);
+  await words();
+  ok('비슷한 키워드를 저절로 붙인다', (await P.locator('.chip.word.auto').allInnerTexts()).join() === '석고보드,내장재');
   await P.getByRole('button', { name: '키워드 내장재 빼기' }).click();
+  await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');
   await synced(P);
   await synced(P);
   await P.locator('article', { hasText: '단가표' }).click();
+  await words();
   ok('뺀 키워드는 다시 붙지 않는다', (await P.locator('.chip.word.auto').allInnerTexts()).join() === '석고보드');
+  await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');
 });
 

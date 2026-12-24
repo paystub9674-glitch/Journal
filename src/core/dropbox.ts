@@ -250,11 +250,14 @@ export class Dropbox {
     await this.rpc('files/copy_v2', { from_path: from, to_path: to, autorename: true });
   }
 
-  async remove(path: string): Promise<void> {
+  /** @returns 이미 없었으면 false */
+  async remove(path: string): Promise<boolean> {
     try {
       await this.rpc('files/delete_v2', { path });
+      return true;
     } catch (e) {
       if (!(e instanceof DbxError && e.notFound)) throw e;
+      return false;
     }
   }
 }

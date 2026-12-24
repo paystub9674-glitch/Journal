@@ -53,6 +53,7 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } 
       text: docText(content),
       color: same((n) => n.color) ?? 'default',
       pinned: list.some((n) => n.pinned),
+      ...(list.some((n) => n.fav) ? { fav: true } : {}),
       ...(list.every((n) => n.archived) ? { archived: true, archivedAt: Date.now() } : {}),
       folderId: list.find((n) => n.folderId)?.folderId ?? null,
       filedAt: Date.now(),

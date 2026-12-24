@@ -1,40 +1,24 @@
-import { Bell, BookHeart, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, FileText, MapPin, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { calendarItems, type CalItem } from '../core/calendar';
-import { addDays, afterDate, dayKey, dayOf, WEEKDAYS, weekStart } from '../core/dates';
+import { CalendarRange, PanelRightClose, PanelRightOpen, Search, X } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
+import { addDays, dayKey, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
-import { formatWhen, moveRest, repeatLabel } from '../core/reminders';
-import { answer, addTodo, editTodo, markDate, moveBell, setSettings, toast, useStore, type CalView } from '../core/store';
+import { BELLS, canEdit, OWN } from '../core/phonecal';
+import { formatWhen } from '../core/reminders';
+import { answer, addTodo, changeEvent, connectPhone, editTodo, moveBell, readPhone, setSettings, toast, useStore } from '../core/store';
 import { openSuggestions, readSuggestions } from '../core/suggest';
+import { isNative, Native } from '../core/native';
 import { live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
 import { MonthGrid } from './DateField';
-import { clickSuppressed, holdStart, pressStart, useDrag } from './dnd';
-import { check } from './NoteView';
+import { pressStart, useDrag } from './dnd';
+import { DayPanel, EventEditor, MoveMenu, moved, Results, ScopeMenu, type Draft } from './CalendarParts';
+import { Months, type Calendar } from './Months';
 import { Popover, PopButton } from './Popover';
+import { useTerm } from './Terminal';
+import { Years } from './Years';
 
-const KIND = { reminder: '알림', todo: '할 일', text: '본문 날짜', suggest: 'Claude 제안', event: '', diary: '일기' };
-const ICON = { reminder: Bell, todo: Check, text: FileText, suggest: Sparkles, event: CalendarDays, diary: BookHeart };
-const VIEWS: [CalView, string][] = [['month', '월'], [1, '1주'], [2, '2주'], [3, '3주'], [4, '4주']];
-
-const dayTitle = (key: string) => dayOf(key).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
-const short = (key: string) => `${Number(key.slice(5, 7))}월 ${Number(key.slice(8))}일`;
-const firstOf = (key: string, n = 0) => dayKey(new Date(dayOf(key).getFullYear(), dayOf(key).getMonth() + n, 1));
-
-/** 화면에 보일 날들. 한 주는 월요일부터이고, 월 보기는 그달이 걸친 주를 모두 보여 준다. */
-export function calendarDays(view: CalView, base: string): string[] {
-  const first = view === 'month' ? firstOf(base) : base;
-  const start = weekStart(first);
-  let weeks = view as number;
-  if (view === 'month') for (weeks = 4; addDays(start, weeks * 7) < firstOf(base, 1); weeks++);
-  return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i));
-}
-
-function toggle(x: CalItem) {
-  if (x.todo) void editTodo(x.note!.id, x.todo.id, { done: !x.todo.done });
-  else if (x.hit?.task && x.note!.content) check(x.note!, x.hit.task.path);
-  else if (x.hit) void markDate(x.note!.id, x.hit.key, x.done ? null : 'done');
-}
 export const takeTodo = (x: { note?: { id: string }; suggestion?: { id: string; date?: string; time?: string; text: string } }) => {
   const s = x.suggestion!;
   void addTodo(x.note!.id, { date: s.date!, time: s.time, text: s.text });
@@ -48,214 +32,201 @@ const sameTime = (ms: number, date: string) => {
   return d.getTime();
 };
 /** 끌어서 다른 날로 옮길 수 있는 것 */
-const canDrag = (x: CalItem) => !!x.bell || !!x.todo;
-/** 끄는 동안 이전, 다음 단추 위에 이만큼 머물면 달력을 넘긴다 */
-const FLIP_MS = 700;
+const canDrag = (x: CalItem) => !!x.bell || !!x.todo || (!!x.event && canEdit(x.event.feed));
 
-/** @param remind 그날 08시에 알림이 울리는 새 노트를 쓴다 */
-export function CalendarView({ phone, openNote, create, remind }: { phone: boolean; openNote: (id: string) => void; create: (date: string) => void; remind: (date: string) => void }) {
-  const notes = useStore((s) => s.notes);
+/** 뒤로 가기와 Esc가 먼저 닫을 것. 닫을 것이 없으면 false */
+export const calendarBack: { current: (() => boolean) | null } = { current: null };
+/** 캘린더에서 찾기를 펼친다 */
+export const calendarFind: { current: (() => void) | null } = { current: null };
+
+/**
+ * @param bar 화면 맨 위 줄에서 캘린더가 쓸 자리. 없으면 달력 위에 직접 그린다.
+ * @param remind 그날 08시에 알림이 울리는 새 노트를 쓴다
+ */
+export function CalendarView({ phone, bar, openNote, create, remind, findNotes, busy }: {
+  phone: boolean;
+  bar: HTMLElement | null;
+  openNote: (id: string) => void;
+  create: (date: string) => void;
+  remind: (date: string) => void;
+  findNotes: (q: string) => void;
+  /** 노트가 위에 떠 있어 단축키를 받지 않는다 */
+  busy: boolean;
+}) {
+  const notes = useDeferredValue(useStore((s) => s.notes));
   const meta = useStore((s) => s.meta);
   const files = useStore((s) => s.wiki.files);
-  const view = useStore((s) => s.settings.calView);
-  const beside = useStore((s) => s.settings.calSide) || phone;
+  const view = useStore((s) => s.settings.calView) === 'year' ? 'year' : 'month';
+  const off = useStore((s) => s.settings.calOff);
+  const side = useStore((s) => s.settings.calSide) && !phone;
+  const later = useStore((s) => s.settings.calLater);
+  const term = useTerm();
   const grabber = useGrabber();
-  const today = dayKey(new Date());
-  /** 고른 날. 화면에 보이는 기간도 이 날을 따라간다. */
+  const today = useToday();
+  /** 고른 날 */
   const [day, setDay] = useState(today);
-  const [base, setBase] = useState(today);
-  const month = base.slice(0, 7);
-  const days = useMemo(() => calendarDays(view, base), [view, base]);
-  const [from, to] = [days[0], days[days.length - 1]];
+  /** 휴대폰에서 고른 날의 일을 아래에서 올려 보여 주는지 */
+  const [sheet, setSheet] = useState(false);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  /** 일정을 셈해 둔 기간. 굴려서 끝에 가까워지면 넓힌다. */
+  const [span, setSpan] = useState(() => ({ from: addDays(today, -400), to: addDays(today, 800) }));
+  const cal = useRef<Calendar>(null);
+  const [q, setQ] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [asking, setAsking] = useState<{ el: HTMLElement; menu: (close: () => void) => React.ReactNode } | null>(null);
+  /** 휴대폰의 캘린더를 아직 연결하지 않았다 */
+  const [offer, setOffer] = useState(false);
 
   useEffect(() => void refreshFeeds(), [grabber]);
-  const events = useFeedEvents(from < today ? from : today, to);
+  useEffect(() => {
+    if (!isNative) return;
+    void readPhone();
+    void Native.calState().then(({ ok }) => setOffer(!ok));
+  }, []);
+
+  const events = useFeedEvents(span.from, span.to);
   const suggested = useMemo(() => openSuggestions(readSuggestions(files, notes).items, notes, meta).filter((s) => s.kind === 'todo'), [files, notes, meta]);
+  const shown = useMemo(() => (x: CalItem) => (x.event ? !off.includes(x.event.feed.id) : !off.includes(x.kind === 'reminder' ? BELLS : OWN)), [off]);
   const byDay = useMemo(() => {
     const m = new Map<string, CalItem[]>();
-    for (const x of calendarItems(notes, suggested, from, to, events)) m.set(x.date, [...(m.get(x.date) ?? []), x]);
+    for (const x of calendarItems(notes, suggested, span.from, span.to, events)) {
+      if (!shown(x)) continue;
+      const l = m.get(x.date);
+      if (l) l.push(x);
+      else m.set(x.date, [x]);
+    }
     return m;
-  }, [notes, suggested, events, from, to]);
+  }, [notes, suggested, events, span, shown]);
   const late = useMemo(
-    () => calendarItems(notes, [], addDays(today, -365), addDays(today, -1)).filter((x) => x.done === false && (x.kind === 'todo' || (x.hit?.task && x.date >= addDays(today, -60)))),
-    [notes, today]
+    () => (off.includes(OWN) ? [] : calendarItems(notes, [], addDays(today, -365), addDays(today, -1)).filter((x) => x.done === false && (x.kind === 'todo' || (x.hit?.task && x.date >= addDays(today, -60))))),
+    [notes, today, off]
   );
-  const here = byDay.get(day) ?? [];
-  const over = useDrag((d) => (d?.kind === 'bell' ? d.over : null));
-  /** 반복 알림을 놓은 뒤 이번 것만 옮길지 묻는 중 */
-  const [asking, setAsking] = useState<{ x: CalItem; to: number; el: HTMLElement } | null>(null);
+  const writable = useMemo(() => live(meta.feeds).filter(canEdit), [meta.feeds]);
 
-  const dropOn = (x: CalItem, date: string) => {
+  /** 그날 칸의 자리. 물음을 띄울 때 쓴다. */
+  const cellOf = (date: string) => document.querySelector<HTMLElement>(`.cal-day[data-day="${date}"]`);
+  const dropEvent = (e: FeedEvent, days: number, date: string) => {
+    const set = moved(e, days);
+    const go = (scope: 'one' | 'rest' | 'all') =>
+      void changeEvent({ feed: e.feed.id, op: 'set', scope, uid: e.uid, begin: e.begin, set }).then((ok) => {
+        if (ok && e.begin === undefined) toast(`‘${e.title}’을 옮겼습니다`, { label: '되돌리기', run: () => void changeEvent({ feed: e.feed.id, op: 'set', uid: e.uid, set: moved(e, 0) }) });
+      });
+    const el = cellOf(date);
+    if (e.begin === undefined || !el) go('all');
+    else setAsking({ el, menu: (close) => <ScopeMenu title={`‘${e.title}’ 옮기기`} go={(s) => { close(); go(s); }} close={close} /> });
+  };
+  const dropOn = (x: CalItem, from: string, date: string) => {
+    if (x.event) {
+      const days = daysBetween(from, date);
+      if (days) dropEvent(x.event, days, date);
+      return;
+    }
     if (date === x.date) return;
     if (x.todo) return void editTodo(x.note!.id, x.todo.id, { date });
     const to = sameTime(x.bell!.at, date);
     if (to <= Date.now()) return toast(`${formatWhen(to)}은 이미 지난 때라 옮기지 않았습니다`);
     const r = x.note!.reminder;
-    const el = document.querySelector<HTMLElement>(`.cal-day[data-day="${date}"]`);
-    if (x.bell!.kind === 'next' && r && r.repeat !== 'none' && el) setAsking({ x, to, el });
+    const el = cellOf(date);
+    if (x.bell!.kind === 'next' && r && r.repeat !== 'none' && el) setAsking({ el, menu: (close) => <MoveMenu x={x} to={to} close={close} /> });
     else void moveBell(x.note!.id, x.bell!, to);
   };
-  /** 알림이나 할 일을 길게 누르거나(손가락) 끌어서(마우스) 다른 날로 옮긴다 */
+  /** 알림, 할 일, 휴대폰의 일정을 길게 누르거나(손가락) 끌어서(마우스) 다른 날로 옮긴다 */
   const grab = (e: React.PointerEvent, x: CalItem) => {
     if (!canDrag(x)) return;
     e.stopPropagation();
+    // 여러 날에 걸친 막대는 잡은 날을 기준으로 옮긴다
+    const from = document.elementsFromPoint(e.clientX, e.clientY).find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.day)?.dataset.day ?? x.date;
     pressStart(e, {
       kind: 'bell', ids: () => [x.key], label: () => `${x.time ?? ''} ${x.title}`.trim(),
-      accepts: (t) => t.startsWith('day:') || t.startsWith('flip:'),
-      onDrop: (t) => { if (t.startsWith('day:')) dropOn(x, t.slice(4)); }
+      accepts: (t) => t.startsWith('day:'),
+      onDrop: (t) => dropOn(x, from, t.slice(4))
     });
   };
 
   const goTo = (key: string) => {
-    setBase(key);
     setDay(key);
+    if (view === 'year') void setSettings({ calView: 'month' });
+    // 달력이 가려져 있었으면 그달부터 그린다
+    if (view === 'year' || !cal.current) setMonth(key.slice(0, 7));
+    else cal.current.goTo(key);
   };
-  const move = (n: number) => {
-    if (view !== 'month') return goTo(addDays(base, n * 7 * view));
-    const m = firstOf(base, n);
-    goTo(m.slice(0, 7) === today.slice(0, 7) ? today : m);
+  const pick = (key: string) => {
+    setDay(key);
+    if (phone) setSheet(true);
   };
-  const flip = useRef(move);
-  flip.current = move;
-  const turning = over?.startsWith('flip:') ? Number(over.slice(5)) : 0;
-  useEffect(() => {
-    if (!turning) return;
-    const t = setInterval(() => flip.current(turning), FLIP_MS);
-    return () => clearInterval(t);
-  }, [turning]);
-  const title = view === 'month'
-    ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월`
-    : `${from.slice(0, 4) === today.slice(0, 4) && to.slice(0, 4) === today.slice(0, 4) ? '' : `${from.slice(0, 4)}년 `}${short(from)} – ${from.slice(0, 7) === to.slice(0, 7) ? `${Number(to.slice(8))}일` : short(to)}`;
-  const step = view === 'month' ? '달' : view === 1 ? '주' : `${view}주`;
-  const row = (x: CalItem, dated = false) => <Row key={x.key} x={x} dated={dated} openNote={openNote} grab={grab} />;
+  const write = (date: string) => writable.length > 0 && setDraft({ date, feed: writable[0].id });
+  const edit = (e: FeedEvent) => setDraft({ event: e, date: e.date, feed: e.feed.id });
+  const find = () => setQ((x) => x ?? '');
+  calendarFind.current = find;
+  calendarBack.current = () => {
+    if (draft) setDraft(null);
+    else if (q !== null) setQ(null);
+    else if (sheet) setSheet(false);
+    else return false;
+    return true;
+  };
+  useEffect(() => () => { calendarBack.current = calendarFind.current = null; }, []);
+
+  const over = useDrag((d) => (d?.kind === 'bell' && d.over?.startsWith('day:') ? d.over.slice(4) : null));
+  const heading = view === 'year' ? `${month.slice(0, 4)}년` : `${Number(month.slice(5))}월`;
+  const year = view === 'month' && month.slice(0, 4) !== today.slice(0, 4) ? month.slice(0, 4) : '';
+  const head = (
+    <>
+      <PopButton label="날짜로 가기" className="cal-title-btn" icon={<h1>{heading}{year && <small>{year}</small>}</h1>}>
+        {(close) => <MonthGrid value={`${month}-${month === day.slice(0, 7) ? day.slice(8) : '01'}`} onPick={(k) => { close(); goTo(k); }} />}
+      </PopButton>
+      <span className="grow" />
+      <button type="button" className={`icon${q !== null ? ' on' : ''}`} data-t="/찾기" onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
+      <button type="button" className="icon today-btn" data-t="/오늘" onClick={() => { setQ(null); if (view === 'month') goTo(today); else { setDay(today); cal.current?.goTo(today); } }} aria-label="오늘" title="오늘"><b>{Number(today.slice(8))}</b></button>
+      {!phone && (
+        <button type="button" className="icon cal-side-btn" data-t={side ? '/접기' : '/펼치기'} onClick={() => void setSettings({ calSide: !side })} aria-pressed={side} aria-label={side ? '이날 할 일 접기' : '이날 할 일 펼치기'} title={side ? '이날 할 일 접기' : '이날 할 일 펼치기'}>
+          {side ? <PanelRightClose size={20} /> : <PanelRightOpen size={20} />}
+        </button>
+      )}
+    </>
+  );
+  const panel = <DayPanel day={day} items={byDay.get(day) ?? []} late={day === today || !phone ? late : []} openNote={openNote} grab={grab} edit={edit} add={writable.length ? write : undefined} create={create} close={phone ? () => setSheet(false) : undefined} />;
+
   return (
-    <main className={`main cal${beside ? '' : ' alone'}`}>
+    <main className={`main cal${side ? '' : ' alone'}`}>
       <div className="cal-main">
-        <div className="head cal-head">
-          <PopButton label="날짜로 가기" className="cal-title-btn" icon={<h1>{title}</h1>}>
-            {(close) => <MonthGrid value={day} onPick={(k) => { close(); goTo(k); }} />}
-          </PopButton>
-          <button type="button" className={`icon${turning < 0 ? ' on' : ''}`} data-drop="flip:-1" onClick={() => move(-1)} aria-label={`이전 ${step}`} title={`이전 ${step}`} data-t="&lt;"><ChevronLeft size={20} /></button>
-          <button type="button" className={`icon${turning > 0 ? ' on' : ''}`} data-drop="flip:1" onClick={() => move(1)} aria-label={`다음 ${step}`} title={`다음 ${step}`} data-t="&gt;"><ChevronRight size={20} /></button>
-          <button type="button" className="btn ghost" onClick={() => goTo(today)}>오늘</button>
-          {live(meta.feeds).length > 0 && (grabber === 'app' || grabber === 'extension') && <button type="button" className="icon" onClick={() => void refreshFeeds(true)} aria-label="구독한 달력 새로 받기" title="구독한 달력 새로 받기" data-t="/새로 받기"><RefreshCw size={18} /></button>}
-          <span className="grow" />
-          <div className="seg cal-views" role="group" aria-label="보기 기간">
-            {VIEWS.map(([v, l]) => (
-              <button type="button" key={l} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => { setBase(day); void setSettings({ calView: v }); }}>{l}</button>
-            ))}
+        {bar ? createPortal(head, bar) : <div className="head cal-head">{head}</div>}
+        {offer && !later && q === null && (
+          <div className="cal-offer">
+            <CalendarRange size={20} />
+            <p>휴대폰에 있는 구글·삼성 캘린더의 일정을 여기에서 보고 고칠 수 있습니다</p>
+            <button type="button" className="btn" onClick={() => void connectPhone().then((ok) => ok && setOffer(false))}>연결</button>
+            <button type="button" className="btn ghost quiet" onClick={() => void setSettings({ calLater: true })}>나중에</button>
           </div>
-        </div>
-        <div className="cal-scroll" data-drag-scroll onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
-          <div className="cal-week" aria-hidden="true">{WEEKDAYS.map((w) => <span key={w}>{w}</span>)}</div>
-          <div className={`cal-grid${view === 1 ? ' tall' : ''}`}>
-            {days.map((d) => {
-              const list = byDay.get(d) ?? [];
-              const n = Number(d.slice(8));
-              return (
-                <div key={d} data-day={d} data-drop={`day:${d}`} title={phone ? undefined : '길게 누르면 그날 08시에 알림이 울리는 노트를 씁니다'} className={`cal-day${over === `day:${d}` ? ' over' : ''}${d === today ? ' today' : ''}${d === day ? ' on' : ''}${view !== 'month' || d.slice(0, 7) === month ? '' : ' other'}`} onClick={() => !clickSuppressed() && setDay(d)}
-                  onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { setDay(d); remind(d); }); }}>
-                  <button type="button" className="cal-num" aria-label={`${dayTitle(d)}, ${list.length}건`} aria-pressed={d === day}>{n === 1 && view !== 'month' ? `${Number(d.slice(5, 7))}/1` : n}</button>
-                  <div className="cal-items">
-                    {list.map((x) => {
-                      const body = <>{x.time && <time>{x.time}</time>}{x.kind === 'text' ? afterDate(x.title) : x.title}</>;
-                      return x.event ? (
-                        <PopButton key={x.key} label={`${x.time ?? ''} ${x.title}`.trim()} className={`cal-item event feed-${x.event.feed.color}`} icon={body}>{() => <EventCard e={x.event!} />}</PopButton>
-                      ) : (
-                        <button type="button" key={x.key} data-drag-ok={canDrag(x) || undefined} onPointerDown={(e) => grab(e, x)} className={`cal-item ${x.kind}${x.done ? ' done' : ''}`} onClick={(e) => { e.stopPropagation(); if (clickSuppressed()) return; setDay(d); if (x.kind !== 'suggest') openNote(x.note!.id); }} title={x.title}>{body}</button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        )}
+        {q !== null && (
+          <label className="search cal-search">
+            <Search size={18} />
+            <input value={q} autoFocus onChange={(e) => setQ(e.target.value)} placeholder="일정, 알림, 할 일 찾기" aria-label="일정 찾기" enterKeyHint="search" autoComplete="off" />
+            <button type="button" className="icon small" data-t="x" onClick={() => setQ(null)} aria-label="찾기 닫기"><X size={16} /></button>
+          </label>
+        )}
+        {q !== null ? (
+          <Results q={q} notes={notes} shown={shown} today={today} go={(d) => { setQ(null); goTo(d); if (phone) setSheet(true); }} findNotes={findNotes} />
+        ) : view === 'year' ? (
+          <Years ref={cal} start={month} today={today} byDay={byDay} onYear={(y) => setMonth((m) => `${y}-${m.slice(5)}`)} pick={(m) => { setMonth(m); void setSettings({ calView: 'month' }); setDay(m === today.slice(0, 7) ? today : `${m}-01`); }} />
+        ) : (
+          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind, edit }} keys={!busy && !draft} write={writable.length ? write : undefined} setDay={setDay} />
+        )}
       </div>
-      {beside && <section className="cal-side" aria-label="고른 날">
-        <div className="head">
-          <h2>{dayTitle(day)}</h2>
-          <span className="grow" />
-          <button type="button" className="btn ghost" onClick={() => create(day)}><CalendarPlus size={17} /> 이날 할 일</button>
-        </div>
-        <div className="cal-list">
-          {here.length ? here.map((x) => row(x)) : <p className="side-empty">예정된 일이 없습니다</p>}
-          {late.length > 0 && <><h3 className="warn">지난 할 일 {late.length}</h3>{late.slice(-30).reverse().map((x) => row(x, true))}</>}
-        </div>
-      </section>}
-      {asking && <Popover anchor={asking.el} label="반복 알림 옮기기" onClose={() => setAsking(null)}><MoveMenu {...asking} close={() => setAsking(null)} /></Popover>}
+      {side ? <section className="cal-side" aria-label="고른 날">{panel}</section> : phone && sheet && q === null && <section className="cal-side cal-sheet" aria-label="고른 날">{panel}</section>}
+      {asking && <Popover anchor={asking.el} label="되풀이되는 것 옮기기" onClose={() => setAsking(null)}>{asking.menu(() => setAsking(null))}</Popover>}
+      {draft && <EventEditor draft={draft} feeds={writable} close={() => setDraft(null)} />}
     </main>
   );
 }
 
-/** 반복 알림을 다른 날에 놓았을 때 */
-function MoveMenu({ x, to, close }: { x: CalItem; to: number; close: () => void }) {
-  const go = (rest: boolean) => { close(); void moveBell(x.note!.id, x.bell!, to, rest); };
-  return (
-    <div className="menu move-menu">
-      <p className="menu-title">{formatWhen(to)}으로 옮길 알림</p>
-      <button type="button" className="menu-item" data-focus onClick={() => go(false)}><span className="grow">이번만</span><span className="dim">{short(x.date)} 것 하나</span></button>
-      <button type="button" className="menu-item" onClick={() => go(true)}><span className="grow">이후 모두</span><span className="dim">{repeatLabel(moveRest(x.note!.reminder!, x.bell!.at, to, Date.now()))}</span></button>
-      <button type="button" className="menu-item" onClick={close}>그만두기</button>
-    </div>
-  );
-}
-
-const spanOf = (e: FeedEvent) => {
-  const [a, b] = [dayTitle(e.date), dayTitle(e.last)];
-  if (!e.time) return a === b ? `${a} 하루 종일` : `${a} – ${b}`;
-  return a === b ? `${a} ${e.time}${e.until && e.until !== e.time ? ` – ${e.until}` : ''}` : `${a} ${e.time} – ${b} ${e.until}`;
-};
-
-/** 구독한 달력의 일정. 고칠 수는 없다. */
-function EventCard({ e }: { e: FeedEvent }) {
-  return (
-    <div className="event-card">
-      <b>{e.title}</b>
-      <p>{spanOf(e)}</p>
-      {e.where && <p className="event-where"><MapPin size={15} /> {e.where}</p>}
-      {e.note && <p className="event-note">{e.note}</p>}
-      <p className="dim"><i className={`feed-dot feed-${e.feed.color}`} /> {e.feed.name || '구독한 달력'} · 구글 캘린더에서 고칠 수 있습니다</p>
-    </div>
-  );
-}
-
-function Row({ x, dated, openNote, grab }: { x: CalItem; dated: boolean; openNote: (id: string) => void; grab: (e: React.PointerEvent, x: CalItem) => void }) {
-  const I = ICON[x.kind];
-  const text = (
-    <>
-      <span className="cal-title">{x.title}</span>
-      <span className="dim">{[dated && short(x.date), x.time && x.event?.until && x.event.date === x.event.last ? `${x.time} – ${x.event.until}` : x.time, KIND[x.kind], x.from].filter(Boolean).join(' · ')}</span>
-    </>
-  );
-  if (x.event)
-    return (
-      <div className={`cal-row event feed-${x.event.feed.color}`}>
-        <I size={17} className="cal-icon" />
-        <PopButton label={x.title} className="cal-open" icon={text}>{() => <EventCard e={x.event!} />}</PopButton>
-      </div>
-    );
-  const id = x.note!.id;
-  return (
-    <div className={`cal-row ${x.kind}${x.done ? ' done' : ''}`}>
-      {x.done !== null ? <input type="checkbox" checked={x.done} onChange={() => toggle(x)} aria-label={x.done ? '완료 해제' : '완료'} /> : <I size={17} className="cal-icon" />}
-      <button type="button" className="cal-open" data-drag-ok={canDrag(x) || undefined} onPointerDown={(e) => grab(e, x)} onContextMenu={(e) => { if (canDrag(x)) e.preventDefault(); }} onClick={() => !clickSuppressed() && openNote(id)}>{text}</button>
-      {x.kind === 'suggest' && (
-        <>
-          <button type="button" className="btn ghost" onClick={() => takeTodo(x)}>올리기</button>
-          <button type="button" className="btn ghost quiet" onClick={() => void answer(x.suggestion!.id)}>아니요</button>
-        </>
-      )}
-      {(x.kind === 'text' || x.kind === 'todo') && (
-        <PopButton label={`${x.title} 메뉴`} className="icon small" icon={<MoreVertical size={16} />}>
-          {(close) => (
-            <div className="menu">
-              {x.todo && <><p className="menu-title">날짜 바꾸기</p><MonthGrid value={x.todo.date} onPick={(date) => { close(); void editTodo(id, x.todo!.id, { date }); }} /></>}
-              <button type="button" className="menu-item" onClick={() => { close(); void (x.todo ? editTodo(id, x.todo.id, null) : markDate(id, x.hit!.key, 'hidden')); }}>{x.todo ? '할 일 지우기' : 'Calendar에서 숨기기'}</button>
-            </div>
-          )}
-        </PopButton>
-      )}
-    </div>
-  );
+/** 자정이 지나면 오늘을 바꾼다 */
+function useToday() {
+  const [today, setToday] = useState(() => dayKey(new Date()));
+  useEffect(() => {
+    const t = setInterval(() => setToday(dayKey(new Date())), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return today;
 }

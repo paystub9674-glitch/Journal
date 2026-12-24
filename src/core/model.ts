@@ -209,6 +209,8 @@ export interface Note {
   record?: RecordLink | null;
   /** 읽기 모드. 제목과 본문을 고칠 수 없다. */
   readOnly?: boolean;
+  /** Favourite */
+  fav?: boolean;
   alert?: AlertInfo;
   /** 일기를 쓴 날(YYYY-MM-DD). 하루에 하나이고 id도 날짜로 정한다. */
   diary?: string;
@@ -251,9 +253,17 @@ export interface Feed {
   id: string;
   name: string;
   url: string;
+  /** 정해 둔 색 이름. 휴대폰 캘린더는 #rrggbb */
   color: string;
   updatedAt: number;
   deleted?: boolean;
+  /** 휴대폰에 동기화된 캘린더면 그 정보. 이때 url은 비어 있다. */
+  phone?: {
+    /** 같은 계정의 같은 캘린더를 비공개 주소로도 구독했는지 견줄 때 쓴다 */
+    owner: string;
+    /** 일정을 고칠 수 있는지 */
+    edit: boolean;
+  };
 }
 
 /** 업무위키를 정리하는 주기 */
@@ -433,11 +443,14 @@ export const inDiary = (n: Note) => !!n.diary || !!n.ledger;
 
 /**
  * 메모가 놓인 곳. Inbox에는 아직 폴더에 넣지 않은 메모와, 고정한 메모, 알림이 울려 나온 메모가 있다.
- * 다른 기기에서 지운 폴더에 들어 있던 메모도 Inbox에서 보인다.
+ * 폴더에 넣은 메모는 모두 보관한 것이다. 5.3까지는 archived를 켜지 않고 폴더에 넣었으므로 그런 메모도 같게 본다.
+ * 다른 기기에서 지운 폴더에 들어 있던 메모는 Archive에서 보인다.
  * 일기와 가계부는 폴더나 보관 대신 Diary에 있고, 고정했거나 알림이 울렸을 때만 Inbox에 함께 나온다.
  */
 export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'archive' | 'trash' | 'diary' =>
-  n.trashed ? 'trash' : inDiary(n) ? (n.pinned || n.firedAt ? 'inbox' : 'diary') : n.archived ? 'archive' : n.folderId && folders.has(n.folderId) && !n.surfaced && !n.pinned ? 'folder' : 'inbox';
+  n.trashed ? 'trash' : inDiary(n) ? (n.pinned || n.firedAt ? 'inbox' : 'diary') : n.folderId && folders.has(n.folderId) && (n.archived || (!n.surfaced && !n.pinned)) ? 'folder' : n.archived ? 'archive' : 'inbox';
+/** 보관한 때. 폴더에 넣은 것도 보관이다. */
+export const awayAt = (n: Note) => n.archivedAt ?? n.filedAt ?? n.editedAt;
 
 export const TRASH_DAYS = 30;
 /** Deleted에서 완전히 지워질 때까지 남은 날 */

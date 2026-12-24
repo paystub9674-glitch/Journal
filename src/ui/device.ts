@@ -11,13 +11,22 @@ const tiny = matchMedia('(max-width: 579px)');
 const touch = matchMedia('(pointer: coarse)');
 
 const way = () => screen.orientation?.type ?? (screen.width > screen.height ? 'landscape' : 'portrait');
+/** 짧은 변이 이보다 좁으면 휴대폰이다. 태블릿은 짧은 변이 600 남짓부터다. */
+const SLIM = 540;
 const read = () => {
   // 화면을 반으로 나눠 쓰는 창은 눕힌 화면이 아니다. 너비는 자판이 올라와도 바뀌지 않는다.
   const lying = (isNative || touch.matches) && way().startsWith('landscape') && innerWidth > screen.width * 0.6;
-  return { lying, phone: narrow.matches && (tiny.matches || !lying) };
+  const phone = narrow.matches && (tiny.matches || !lying);
+  return { lying, phone, rail: lying && !phone && Math.min(screen.width, screen.height) < SLIM };
 };
 let now = read();
-const mark = () => document.documentElement.toggleAttribute('data-phone', now.phone);
+const mark = () => {
+  const root = document.documentElement;
+  root.toggleAttribute('data-phone', now.phone);
+  root.toggleAttribute('data-rail', now.rail);
+  // 카메라 구멍이 왼쪽에 오게 눕혔으면 단추 줄을 화면 끝까지 붙인다. 반대로 눕히면 왼쪽에 시스템 단추가 있을 수 있다.
+  root.toggleAttribute('data-hole-left', way() === 'landscape-primary');
+};
 mark();
 
 const subs = new Set<() => void>();
@@ -26,7 +35,7 @@ const first = new Set<() => void>();
 export const beforeTurn = (f: () => void) => void first.add(f);
 const check = () => {
   const next = read();
-  if (next.lying === now.lying && next.phone === now.phone) return;
+  if (next.lying === now.lying && next.phone === now.phone && next.rail === now.rail) return mark();
   first.forEach((f) => f());
   now = next;
   mark();
@@ -37,5 +46,5 @@ screen.orientation?.addEventListener('change', check);
 addEventListener('resize', check);
 
 export const isPhone = () => now.phone;
-/** phone: 한 칸짜리 화면, lying: 손에 들고 쓰는 기기를 눕혔는지 */
+/** phone: 한 칸짜리 화면, lying: 손에 들고 쓰는 기기를 눕혔는지, rail: 눕힌 휴대폰이라 위쪽 단추를 왼쪽 끝에 세로로 놓는지 */
 export const useDevice = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => now);

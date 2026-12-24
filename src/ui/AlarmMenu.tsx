@@ -1,9 +1,10 @@
-import { CalendarPlus, ChevronLeft, ChevronRight, Delete, Minus, Plus, Repeat as RepeatIcon } from 'lucide-react';
+import { BellRing, CalendarPlus, ChevronLeft, ChevronRight, Delete, Minus, Plus, Repeat as RepeatIcon } from 'lucide-react';
 import { useState } from 'react';
 import { dayKey, dayOf, WEEKDAYS } from '../core/dates';
 import type { Note, Reminder, Repeat, Rule } from '../core/model';
 import { formatWhen, makeReminder, NTH, REPEAT_LABEL, repeatLabel, weekdayOf } from '../core/reminders';
 import { clearReminder, setReminder } from '../core/store';
+import type { When } from '../core/when';
 import { DateField, MonthGrid } from './DateField';
 import { ensureNotifications } from './notify';
 
@@ -51,7 +52,7 @@ export const fullTime = (typed: string) => {
 type Month = 'date' | 'nth' | 'last';
 const bare = (r?: Rule) => JSON.stringify(Object.entries(r ?? {}).filter(([k]) => k !== 'skip' && k !== 'extra').sort());
 
-export function AlarmMenu({ note, close, more }: { note: Note; close: () => void; more: () => void }) {
+export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** 본문에서 찾은 때. 첫 번째 것으로 이미 걸어 두었다. */ found?: When[]; close: () => void; more: () => void }) {
   const was = note.reminder;
   const init = new Date(was?.at ?? atHour(1, 9));
   const [page, setPage] = useState<'main' | 'repeat'>('main');
@@ -136,6 +137,15 @@ export function AlarmMenu({ note, close, more }: { note: Note; close: () => void
   const shown = (typed ?? time.replace(':', '')).padEnd(4);
   return (
     <div className="menu reminder-menu" onKeyDown={keys}>
+      {found.length > 0 && (
+        <div className="found-row">
+          <p role="status"><BellRing size={16} /> 본문의 ‘{found[0].text}’를 읽어 <b>{formatWhen(found[0].at)}</b>에 알림을 걸었습니다</p>
+          {found.length > 1 && <div className="finder-chips">{found.slice(1, 4).map((w) => {
+            const d = new Date(w.at);
+            return <button type="button" key={w.at} className="btn ghost pick-chip" title={`본문의 ‘${w.text}’`} onClick={() => void save(build(dayKey(d), timeStr(d), true))}>{formatWhen(w.at)}</button>;
+          })}</div>}
+        </div>
+      )}
       <div className="preset-row">
         {presets().map((p) => {
           const d = new Date(p.at);

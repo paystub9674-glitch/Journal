@@ -101,9 +101,10 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       await page.getByRole('button', { name: '닫기' }).click();
     },
     async synced(page) {
-      await page.locator('button.sync').click();
+      // 휴대폰에서는 메뉴를 열지 않아도 눌리게 한다
+      await page.locator('button.sync').dispatchEvent('click');
       await page.waitForTimeout(300);
-      await page.locator('button.sync.idle').waitFor();
+      await page.locator('button.sync.idle').waitFor({ state: 'attached' });
     },
     async finish() {
       const bad = errors.filter((e) => !expected.some((x) => e.includes(x)));
@@ -115,5 +116,73 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       console.log(failed ? `\n실패 ${failed}건` : '\n모두 통과');
       process.exit(failed ? 1 : 0);
     }
+  };
+}
+
+/** 안드로이드 앱의 안쪽(android/app/src/main/java) 흉내. 앱보다 먼저 실행한다. */
+export function fakeAndroid() {
+  window.wakes = [];
+  window.calls = { widget: [], done: [], keyboard: 0, pin: [], forget: 0, saved: null };
+  window.phone = { shared: [], next: { actions: [], openId: null, query: null, go: null }, finger: 'ok', app: false, key: sessionStorage.getItem('key'), answer: 'ok', pinnable: false, pick: true, cal: { ok: false, answer: true, list: [], done: [], next: null, lost: false } };
+  const P = window.phone, C = window.calls;
+  const touch = () => { if (P.answer !== 'ok') throw Object.assign(new Error('취소됨'), { code: P.answer }); };
+  const lock = () => ({ finger: P.finger, screen: true, app: P.app, vault: !!P.key });
+  const parts = [];
+  const plugins = {
+    Reader: { status: async () => ({ ink: false, metered: true }) },
+    Reminders: {
+      tidyState: async () => ({ done: 0, error: '' }), setTidy: async () => {}, clearTidy: async () => {},
+      heardState: async () => ({ on: false, access: false, ask: true, last: 0, lastApp: '', apps: [] }), setLearned: async () => {},
+      finderState: async () => ({ marks: {}, asked: 0 }), setFinder: async () => {},
+      setAll: async () => {}, setAuth: async () => {}, clearAuth: async () => {}, askNotifications: async () => {}, askExactAlarm: async () => {}, askBattery: async () => {},
+      takeActions: async () => { const n = P.next; P.next = { actions: [], openId: null, query: null, go: null }; return n; },
+      status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true }),
+      takeShared: async () => ({ list: P.shared.splice(0) }),
+      doneShared: async (o) => { C.done.push(o); },
+      setWidget: async (o) => { C.widget.push(structuredClone(o)); },
+      pinWidget: async (o) => { C.pin.push(o.kind); return { ok: P.pinnable }; },
+      pinQuick: async () => { C.quick = (C.quick ?? 0) + 1; return { ok: false }; },
+      showKeyboard: async () => { C.keyboard++; },
+      calState: async () => ({ ok: P.cal.ok }),
+      calAsk: async () => { P.cal.ok = P.cal.answer; return { ok: P.cal.ok, asked: true }; },
+      calRead: async (o) => ({ list: P.cal.list.filter((x) => !o.drop.includes(x.id)).map(({ text, ...x }) => ({ ...x, mark: text, ...(o.have[x.id] === text ? {} : { text }) })) }),
+      // 고친 뒤의 달력은 시험이 미리 정해 둔다
+      calApply: async (o) => { P.cal.done.push(o.edit); const x = P.cal.list.find((y) => y.id === o.edit.feed); if (!x || P.cal.lost) return { ok: false }; if (P.cal.next) { x.text = P.cal.next; P.cal.next = null; } return { ok: true }; }
+    },
+    Lock: {
+      state: async () => lock(),
+      setApp: async (o) => { touch(); P.app = o.on; return lock(); },
+      keepVault: async (o) => { touch(); P.key = o.key; sessionStorage.setItem('key', o.key); return lock(); },
+      openVault: async () => { if (!P.key) return {}; C.opened = (C.opened ?? 0) + 1; touch(); return { key: P.key }; },
+      forgetVault: async () => { C.forget++; P.key = null; sessionStorage.removeItem('key'); return lock(); }
+    },
+    Saver: {
+      start: async (o) => { C.saveName = o.name; parts.length = 0; return { ok: P.pick }; },
+      write: async (o) => { parts.push(o.data); },
+      end: async (o) => {
+        if (o.cancel) return { size: 0, crc: 0 };
+        const all = await new Blob(await Promise.all(parts.map(async (d) => (await fetch(`data:application/octet-stream;base64,${d}`)).arrayBuffer()))).arrayBuffer();
+        const u = new Uint8Array(all);
+        let crc = -1;
+        for (const b of u) { crc ^= b; for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0); }
+        let s = '';
+        for (let i = 0; i < u.length; i += 30000) s += String.fromCharCode(...u.subarray(i, i + 30000));
+        C.saved = btoa(s);
+        C.parts = parts.length;
+        return { size: u.length, crc: P.spoil ? 1 : (crc ^ -1) >>> 0 };
+      }
+    },
+    App: { exitApp: async () => {} }
+  };
+  window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
+  window.Capacitor = {
+    PluginHeaders: Object.entries(plugins).map(([name, m]) => ({
+      name,
+      methods: [...Object.keys(m).map((n) => ({ name: n, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }]
+    })),
+    // 휴대폰은 기기의 파일을 이 주소로 내준다
+    convertFileSrc: (p) => p,
+    nativePromise: (p, m, o) => plugins[p][m](o ?? {}),
+    nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); if (o?.eventName === 'calendar') (window.calWakes ??= []).push(cb); return 'listener'; }
   };
 }

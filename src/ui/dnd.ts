@@ -30,7 +30,7 @@ const HOLD_MS = 380;
 let armed = false;
 let suppressUntil = 0;
 /** 끌기나 길게 누르기 직후에 따라오는 클릭을 무시한다 */
-export const clickSuppressed = () => Date.now() < suppressUntil;
+export const clickSuppressed = () => performance.now() < suppressUntil;
 
 // 길게 누른 뒤에는 화면이 스크롤되지 않고 끌기로 이어져야 한다
 export function installTouchGuard(el: HTMLElement) {
@@ -95,7 +95,7 @@ export function marqueeStart(e: React.PointerEvent, box: HTMLElement, o: { onHit
     document.body.classList.remove('marking');
     if (el) {
       el.remove();
-      suppressUntil = Date.now() + 80;
+      suppressUntil = performance.now() + 80;
     } else if (!keys && ev.type === 'pointerup') o.onEmpty();
   };
   window.addEventListener('pointermove', move);
@@ -117,7 +117,7 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
     end();
     navigator.vibrate?.(15);
     // 손을 뗄 때 따라오는 클릭으로 뒤의 것이 눌리지 않게 한다
-    const off = () => { suppressUntil = Date.now() + 400; };
+    const off = () => { suppressUntil = performance.now() + 400; };
     suppressUntil = Infinity;
     for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, off, { once: true, capture: true });
     run();
@@ -208,7 +208,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
     window.removeEventListener('pointercancel', cancel);
     window.removeEventListener('keydown', esc);
     document.body.classList.remove('dragging');
-    if (drag || armed) suppressUntil = Date.now() + 80;
+    if (drag || armed) suppressUntil = performance.now() + 80;
     armed = false;
     emit(null);
   };

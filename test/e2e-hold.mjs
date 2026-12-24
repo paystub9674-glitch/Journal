@@ -212,7 +212,7 @@ await step('태블릿을 눕히고 세우기', async () => {
   await M.getByRole('button', { name: '실행 취소' }).tap();
   ok('실행 취소 내역도 남는다', !(await M.locator('.ProseMirror p').nth(30).innerText()).endsWith('가나다'));
   await M.getByRole('button', { name: '닫기' }).tap();
-  await M.getByRole('button', { name: '목록과 본문 나란히' }).tap();
+  await M.getByRole('button', { name: '계층형' }).tap();
   const c = await boxes(M);
   ok('세운 화면의 계층 보기도 본문이 3분의 1을 넘는다', c.note >= c.all / 3 && !c.over, JSON.stringify(c));
   await M.locator('article', { hasText: '긴 글' }).tap();

@@ -75,7 +75,7 @@ function noteText(n: Note, meta: Meta): string {
     `제목: ${oneLine(n.title, 200) || '(없음)'}`,
     ...(cat ? [`분류: ${cat}`] : []),
     ...(n.keywords?.length || n.autoKeywords?.length ? [`키워드: ${[...new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? [])])].join(', ')}`] : []),
-    `만든 때: ${when(n.createdAt)}, 고친 때: ${when(n.editedAt)}${n.archived ? ', 보관함' : ''}`,
+    `만든 때: ${when(n.createdAt)}, 고친 때: ${when(n.editedAt)}${n.archived && !n.folderId ? ', 보관함' : ''}`,
     ...(n.reminder ? [`알림: ${when(n.reminder.at)}${n.reminder.repeat === 'none' ? '' : ` ${repeatLabel(n.reminder, true)}`}`] : []),
     ...(n.todos ?? []).map((t) => `할 일: ${t.date}${t.time ? ` ${t.time}` : ''} ${oneLine(t.text, 200)} (${t.done ? '끝냄' : '아직'})`),
     '',

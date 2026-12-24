@@ -3,6 +3,7 @@ import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
+import { editIcs, type EventEdit } from './ics';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
 import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from './model';
 import { settle } from './reminders';
@@ -13,7 +14,8 @@ import { exportRecords, syncWiki } from './wiki';
  *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
- *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정
+ *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정과 휴대폰의 캘린더
+ *   /Journal/calendar/edits/{id}.json   휴대폰의 캘린더에 옮길 고친 일정. 맡은 휴대폰이 지운다
  *   /Journal/history/…             이전 버전. history.ts에서 다룬다
  *   /Journal/alerts/…              내가 만든 프로그램이 보낸 알림. alerts.ts에서 다룬다
  *   /Journal/claude/…              Claude가 읽을 자료와 시킨 일. claude.ts에서 다룬다
@@ -30,6 +32,7 @@ export const notePath = (id: string) => `${NOTES}${id}.json`;
 const META = `${ROOT}/meta.json`;
 export const filePath = (id: string) => `${ROOT}/files/${id}`;
 export const feedPath = (id: string) => `${ROOT}/calendar/${id}.ics`;
+const EDITS = `${ROOT}/calendar/edits/`;
 const feedIdOf = (path: string) => /\/calendar\/([^/]+)\.ics$/.exec(path)?.[1] ?? null;
 const noteIdOf = (path: string) => (path.startsWith(NOTES) && path.endsWith('.json') ? path.slice(NOTES.length, -5) : null);
 
@@ -114,6 +117,63 @@ async function moveHome(dbx: Dropbox) {
   await kvSet('root', ROOT);
 }
 
+/* ---------- 휴대폰의 캘린더에 옮길 고친 일정 ---------- */
+export interface Waiting {
+  edit: EventEdit;
+  /** 드롭박스에 올렸는지 */
+  sent: boolean;
+}
+export const waitingEdits = async () => (await kvGet<Waiting[]>('calEdits')) ?? [];
+const editWaiting = (fn: (l: Waiting[]) => Waiting[]) => kvUpdate<Waiting[]>('calEdits', [], fn);
+export const queueEdit = (edit: EventEdit) => editWaiting((l) => [...l, { edit, sent: false }]);
+
+/** 휴대폰이 가져간 것은 더 기다리지 않는다. 가져간 파일은 드롭박스에서 사라진다. */
+async function seeEdits(latest: Map<string, Entry>, whole: boolean) {
+  const at = (w: Waiting) => latest.get(`${EDITS}${w.edit.id.toLowerCase()}.json`);
+  if ((await waitingEdits()).some((w) => w.sent && (at(w)?.['.tag'] === 'deleted' || (whole && !at(w)))))
+    await editWaiting((l) => l.filter((w) => !w.sent || !(at(w)?.['.tag'] === 'deleted' || (whole && !at(w)))));
+}
+/** 휴대폰이 아직 옮기지 않은 것은 새로 받은 사본에도 고친 대로 보여 준다 */
+async function replay(feed: string, text: string): Promise<string> {
+  for (const w of await waitingEdits()) if (w.edit.feed === feed) text = (await editIcs(text, w.edit).catch(() => null))?.text ?? text;
+  return text;
+}
+async function pushEdits(dbx: Dropbox) {
+  for (const w of await waitingEdits()) {
+    if (w.sent) continue;
+    await dbx.upload(`${EDITS}${w.edit.id}.json`, JSON.stringify(w.edit), 'overwrite');
+    await editWaiting((l) => l.map((x) => (x.edit.id === w.edit.id ? { ...x, sent: true } : x)));
+  }
+}
+/** 휴대폰에서만 있다. has: 그 캘린더가 이 기기에 있는지, apply: 이 기기의 캘린더에 옮긴다 */
+let phone: { has: (feed: string) => Promise<boolean>; apply: (e: EventEdit) => Promise<void> } | null = null;
+export const onEdits = (p: typeof phone) => (phone = p);
+/** 휴대폰이 여러 대여도 한 대만 옮긴다. 파일을 지운 기기가 맡은 것이다. 지우고 옮기기 전에 앱이 꺼질 수 있어 먼저 적어 둔다. */
+async function takeEdits(dbx: Dropbox, entries: Entry[]) {
+  if (!phone) return;
+  const done = new Set<string>();
+  for (const e of (await kvGet<EventEdit[]>('calMine')) ?? []) {
+    await phone.apply(e);
+    done.add(e.id);
+    await dbx.remove(`${EDITS}${e.id}.json`);
+    await kvUpdate<EventEdit[]>('calMine', [], (l) => l.filter((x) => x.id !== e.id));
+  }
+  for (const e of entries) {
+    if (e['.tag'] !== 'file' || !e.path_lower.startsWith(EDITS)) continue;
+    let edit: EventEdit;
+    try {
+      edit = JSON.parse(await (await dbx.download(e.path_lower)).blob.text());
+    } catch (err) {
+      if (err instanceof DbxError && !err.notFound) throw err;
+      continue;
+    }
+    if (done.has(edit.id) || !(await phone.has(edit.feed))) continue;
+    await kvUpdate<EventEdit[]>('calMine', [], (l) => [...l, edit]);
+    if (await dbx.remove(e.path_lower)) await phone.apply(edit);
+    await kvUpdate<EventEdit[]>('calMine', [], (l) => l.filter((x) => x.id !== edit.id));
+  }
+}
+
 /** @returns alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일 가운데 이 기기가 맡은 것 */
 async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFile[] }> {
   let cursor = (await kvGet<string>('cursor')) ?? null;
@@ -151,6 +211,7 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
   const live = [...latest.values()].filter((e) => !queued.has(e.path_lower));
   await pullVersions(live, !cursor);
   await seeClaude(live, !cursor);
+  await seeEdits(latest, !cursor);
   await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), 8, async (e) => {
     if (e.path_lower === META && e['.tag'] === 'file') {
       if ((await loadMeta()).rev === e.rev) return;
@@ -163,7 +224,7 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
       // 이 기기가 달력에서 방금 받은 것이 더 새것이다
       if (have?.rev === e.rev || have?.dirty) return;
       const d = await dbx.download(feedPath(feed));
-      const text = await d.blob.text();
+      const text = await replay(feed, await d.blob.text());
       await editFeed(feed, (r) => (r.dirty ? r : { ...r, text, rev: d.rev }));
       return;
     }
@@ -191,6 +252,7 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
       if (gone) for (const f of noteFiles((gone as Rec).note)) await dropFile(f);
     }
   });
+  await takeEdits(dbx, live);
   const alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
   const orders = await takeOrders(dbx, live);
   await kvSet('cursor', page.cursor);
@@ -301,6 +363,7 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boole
   const { alerted, orders } = await pull(dbx);
   await pushMeta(dbx);
   await pushFeeds(dbx);
+  await pushEdits(dbx);
   await pushFiles(dbx);
   // 다른 기기가 고친 메모를 받았을 때 고치기 전의 내용도 이미 있게 한다
   await pushVersions(dbx);

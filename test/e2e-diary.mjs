@@ -196,7 +196,7 @@ await step('가계부', async () => {
   await P.waitForTimeout(150);
   ok('노트 안에서 고쳐도 글은 그대로다', /5,000/.test(await P.locator('.ledger-bar').innerText()) && (await editor.innerText()).includes('회의 전 커피'));
   await P.keyboard.press('Escape');
-  await side('Archive').click();
+  await P.locator('.side-item', { hasText: 'Archive' }).locator('.side-link').click();
   await P.waitForTimeout(200);
   ok('Archive 목록에는 가계부가 섞이지 않는다', await P.locator('article', { hasText: '스타벅스' }).count() === 0);
   await P.keyboard.press('Control+Shift+F');

@@ -1,17 +1,17 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, KeyRound, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { COLORS, folderPath, inDiary, type Note } from '../core/model';
-import { duplicate, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
-import { ColorMenu, FolderMenu, TagMenu } from '../ui/menus';
+import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
+import { duplicate, isAway, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
+import { ColorMenu, FolderMenu, Keywords, TagMenu } from '../ui/menus';
 import { isPhone } from '../ui/device';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
 import { findState, setFind } from './find';
 
-type Page = 'color' | 'folder' | 'tag' | 'lock';
-const TITLE: Record<Page, string> = { color: '노트 색상', folder: '폴더', tag: '태그', lock: '노트 잠금' };
+type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words';
+const TITLE: Record<Page, string> = { color: '노트 색상', folder: '폴더', tag: '태그', lock: '노트 잠금', words: '키워드' };
 
 interface Props {
   note: Note;
@@ -48,8 +48,9 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
       <>
         <button type="button" className="menu-back" onClick={() => setPage(null)}><ChevronLeft size={17} /> {TITLE[page]}</button>
         {page === 'color' && <ColorMenu value={note.color} onPick={(c) => { close(); void setColor([note.id], c); }} />}
-        {page === 'folder' && <FolderMenu value={folderPath(meta.folders, note.folderId) ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || note.archived || note.surfaced) void moveToFolder([note.id], f); }} />}
+        {page === 'folder' && <FolderMenu value={folderPath(meta.folders, note.folderId) ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || !isAway(note)) void moveToFolder([note.id], f); }} />}
         {page === 'tag' && <TagMenu notes={[note]} />}
+        {page === 'words' && <Keywords note={note} />}
         {page === 'lock' && <div className="menu pad"><VaultForm onDone={() => void lock()} /></div>}
       </>
     );
@@ -69,6 +70,7 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
       {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {item(<CopyPlus size={18} />, '노트 사본 만들기', () => void copy())}
       {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
+      {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {item(<History size={18} />, '이전 버전', () => { close(); past(); })}
       {item(<Trash2 size={18} />, '노트 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, phone ? '' : 'Ctrl+D', false, true)}
     </div>

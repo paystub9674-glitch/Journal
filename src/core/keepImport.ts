@@ -4,7 +4,7 @@ import { unzip, type Unzipped } from 'fflate';
 import { extensions } from '../editor/extensions';
 import { allRecs, putFile } from './db';
 import { docText, newNote, uid, type Attachment, type ColorId, type Note } from './model';
-import { addNotes, addTag } from './store';
+import { addNotes, addTag, labelFolder } from './store';
 
 /** 구글 테이크아웃이 내보내는 킵 메모 한 개 */
 export interface KeepNote {
@@ -87,12 +87,14 @@ export interface ImportResult {
   skipped: number;
   trashed: number;
   archived: number;
+  /** 라벨을 따라 폴더에 넣은 메모 */
+  filed: number;
   files: number;
   missing: string[];
 }
 
 export async function importKeep(files: File[], onStep: (s: string) => void): Promise<ImportResult> {
-  const res: ImportResult = { added: 0, skipped: 0, trashed: 0, archived: 0, files: 0, missing: [] };
+  const res: ImportResult = { added: 0, skipped: 0, trashed: 0, archived: 0, filed: 0, files: 0, missing: [] };
   const entries = new Map<string, Uint8Array>();
   for (const f of files) {
     onStep(`${f.name} 압축을 푸는 중…`);
@@ -147,8 +149,13 @@ export async function importKeep(files: File[], onStep: (s: string) => void): Pr
       res.files++;
     }
 
+    // 킵에는 폴더가 없어 라벨을 폴더처럼 쓴다. 첫 라벨은 폴더로, 나머지는 태그로 옮긴다.
+    const [first, ...more] = (k.labels ?? []).map((l) => l.name.trim()).filter(Boolean);
+    const folderId = first ? await labelFolder(first) : null;
     const tags: string[] = [];
-    for (const l of k.labels ?? []) tags.push(await addTag(l.name));
+    for (const l of more) tags.push(await addTag(l));
+    const pinned = !!k.isPinned && !k.isArchived;
+    const archived = !pinned && (!!k.isArchived || !!folderId);
 
     const body = [...media, ...keepBody(k)];
     const content: JSONContent = { type: 'doc', content: body.length ? body : [{ type: 'paragraph' }] };
@@ -160,16 +167,18 @@ export async function importKeep(files: File[], onStep: (s: string) => void): Pr
         content,
         text: docText(content),
         color: COLOR[k.color ?? ''] ?? 'default',
-        pinned: !!k.isPinned && !k.isArchived,
-        archived: !!k.isArchived,
-        archivedAt: k.isArchived ? edited : null,
+        pinned,
+        archived,
+        archivedAt: archived ? edited : null,
+        folderId,
         tags: [...new Set(tags)],
         attachments,
         createdAt: Math.round((k.createdTimestampUsec ?? 0) / 1000) || edited,
         editedAt: edited
       })
     );
-    if (k.isArchived) res.archived++;
+    if (folderId) res.filed++;
+    else if (archived) res.archived++;
   }
   res.added = notes.length;
   onStep('저장하는 중…');

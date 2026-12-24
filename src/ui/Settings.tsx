@@ -5,7 +5,7 @@ import { APP_KEY, backTo, canLogin, login } from '../core/login';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type FinderState, type HeardApp, type HeardState, type NativeStatus } from '../core/native';
-import { changeVaultPassword, connect, disconnect, lockNow, setFinder, setSettings, syncNow, testAlert, toast, useStore, type Theme } from '../core/store';
+import { changeVaultPassword, connect, disconnect, keepTagged, keepTagsToFolders, lockNow, setFinder, setSettings, syncNow, testAlert, toast, useStore, type Theme } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { capturing, captureAll, leftOver, onCapture } from '../web/capture';
 import { useGrabber } from '../web/grab';
@@ -18,12 +18,14 @@ import { KEY_GROUPS } from './keys';
 import { ensureNotifications } from './notify';
 import { TidySettings } from './TidySettings';
 import { VaultForm } from './VaultForm';
+import { Backdrop } from './Modal';
+import { WebLockPart } from './WebLockSettings';
 
 /** @param keys 단축키 목록을 펼쳐서 보여 준다 */
 export function Settings({ keys, close }: { keys: boolean; close: () => void }) {
   const theme = useStore((s) => s.settings.theme);
   return (
-    <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <Backdrop close={close}>
       <div className="settings" role="dialog" aria-label="Setting">
         <div className="editor-top">
           <h2 className="grow">Setting</h2>
@@ -54,11 +56,12 @@ export function Settings({ keys, close }: { keys: boolean; close: () => void }) 
           <KeepPart />
           <SamsungPart />
           <VaultPart />
+          {!isNative && <WebLockPart />}
           {isNative && <FingerPart />}
           <BackupPart />
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 
@@ -420,6 +423,9 @@ function WebPart() {
 }
 
 function KeepPart() {
+  // 노트가 바뀔 때마다 다시 센다
+  useStore((s) => s.notes);
+  const tagged = keepTagged().length;
   const [step, setStep] = useState('');
   const [res, setRes] = useState<ImportResult | null>(null);
   const [err, setErr] = useState('');
@@ -444,18 +450,24 @@ function KeepPart() {
         <li><a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">구글 테이크아웃</a>에서 <b>모두 선택 해제</b>를 누른 뒤 <b>Keep</b>만 골라 내보냅니다.</li>
         <li>메일로 온 링크에서 zip 파일을 받아 그대로 고르세요. 여러 개여도 됩니다.</li>
       </ol>
-      <p className="dim">글, 체크리스트, 라벨, 색상, 고정, 보관 상태, 사진을 옮깁니다. 다시 가져와도 이미 옮긴 메모는 건너뜁니다. 킵에서 걸어 둔 알림은 옮기지 못하므로 새로 정해 주세요.</p>
+      <p className="dim">글, 체크리스트, 라벨, 색상, 고정, 보관 상태, 사진을 옮깁니다. 라벨은 Notes 안의 같은 이름 폴더가 되고, 라벨이 여럿이면 첫 라벨만 폴더로, 나머지는 태그로 옮깁니다. 다시 가져와도 이미 옮긴 메모는 건너뜁니다. 킵에서 걸어 둔 알림은 옮기지 못하므로 새로 정해 주세요.</p>
       <button type="button" className="btn" disabled={!!step} onClick={() => void run()}>{step || 'zip 파일 고르기'}</button>
       {err && <p className="error">{err}</p>}
       {res && (
         <div className="result">
-          <p><b>메모 {res.added}개를 가져왔습니다.</b>{res.archived > 0 && ` 그중 ${res.archived}개는 Archive에 있습니다.`}{res.files > 0 && ` 첨부 ${res.files}개를 함께 옮겼습니다.`}</p>
+          <p><b>메모 {res.added}개를 가져왔습니다.</b>{res.filed > 0 && ` 라벨이 있던 ${res.filed}개는 그 이름의 폴더에 있습니다.`}{res.archived > 0 && ` 보관했던 ${res.archived}개는 Archive에 있습니다.`}{res.files > 0 && ` 첨부 ${res.files}개를 함께 옮겼습니다.`}</p>
           {res.skipped > 0 && <p className="dim">이미 있는 메모 {res.skipped}개는 건너뛰었습니다.</p>}
           {res.trashed > 0 && <p className="dim">킵 휴지통에 있던 {res.trashed}개는 옮기지 않았습니다.</p>}
           {res.added + res.skipped + res.trashed === 0 && <p className="warn">킵 메모를 찾지 못했습니다. 테이크아웃에서 받은 zip 파일이 맞는지 확인해 주세요.</p>}
           {res.missing.length > 0 && (
             <details><summary>찾지 못한 첨부 {res.missing.length}개</summary><ul>{res.missing.map((m) => <li key={m}>{m}</li>)}</ul></details>
           )}
+        </div>
+      )}
+      {tagged > 0 && !step && (
+        <div className="check-row">
+          <span className="grow">예전에 태그로 가져온 킵 메모 {tagged}개가 있습니다</span>
+          <button type="button" className="btn ghost" onClick={() => void keepTagsToFolders()}>라벨을 폴더로 옮기기</button>
         </div>
       )}
     </section>

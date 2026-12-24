@@ -1,4 +1,5 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { open, openAll, openBlob, shut, shutBlob, shutting, turn } from './atrest';
 import type { Attachment, Note, Sealed } from './model';
 
 export interface Rec {
@@ -14,6 +15,8 @@ export interface FileRec {
   id: string;
   blob: Blob;
   uploaded: boolean;
+  /** 브라우저 잠금으로 감싸 둔 파일의 원래 종류. 감싸지 않았으면 없다 */
+  sealed?: string;
 }
 
 /** 드롭박스 업무위키 폴더에 있는 문서와 기록의 사본 */
@@ -82,21 +85,24 @@ export function db() {
 }
 
 export async function kvGet<T>(key: string): Promise<T | undefined> {
-  return (await (await db()).get('kv', key)) as T | undefined;
+  return open((await (await db()).get('kv', key)) as T | undefined);
 }
 export async function kvSet(key: string, value: unknown) {
-  await (await db()).put('kv', value, key);
+  await (await db()).put('kv', shut(value), key);
 }
 export async function kvDrop(key: string) {
   await (await db()).delete('kv', key);
 }
 export async function kvUpdate<T>(key: string, fallback: T, fn: (v: T) => T): Promise<T> {
   const tx = (await db()).transaction('kv', 'readwrite');
-  const next = fn(((await tx.store.get(key)) as T | undefined) ?? fallback);
-  await tx.store.put(next, key);
+  const next = fn(open((await tx.store.get(key)) as T | undefined) ?? fallback);
+  await tx.store.put(shut(next), key);
   await tx.done;
   return next;
 }
+
+/** 이름이 이렇게 시작하는 것 모두 */
+export const kvAll = async <T>(start: string) => openAll((await (await db()).getAll('kv', IDBKeyRange.bound(start, `${start}\uffff`))) as T[]);
 
 /** 구독하는 달력에서 받아 둔 일정 */
 export interface FeedRec {
@@ -112,32 +118,35 @@ const FEED = 'feed:';
 export const getFeed = (id: string) => kvGet<FeedRec>(FEED + id);
 export const editFeed = (id: string, fn: (r: FeedRec) => FeedRec) => kvUpdate<FeedRec>(FEED + id, { id, text: '', at: 0, rev: null, dirty: false }, fn);
 export const dropFeed = (id: string) => kvDrop(FEED + id);
-export async function allFeeds(): Promise<FeedRec[]> {
-  return (await (await db()).getAll('kv', IDBKeyRange.bound(FEED, `${FEED}\uffff`))) as FeedRec[];
-}
+export const allFeeds = () => kvAll<FeedRec>(FEED);
 
-export const allRecs = async () => (await db()).getAll('notes');
-export const getRec = async (id: string) => (await db()).get('notes', id);
+export const allRecs = async () => openAll(await (await db()).getAll('notes'));
+export const getRec = async (id: string) => open(await (await db()).get('notes', id));
 
 /** 한 트랜잭션 안에서 읽고 고친다. 다른 탭이나 동기화 작업이 방금 쓴 값을 덮지 않기 위해서다. */
 export async function updateRec(id: string, fn: (r: Rec | undefined) => Rec | null | undefined): Promise<Rec | null> {
   const tx = (await db()).transaction('notes', 'readwrite');
-  const cur = await tx.store.get(id);
+  const cur = open(await tx.store.get(id));
   const next = fn(cur);
   if (next === null) await tx.store.delete(id);
-  else if (next !== undefined) await tx.store.put(next);
+  else if (next !== undefined) await tx.store.put(shut(next, 'id'));
   await tx.done;
   return next === undefined ? (cur ?? null) : next;
 }
 
 export async function putRecs(recs: Rec[]) {
   const tx = (await db()).transaction('notes', 'readwrite');
-  await Promise.all([...recs.map((r) => tx.store.put(r)), tx.done]);
+  await Promise.all([...recs.map((r) => tx.store.put(shut(r, 'id'))), tx.done]);
 }
 
-export const getFile = async (id: string) => (await db()).get('files', id);
+export async function getFile(id: string): Promise<FileRec | undefined> {
+  const f = await (await db()).get('files', id);
+  return f?.sealed === undefined ? f : { id, uploaded: f.uploaded, blob: await openBlob(f.blob, f.sealed) };
+}
+export const hasFile = async (id: string) => (await (await db()).getKey('files', id)) !== undefined;
 export const putFile = async (f: FileRec) => {
-  await (await db()).put('files', f);
+  const rec = shutting() ? { ...f, blob: await shutBlob(f.blob), sealed: f.blob.type } : f;
+  await (await db()).put('files', rec);
 };
 export const dropFile = async (id: string) => {
   await (await db()).delete('files', id);
@@ -162,25 +171,25 @@ export async function markFilesPending() {
 }
 
 /** note를 주면 그 메모의 것만, 오래된 것부터 */
-export const versionsOf = async (note?: string) => (await db()).getAll('versions', note === undefined ? undefined : IDBKeyRange.bound(`${note}/`, `${note}/\uffff`));
+export const versionsOf = async (note?: string) => openAll(await (await db()).getAll('versions', note === undefined ? undefined : IDBKeyRange.bound(`${note}/`, `${note}/\uffff`)));
 export async function editVersions(put: Version[], drop: string[] = []) {
   if (!put.length && !drop.length) return;
   const tx = (await db()).transaction('versions', 'readwrite');
-  await Promise.all([...put.map((v) => tx.store.put(v)), ...drop.map((k) => tx.store.delete(k)), tx.done]);
+  await Promise.all([...put.map((v) => tx.store.put(shut(v, 'key'))), ...drop.map((k) => tx.store.delete(k)), tx.done]);
 }
 
 /** 올렸다고 적는다. @returns 올리는 사이 지워졌으면 false */
 export async function markVersion(key: string): Promise<boolean> {
   const tx = (await db()).transaction('versions', 'readwrite');
-  const v = await tx.store.get(key);
-  if (v) await tx.store.put({ ...v, uploaded: true });
+  const v = open(await tx.store.get(key));
+  if (v) await tx.store.put(shut({ ...v, uploaded: true }, 'key'));
   await tx.done;
   return !!v;
 }
 
-export const allWiki = async () => (await db()).getAll('wiki');
+export const allWiki = async () => openAll(await (await db()).getAll('wiki'));
 export const putWiki = async (f: WikiFile) => {
-  await (await db()).put('wiki', f);
+  await (await db()).put('wiki', shut(f, 'key'));
 };
 export const dropWiki = async (key: string) => {
   await (await db()).delete('wiki', key);
@@ -188,3 +197,46 @@ export const dropWiki = async (key: string) => {
 export const clearWiki = async () => {
   await (await db()).clear('wiki');
 };
+
+/* ---------- 브라우저 잠금 ---------- */
+/** 잠금 정보는 암호를 묻기 전에 읽어야 하므로 이것만 감싸지 않는다 */
+const LOCK = 'lock';
+export const readLock = async <T>() => (await (await db()).get('kv', LOCK)) as T | undefined;
+export const writeLock = async (v: unknown) => {
+  await (await db()).put('kv', v, LOCK);
+};
+export const dropLock = () => kvDrop(LOCK);
+
+/** 이미 적혀 있던 것을 모두 감싸거나 푼다. 도중에 꺼져도 다시 부르면 남은 것만 한다. */
+export async function turnAll() {
+  const d = await db();
+  for (const name of ['notes', 'kv', 'wiki', 'versions'] as const) {
+    const keep = name === 'notes' ? 'id' : name === 'kv' ? undefined : 'key';
+    let c = await d.transaction(name, 'readwrite').store.openCursor();
+    while (c) {
+      const next = c.key === LOCK ? undefined : turn(c.value, keep as never);
+      if (next !== undefined) await c.update(next as never);
+      c = await c.continue();
+    }
+  }
+  for (const id of await d.getAllKeys('files')) {
+    const f = await d.get('files', id);
+    if (!f || (f.sealed !== undefined) === shutting()) continue;
+    const blob = shutting() ? await shutBlob(f.blob) : await openBlob(f.blob, f.sealed!);
+    const tx = d.transaction('files', 'readwrite');
+    const now = await tx.store.get(id);
+    // 그 사이 새로 적힌 것은 이미 바뀐 모양이다
+    if (now && now.sealed === f.sealed) {
+      const { sealed: _, ...rest } = now;
+      await tx.store.put(shutting() ? { ...rest, blob, sealed: f.blob.type } : { ...rest, blob });
+    }
+    await tx.done;
+  }
+}
+
+/** 이 브라우저에 둔 것을 모두 지운다 */
+export async function wipe() {
+  (await db()).close();
+  dbp = null;
+  await deleteDB('journal');
+}

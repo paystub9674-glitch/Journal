@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-import { ArchiveRestore, BellRing, BookOpenText, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, TriangleAlert, Undo2 } from 'lucide-react';
+import { ArchiveRestore, BellRing, BookOpenText, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { folderPath, trashLeft, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
@@ -159,8 +159,9 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
           {photos.slice(0, 3).map((id) => <Thumb key={id} note={note} attId={id} />)}
         </div>
       )}
-      {(note.pinned || note.readOnly) && (
+      {(note.pinned || note.readOnly || note.fav) && (
         <span className="pin-mark">
+          {note.fav && <Star size={16} className="fav" aria-label="Favourite" />}
           {note.readOnly && <BookOpenText size={16} aria-label="읽기 모드" />}
           {note.pinned && <Pin size={16} aria-label="고정됨" />}
         </span>
@@ -191,6 +192,7 @@ export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note
     <>
       <div className="row-main">
         <h3>
+          {note.fav && <Star size={14} className="fav" aria-label="Favourite" />}
           {note.pinned && <Pin size={14} aria-label="고정됨" />}
           {note.readOnly && <BookOpenText size={14} aria-label="읽기 모드" />}
           {note.locked && <Lock size={14} aria-label="잠김" />}

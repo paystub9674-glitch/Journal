@@ -34,6 +34,7 @@ function fakeAndroid() {
       openClaude: async (o) => { window.calls.claude.push(o.text); return { how: 'app' }; },
       finderState: async () => ({ marks: { ...window.calls.index }, asked: 0 }),
       setFinder: async (o) => { window.calls.finder = o.on; if (!o.on) window.calls.index = {}; for (const x of o.put) window.calls.index[x.id] = x.mark; for (const id of o.drop) delete window.calls.index[id]; },
+      calState: async () => ({ ok: false }),
       setAll: async () => {}, setAuth: async () => {}, clearAuth: async () => {}, askNotifications: async () => {}, askExactAlarm: async () => {}, askBattery: async () => {},
       takeActions: async () => ({ actions: [], openId: null }),
       status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true })

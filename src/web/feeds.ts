@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { feedEvents, ICS_MAX, slimIcs, type FeedEvent } from '../core/ics';
 import type { Feed } from '../core/model';
+import { liveFeeds } from '../core/phonecal';
 import { getState, putFeed, saveFeed, useStore } from '../core/store';
 import { canGrab, get } from './grab';
 
@@ -18,7 +19,8 @@ export async function refreshFeeds(force = false): Promise<void> {
   if (busy || !canGrab() || !navigator.onLine) return;
   busy = true;
   try {
-    for (const f of live(getState().meta.feeds)) {
+    for (const f of liveFeeds(getState().meta.feeds)) {
+      if (f.phone) continue;
       if (!force && Date.now() - (getState().feeds[f.id]?.at ?? 0) < EVERY) continue;
       await one(f);
     }
@@ -26,14 +28,14 @@ export async function refreshFeeds(force = false): Promise<void> {
     busy = false;
   }
 }
-export const live = (feeds: Feed[]) => feeds.filter((f) => !f.deleted);
+export { liveFeeds as live } from '../core/phonecal';
 
 async function one(f: Feed) {
   try {
     const r = await get(f.url, ICS_MAX);
     if (r.status !== 200) return await saveFeed(f.id, { error: FAIL[r.status] ?? `달력을 받지 못했습니다(오류 ${r.status})` });
     if (r.body.size >= ICS_MAX) return await saveFeed(f.id, { error: '달력이 너무 커서 받지 못했습니다' });
-    const got = slimIcs(await r.body.text(), Date.now());
+    const got = slimIcs(await r.body.text());
     if (!got) return await saveFeed(f.id, { error: '달력 파일이 아닙니다. iCal 형식의 비공개 주소인지 확인해 주세요' });
     // 받는 사이에 구독을 끊었거나 주소를 바꿨다
     const now = getState().meta.feeds.find((x) => x.id === f.id);
@@ -50,7 +52,7 @@ export function useFeedEvents(from: string, to: string): FeedEvent[] {
   const feeds = useStore((s) => s.meta.feeds);
   const recs = useStore((s) => s.feeds);
   const [events, setEvents] = useState<FeedEvent[]>([]);
-  const list = useMemo(() => live(feeds), [feeds]);
+  const list = useMemo(() => liveFeeds(feeds), [feeds]);
   useEffect(() => {
     let on = true;
     void Promise.all(list.map((f) => (recs[f.id]?.text ? feedEvents(f, recs[f.id].text, from, to).catch(() => []) : []))).then((all) => on && setEvents(all.flat()));

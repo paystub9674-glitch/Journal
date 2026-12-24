@@ -11,6 +11,7 @@ import { isSheet } from '../sheet/kind';
 import { openAttachment } from '../ui/files';
 import { extensions } from './extensions';
 import { EditorContext, type EditorCtx } from './nodeViews';
+import { Backdrop } from '../ui/Modal';
 
 const EMPTY: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 const size = (b: { text: string }) => `${b.text.replace(/\s/g, '').length.toLocaleString('ko-KR')}자`;
@@ -43,7 +44,7 @@ export function Versions({ note, phone, close }: { note: Note; phone: boolean; c
     </div>
   );
   return (
-    <div className="modal" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <Backdrop close={close}>
       <div className="versions" role="dialog" aria-label="이전 버전">
         <div className="editor-top">
           <button type="button" className="icon" onClick={() => (phone && v ? setAt(null) : close())} aria-label={phone && v ? '목록으로' : '닫기'} title={phone && v ? '목록으로' : '닫기'}>{phone && v ? <ArrowLeft size={20} /> : <X size={20} />}</button>
@@ -55,7 +56,7 @@ export function Versions({ note, phone, close }: { note: Note; phone: boolean; c
           {v && <Preview key={v.key} v={v} note={note} />}
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

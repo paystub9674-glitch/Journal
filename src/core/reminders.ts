@@ -114,7 +114,7 @@ export function settle(n: Note, now: number): Note | null {
   if (n.archived && (n.archivedAt ?? 0) <= fired) {
     out.archived = false;
     out.archivedAt = null;
-    out.surfaced = 'archive';
+    out.surfaced = n.folderId ? 'folder' : 'archive';
   } else if (!n.archived && n.folderId && !n.surfaced && (n.filedAt ?? 0) <= fired) out.surfaced = 'folder';
   return out;
 }

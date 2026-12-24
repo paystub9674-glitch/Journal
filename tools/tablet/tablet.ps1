@@ -187,6 +187,7 @@ function Invoke-Check {
   $want = [regex]::Match([IO.File]::ReadAllText((Join-Path $Root 'android/app/build.gradle')), 'versionName "([^"]+)"').Groups[1].Value
   Check ($v -eq $want) "설치된 버전 $v" "소스는 $want 입니다"
   Look ($p -match 'POST_NOTIFICATIONS: granted=true' -or [int]($os -replace '\D.*') -lt 13) '알림을 보낼 수 있다' '앱 정보 > 알림에서 허용'
+  Look ($p -match 'WRITE_CALENDAR: granted=true') '휴대폰 캘린더를 읽고 고칠 수 있다' '설정 > 캘린더 함께 보기에서 휴대폰 캘린더 연결'
   Look (((Sh 'dumpsys deviceidle whitelist') -join "`n") -match [regex]::Escape($App)) '배터리 최적화에서 빠져 있다' '설정의 알림에서 켜기'
   Look (((Sh 'settings get secure enabled_notification_listeners') -join '') -match [regex]::Escape($App)) '결제 알림을 읽을 수 있다' '결제 알림을 쓰는 기기에서만 필요'
   $alarms = @(Sh 'dumpsys alarm' | Where-Object { $_ -match "(RTC_WAKEUP|RTC|ELAPSED\w*) .*$([regex]::Escape($App))" }).Count

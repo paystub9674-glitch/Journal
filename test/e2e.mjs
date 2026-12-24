@@ -44,9 +44,9 @@ const connect = async (page) => {
   return url;
 };
 const synced = async (page) => {
-  await page.locator('button.sync').click();
+  await page.locator('button.sync').dispatchEvent('click');
   await page.waitForTimeout(300);
-  await page.locator('button.sync.idle').waitFor();
+  await page.locator('button.sync.idle').waitFor({ state: 'attached' });
 };
 const card = (page, t) => page.locator('article', { hasText: t }).first();
 const step = async (name, f) => {
@@ -304,7 +304,7 @@ await step('보기 방식', async () => {
   await P.getByRole('button', { name: '목록형' }).click();
   await P.waitForTimeout(150);
   await pc.shot('10-pc-list');
-  await P.getByRole('button', { name: '목록과 본문 나란히' }).click();
+  await P.getByRole('button', { name: '계층형' }).click();
   await P.locator('article', { hasText: '장보기' }).click();
   await P.locator('.editor.inline').waitFor();
   await P.waitForTimeout(200);

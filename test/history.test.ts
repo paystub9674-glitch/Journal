@@ -278,16 +278,23 @@ describe('고정과 보관', () => {
     expect(at()).toBe('inbox');
     await d.store.putAway([id]);
     expect([at(), d.note(id).pinned, d.note(id).folderId]).toEqual(['folder', false, f]);
+    // 폴더에 있는 것은 이미 보관한 것이라 다시 보관해도 그 폴더에 남는다
     await d.store.putAway([id]);
+    expect([at(), d.store.isAway(d.note(id))]).toEqual(['folder', true]);
+    // Archive로 직접 옮기면 폴더에서 빠진다
+    await d.store.putAway([id], true);
     expect(at()).toBe('archive');
     await d.store.setPinned([id], true);
     expect(at()).toBe('inbox');
     await d.store.putAway([id]);
     expect([at(), d.note(id).pinned]).toEqual(['archive', false]);
-    // 고정한 채 폴더를 정하면 보관할 때 그 폴더로 간다
+    // Inbox의 노트를 폴더에 넣으면 그 자리에서 보관한 것이 된다
     await d.store.takeOut([id]);
     await d.store.setPinned([id], true);
     await d.store.moveToFolder([id], f);
+    expect([at(), d.note(id).archived, d.note(id).pinned, d.note(id).archivedAt]).toEqual(['folder', true, false, Date.now()]);
+    // 폴더에서 꺼내면 Inbox로 돌아오고, 다시 보관하면 그 폴더로 간다
+    await d.store.takeOut([id]);
     expect(at()).toBe('inbox');
     await d.store.putAway([id]);
     expect(at()).toBe('folder');
@@ -295,5 +302,44 @@ describe('고정과 보관', () => {
     const b = await d.store.addNote({ title: 'b', pinned: true });
     await d.store.putAway([b.id]);
     expect(placeOf(d.note(b.id), live)).toBe('archive');
+  });
+});
+
+describe('구글 킵의 라벨', () => {
+  const keep = (title: string, labels: string[], more: object = {}) =>
+    new File([JSON.stringify({ title, textContent: `${title} 내용`, labels: labels.map((name) => ({ name })), userEditedTimestampUsec: 1.6e15, createdTimestampUsec: 1.6e15, isTrashed: false, isPinned: false, isArchived: false, color: 'DEFAULT', ...more })], `${title}.json`);
+
+  it('첫 라벨은 폴더가 되고 나머지는 태그로 남는다', async () => {
+    const d = await device();
+    const { importKeep } = await import('../src/core/keepImport');
+    const { getState } = d.store;
+    const res = await importKeep([keep('견적', ['공사', '급함']), keep('현장', ['공사']), keep('고정', ['공사'], { isPinned: true }), keep('메모', []), keep('옛것', [], { isArchived: true })], () => {});
+    expect(res).toMatchObject({ added: 5, filed: 3, archived: 1 });
+    const folders = getState().meta.folders.filter((f) => !f.deleted && f.name === '공사');
+    expect(folders).toHaveLength(1);
+    const by = (t: string) => getState().notes.find((n) => n.title === t)!;
+    expect(by('견적')).toMatchObject({ folderId: folders[0].id, archived: true });
+    expect(by('견적').tags.map((t) => getState().meta.tags.find((x) => x.id === t)!.name)).toEqual(['급함']);
+    expect(by('고정')).toMatchObject({ folderId: folders[0].id, archived: false, pinned: true });
+    expect(by('메모')).toMatchObject({ folderId: null, archived: false });
+    expect(d.store.keepTagged().map((n) => n.title)).toEqual([]);
+  });
+
+  it('예전에 태그로 가져온 메모는 누를 때만 폴더로 옮기고 되돌릴 수 있다', async () => {
+    const d = await device();
+    const { importKeep } = await import('../src/core/keepImport');
+    await importKeep([keep('견적', []), keep('다른 앱', [])], () => {});
+    const tag = await d.store.addTag('공사');
+    const [a, b] = ['견적', '다른 앱'].map((t) => d.store.getState().notes.find((n) => n.title === t)!.id);
+    await d.store.patchNotes([a], { tags: [tag] });
+    expect(d.store.keepTagged().map((n) => n.id)).toEqual([a]);
+    let undo = () => {};
+    d.store.onToast((t) => { if (t.action?.label === '되돌리기') undo = t.action.run; });
+    expect(await d.store.keepTagsToFolders()).toBe(1);
+    const folder = d.store.getState().meta.folders.find((f) => f.name === '공사')!;
+    expect(d.note(a)).toMatchObject({ folderId: folder.id, archived: true, tags: [] });
+    expect(d.note(b).folderId).toBeNull();
+    undo();
+    await vi.waitFor(() => expect(d.note(a)).toMatchObject({ folderId: null, archived: false, tags: [tag] }));
   });
 });
