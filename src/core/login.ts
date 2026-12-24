@@ -7,9 +7,9 @@ import { isNative } from './native';
 
 /**
  * 드롭박스 앱의 App key. 비밀값이 아니다. 어느 앱이 연결을 청하는지 알릴 뿐이고, 노트를 읽으려면 드롭박스 계정으로 로그인해야 한다.
- * 비어 있으면 화면에서 직접 적는다.
+ * App secret은 쓰지 않으며 어디에도 적지 않는다. 비어 있으면 화면에서 직접 적는다.
  */
-const BUILT = '';
+const BUILT = 'ztwhuw2ugtlrafi';
 export const APP_KEY: string = import.meta.env?.VITE_DBX_KEY ?? BUILT;
 
 /** 파일로 연 PC판과 휴대폰 앱은 돌아올 주소가 없어 코드를 옮겨 적는다 */

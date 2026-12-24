@@ -124,6 +124,16 @@ try {
   await blank.close();
   const web = await leaks(page);
   ok('웹판은 드롭박스 말고 다른 곳으로 데이터를 보낼 수 없다', !web.length, web.join());
+  let went;
+  await ctx.route('https://www.dropbox.com/**', (r) => {
+    went = Object.fromEntries(new URL(r.request().url()).searchParams);
+    return r.fulfill({ contentType: 'text/html; charset=utf-8', body: '로그인 화면' });
+  });
+  await page.getByRole('button', { name: 'Dropbox로 로그인' }).first().click();
+  await page.getByText('로그인 화면').waitFor();
+  ok('웹판은 단추 하나로 드롭박스 로그인 화면에 간다', /^[a-z0-9]{15}$/.test(went.client_id) && went.redirect_uri === 'http://localhost:8807/Journal/' && went.code_challenge_method === 'S256', JSON.stringify(went));
+  await page.goto('http://localhost:8807/Journal/');
+  await page.getByRole('button', { name: '새 메모' }).first().waitFor();
   await ctx.setOffline(true);
   srv.closeAllConnections();
   await page.reload();
@@ -158,6 +168,9 @@ try {
   const bad = [];
   f.on('pageerror', (e) => bad.push(e.message));
   await f.goto(`file://${resolve('dist-single/index.html')}`);
+  await f.getByRole('button', { name: 'Setting' }).click();
+  ok('PC판은 앱 키를 적지 않고 코드를 받는다', await f.getByLabel('App key').count() === 0 && await f.getByRole('button', { name: '코드 받기' }).isEnabled() && await f.getByRole('button', { name: 'Dropbox로 로그인' }).count() === 0);
+  await f.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
   ok('PC판에서 PDF를 연다', await openFile(f, 'PDF', 'a.pdf', 'application/pdf', pdf) > 100);
   ok('PC판에서 도면을 연다', await openFile(f, '도면', 'b.dxf', '', dxf) > 100);
   if (process.env.DWG) ok('PC판에서 DWG를 연다', await openFile(f, 'DWG', 'c.dwg', '', readFileSync(process.env.DWG)) > 100);

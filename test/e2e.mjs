@@ -7,6 +7,8 @@ const out = process.argv[2] ?? 'test-shots';
 const mock = await startMock(8791);
 mock.state.pageSize = 100;
 process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
+// 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
+process.env.VITE_DBX_KEY ??= '';
 await build({ logLevel: 'error', build: { outDir: 'dist-e2e' } });
 const srv = await preview({ logLevel: 'error', build: { outDir: 'dist-e2e' }, preview: { port: 8792, strictPort: true } });
 const URL_ = 'http://localhost:8792/';
