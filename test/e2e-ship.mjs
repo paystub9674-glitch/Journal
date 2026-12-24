@@ -72,7 +72,7 @@ async function leaks(page) {
   return [...stolen, ...(ran ? ['코드 실행'] : [])];
 }
 
-// 1. 웹판: 하위 주소(…github.io/journal/)에 올린 것과 같게 한다
+// 1. 웹판: 하위 주소(…github.io/Journal/)에 올린 것과 같게 한다
 const v1 = mkdtempSync(join(tmpdir(), 'journal-'));
 const v2 = mkdtempSync(join(tmpdir(), 'journal-'));
 cpSync('dist', v1, { recursive: true });
@@ -86,7 +86,7 @@ for (const f of ['index.html', 'sw.js']) writeFileSync(join(v2, f), readFileSync
 let root = v1;
 const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const srv = createServer((q, r) => {
-  const p = new URL(q.url, 'http://x').pathname.replace(/^\/(journal|rememo)\//, '') || 'index.html';
+  const p = new URL(q.url, 'http://x').pathname.replace(/^\/(Journal|rememo)\//, '') || 'index.html';
   try {
     const b = readFileSync(join(root, p));
     r.writeHead(200, { 'content-type': type[extname(p)] ?? 'application/octet-stream' }).end(b);
@@ -107,11 +107,11 @@ try {
   await page.getByRole('button', { name: '새 메모' }).first().click();
   await page.getByLabel('제목', { exact: true }).fill('옛 주소에서 쓴 메모');
   await page.waitForTimeout(500);
-  await page.goto('http://localhost:8807/journal/');
+  await page.goto('http://localhost:8807/Journal/');
   await page.getByText('옛 주소에서 쓴 메모').first().waitFor();
   await page.waitForTimeout(500);
   const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname));
-  ok('주소가 바뀌어도 메모가 이어지고 옛 화면은 치운다', scopes.join() === '/journal/', scopes.join());
+  ok('주소가 바뀌어도 메모가 이어지고 옛 화면은 치운다', scopes.join() === '/Journal/', scopes.join());
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForTimeout(500);
   const blank = await ctx.newPage();

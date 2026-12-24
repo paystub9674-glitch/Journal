@@ -8,6 +8,6 @@
   "icons": { "128": "icon.png" },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
-    { "matches": ["https://paystub9674-glitch.github.io/journal/*"], "js": ["bridge.js"], "run_at": "document_start" }
+    { "matches": ["https://paystub9674-glitch.github.io/Journal/*"], "js": ["bridge.js"], "run_at": "document_start" }
   ]
 }
