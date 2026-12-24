@@ -1,5 +1,5 @@
 import type { Stroke } from './ink';
-import { inkCount, MARK_ALPHA, penOutline, trails, type InkDoc } from './ink';
+import { boxOf, inkCount, MARK_ALPHA, penOutline, trails, type Box, type InkDoc } from './ink';
 import type { PageSource } from './source';
 
 /** 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다. */
@@ -18,7 +18,9 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   const last = src.kind === 'paper' ? Math.max(0, ...Object.keys(ink.pages).map(Number)) : src.pages.length - 1;
 
   for (let i = 0; i <= last; i++) {
-    const { w, h } = src.pages[i];
+    // 도면에는 멀리 떨어진 부스러기가 있을 수 있어, 도면이 있는 자리와 필기한 자리만 종이에 담는다
+    const [x0, y0, x1, y1] = src.home && src.frame ? [src.home, ...(ink.pages[i] ?? []).map(boxOf)].reduce(around) : [0, 0, src.pages[i].w, src.pages[i].h];
+    const [w, h] = [x1 - x0, y1 - y0];
     let page;
     /** 쪽 좌표(위가 0)를 PDF 좌표로 */
     let map: (x: number, y: number) => [number, number];
@@ -42,19 +44,21 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
       const c = document.createElement('canvas');
       c.width = Math.round(w * k);
       c.height = Math.round(h * k);
-      await src.render(i, c, { k, x: 0, y: 0 }, 2, none);
+      await src.render(i, c, { k, x: x0, y: y0 }, 2, none);
       const photo = src.kind === 'image';
       const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, photo ? 'image/jpeg' : 'image/png', 0.9));
       if (!blob) throw new Error('PDF로 만들지 못했습니다');
       const bytes = await blob.arrayBuffer();
       page.drawImage(photo ? await doc.embedJpg(bytes) : await doc.embedPng(bytes), { x: 0, y: 0, width: w * f, height: h * f });
       c.width = c.height = 0;
-      map = (x, y) => [x * f, (h - y) * f];
+      map = (x, y) => [(x - x0) * f, (y1 - y) * f];
     }
     draw(lib, page, ink.pages[i] ?? [], map);
   }
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 }
+
+const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
 type Lib = typeof import('pdf-lib');
 type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPage']>;

@@ -164,6 +164,41 @@ await step('캐드 도면', async () => {
   ok('도면 필기는 확대한 만큼 가늘고, 도면 자리를 함께 남긴다', ink.frame?.length === 4 && ink.pages[0][0].w < 1.5, JSON.stringify([ink.frame, ink.pages[0]?.[0]?.w]));
 });
 
+await step('멀리 떨어진 것이 있는 도면', async () => {
+  // 본 도면에서 1km 떨어진 곳에 짧은 선을 하나 더한다
+  const far = '  0\nLINE\n  5\nFFF0\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n 10\n1000000.0\n 20\n0.0\n 30\n0.0\n 11\n1000100.0\n 21\n0.0\n 31\n0.0\n';
+  const text = readFileSync(new URL('./fixtures/plan.dxf', import.meta.url), 'utf8').replace(/\r/g, '');
+  const at = text.indexOf('  0\nENDSEC', text.search(/\n  2\nENTITIES\n/));
+  await newNote(P, '멀리');
+  await attach(P, '멀리.dxf', '', Buffer.from(text.slice(0, at) + far + text.slice(at)));
+  await P.locator('.sheet-open img').waitFor({ timeout: 20000 });
+  await P.locator('.sheet-open').click();
+  await P.locator('.sheet').getByRole('button', { name: '펜', exact: true }).waitFor();
+  await P.waitForTimeout(800);
+  ok('본 도면이 화면에 차게 열린다', await inked(P) > 1000);
+  // 천천히 끄는 동안에는 도면을 다시 그리지 않고, 손을 떼면 그린다
+  await P.evaluate(() => {
+    const o = CanvasRenderingContext2D.prototype.stroke;
+    window.strokes = 0;
+    CanvasRenderingContext2D.prototype.stroke = function (...a) { window.strokes++; return o.apply(this, a); };
+  });
+  const box = await P.locator('.board').boundingBox();
+  const mid = [box.x + box.width / 2, box.y + box.height / 2];
+  await P.mouse.move(...mid);
+  await P.mouse.down();
+  for (let i = 1; i <= 5; i++) { await P.mouse.move(mid[0] + i * 8, mid[1]); await P.waitForTimeout(200); }
+  const during = await P.evaluate(() => window.strokes);
+  await P.mouse.up();
+  await P.waitForFunction(() => window.strokes > 0, null, { timeout: 5000 });
+  ok('끄는 동안 다시 그리지 않고 떼면 선명해진다', during === 0, String(during));
+  await P.getByRole('button', { name: '더 보기' }).click();
+  const [dl] = await Promise.all([P.waitForEvent('download', { timeout: 15000 }), P.getByRole('button', { name: '필기를 얹어 PDF로 저장' }).click()]);
+  const { width, height } = (await PDFDocument.load(readFileSync(await dl.path()))).getPage(0).getSize();
+  ok('내보낸 PDF에도 본 도면이 꽉 찬다', width / height < 2, `${width} x ${height}`);
+  await closeSheet(P);
+  await closeNote(P);
+});
+
 await step('깨진 도면', async () => {
   await newNote(P, '깨진 도면');
   await attach(P, '깨짐.dwg', 'image/vnd.dwg', Buffer.from('AC1032 broken'));

@@ -67,7 +67,11 @@ export async function paintDrawing(g: G, d: Drawing, v: Shot, stop: () => boolea
   const flush = () => {
     if (!open) return;
     const s = d.styles[cur];
-    if (s.kind === 1) g.fill('evenodd');
+    if (s.kind === 1) {
+      g.fill('evenodd');
+      // 맞붙은 두 조각 사이에 흰 금이 보이지 않게 가장자리를 살짝 겹친다
+      if (s.alpha === 1 && !s.mask) g.stroke();
+    }
     else g.stroke();
     open = false;
   };
@@ -88,7 +92,7 @@ export async function paintDrawing(g: G, d: Drawing, v: Shot, stop: () => boolea
         const c = s.mask ? '#fff' : s.kind === 1 ? plain(s.rgb) : onWhite(s.rgb);
         g.fillStyle = c;
         g.strokeStyle = c;
-        g.lineWidth = v.hair * (s.weight >= 70 ? 3.2 : s.weight >= 50 ? 2.4 : s.weight >= 30 ? 1.7 : 1);
+        g.lineWidth = s.kind === 1 ? v.hair * 0.6 : v.hair * (s.weight >= 70 ? 3.2 : s.weight >= 50 ? 2.4 : s.weight >= 30 ? 1.7 : 1);
         const period = s.dash ? s.dash.reduce((a, b) => a + b, 0) * k : 0;
         const dash = period > 4 * v.hair ? s.dash!.map((n) => Math.max(n * k, 0)) : [];
         // 길이 0인 점도 보이도록 선 끝을 둥글린다
@@ -145,7 +149,7 @@ export async function paintDrawing(g: G, d: Drawing, v: Shot, stop: () => boolea
         budget += end - items[i + 3];
       }
     }
-    if (budget > 20_000) {
+    if (budget > 4000) {
       flush();
       budget = 0;
       if (performance.now() - t > 12) {

@@ -65,7 +65,7 @@ export class Board {
   private v = { k: 1, x: 0, y: 0 };
   private vw = 0;
   private vh = 0;
-  private low = new Map<number, HTMLCanvasElement>();
+  private low = new Map<number, Spot & { c: HTMLCanvasElement }>();
   private lowBusy = new Set<number>();
   private hi = new Map<number, Part>();
   private hiJob: AbortController | null = null;
@@ -209,9 +209,13 @@ export class Board {
     }
     this.hiJob?.abort();
     this.hiJob = null;
-    clearTimeout(this.hiTimer);
-    this.hiTimer = setTimeout(() => void this.sharpen(), 140);
+    // 끄는 동안 다시 그리기 시작하면 화면이 끊기므로 손을 떼거나 한참 멈출 때까지 기다린다
+    this.settle(this.touches.size ? 450 : 140);
     this.redraw();
+  }
+  private settle(ms: number) {
+    clearTimeout(this.hiTimer);
+    this.hiTimer = setTimeout(() => void this.sharpen(), ms);
   }
 
   private visible(): number[] {
@@ -248,10 +252,10 @@ export class Board {
       g.clip();
       g.imageSmoothingQuality = 'medium';
       const low = this.low.get(i);
-      if (low) g.drawImage(low, X, Y, pw, ph);
+      if (low) g.drawImage(low.c, X + low.x * K, Y + low.y * K, (low.c.width * K) / low.k, (low.c.height * K) / low.k);
       const hi = this.hi.get(i);
       // 멀리서 본 그림이 아니면 선명한 조각을 덮어 그린다
-      if (hi && hi.k > (low ? low.width / this.src.pages[i].w : 0)) {
+      if (hi && hi.k > (low?.k ?? 0)) {
         const f = K / hi.k;
         const same = Math.abs(f - 1) < 1e-6;
         const [hx, hy] = [X + hi.x * K, Y + hi.y * K];
@@ -280,16 +284,20 @@ export class Board {
       const p = this.src.pages[i];
       if (!p || this.low.has(i) || this.lowBusy.size) continue;
       this.lowBusy.add(i);
-      const k = Math.min(Math.sqrt(1_600_000 / (p.w * p.h)), 1600 / Math.max(p.w, p.h));
-      const c = canvas(p.w * k, p.h * k);
+      // 멀리 떨어진 객체가 있는 도면은 처음 볼 자리만 그려야 옮길 때 흐려지지 않는다
+      const [x0, y0, x1, y1] = this.src.home ?? [0, 0, p.w, p.h];
+      const [w, h] = [x1 - x0, y1 - y0];
+      const k = Math.min(Math.sqrt((this.cad ? 3_000_000 : 1_600_000) / (w * h)), (this.cad ? 2400 : 1600) / Math.max(w, h));
+      const at: Spot = { k, x: x0, y: y0 };
+      const c = canvas(w * k, h * k);
       try {
-        await this.src.render(i, c, { k, x: 0, y: 0 }, 1, this.gone.signal);
-        this.low.set(i, c);
+        await this.src.render(i, c, at, 1, this.gone.signal);
+        this.low.set(i, { ...at, c });
         for (const old of [...this.low.keys()].filter((n) => !this.visible().includes(n)))
           if (this.low.size > 14) this.low.delete(old);
       } catch {
         // 한 쪽을 못 그려도 다른 쪽과 필기는 볼 수 있게 빈 쪽으로 둔다
-        if (!this.gone.signal.aborted) this.low.set(i, canvas(1, 1));
+        if (!this.gone.signal.aborted) this.low.set(i, { k: 1e-9, x: 0, y: 0, c: canvas(1, 1) });
       }
       this.lowBusy.delete(i);
       if (!this.gone.signal.aborted) this.redraw();
@@ -481,6 +489,8 @@ export class Board {
     const was = this.touches.get(e.pointerId);
     this.touches.delete(e.pointerId);
     this.top.style.cursor = '';
+    // 움직인 뒤라면(moved가 작업을 비워 둔다) 손을 떼자마자 선명하게 그린다
+    if (was && !this.hiJob) this.settle(100);
     if (this.pinch) {
       this.pinch = null;
       this.trail = [];
