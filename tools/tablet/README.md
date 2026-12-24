@@ -68,5 +68,5 @@ PC에 USB로 연결한 태블릿에서 Journal의 기능을 모두 확인하는 
 1. 어떤 순서로 무엇이 잘못되는지와 그림을 사용자에게 알린다.
 2. 화면의 문제는 `src`를, 안드로이드의 문제는 `android/app/src/main/java`를 고친다. 먼저 그 문제로 실패하는 시험을 하나 넣고, `npm test`와 관련된 `test/e2e-*.mjs`를 통과시킨다.
 3. `main`에 푸시하면 웹 주소에는 바로 올라간다. 태블릿 앱에는 APK를 새로 만들어 설치해야 반영된다.
-4. APK는 전과 같은 열쇠로 서명해야 덮어 설치된다. `android/app/journal.keystore`와 `android/keystore.properties`는 저장소에 없다. 사용자가 따로 보관한 것을 그 자리에 두고 만들고, 없으면 새 열쇠를 만들지 말고 사용자에게 알린다. 두 파일은 절대로 커밋하지 않는다.
+4. APK는 전과 같은 열쇠로 서명해야 덮어 설치된다. `android/app/journal.keystore`와 `android/keystore.properties`는 저장소에 없다. 사용자가 따로 보관한 것(`rememo-source.zip` 안에 있고, 거기서는 이름이 `rememo.keystore`이므로 `journal.keystore`로 바꾼다)을 그 자리에 두고 만들고, 없으면 새 열쇠를 만들지 말고 사용자에게 알린다. 두 파일은 절대로 커밋하지 않는다.
 5. 새 APK는 `android/app/build.gradle`의 `versionCode`를 하나 올려 만들고, `tablet.cmd install`로 덮어 설치한 뒤 고친 것과 `check`, `try`를 다시 한다.
