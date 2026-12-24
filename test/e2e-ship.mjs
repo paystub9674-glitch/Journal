@@ -1,0 +1,121 @@
+// 내보낸 모양 그대로의 시험: 오프라인, 새 버전으로 바뀌기, 파일 하나짜리 PC판
+// node test/e2e-ship.mjs [스크린샷 폴더]   (npm run build 와 build:single 을 먼저 한다)
+import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const out = process.argv[2] ?? 'test-shots';
+
+let failed = 0;
+const ok = (what, cond, extra = '') => {
+  if (!cond) failed++;
+  console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${cond ? '' : ` ${extra}`}`);
+};
+const d = await PDFDocument.create();
+d.addPage([595, 842]).drawText('offline drawing', { x: 60, y: 700, size: 24, font: await d.embedFont(StandardFonts.Helvetica) });
+const pdf = Buffer.from(await d.save());
+const dxf = readFileSync(new URL('./fixtures/plan.dxf', import.meta.url));
+
+/** 첫 메모를 만들어 파일을 붙이고 열어 본다. 그려진 점의 수를 돌려준다. */
+async function openFile(page, title, name, mimeType, buffer) {
+  await page.getByRole('button', { name: '새 메모' }).first().click();
+  await page.getByLabel('제목', { exact: true }).fill(title);
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /파일 첨부/ }).click()]);
+  await fc.setFiles({ name, mimeType, buffer });
+  await page.locator('.sheet-open img').waitFor({ timeout: 20000 });
+  await page.locator('.sheet-open').click();
+  await page.locator('.sheet').getByRole('button', { name: '펜', exact: true }).waitFor();
+  await page.waitForTimeout(900);
+  const n = await page.evaluate(() => {
+    const c = document.querySelector('.board-layer');
+    const p = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let k = 0;
+    for (let i = 0; i < p.length; i += 4) if (p[i + 3] && p[i] < 150 && p[i + 1] < 150) k++;
+    return k;
+  });
+  await page.getByRole('button', { name: '필기 닫기' }).click();
+  await page.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
+  return n;
+}
+
+// 1. 웹판: 하위 주소(…github.io/rememo/)에 올린 것과 같게 한다
+const v1 = mkdtempSync(join(tmpdir(), 'rememo-'));
+const v2 = mkdtempSync(join(tmpdir(), 'rememo-'));
+cpSync('dist', v1, { recursive: true });
+cpSync('dist', v2, { recursive: true });
+const js = readdirSync(join(v2, 'assets')).find((f) => /^index-.*\.js$/.test(f));
+const js2 = js.replace(/-.*/, '-NEWBUILD.js');
+writeFileSync(join(v2, 'assets', js), readFileSync(join(v2, 'assets', js), 'utf8').replaceAll('메모와 문서 찾기', '새 버전 찾기'));
+renameSync(join(v2, 'assets', js), join(v2, 'assets', js2));
+for (const f of ['index.html', 'sw.js']) writeFileSync(join(v2, f), readFileSync(join(v2, f), 'utf8').replaceAll(js, js2).replace(/rememo-[0-9a-f]{10}/, 'rememo-next'));
+
+let root = v1;
+const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const srv = createServer((q, r) => {
+  const p = new URL(q.url, 'http://x').pathname.replace(/^\/rememo\//, '') || 'index.html';
+  try {
+    const b = readFileSync(join(root, p));
+    r.writeHead(200, { 'content-type': type[extname(p)] ?? 'application/octet-stream' }).end(b);
+  } catch {
+    r.writeHead(404).end();
+  }
+}).listen(8796);
+const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+try {
+  const ctx = await browser.newContext({ locale: 'ko-KR', viewport: { width: 1280, height: 820 } });
+  ctx.setDefaultTimeout(6000);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('http://localhost:8796/rememo/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForTimeout(500);
+  await ctx.setOffline(true);
+  srv.closeAllConnections();
+  await page.reload();
+  ok('인터넷이 없어도 열린다', await page.getByRole('button', { name: '새 메모' }).first().isVisible());
+  ok('인터넷이 없어도 PDF를 연다', await openFile(page, '오프라인', 'a.pdf', 'application/pdf', pdf) > 100);
+  ok('인터넷이 없어도 도면을 연다', await openFile(page, '도면', 'b.dxf', '', dxf) > 100);
+  await ctx.setOffline(false);
+
+  root = v2;
+  await page.reload();
+  await page.waitForTimeout(1200);
+  const seen = await page.getByPlaceholder('새 버전 찾기').count();
+  // 새 서비스 워커는 화면이 뜬 뒤 브라우저가 알아서 설치한다
+  let keys = [];
+  for (let i = 0; i < 20 && keys.join() !== 'rememo-next'; i++) {
+    await page.waitForTimeout(500);
+    keys = await page.evaluate(() => caches.keys());
+  }
+  ok('새 버전을 올리면 다시 열 때 바뀐다', seen === 1);
+  ok('옛 버전이 보관한 파일은 치운다', keys.join() === 'rememo-next', keys.join());
+  ok('메모는 그대로 있다', await page.locator('article').count() === 2);
+  await ctx.setOffline(true);
+  await page.reload();
+  ok('새 버전도 인터넷 없이 열린다', await page.getByPlaceholder('새 버전 찾기').count() === 1);
+  ok('웹판 화면 오류 없음', !errors.length, errors.join(' | '));
+  await ctx.close();
+
+  // 2. 파일 하나짜리 PC판
+  const one = await browser.newContext({ locale: 'ko-KR', viewport: { width: 1280, height: 820 }, offline: true });
+  one.setDefaultTimeout(6000);
+  const f = await one.newPage();
+  const bad = [];
+  f.on('pageerror', (e) => bad.push(e.message));
+  await f.goto(`file://${resolve('dist-single/index.html')}`);
+  ok('PC판에서 PDF를 연다', await openFile(f, 'PDF', 'a.pdf', 'application/pdf', pdf) > 100);
+  ok('PC판에서 도면을 연다', await openFile(f, '도면', 'b.dxf', '', dxf) > 100);
+  if (process.env.DWG) ok('PC판에서 DWG를 연다', await openFile(f, 'DWG', 'c.dwg', '', readFileSync(process.env.DWG)) > 100);
+  await f.screenshot({ path: `${out}/60-single.png` });
+  ok('PC판 화면 오류 없음', !bad.length, bad.join(' | '));
+} catch (e) {
+  ok('끝까지 진행', false, e.message.split('\n').slice(0, 5).join(' | '));
+}
+await browser.close();
+srv.close();
+console.log(failed ? `\n실패 ${failed}건` : '\n모두 통과');
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,49 @@
+// 인터넷이 없어도 앱이 열리도록 화면 파일을 보관한다. 드롭박스 요청은 건드리지 않는다.
+// 아래 두 값은 빌드할 때 채운다(vite.config.ts). 파일이 바뀌면 이름도 바뀌어 새로 설치된다.
+const CACHE = 'rememo-__VERSION__';
+const FILES = __FILES__;
+self.addEventListener('install', (e) =>
+  e.waitUntil(
+    (async () => {
+      const c = await caches.open(CACHE);
+      // 바뀌지 않은 파일은 앞 버전이 보관한 것을 옮겨 쓴다
+      await Promise.all(
+        FILES.map(async (f) => {
+          const had = await caches.match(f);
+          await (had ? c.put(f, had) : c.add(f));
+        })
+      );
+      await c.add(new Request('./', { cache: 'reload' }));
+      await self.skipWaiting();
+    })()
+  )
+);
+self.addEventListener('activate', (e) =>
+  e.waitUntil(
+    (async () => {
+      for (const k of await caches.keys()) if (k !== CACHE && k.startsWith('rememo-')) await caches.delete(k);
+      await self.clients.claim();
+    })()
+  )
+);
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith(
+    (async () => {
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(e.request);
+      // 이름에 해시가 붙은 파일은 내용이 바뀌지 않는다
+      if (hit && url.pathname.includes('/assets/')) return hit;
+      try {
+        const res = await fetch(e.request);
+        if (res.ok) await cache.put(e.request, res.clone());
+        return res;
+      } catch (err) {
+        const page = hit ?? (e.request.mode === 'navigate' ? await cache.match('./') : undefined);
+        if (page) return page;
+        throw err;
+      }
+    })()
+  );
+});

@@ -1,17 +1,33 @@
 # 리메모
 
-보관한 메모도 알림 시각이 되면 보관함에서 나와 다시 보이는 개인용 메모 앱. PC(웹)와 안드로이드에서 쓰고 드롭박스로 동기화한다.
+메모, 도면 필기, 업무위키를 한곳에서 쓰는 개인용 앱. PC(웹)와 안드로이드에서 쓰고 드롭박스로 동기화한다. 보관한 메모도 알림 시각이 되면 보관함에서 나와 다시 보인다.
+
+## 하는 일
+
+- 메모: 폴더, 태그, 색상, 체크리스트, 표, 사진과 파일, 알림, 잠금, 카드·목록·나란히 보기
+- 도면과 필기: PDF, DWG, DXF를 열고 그 위에 펜으로 쓴다. 그린 뒤 펜을 떼지 않고 기다리면 반듯한 선과 도형이 된다. 필기를 얹은 PDF로 내보낸다.
+- 글자 찾기: PDF와 도면 속 글자, 손글씨, 사진 속 글자로 메모를 찾는다. 손글씨와 사진은 안드로이드 앱이 기기 안에서 읽고, 읽은 글자를 PC로 동기화한다.
+- 업무위키: 잠그지 않은 메모를 드롭박스 `/업무위키/01_기록`으로 보내고, Claude 예약 작업이 정리한 위키·매뉴얼·체크리스트·인수인계서를 보여 준다.
+- 가져오기: 구글 킵(테이크아웃 zip), 삼성 노트(PDF)
+
+## 알아 둘 것
+
+- DWG는 모형 공간만 보여 준다. 배치 탭과 외부 참조는 나오지 않고, 도면 글꼴은 기기의 글꼴로 바꿔 그린다. 치수를 확정할 때는 AutoCAD에서 확인한다.
+- 드롭박스 앱은 Full Dropbox 권한이 있어야 한다. 앱은 `/리메모`와 `/업무위키`만 읽고 쓴다.
+- 손글씨 인식 자료는 처음 한 번 받는다. 글과 사진은 밖으로 보내지 않지만, 인식 도구(ML Kit)가 사용 통계를 구글로 보낼 수 있다.
 
 ## 구조
 
 - `src/core/reminders.ts` 알림과 보관함 규칙 (`settle`)
 - `src/core/sync.ts`, `merge.ts` 드롭박스 동기화와 기기 간 병합
+- `src/core/records.ts`, `wiki.ts`, `routine.ts` 업무 기록 내보내기, 업무위키 읽기, 예약 작업 시작
 - `src/core/vault.ts` 메모 잠금 (AES-GCM)
-- `src/core/keepImport.ts` 구글 킵(테이크아웃 zip) 가져오기
+- `src/core/keepImport.ts`, `pdfImport.ts` 구글 킵과 삼성 노트 가져오기
+- `src/sheet` 도면·PDF 보기와 필기. `cad`는 DWG·DXF를 읽어 그리는 부분, `shapes.ts`는 반듯한 도형, `read.ts`는 글자 인식
 - `src/editor`, `src/ui` 화면
-- `android/app/src/main/java/com/rememo/app` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인
+- `android/app/src/main/java/com/rememo/app` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인, 글자 인식(`ReaderPlugin`)
 
-드롭박스에는 `/notes/{id}.json`, `/meta.json`, `/files/{첨부}`로 저장된다.
+드롭박스에는 `/리메모/notes/{id}.json`, `/리메모/meta.json`, `/리메모/files/{첨부}`로 저장된다.
 
 ## 명령
 
@@ -26,10 +42,18 @@ npx cap sync android && cd android && ./gradlew :app:assembleRelease   # APK
 시험:
 
 ```bash
-npx vitest run
-node test/e2e.mjs
-node test/e2e-keep.mjs
+npm test
+node test/e2e.mjs            # 메모와 동기화
+node test/e2e-keep.mjs       # 킵 가져오기
+node test/e2e-wiki.mjs       # 업무위키
+node test/e2e-sheet.mjs      # 도면과 필기 (둘째 인자부터 시험할 DWG 파일)
+node test/e2e-read.mjs       # 글자 인식과 삼성 노트 가져오기
+node test/e2e-ship.mjs       # 빌드한 결과물 (두 가지 build를 먼저 한다)
 cd android && ./gradlew :app:testDebugUnitTest
 ```
 
 `test/e2e*.mjs`는 Playwright가 있어야 한다. APK를 새로 만들 때는 `android/app/build.gradle`의 `versionCode`를 올린다. 서명 열쇠(`android/app/rememo.keystore`)와 비밀번호(`android/keystore.properties`)는 저장소에 없으며, 따로 보관한 것을 그 자리에 두어야 설치된 앱 위에 업데이트된다.
+
+## 라이선스
+
+GPL-3.0-or-later. DWG를 읽는 [LibreDWG](https://www.gnu.org/software/libredwg/)가 GPL이라 앱 전체가 이를 따른다.

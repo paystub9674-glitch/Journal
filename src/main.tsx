@@ -13,3 +13,10 @@ void init().then(deriveAll);
 
 if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator)
   void navigator.serviceWorker.register('./sw.js');
+
+// 새 버전이 올라간 뒤 옛 화면에서 나중에 받는 파일을 찾으면 이미 없다. 새 화면으로 바꾼다.
+window.addEventListener('vite:preloadError', () => {
+  if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('renewed') ?? 0) < 60_000) return;
+  sessionStorage.setItem('renewed', String(Date.now()));
+  location.reload();
+});

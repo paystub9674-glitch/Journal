@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync, zipSync } from 'fflate';
 import { defineConfig, type Plugin } from 'vite';
@@ -16,16 +17,16 @@ function pdfParts() {
   add('cmaps', (n) => /^(Adobe-Korea1|KSC|UniKS)/.test(n));
   add('standard_fonts', () => true);
   add('wasm', (n) => /^(jbig2|openjpeg|qcms)|LICENSE/.test(n) && !/fallback/.test(n));
-  return zipSync(out, { level: 9 });
+  return zipSync(out, { level: 9, mtime: '1980-01-02' });
 }
 
 /**
- * 큰 자료 두 가지를 압축해 둔다.
+ * 큰 자료 두 가지를 압축해 둔다. 시각을 고정해 내용이 같으면 파일 이름도 같게 한다.
  * 웹과 앱에서는 필요할 때 받는 별도 파일로, 파일 하나짜리 PC판에서는 글자로 바꿔 안에 넣는다.
  */
 const heavy = (inline: boolean): Plugin => {
   const make: Record<string, () => Uint8Array> = {
-    'heavy:dwg': () => gzipSync(file('@mlightcad/libredwg-web/wasm/libredwg-web.wasm'), { level: 9 }),
+    'heavy:dwg': () => gzipSync(file('@mlightcad/libredwg-web/wasm/libredwg-web.wasm'), { level: 9, mtime: 0 }),
     'heavy:pdf': pdfParts
   };
   return {
@@ -52,9 +53,22 @@ const noWasmUrl = (): Plugin => ({
   }
 });
 
+/** 오프라인 보관 목록을 채운 서비스 워커를 함께 내보낸다 */
+const offline = (): Plugin => ({
+  name: 'offline',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const files = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
+    const version = createHash('sha256').update(files.join()).digest('hex').slice(0, 10);
+    const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8').replace('__VERSION__', version).replace('__FILES__', JSON.stringify(files.map((f) => `./${f}`)));
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+  }
+});
+
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [])],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline()])],
   worker: { plugins: () => [noWasmUrl()] },
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4000 }
 }));
