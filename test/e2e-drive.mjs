@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { bigText, devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
-const { mock, ok, step, device, connect, expected, finish } = await start('drive', 8981);
+const { mock, ok, step, device, connect, synced, expected, finish } = await start('drive', 8981);
 
 const d = await PDFDocument.create();
 const font = await d.embedFont(StandardFonts.Helvetica);
@@ -38,6 +38,7 @@ const toast = (p, t) => p.locator('.toast', { hasText: t }).waitFor();
 expected.push('Blocked script execution', 'ERR_INTERNET_DISCONNECTED');
 await connect(P);
 
+await synced(P);
 await step('목록만 보인다', async () => {
   const before = downloads();
   const side = await P.locator('.side .side-link').allInnerTexts();
