@@ -1,12 +1,18 @@
 import { uid } from '../core/model';
-import { AREA_ALPHA, boxOf, erase, paintInk, paintLabel, tidy, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
+import { AREA_ALPHA, boxOf, enclosed, erase, lastUsed, paintInk, paintLabel, paintPattern, place, spanOf, tidy, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
 import { areaOf, BLUE, crossed, labels, lengthOf, stroke, type V } from './measure';
+import { Feeler, type Nib } from './nibs';
 import { drag, outline, recognize, type Geo } from './shapes';
 import type { Catch, PageSource, Spot } from './source';
 
-export type Tool = 'hand' | 'pen' | 'mark' | 'erase' | 'measure';
+export type Tool = 'hand' | 'pen' | 'mark' | 'erase' | 'lasso' | 'measure';
+/** 자주 쓰는 펜 하나 */
+export interface FavPen { nib: Nib | null; ink: string; size: number }
 export interface PenSettings {
   tool: Tool;
+  /** 새 펜의 종류. null이면 예전부터 있던 펜이다. */
+  nib: Nib | null;
+  favs: FavPen[];
   ink: string;
   size: number;
   markInk: string;
@@ -21,7 +27,7 @@ export interface PenSettings {
   /** 잴 때 길이가 아니라 면적을 잰다 */
   area: boolean;
 }
-export const PEN_DEFAULTS: PenSettings = { tool: 'hand', ink: '#1d2321', size: 2.5, markInk: '#ffd400', markSize: 16, eraser: 14, whole: true, finger: false, snap: true, area: false };
+export const PEN_DEFAULTS: PenSettings = { tool: 'hand', nib: null, favs: [], ink: '#1d2321', size: 2.5, markInk: '#ffd400', markSize: 16, eraser: 14, whole: true, finger: false, snap: true, area: false };
 
 export interface BoardInfo {
   page: number;
@@ -44,7 +50,14 @@ export interface GaugeInfo {
   /** 눈으로 짚어 잰 것이면 화면 한 점의 길이(mm). 도면 좌표로 쟀으면 0 */
   rough: number;
 }
+/** 올가미로 고른 것 */
+export interface PickInfo {
+  count: number;
+  /** 글자로 바꿀 수 있는 펜 획이 있는지 */
+  words: boolean;
+}
 interface Hooks {
+  pick: (i: PickInfo) => void;
   info: (i: BoardInfo) => void;
   gauge: (i: GaugeInfo) => void;
   changed: () => void;
@@ -55,6 +68,9 @@ interface Hooks {
 /** 쪽의 폭을 모두 이 값으로 맞춰 세로로 잇는다 */
 const W = 1000;
 const GAP = 14;
+/** 올가미로 고른 것의 모서리를 잡는 거리(px) */
+const GRIP = 9;
+const GRIP_TOUCH = 22;
 /** 이만큼 멈추면 도형으로 바꾼다. 멈춘 손도 조금은 떨리므로 HOLD_PX 안의 움직임은 멈춘 것으로 본다. */
 const HOLD_MS = 400;
 const HOLD_PX = 8;
@@ -70,14 +86,17 @@ const LEVEL = (1.2 * Math.PI) / 180;
 /** 점 하나를 찍거나 옮기는 중. on이 아니면 화면을 옮기려는 것일 수도 있다. */
 interface Aim { pointer: number; index: number; from: { x: number; y: number }; at: { x: number; y: number }; on: boolean; touch: boolean; timer?: ReturnType<typeof setTimeout> }
 
-interface Slot { s: number; y: number; h: number }
+interface Slot { s: number; y: number; h: number; pw: number; ph: number }
 interface Part extends Spot { c: HTMLCanvasElement }
 interface Live {
   pointer: number;
   pen: boolean;
   page: number;
   s: Stroke;
-  rub: readonly Stroke[] | null;
+  /** 지우개면 지우기 전의 쪽들 */
+  rub: Map<number, readonly Stroke[]> | null;
+  /** 새 펜의 굵기를 정한다 */
+  feel: Feeler | null;
   start: number;
   still: { x: number; y: number };
   timer?: ReturnType<typeof setTimeout>;
@@ -85,6 +104,15 @@ interface Live {
   last: [number, number];
   ahead: number[];
 }
+
+/** 여러 쪽을 한 번에 고칠 수 있다. 되돌리기도 한 번에 된다. */
+type Change = { page: number; before: readonly Stroke[]; after: readonly Stroke[] }[];
+/** 올가미로 고른 획들. 자리는 page의 쪽 좌표로 잰다. */
+interface Picked { page: number; ids: Map<number, Set<string>>; /** 기준 쪽의 좌표로 옮긴 획 */ list: Stroke[]; box: Box; /** 옮기거나 늘리는 중인 정도 */ k: number; dx: number; dy: number }
+/** 올가미를 그리거나, 고른 것을 옮기거나, 모서리를 끌어 크기를 바꾸는 중 */
+type Loop = { pointer: number; from: { x: number; y: number } } & ({ k: 'draw'; page: number; pts: V[] } | { k: 'move'; at: V } | { k: 'size'; fixed: V; span: number });
+/** 복사해 둔 획. 다른 노트의 필기에도 붙일 수 있다. */
+let clip: { list: Stroke[]; box: Box; wide: number } | null = null;
 
 /** 도면·종이를 보여 주고 필기를 받는 판. 화면 틀(React)과 떨어져 스스로 그린다. */
 export class Board {
@@ -108,7 +136,12 @@ export class Board {
   private live: Live | null = null;
   private penAt = 0;
   private tapAt = { t: 0, x: 0, y: 0 };
-  private past: { page: number; before: readonly Stroke[]; after: readonly Stroke[] }[] = [];
+  private past: Change[] = [];
+  private picked: Picked | null = null;
+  private loop: Loop | null = null;
+  private lastPick = '';
+  /** 폭을 화면에 가득 채웠는지 */
+  private wide = false;
   private future: typeof this.past = [];
   private gone = new AbortController();
   private ro: ResizeObserver;
@@ -125,6 +158,7 @@ export class Board {
       root.append(c);
     }
     this.top.style.touchAction = 'none';
+    this.wide = src.kind === 'paper';
     this.layout();
     const signal = this.gone.signal;
     const on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void) => this.top.addEventListener(k, f, { signal, passive: false });
@@ -149,6 +183,7 @@ export class Board {
     this.o = o;
     if (was.tool === o.tool && was.area === o.area) return;
     this.top.style.cursor = this.idle;
+    if (was.tool === 'lasso') this.unpick();
     if (was.tool !== o.tool) this.gaugeClear();
     else this.spotsChanged();
   }
@@ -171,10 +206,23 @@ export class Board {
     let y = 0;
     this.slots = this.src.pages.map((p) => {
       const s = W / p.w;
-      const r = { s, y, h: p.h * s };
-      y += r.h + GAP;
+      const r = { s, y, h: p.h * s, pw: p.w, ph: p.h };
+      y += r.h + this.gap;
       return r;
     });
+  }
+  /** 종이는 쪽 사이가 벌어지지 않고 이어진다 */
+  private get paper() {
+    return this.src.kind === 'paper';
+  }
+  private get gap() {
+    return this.paper ? 0 : GAP;
+  }
+  /** 보고 있는 데보다 늘 한 화면 넘게 아래가 비어 있게 종이를 잇는다 */
+  private stretch() {
+    if (!this.paper || !this.vh) return;
+    const need = Math.ceil((this.v.y + (this.vh / this.v.k) * 2) / this.slots[0].h) + 1;
+    if (need > this.slots.length) this.setPages(need);
   }
   private get tall() {
     const l = this.slots[this.slots.length - 1];
@@ -187,7 +235,7 @@ export class Board {
     return this.o.tool === 'measure';
   }
   private get idle() {
-    return this.measuring ? 'crosshair' : '';
+    return this.measuring || this.o.tool === 'lasso' ? 'crosshair' : '';
   }
   private get cad() {
     return this.src.kind === 'dwg' || this.src.kind === 'dxf';
@@ -195,7 +243,8 @@ export class Board {
 
   private resize() {
     // 맞춰 둔 채로 창 크기만 바뀌었으면 새 크기에 다시 맞춘다
-    const whole = !this.vw || (this.v.k === this.fitted.k && this.v.x === this.fitted.x && this.v.y === this.fitted.y);
+    const first = !this.vw;
+    const whole = first || (this.v.k === this.fitted.k && this.v.x === this.fitted.x && (this.paper || this.v.y === this.fitted.y));
     const mid = { x: this.v.x + this.vw / 2 / this.v.k, y: this.v.y + this.vh / 2 / this.v.k };
     this.vw = this.root.clientWidth;
     this.vh = this.root.clientHeight;
@@ -205,7 +254,7 @@ export class Board {
       c.width = Math.round(this.vw * dpr);
       c.height = Math.round(this.vh * dpr);
     }
-    if (whole) this.fit();
+    if (whole) this.fit(!first);
     else {
       this.v.x = mid.x - this.vw / 2 / this.v.k;
       this.v.y = mid.y - this.vh / 2 / this.v.k;
@@ -223,6 +272,7 @@ export class Board {
   }
   private fitK() {
     const pad = 12;
+    if (this.wide) return this.vw / W;
     if (this.flow) {
       const wide = this.slots[0].h < W;
       return Math.min((this.vw - (this.vw > 700 ? 2 * pad : 0)) / W, wide ? 1.6 : 1.05);
@@ -230,12 +280,21 @@ export class Board {
     const [x0, y0, x1, y1] = this.homeBox();
     return Math.min((this.vw - pad) / (x1 - x0), (this.vh - pad) / (y1 - y0));
   }
-  fit() {
+  /** @param keep 이어진 쪽에서 보던 자리를 지킨다 */
+  fit(keep = false) {
     const k = this.fitK();
+    const mid = this.v.y + this.vh / 2 / this.v.k;
     const [x0, y0, x1, y1] = this.flow ? [0, 0, W, 0] : this.homeBox();
-    this.v = { k, x: (x0 + x1) / 2 - this.vw / 2 / k, y: this.flow ? -8 / k : (y0 + y1) / 2 - this.vh / 2 / k };
+    const top = this.paper ? 0 : -8 / k;
+    this.v = { k, x: (x0 + x1) / 2 - this.vw / 2 / k, y: this.flow ? (keep ? Math.max(top, mid - this.vh / 2 / k) : top) : (y0 + y1) / 2 - this.vh / 2 / k };
     this.moved();
     this.fitted = { ...this.v };
+  }
+  /** 좌우 여백 없이 화면에 가득 채운다. 한 장뿐인 문서와 사진은 다시 누르면 전체가 보인다. 캐드 도면은 늘 전체를 보인다. */
+  fill() {
+    const full = this.wide && this.v.k === this.fitted.k;
+    this.wide = !this.cad && (this.flow || !full);
+    this.fit(true);
   }
   zoomBy(f: number, cx = this.vw / 2, cy = this.vh / 2) {
     const fit = this.fitK();
@@ -247,12 +306,13 @@ export class Board {
   }
   goPage(i: number) {
     const s = this.slots[Math.max(0, Math.min(this.slots.length - 1, i))];
-    this.v.y = s.y - 8 / this.v.k;
+    this.v.y = this.paper ? s.y : s.y - 8 / this.v.k;
     this.moved();
   }
 
   /** 화면 밖으로 완전히 나가지 않게 붙들고 다시 그린다 */
   private moved() {
+    this.stretch();
     const { k } = this.v;
     const [w, h] = [this.vw / k, this.vh / k];
     const T = this.tall;
@@ -260,8 +320,8 @@ export class Board {
       this.v.x = Math.min(Math.max(this.v.x, -w * 0.8), W - w * 0.2);
       this.v.y = Math.min(Math.max(this.v.y, -h * 0.8), T - h * 0.2);
     } else {
-      this.v.x = W <= w ? (W - w) / 2 : Math.min(Math.max(this.v.x, -w * 0.1), W - w * 0.9);
-      this.v.y = !this.flow && T <= h ? (T - h) / 2 : Math.min(Math.max(this.v.y, -Math.min(h * 0.1, 60 / k)), Math.max(-8 / k, T - h * 0.7));
+      this.v.x = W <= w + 0.01 ? (W - w) / 2 : Math.min(Math.max(this.v.x, -w * 0.1), W - w * 0.9);
+      this.v.y = this.paper ? Math.max(this.v.y, 0) : !this.flow && T <= h ? (T - h) / 2 : Math.min(Math.max(this.v.y, -Math.min(h * 0.1, 60 / k)), Math.max(-8 / k, T - h * 0.7));
     }
     this.hiJob?.abort();
     this.hiJob = null;
@@ -293,7 +353,8 @@ export class Board {
     const seen = this.visible();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.base.width, this.base.height);
-    for (const i of seen) {
+    if (this.paper) this.drawPaper(g, seen);
+    else for (const i of seen) {
       const s = this.slots[i];
       const K = s.s * k * dpr;
       const X = -x * k * dpr;
@@ -318,21 +379,51 @@ export class Board {
         g.drawImage(hi.c, same ? Math.round(hx) : hx, same ? Math.round(hy) : hy, hi.c.width * f, hi.c.height * f);
       }
       g.setTransform(K, 0, 0, K, X, Y);
-      paintInk(g, this.doc.pages[i] ?? [], [-X / K, -Y / K, (this.base.width - X) / K, (this.base.height - Y) / K]);
+      paintInk(g, this.doc.pages[i] ?? [], [-X / K, -Y / K, (this.base.width - X) / K, (this.base.height - Y) / K], { skip: this.moving(i) });
       g.restore();
     }
-    void this.fillLow(seen);
+    if (!this.paper) void this.fillLow(seen);
     this.tell(seen);
     if (this.measuring) {
       this.drawLive();
       this.tellGauge();
+    } else if (this.picked) this.drawLive();
+  }
+  /** 종이는 그림을 만들어 두지 않고 바로 그린다. 쪽 경계에 걸친 획과 무늬가 끊기지 않는다. */
+  private drawPaper(g: CanvasRenderingContext2D, seen: number[]) {
+    const { k, x, y } = this.v;
+    const dpr = this.dpr;
+    const { s, pw, ph } = this.slots[0];
+    const K = s * k * dpr;
+    const X = -x * k * dpr;
+    const top = Math.max(0, -y * k * dpr);
+    g.save();
+    g.beginPath();
+    g.rect(X, top, W * k * dpr, this.base.height - top);
+    g.fillStyle = '#fff';
+    g.fill();
+    g.clip();
+    const Y = (i: number) => (this.slots[i].y - y) * k * dpr;
+    for (const i of seen) {
+      g.setTransform(K, 0, 0, K, X, Y(i));
+      paintPattern(g, this.doc.bg ?? 'blank', pw, ph, i === 0);
     }
+    for (const i of Object.keys(this.doc.pages).map(Number).sort((a, b) => a - b)) {
+      const list = this.doc.pages[i];
+      if (!list?.length || !this.slots[i]) continue;
+      const view: Box = [-X / K, -Y(i) / K, (this.base.width - X) / K, (this.base.height - Y(i)) / K];
+      const [y0, y1] = spanOf(list);
+      if (y1 < view[1] || y0 > view[3]) continue;
+      g.setTransform(K, 0, 0, K, X, Y(i));
+      paintInk(g, list, view, { skip: this.moving(i) });
+    }
+    g.restore();
   }
 
   private tell(seen: number[]) {
     const mid = this.v.y + this.vh / 2 / this.v.k;
-    const page = seen.find((i) => this.slots[i].y + this.slots[i].h + GAP > mid) ?? seen[seen.length - 1] ?? 0;
-    const info: BoardInfo = { page, pages: this.slots.length, zoom: Math.round((this.v.k / this.fitK()) * 100), undo: !!this.past.length || !!this.spots.pts.length, redo: !!this.future.length };
+    const page = seen.find((i) => this.slots[i].y + this.slots[i].h + this.gap > mid) ?? seen[seen.length - 1] ?? 0;
+    const info: BoardInfo = { page, pages: this.paper ? 1 : this.slots.length, zoom: Math.round((this.v.k / this.fitK()) * 100), undo: !!this.past.length || !!this.spots.pts.length, redo: !!this.future.length };
     const key = JSON.stringify(info);
     if (key !== this.lastInfo) this.hook.info(info);
     this.lastInfo = key;
@@ -367,6 +458,7 @@ export class Board {
 
   /** 멈춘 자리를 화면 해상도로 다시 그린다 */
   private async sharpen() {
+    if (this.paper) return;
     const job = (this.hiJob = new AbortController());
     const dpr = this.dpr;
     const { k, x, y } = this.v;
@@ -402,7 +494,7 @@ export class Board {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.top.width, this.top.height);
     const l = this.live;
-    if (!l) return this.measuring ? this.drawGauge(g) : undefined;
+    if (!l) return this.measuring ? this.drawGauge(g) : this.drawPick(g);
     const s = this.slots[l.page];
     const K = s.s * this.v.k * this.dpr;
     g.setTransform(K, 0, 0, K, -this.v.x * this.v.k * this.dpr, (s.y - this.v.y) * this.v.k * this.dpr);
@@ -414,7 +506,7 @@ export class Board {
       g.lineWidth = 1.5 / K;
       g.strokeStyle = '#636363';
       g.stroke();
-    } else paintInk(g, [{ ...l.s, p: l.ahead.length && !l.geo ? [...l.s.p, ...l.ahead] : l.s.p }]);
+    } else paintInk(g, [{ ...l.s, p: l.ahead.length && !l.geo ? [...l.s.p, ...l.ahead] : l.s.p }], undefined, { live: true });
   }
 
   /* ---------- 입력 ---------- */
@@ -424,15 +516,13 @@ export class Board {
   }
   private toPage(page: number, p: { x: number; y: number }): [number, number] {
     const s = this.slots[page];
-    const { w, h } = this.src.pages[page];
-    return [
-      Math.min(Math.max((this.v.x + p.x / this.v.k) / s.s, 0), w),
-      Math.min(Math.max((this.v.y + p.y / this.v.k - s.y) / s.s, 0), h)
-    ];
+    const y = (this.v.y + p.y / this.v.k - s.y) / s.s;
+    // 종이는 아래로 끝이 없고 위로는 첫 쪽의 꼭대기까지다
+    return [Math.min(Math.max((this.v.x + p.x / this.v.k) / s.s, 0), s.pw), this.paper ? Math.max(y, -s.y / s.s) : Math.min(Math.max(y, 0), s.ph)];
   }
   private pageAt(p: { y: number }) {
     const y = this.v.y + p.y / this.v.k;
-    const i = this.slots.findIndex((s) => y < s.y + s.h + GAP / 2);
+    const i = this.slots.findIndex((s) => y < s.y + s.h + this.gap / 2);
     return i < 0 ? this.slots.length - 1 : i;
   }
   private rubR(page: number) {
@@ -458,20 +548,26 @@ export class Board {
       if (this.touches.size === 2) {
         this.drop();
         this.dropAim();
+        this.dropLoop();
         this.startPinch();
         return;
       }
       if (this.touches.size > 2) return;
     }
-    if (this.live) return;
+    if (this.live || this.loop) return;
     if (this.measuring && (pen || e.button === 0) && !this.aim) return this.aimDown(e, p);
     const write = !this.readOnly && (pen || (e.button === 0 && this.o.tool !== 'hand' && (e.pointerType === 'mouse' || this.o.finger)));
     if (!write) {
+      // 고른 것은 손가락으로도 끌 수 있다
+      if (e.pointerType === 'touch' && !this.readOnly && this.picked && this.grab(p, true)) return this.loopDown(e, p);
       this.touches.set(e.pointerId, p);
       this.trail = [{ ...p, t: e.timeStamp }];
       this.top.style.cursor = 'grabbing';
       return;
     }
+    const wipe = pen && (e.buttons & 34) > 0;
+    if (this.o.tool === 'lasso' && !wipe) return this.loopDown(e, p);
+    this.unpick();
     if (pen && this.o.tool === 'hand') this.hook.tool('pen');
     const tool = this.o.tool === 'hand' ? 'pen' : this.o.tool;
     const page = this.pageAt(p);
@@ -479,19 +575,28 @@ export class Board {
     const unit = 1 / (this.v.k * this.slots[page].s);
     const mark = tool === 'mark';
     // 도면은 크기가 제각각이라 화면에서 보이는 굵기로, 문서와 종이는 종이에 대한 굵기로 쓴다
-    const w = (mark ? this.o.markSize : this.o.size) * (this.cad ? unit : this.src.pages[page].w / 800);
-    const rub = tool === 'erase' || (pen && (e.buttons & 34) > 0);
+    const w = (mark ? this.o.markSize : this.o.size) * (this.cad ? unit : this.slots[page].pw / 800);
+    const rub = tool === 'erase' || wipe;
+    const nib = tool === 'pen' ? this.o.nib : null;
+    const feel = nib && !rub ? new Feeler(nib, pen) : null;
     this.live = {
       pointer: e.pointerId, pen, page, last: xy, ahead: [],
-      rub: rub ? (this.doc.pages[page] ?? []) : null,
+      rub: rub ? new Map() : null, feel,
       start: e.timeStamp, still: p,
-      s: { id: uid(), t: mark ? 'mark' : 'pen', c: mark ? this.o.markInk : this.o.ink, w, p: [...xy, this.force(e)], at: Date.now(), ms: 0 }
+      s: { id: uid(), t: mark ? 'mark' : 'pen', c: mark ? this.o.markInk : this.o.ink, w, p: [...xy, this.press(feel, e)], ...(nib ? { b: nib } : {}), at: Date.now(), ms: 0 }
     };
     if (rub) this.rub(xy);
     else this.armHold();
     this.drawLive();
   };
 
+  /** 필압 자리에 적을 값. 새 펜은 힘과 빠르기로 정한 굵기를 적는다. */
+  private press(feel: Feeler | null, e: PointerEvent) {
+    const f = this.force(e);
+    if (!feel) return f;
+    const p = this.at(e);
+    return feel.next(p.x, p.y, e.timeStamp, f);
+  }
   private force = (e: PointerEvent) => (e.pointerType === 'pen' ? Math.min(1, e.pressure || 0.05) : 0.5);
 
   private move = (e: PointerEvent) => {
@@ -508,10 +613,10 @@ export class Board {
         l.last = this.toPage(l.page, p);
         this.shape(l, drag(l.geo.base, l.geo.from, l.last));
       } else {
-        for (const x of list) l.s.p.push(...this.toPage(l.page, this.at(x)), this.force(x));
+        for (const x of list) l.s.p.push(...this.toPage(l.page, this.at(x)), this.press(l.feel, x));
         l.s = { ...l.s };
         l.last = this.toPage(l.page, p);
-        l.ahead = (l.pen ? (e.getPredictedEvents?.() ?? []) : []).slice(0, 2).flatMap((x) => [...this.toPage(l.page, this.at(x)), this.force(x) || 0.3]);
+        l.ahead = (l.pen ? (e.getPredictedEvents?.() ?? []) : []).slice(0, 2).flatMap((x) => [...this.toPage(l.page, this.at(x)), l.feel ? l.feel.now : this.force(x) || 0.3]);
         if (Math.hypot(p.x - l.still.x, p.y - l.still.y) > HOLD_PX) {
           l.still = p;
           this.armHold();
@@ -520,6 +625,7 @@ export class Board {
       this.drawLive();
       return;
     }
+    if (this.loop?.pointer === e.pointerId) return this.loopMove(p);
     if (this.measuring && this.aimMove(e, p)) return;
     const was = this.touches.get(e.pointerId);
     if (!was) return;
@@ -540,18 +646,18 @@ export class Board {
       if (e.pointerType === 'touch') this.touches.delete(e.pointerId);
       if (l.pen) this.penAt = performance.now();
       if (l.rub) {
-        const after = this.doc.pages[l.page] ?? [];
-        if (after !== l.rub) this.commit(l.page, l.rub, after);
+        if (l.rub.size) this.commit([...l.rub].map(([page, before]) => ({ page, before, after: this.doc.pages[page] ?? [] })));
       } else {
         const unit = 1 / (this.v.k * this.slots[l.page].s);
         const before = this.doc.pages[l.page] ?? [];
         const s: Stroke = { ...l.s, ms: Math.round(e.timeStamp - l.start), p: tidy(l.s.p, unit * 0.5) };
-        this.commit(l.page, before, [...before, s]);
+        this.commit([{ page: l.page, before, after: [...before, s] }]);
       }
       this.draw();
       this.drawLive();
       return;
     }
+    if (this.loop?.pointer === e.pointerId) return this.loopUp(e);
     if (this.aim?.pointer === e.pointerId) return this.aimUp(e);
     const was = this.touches.get(e.pointerId);
     this.touches.delete(e.pointerId);
@@ -570,6 +676,7 @@ export class Board {
     // 쓰던 펜 획은 살리고, 손가락 획은 두 손가락 조작의 시작이었을 수 있으므로 버린다
     if (this.live?.pointer === e.pointerId && !this.live.pen) this.drop();
     if (this.aim?.pointer === e.pointerId) this.dropAim();
+    if (this.loop?.pointer === e.pointerId) this.dropLoop();
     this.trail = [];
     this.up(e);
   };
@@ -601,7 +708,7 @@ export class Board {
   private tap(e: PointerEvent, p: { x: number; y: number }) {
     if (e.timeStamp - this.tapAt.t < 320 && Math.hypot(p.x - this.tapAt.x, p.y - this.tapAt.y) < 30) {
       this.tapAt.t = 0;
-      if (this.v.k > this.fitK() * 1.3) this.fit();
+      if (this.v.k > this.fitK() * 1.3) this.fit(true);
       else this.zoomBy(2.5, p.x, p.y);
     } else this.tapAt = { t: e.timeStamp, ...p };
   }
@@ -646,7 +753,7 @@ export class Board {
     if (this.readOnly || !scale || pts.length < (this.o.area ? 3 : 2) || (this.o.area && crossed(pts))) return false;
     const before = this.doc.pages[page] ?? [];
     const unit = 1 / (this.v.k * this.slots[page].s);
-    this.commit(page, before, [...before, stroke(pts, this.o.area, scale, unit, this.roughness(page, scale))]);
+    this.commit([{ page, before, after: [...before, stroke(pts, this.o.area, scale, unit, this.roughness(page, scale))] }]);
     this.gaugeClear();
     return true;
   }
@@ -885,7 +992,7 @@ export class Board {
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
-    if (this.live) return;
+    if (this.live || this.loop) return;
     const u = e.deltaMode === 1 ? 32 : 1;
     const p = this.at(e);
     if (e.ctrlKey || e.metaKey || !this.flow) return this.zoomBy(Math.exp(-e.deltaY * u * (e.ctrlKey && Math.abs(e.deltaY) < 40 ? 0.01 : 0.0015)), p.x, p.y);
@@ -898,7 +1005,7 @@ export class Board {
   private drop() {
     clearTimeout(this.live?.timer);
     const l = this.live;
-    if (l?.rub) this.doc.pages[l.page] = l.rub as Stroke[];
+    for (const [page, before] of l?.rub ?? []) this.doc.pages[page] = before as Stroke[];
     this.live = null;
     this.drawLive();
     this.redraw();
@@ -927,25 +1034,41 @@ export class Board {
     const l = this.live!;
     const r = this.rubR(l.page);
     const n = Math.max(1, Math.min(60, Math.ceil(Math.hypot(to[0] - l.last[0], to[1] - l.last[1]) / r)));
-    let list = this.doc.pages[l.page] as readonly Stroke[] | undefined;
-    if (list?.length)
-      for (let i = 1; i <= n; i++) list = erase(list!, l.last[0] + ((to[0] - l.last[0]) * i) / n, l.last[1] + ((to[1] - l.last[1]) * i) / n, r, this.o.whole);
-    if (list) this.doc.pages[l.page] = list as Stroke[];
+    for (const [i, dy] of this.around(l.page, Math.min(l.last[1], to[1]) - r, Math.max(l.last[1], to[1]) + r)) {
+      const before = this.doc.pages[i];
+      let list = before as readonly Stroke[];
+      for (let q = 1; q <= n; q++) list = erase(list, l.last[0] + ((to[0] - l.last[0]) * q) / n, l.last[1] + ((to[1] - l.last[1]) * q) / n - dy, r, this.o.whole);
+      if (list === before) continue;
+      if (!l.rub!.has(i)) l.rub!.set(i, before);
+      this.doc.pages[i] = list as Stroke[];
+    }
     l.last = to;
     this.redraw();
   }
+  /** page의 쪽 좌표로 y0에서 y1 사이에 닿는 획이 있는 쪽들과, 그 쪽이 page보다 얼마나 아래에 있는지. 종이가 아니면 그 쪽뿐이다. */
+  private around(page: number, y0: number, y1: number): [number, number][] {
+    if (!this.paper) return this.doc.pages[page]?.length ? [[page, 0]] : [];
+    const h = this.slots[0].ph;
+    return Object.keys(this.doc.pages).map(Number).sort((a, b) => a - b).flatMap((i): [number, number][] => {
+      if (!this.doc.pages[i]?.length) return [];
+      const dy = (i - page) * h;
+      const [a, b] = spanOf(this.doc.pages[i]);
+      return a + dy <= y1 && b + dy >= y0 ? [[i, dy]] : [];
+    });
+  }
 
-  private commit(page: number, before: readonly Stroke[], after: readonly Stroke[]) {
-    this.past.push({ page, before, after });
+  private commit(c: Change) {
+    this.past.push(c);
     if (this.past.length > 200) this.past.shift();
     this.future = [];
-    this.put(page, after);
+    this.put(c.map(({ page, after }) => [page, after]));
   }
-  private put(page: number, list: readonly Stroke[]) {
-    if (list.length) this.doc.pages[page] = list as Stroke[];
-    else delete this.doc.pages[page];
-    // 종이 마지막 쪽에 쓰기 시작하면 다음 쪽을 미리 붙인다
-    if (this.src.kind === 'paper' && list.length && page === (this.doc.n ?? 1) - 1) this.setPages(page + 2);
+  private put(list: [number, readonly Stroke[]][]) {
+    for (const [page, l] of list) {
+      if (l.length) this.doc.pages[page] = l as Stroke[];
+      else delete this.doc.pages[page];
+    }
+    if (this.paper) this.setPages(Math.max(this.slots.length, lastUsed(this.doc) + 2));
     this.hook.changed();
     this.redraw();
   }
@@ -956,15 +1079,283 @@ export class Board {
   undo = () => this.spots.pts.length ? this.gaugeBack() : this.step(this.past, this.future, 'before');
   redo = () => this.step(this.future, this.past, 'after');
   private step(from: typeof this.past, to: typeof this.past, side: 'before' | 'after') {
-    const x = this.live ? undefined : from.pop();
+    const x = this.live || this.loop ? undefined : from.pop();
     if (!x) return;
+    this.unpick();
     to.push(x);
-    this.put(x.page, x[side]);
-    if (!this.visible().includes(x.page)) this.goPage(x.page);
+    this.put(x.map((c) => [c.page, c[side]]));
+    if (!x.some((c) => this.visible().includes(c.page))) this.goPage(x[0].page);
   }
+  /** 그 쪽의 필기를 모두 지운다. 종이는 쪽이 따로 없으므로 전부 지운다. */
   clearPage(page: number) {
-    const before = this.doc.pages[page] ?? [];
-    if (before.length) this.commit(page, before, []);
+    this.unpick();
+    const pages = this.paper ? Object.keys(this.doc.pages).map(Number) : [page];
+    const c = pages.flatMap((i) => (this.doc.pages[i]?.length ? [{ page: i, before: this.doc.pages[i], after: [] }] : []));
+    if (c.length) this.commit(c);
+  }
+
+  /* ---------- 올가미 ---------- */
+  /** 옮기는 동안 원래 자리에는 그리지 않을 획 */
+  private moving(page: number): ReadonlySet<string> | undefined {
+    const q = this.picked;
+    return q && (q.k !== 1 || q.dx || q.dy) ? q.ids.get(page) : undefined;
+  }
+  /** 고른 획과, 그 획이 든 쪽이 기준 쪽보다 얼마나 아래인지 */
+  private chosen(): { page: number; dy: number; s: Stroke }[] {
+    const q = this.picked;
+    if (!q) return [];
+    const h = this.slots[q.page].ph;
+    return [...q.ids].flatMap(([page, ids]) => (this.doc.pages[page] ?? []).filter((s) => ids.has(s.id)).map((s) => ({ page, dy: (page - q.page) * h, s })));
+  }
+  /** 고른 획을 기준 쪽의 좌표로 */
+  get strokes(): Stroke[] {
+    return this.picked?.list ?? [];
+  }
+  private pick(page: number, ids: Map<number, Set<string>>) {
+    this.picked = { page, ids, list: [], box: [0, 0, 0, 0], k: 1, dx: 0, dy: 0 };
+    const l = (this.picked.list = this.chosen().map(({ s, dy }) => (dy ? place(s, 1, 0, dy) : s)));
+    if (!l.length) this.picked = null;
+    else {
+      // 굵기의 세 배로 넉넉히 잡은 여유를 줄여 획에 가깝게 두른다
+      this.picked.box = l.map((s): Box => { const b = boxOf(s); const r = s.x ? 0 : s.w * 2; return [b[0] + r, b[1] + r, b[2] - r, b[3] - r]; })
+        .reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    }
+    this.pickChanged();
+  }
+  private pickChanged() {
+    const l = this.strokes;
+    const info: PickInfo = { count: l.length, words: l.some((s) => s.t === 'pen' && !s.g && !s.x) };
+    const key = JSON.stringify(info);
+    if (key !== this.lastPick) this.hook.pick(info);
+    this.lastPick = key;
+    this.redraw();
+    this.drawLive();
+  }
+  unpick() {
+    if (!this.picked && !this.loop) return;
+    this.picked = this.loop = null;
+    this.pickChanged();
+  }
+  private pickBox(): Box {
+    const { box: b, k, dx, dy } = this.picked!;
+    return [b[0] * k + dx, b[1] * k + dy, b[2] * k + dx, b[3] * k + dy];
+  }
+  /** 잰 치수는 늘리면 값이 틀리므로 크기를 바꾸지 않는다 */
+  private get sizable() {
+    return !this.strokes.some((s) => s.n);
+  }
+  /** 고른 것의 화면 자리. 가는 획도 잡을 수 있게 조금 넓힌다. */
+  private pickScreen(): [V, V] {
+    const [x0, y0, x1, y1] = this.pickBox();
+    const a = this.toScreen(this.picked!.page, [x0, y0]);
+    const b = this.toScreen(this.picked!.page, [x1, y1]);
+    return [[a[0] - 8, a[1] - 8], [b[0] + 8, b[1] + 8]];
+  }
+  /** 닿은 자리가 모서리면 그 모서리의 번호, 안쪽이면 'in', 밖이면 null */
+  private grab(p: { x: number; y: number }, touch: boolean): number | 'in' | null {
+    if (!this.picked) return null;
+    const [a, b] = this.pickScreen();
+    const near = touch ? GRIP_TOUCH : GRIP + 4;
+    if (this.sizable) {
+      const i = ([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]] as V[]).findIndex(([x, y]) => Math.hypot(x - p.x, y - p.y) <= near);
+      if (i >= 0) return i;
+    }
+    return p.x >= a[0] && p.x <= b[0] && p.y >= a[1] && p.y <= b[1] ? 'in' : null;
+  }
+  private loopDown(e: PointerEvent, p: { x: number; y: number }) {
+    const on = this.grab(p, e.pointerType === 'touch');
+    const base = { pointer: e.pointerId, from: p };
+    if (on === null) {
+      this.unpick();
+      const page = this.pageAt(p);
+      this.loop = { ...base, k: 'draw', page, pts: [this.toPage(page, p)] };
+    } else if (on === 'in') this.loop = { ...base, k: 'move', at: this.free(this.picked!.page, p) };
+    else {
+      const b = this.picked!.box;
+      const fixed: V = [on === 0 || on === 3 ? b[2] : b[0], on < 2 ? b[3] : b[1]];
+      this.loop = { ...base, k: 'size', fixed, span: Math.hypot(b[2] - b[0], b[3] - b[1]) };
+    }
+    this.drawLive();
+  }
+  /** 쪽 밖으로도 나가는 쪽 좌표 */
+  private free(page: number, p: { x: number; y: number }): V {
+    const s = this.slots[page];
+    return [(this.v.x + p.x / this.v.k) / s.s, (this.v.y + p.y / this.v.k - s.y) / s.s];
+  }
+  private loopMove(p: { x: number; y: number }) {
+    const l = this.loop!;
+    const q = this.picked;
+    if (l.k === 'draw') l.pts.push(this.toPage(l.page, p));
+    else if (q) {
+      const at = this.free(q.page, p);
+      const { pw, ph } = this.slots[q.page];
+      const b = q.box;
+      if (l.k === 'move') {
+        // 가운데가 종이를 벗어나지 않게 한다
+        const [cx, cy] = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+        q.dx = Math.min(Math.max(cx + at[0] - l.at[0], 0), pw) - cx;
+        q.dy = (this.paper ? Math.max(cy + at[1] - l.at[1], (b[3] - b[1]) / 2 - q.page * ph) : Math.min(Math.max(cy + at[1] - l.at[1], 0), ph)) - cy;
+      } else if (l.span) {
+        const far: V = [l.fixed[0] === b[0] ? b[2] : b[0], l.fixed[1] === b[1] ? b[3] : b[1]];
+        // 대각선 쪽으로 얼마나 끌었는지로 크기를 정한다
+        const dot = (at[0] - l.fixed[0]) * (far[0] - l.fixed[0]) + (at[1] - l.fixed[1]) * (far[1] - l.fixed[1]);
+        q.k = Math.min(12, Math.max(0.15, dot / l.span ** 2));
+        q.dx = l.fixed[0] * (1 - q.k);
+        q.dy = l.fixed[1] * (1 - q.k);
+      }
+      this.redraw();
+    }
+    this.drawLive();
+  }
+  private loopUp(e: PointerEvent) {
+    const l = this.loop!;
+    const p = this.at(e);
+    this.loop = null;
+    if (l.k === 'draw') {
+      const ids = new Map<number, Set<string>>();
+      const ys = l.pts.map((q) => q[1]);
+      if (Math.hypot(p.x - l.from.x, p.y - l.from.y) > 6 || l.pts.length > 6)
+        for (const [i, dy] of this.around(l.page, Math.min(...ys), Math.max(...ys))) {
+          const poly = l.pts.map(([x, y]) => [x, y - dy]);
+          const got = this.doc.pages[i].filter((s) => enclosed(s, poly));
+          if (got.length) ids.set(i, new Set(got.map((s) => s.id)));
+        }
+      return this.pick(l.page, ids);
+    }
+    const q = this.picked;
+    if (!q) return;
+    const { k, dx, dy } = q;
+    if (k === 1 && !dx && !dy) return this.drawLive();
+    this.change((s) => place(s, k, dx, dy));
+  }
+  private dropLoop() {
+    if (!this.loop) return;
+    this.loop = null;
+    if (this.picked) Object.assign(this.picked, { k: 1, dx: 0, dy: 0 });
+    this.redraw();
+    this.drawLive();
+  }
+  /** 고른 획을 바꾼다. f는 기준 쪽의 좌표로 받은 획을 바꿔 돌려준다. null이면 지운다. */
+  private change(f: (s: Stroke) => Stroke | null, more: Stroke[] = []) {
+    const q = this.picked;
+    if (!q) return;
+    const h = this.slots[q.page].ph;
+    const next = new Map<number, Stroke[]>();
+    const at = (i: number) => next.get(i) ?? next.set(i, [...(this.doc.pages[i] ?? [])]).get(i)!;
+    const ids = new Map<number, Set<string>>();
+    const mark = (i: number, id: string) => ids.set(i, (ids.get(i) ?? new Set()).add(id));
+    /** 기준 쪽의 좌표로 된 획이 시작하는 쪽 */
+    const home = (s: Stroke) => (this.paper ? Math.max(0, q.page + Math.floor(s.p[1] / h)) : q.page);
+    const settle = (s: Stroke, i: number) => (i === q.page ? s : place(s, 1, 0, (q.page - i) * h));
+    for (const { page, dy, s } of this.chosen()) {
+      const list = at(page);
+      const j = list.findIndex((x) => x.id === s.id);
+      const out = f(dy ? place(s, 1, 0, dy) : s);
+      const to = out ? home(out) : page;
+      // 같은 쪽에 남으면 겹친 차례를 지킨다
+      if (out && to === page) list[j] = settle(out, to);
+      else {
+        list.splice(j, 1);
+        if (out) at(to).push(settle(out, to));
+      }
+      if (out) mark(to, out.id);
+    }
+    if (more.length) ids.clear();
+    for (const s of more) {
+      const to = home(s);
+      at(to).push(settle(s, to));
+      mark(to, s.id);
+    }
+    // 새로 고르기 전에 옮기던 값을 비워야 옮긴 자리에 한 번 더 옮겨 그리지 않는다
+    Object.assign(q, { k: 1, dx: 0, dy: 0 });
+    this.commit([...next].map(([page, after]) => ({ page, before: this.doc.pages[page] ?? [], after })));
+    this.pick(q.page, ids);
+  }
+  pickDelete() {
+    this.change(() => null);
+  }
+  pickColor(c: string) {
+    this.change((s) => ({ ...s, c }));
+  }
+  /** 고른 획을 담아 둔다. 다른 노트의 필기에도 붙일 수 있다. */
+  pickCopy() {
+    const q = this.picked;
+    if (q) clip = { list: this.strokes, box: q.box, wide: this.slots[q.page].pw };
+    return !!q;
+  }
+  /** 고른 것을 바로 옆에 하나 더 만들고, 만든 것을 고른다 */
+  pickTwin() {
+    if (!this.pickCopy()) return;
+    const d = 24 / (this.v.k * this.slots[this.picked!.page].s);
+    this.change((s) => s, clip!.list.map((s) => ({ ...place(s, 1, d, d), id: uid() })));
+  }
+  get canPaste() {
+    return !!clip;
+  }
+  /** 담아 둔 획을 보고 있는 자리 가운데에 붙인다 */
+  paste() {
+    if (!clip || this.readOnly) return;
+    const mid = { x: this.vw / 2, y: this.vh / 2 };
+    const page = this.pageAt(mid);
+    const [x, y] = this.toPage(page, mid);
+    const k = this.cad ? 1 : this.slots[page].pw / clip.wide;
+    const [a, b] = [(clip.box[0] + clip.box[2]) / 2, (clip.box[1] + clip.box[3]) / 2];
+    this.picked = { page, ids: new Map(), list: [], box: [0, 0, 0, 0], k: 1, dx: 0, dy: 0 };
+    this.change((s) => s, clip.list.map((s) => ({ ...place(s, s.n ? 1 : k, x - a * (s.n ? 1 : k), y - b * (s.n ? 1 : k)), id: uid() })));
+  }
+  /** 고른 펜 획을 그 자리의 글자로 바꾼다 */
+  pickText(text: string) {
+    const q = this.picked;
+    const from = this.strokes.filter((s) => s.t === 'pen' && !s.g && !s.x);
+    const words = text.trim();
+    if (!q || !from.length || !words) return;
+    const b = from.map(boxOf).reduce((m, c) => [Math.min(m[0], c[0]), Math.min(m[1], c[1]), Math.max(m[2], c[2]), Math.max(m[3], c[3])]);
+    const pad = Math.max(...from.map((s) => s.w)) * 3;
+    const one: Stroke = { id: uid(), t: 'pen', c: from[0].c, w: from[0].w, p: [b[0] + pad, b[1] + pad, 0.5], x: { s: words, h: 100 }, at: Date.now(), ms: 0 };
+    // 쓴 글씨가 차지하던 폭과 높이에 맞춘다
+    const t = boxOf(one);
+    const h = 100 * Math.min((b[2] - b[0] - pad * 2) / (t[2] - t[0]), (b[3] - b[1] - pad * 2) / (t[3] - t[1]));
+    const least = 14 / (this.v.k * this.slots[q.page].s);
+    const gone = new Set(from.map((s) => s.id));
+    this.change((s) => (gone.has(s.id) ? null : s), [{ ...one, x: { s: words, h: Math.max(h, least) } }]);
+  }
+  private drawPick(g: CanvasRenderingContext2D) {
+    const l = this.loop;
+    const q = this.picked;
+    const d = this.dpr;
+    if (q && (q.k !== 1 || q.dx || q.dy)) {
+      const s = this.slots[q.page];
+      const K = s.s * this.v.k * d;
+      g.setTransform(K * q.k, 0, 0, K * q.k, (-this.v.x * this.v.k + q.dx * s.s * this.v.k) * d, ((s.y - this.v.y) * this.v.k + q.dy * s.s * this.v.k) * d);
+      paintInk(g, this.strokes);
+    }
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.lineJoin = g.lineCap = 'round';
+    const line = (path: () => void) => {
+      for (const [w, c, dash] of [[4, 'rgb(255 255 255 / 0.8)', []], [1.6, BLUE, [6, 5]]] as [number, string, number[]][]) {
+        g.beginPath();
+        path();
+        g.setLineDash(dash);
+        g.lineWidth = w;
+        g.strokeStyle = c;
+        g.stroke();
+      }
+      g.setLineDash([]);
+    };
+    if (l?.k === 'draw') line(() => l.pts.forEach((pt, i) => { const [x, y] = this.toScreen(l.page, pt); if (i) g.lineTo(x, y); else g.moveTo(x, y); }));
+    if (!q) return;
+    const [a, b] = this.pickScreen();
+    line(() => g.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]));
+    if (!this.sizable) return;
+    for (const [x, y] of [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]) {
+      g.beginPath();
+      g.arc(x, y, 6, 0, 7);
+      g.fillStyle = '#fff';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = BLUE;
+      g.stroke();
+    }
   }
   setPattern(bg: Pattern) {
     this.doc.bg = bg;

@@ -159,7 +159,7 @@ await t.synced(M);
 
 await step('휴대폰', async () => {
   await M.waitForTimeout(300);
-  ok('오른쪽 아래에 새 체크리스트 단추가 없다', await M.locator('.fab-row button').count() === 2 && await M.locator('.fab-row [aria-label="새 체크리스트"]').count() === 0);
+  ok('휴대폰의 오른쪽 아래에는 새 메모 단추만 있다', (await M.locator('.fab-row button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')))).join() === '새 메모');
   await hold(ph, M.getByRole('button', { name: '정렬' }));
   ok('그림 단추를 길게 누르면 이름이 나온다', await bubble(M).innerText().catch(() => '') === '정렬' && await M.locator('.popover').count() === 0);
   await ph.shot('610-name');
@@ -178,7 +178,7 @@ await step('휴대폰', async () => {
   const pop = await M.locator('.popover').boundingBox();
   ok('메뉴가 상태 표시줄 아래에서 시작하고 화면 안에 있다', pop.y >= 32 && pop.y + pop.height <= 832 - 20, JSON.stringify(pop));
   await ph.shot('611-note-menu');
-  const tops = await M.locator('.editor-top > button, .editor-top > .place, .top-actions button').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().y));
+  const tops = await M.locator('.editor-top > button, .place-box, .top-actions button').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().y));
   ok('노트 위쪽 단추가 한 줄에 놓인다', Math.max(...tops) - Math.min(...tops) < 10, tops.join());
   // 아주 낮은 화면에서도 항목을 모두 누를 수 있다
   await lay(ph, 384, 420);
@@ -215,7 +215,7 @@ await step('눕힌 휴대폰', async () => {
   const pane = await M.locator('.edit-pane').boundingBox();
   ok('본문이 화면의 3분의 1을 넘는다', pane.width >= 832 / 3, JSON.stringify(pane));
   await ph.shot('613-lying');
-  const tops = await M.locator('.editor-top > button, .editor-top > .place, .top-actions button').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().y));
+  const tops = await M.locator('.editor-top > button, .place-box, .top-actions button').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().y));
   ok('눕혀도 노트 위쪽 단추가 한 줄에 놓인다', Math.max(...tops) - Math.min(...tops) < 10, tops.join());
   await M.getByRole('button', { name: '찾기', exact: true }).tap();
   await M.waitForTimeout(200);

@@ -1,6 +1,7 @@
 // 실제 브라우저에서 앱을 조작하는 시험: node test/e2e.mjs [스크린샷 폴더]
 import { createRequire } from 'node:module';
 import { build, preview } from 'vite';
+import { newDrawing } from './e2e-lib.mjs';
 import { startMock } from './mock-dropbox.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? 'test-shots';
@@ -168,7 +169,7 @@ await step('폴더와 태그', async () => {
 });
 
 await step('그리기', async () => {
-  await P.getByRole('button', { name: '새 그림' }).click();
+  await newDrawing(P);
   await P.locator('.sheet').getByRole('button', { name: '펜', exact: true }).waitFor();
   const c = await P.locator('.board').boundingBox();
   await P.mouse.move(c.x + 500, c.y + 200);

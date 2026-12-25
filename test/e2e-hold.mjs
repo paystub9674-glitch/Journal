@@ -45,11 +45,15 @@ await step('알림 지정 화면', async () => {
   await P.locator('article', { hasText: '긴 글' }).click();
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
   const m = P.locator('.reminder-menu');
-  ok('달력과 시계가 처음부터 펼쳐져 있다', await m.locator('.mini-grid').count() === 1 && await m.locator('.clock').count() === 1 && await m.locator('.keypad button').count() >= 12);
+  ok('달력은 펼쳐져 있고 때를 적는 칸은 하나뿐이다', await m.locator('.mini-grid').count() === 1 && await m.locator('input').count() === 1 && /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(await m.locator('.when').inputValue()), await m.locator('.when').inputValue());
+  await P.keyboard.type('2612251300');
+  ok('숫자 열 자리를 치면 연도부터 분까지 채워진다', await m.locator('.when').inputValue() === '2026-12-25 13:00', await m.locator('.when').inputValue());
+  await P.waitForTimeout(200);
+  ok('확인을 누르지 않아도 그때로 알림이 걸린다', (await m.locator('[role=status]').innerText()).includes('알림을 걸었습니다') && await m.getByRole('button', { name: '2026년 12월 25일' }).getAttribute('aria-pressed') === 'true');
   await pc.shot('300-alarm');
   await m.getByRole('button', { name: '2026년 12월 31일' }).click();
   await P.keyboard.type('1745');
-  ok('자판의 숫자로도 시각을 넣는다', await m.locator('.clock').getAttribute('data-value') === '17:45', await m.locator('.clock').getAttribute('data-value'));
+  ok('시각만 치면 고른 날의 그 시각이다', (await m.locator('.alarm-next').innerText()) === '2026-12-31 17:45', await m.locator('.alarm-next').innerText());
   await m.locator('.repeat-line, button', { hasText: '반복' }).first().click();
   await P.locator('.repeat-page').getByRole('button', { name: '매월' }).click();
   await pc.shot('301-repeat');
@@ -237,7 +241,7 @@ await step('휴대폰을 눕히기', async () => {
   await M.waitForTimeout(300);
   await t.shot('313-phone-note');
   const top = await M.locator('.editor-top').evaluate((e) => [...e.children].map((c) => c.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.top)]));
-  ok('폴더 메뉴가 뒤로 가기 바로 오른쪽, 같은 줄에 있다', await M.locator('.editor-top > *').nth(1).evaluate((e) => e.classList.contains('place')) && Math.abs(top[0][1] - top[1][1]) < 8, JSON.stringify(top));
+  ok('폴더 메뉴가 뒤로 가기 바로 오른쪽, 같은 줄에 있다', await M.locator('.editor-top > *').nth(1).evaluate((e) => e.classList.contains('place-box')) && Math.abs(top[0][1] - top[1][1]) < 8, JSON.stringify(top));
   ok('제목이 본문과 같은 종이의 맨 위에 있다', await M.locator('.editor-scroll > .title-row + div .ProseMirror, .editor-scroll > .title-row + .ProseMirror').count() === 1);
   await M.getByRole('button', { name: '닫기' }).tap();
   await lay(t, 832, 384);
@@ -272,7 +276,7 @@ await step('휴대폰을 눕히기', async () => {
   await M.locator('.editor').waitFor();
   await M.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).tap();
   await M.waitForTimeout(300);
-  ok('휴대폰에서도 길게 누르면 그날 08시 알림이다', await M.locator('.clock').getAttribute('data-value') === '08:00');
+  ok('휴대폰에서도 길게 누르면 그날 08시 알림이다', (await M.locator('.when').inputValue()).endsWith(' 08:00'));
   await t.shot('317-phone-alarm');
   await lay(t, 832, 384);
   await t.shot('318-phone-alarm-landscape');

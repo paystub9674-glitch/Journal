@@ -129,7 +129,7 @@ export function fakeAndroid() {
   const lock = () => ({ finger: P.finger, screen: true, app: P.app, vault: !!P.key });
   const parts = [];
   const plugins = {
-    Reader: { status: async () => ({ ink: false, metered: true }) },
+    Reader: { status: async () => ({ ink: !!P.ink, metered: true }), ink: async (o) => { (C.ink ??= []).push(o); return { text: P.ink }; } },
     Reminders: {
       tidyState: async () => ({ done: 0, error: '' }), setTidy: async () => {}, clearTidy: async () => {},
       heardState: async () => ({ on: false, access: false, ask: true, last: 0, lastApp: '', apps: [] }), setLearned: async () => {},
@@ -185,4 +185,11 @@ export function fakeAndroid() {
     nativePromise: (p, m, o) => plugins[p][m](o ?? {}),
     nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); if (o?.eventName === 'calendar') (window.calWakes ??= []).push(cb); return 'listener'; }
   };
+}
+
+/** 새 노트에 필기를 넣는다. 새 그림 단추는 태블릿 앱에만 있다. */
+export async function newDrawing(page) {
+  await page.getByRole('button', { name: '새 메모', exact: true }).click();
+  await page.locator('.editor').getByRole('button', { name: '필기와 그림', exact: true }).click();
+  await page.locator('.sheet').waitFor();
 }

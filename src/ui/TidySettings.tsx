@@ -54,7 +54,7 @@ export function TidySettings() {
   return (
     <section>
       <h3>업무위키 정리</h3>
-      <p>잠겨진 노트를 뺀 모든 메모가 업무 기록으로 모이고, Claude가 정해 둔 때에 업무 내용을 골라 위키, 매뉴얼, 체크리스트, 인수인계서로 정리합니다. 메모에 비슷한 키워드를 붙이고 제안을 찾는 일도 이때 함께 합니다.</p>
+      <p>잠겨진 노트를 뺀 모든 메모, 일기, 가계부가 한곳에 모이고, Claude가 정해 둔 때에 위키로 정리합니다. 개인 기록은 위키의 ‘개인’에 따로 모으고, 매뉴얼, 체크리스트, 인수인계서에는 업무 내용만 넣습니다. 메모에 비슷한 키워드를 붙이고 제안을 찾는 일도 이때 함께 합니다.</p>
       {found === false && <p className="warn">드롭박스에서 업무위키 폴더를 찾지 못했습니다. 앱 키를 Full Dropbox로 만들었는지 확인해 주세요.</p>}
       <div className="cycle">
         <div className="seg" role="group" aria-label="정리 주기">

@@ -5,13 +5,16 @@ import { DONE, HISTORY, INBOX, RULES } from './wiki';
 
 export type WikiTab = 'records' | 'wiki' | 'manual' | 'check' | 'handover' | 'history';
 export const TABS: { id: WikiTab; name: string; dir: string }[] = [
-  { id: 'records', name: '업무 기록', dir: INBOX },
+  { id: 'records', name: '모든 기록', dir: INBOX },
   { id: 'wiki', name: '위키', dir: '02_위키/' },
   { id: 'manual', name: '매뉴얼', dir: '03_매뉴얼/' },
   { id: 'check', name: '체크리스트', dir: '04_체크리스트/' },
   { id: 'handover', name: '인수인계', dir: '05_인수인계/' },
   { id: 'history', name: '정리 이력', dir: HISTORY }
 ];
+/** 업무 밖의 기록(일기, 가계부, 개인 메모)으로 쓴 위키는 이 폴더에 따로 모은다 */
+export const PERSONAL = '02_위키/개인/';
+export const isPersonal = (path: string) => path.startsWith(PERSONAL);
 export const tabOf = (path: string): WikiTab => TABS.find((t) => path.startsWith(t.dir))?.id ?? 'wiki';
 
 export interface Doc {

@@ -1,6 +1,6 @@
 import type { Attachment, Derived, Note } from '../core/model';
 import { getState, hasFile, readAttachment, readInk, setDerived } from '../core/store';
-import { emptyInk, inkCount, newPaper, paintInk, type InkDoc } from './ink';
+import { emptyInk, inkCount, inkOn, lastUsed, newPaper, paintInk, type InkDoc } from './ink';
 import { sheetKind } from './kind';
 import { openSource, type PageSource } from './source';
 
@@ -26,7 +26,7 @@ export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
     await src.render(i, c, { k: k * f, x: b[0], y: b[1] }, 1, new AbortController().signal);
     const g = c.getContext('2d')!;
     g.setTransform(k * f, 0, 0, k * f, -b[0] * k * f, -b[1] * k * f);
-    paintInk(g, ink.pages[i] ?? []);
+    paintInk(g, inkOn(ink, i));
     return c;
   };
   // 두 배로 그려 줄이면 가는 선이 끊기지 않는다
@@ -70,7 +70,7 @@ async function derive(note: Note, a: Attachment) {
     else {
       src = await openSource(kind, kind === 'paper' ? null : await readAttachment(a), ink);
       p.thumb = await makeThumb(src, ink);
-      p.pages = kind === 'paper' ? Math.max(1, ...Object.keys(ink.pages).map((n) => +n + 1)) : src.pages.length;
+      p.pages = kind === 'paper' ? Math.max(1, lastUsed(ink) + 1) : src.pages.length;
       if (kind !== 'image' && kind !== 'paper' && note.derived?.[a.id]?.text === undefined) {
         const t = await src.text();
         p.text = t.text;

@@ -17,7 +17,8 @@ const read = () => {
   // 화면을 반으로 나눠 쓰는 창은 눕힌 화면이 아니다. 너비는 자판이 올라와도 바뀌지 않는다.
   const lying = (isNative || touch.matches) && way().startsWith('landscape') && innerWidth > screen.width * 0.6;
   const phone = narrow.matches && (tiny.matches || !lying);
-  return { lying, phone, rail: lying && !phone && Math.min(screen.width, screen.height) < SLIM };
+  const slim = Math.min(screen.width, screen.height) < SLIM;
+  return { lying, phone, rail: lying && !phone && slim, tablet: isNative && !slim };
 };
 let now = read();
 const mark = () => {
@@ -35,7 +36,7 @@ const first = new Set<() => void>();
 export const beforeTurn = (f: () => void) => void first.add(f);
 const check = () => {
   const next = read();
-  if (next.lying === now.lying && next.phone === now.phone && next.rail === now.rail) return mark();
+  if (next.lying === now.lying && next.phone === now.phone && next.rail === now.rail && next.tablet === now.tablet) return mark();
   first.forEach((f) => f());
   now = next;
   mark();
@@ -46,5 +47,5 @@ screen.orientation?.addEventListener('change', check);
 addEventListener('resize', check);
 
 export const isPhone = () => now.phone;
-/** phone: 한 칸짜리 화면, lying: 손에 들고 쓰는 기기를 눕혔는지, rail: 눕힌 휴대폰이라 위쪽 단추를 왼쪽 끝에 세로로 놓는지 */
+/** phone: 한 칸짜리 화면, lying: 손에 들고 쓰는 기기를 눕혔는지, rail: 눕힌 휴대폰이라 위쪽 단추를 왼쪽 끝에 세로로 놓는지, tablet: 태블릿에 설치한 앱인지 */
 export const useDevice = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => now);

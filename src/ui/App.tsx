@@ -1,13 +1,13 @@
 import { App as CapApp } from '@capacitor/app';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import {
-  Archive, ArchiveRestore, ArrowUpDown, Bell, Brush, Columns2, Combine, Folder, ImagePlus, LayoutGrid, ListChecks, Menu as Burger, MessageCircleQuestion, Palette, Pin,
+  Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, Columns2, Combine, Folder, ImagePlus, LayoutGrid, ListChecks, Menu as Burger, MessageCircleQuestion, Palette, Pin,
   Plus, Rows3, Search, Star, Tag, Trash2, X
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { allKeywords, awayAt, derivedText, folderOrder, folderPath, placeOf, TRASH_DAYS, uid, type Note } from '../core/model';
+import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, placeOf, TODO, TRASH_DAYS, uid, type Note } from '../core/model';
 import { dayKey, dayOf } from '../core/dates';
 import { filler } from '../core/diary';
 import { passes, sameFilter, toggleFilter, withChildren, type Filter } from '../core/filter';
@@ -24,7 +24,7 @@ import { AskPanel, askClaude } from './Ask';
 import { calendarBack, calendarFind, CalendarView } from './CalendarView';
 import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
-import { clickSuppressed, installTouchGuard, marqueeStart, pressStart, useDrag } from './dnd';
+import { clickSuppressed, installTouchGuard, marqueeStart, pressStart, slideStart, useDrag } from './dnd';
 import { EditorSlot, hosted } from './EditorHost';
 import { Finder, FilterChips } from './Finder';
 import { commandOf, typing, type Cmd } from './keys';
@@ -78,7 +78,7 @@ const useMedia = (q: string) => {
 export function App() {
   const s = useStore((x) => x);
   const { notes, meta, settings } = s;
-  const { phone, lying, rail } = useDevice();
+  const { phone, lying, rail, tablet } = useDevice();
   const trouble = useSyncTrouble();
   const wide = useMedia('(min-width: 900px)');
   const [section, setSection] = useState<Section>({ k: 'inbox' });
@@ -462,6 +462,11 @@ export function App() {
     // Ctrl이나 Shift를 누르고 끌면 옮기기가 아니라 영역 고르기다
     if (e.pointerType === 'mouse' && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
     const ids = () => (picked.has(n.id) ? [...picked] : [n.id]);
+    // Inbox의 노트는 왼쪽으로 밀면 To do, 오른쪽으로 밀면 Notes로 간다
+    if (section.k === 'inbox' && !searching && !picked.size && !inDiary(n)) {
+      const to = (id: string) => ({ label: meta.folders.find((f) => f.id === id)?.name ?? '', run: () => void moveToFolder([n.id], id) });
+      slideStart(e, e.currentTarget as HTMLElement, to(TODO), to(NOTES));
+    }
     pressStart(e, {
       kind: 'note',
       ids,
@@ -800,6 +805,15 @@ export function App() {
   /** 캘린더는 맨 위 줄에 달 이름과 제 단추를 놓는다. 찾기도 일정에서 찾는다. */
   const calHead = own && section.k === 'calendar' && !term && !dual;
   const seeking = rail && !term && !calHead && (finding || ask || searching);
+  /** 휴대폰에서는 조건 창이나 묻기 창을 검색창과 함께 화면 가득 띄운다 */
+  const seekFull = (phone || rail) && !term && !calHead && (ask || (finding && !q && !within));
+  /** 오른쪽 아래의 새로 쓰기 단추. 태블릿에서는 늘 두고, 펜으로 그리기도 함께 둔다. */
+  const fab = !term && canCreate && !picked.size && (tablet ? view === 'split' || !shown : phone && !shown) && (
+    <div className="fab-row">
+      {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 그림" title="펜으로 그리기"><Brush size={20} /></button>}
+      <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모" title="새 메모"><Plus size={26} /></button>
+    </div>
+  );
 
   return (
     <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`}>
@@ -807,7 +821,8 @@ export function App() {
         {(!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={() => (slides ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>}
         {rail && !term && !calHead && <button type="button" className={`icon seek${seeking ? ' on' : ''}`} onPointerDown={(e) => e.preventDefault()} onClick={() => { if (seeking) { stopSearch(); (document.activeElement as HTMLElement | null)?.blur(); } else { setFinding(true); focusSearch(); } }} aria-pressed={seeking} aria-label="찾기" title="찾기"><Search size={20} /></button>}
         {calHead && <div className="cal-bar" ref={setCalBar} />}
-        {!calHead && <div className="search-box" ref={searchBox}>
+        {!calHead && <div className={`search-box${seekFull ? ' full' : ''}`} ref={searchBox}>
+          {seekFull && <button type="button" className="icon seek-back" onClick={() => { if (ask) { setAsk(false); setQ(''); } setFinding(false); (document.activeElement as HTMLElement | null)?.blur(); }} aria-label="찾기 닫기" title="찾기 닫기"><ArrowLeft size={20} /></button>}
           <label className="search">
             {term ? <b className="gt">{ask ? 'claude>' : '>'}</b> : ask ? <MessageCircleQuestion size={18} /> : <Search size={18} />}
             <input value={q} onChange={(e) => { setQ(e.target.value); setCmdAt(0); }} onFocus={() => !term && setFinding(true)} onClick={() => !term && setFinding(true)} onKeyDown={searchKey} placeholder={placeholder} aria-label="Search" enterKeyHint="search" autoComplete="off" />
@@ -831,7 +846,7 @@ export function App() {
             {phone ? canCreate && !picked.size && (
               <>
                 {tool('/할 일', '새 체크리스트', () => void create('checklist'))}
-                {tool('/필기', '새 그림', () => void create('draw'))}
+                {tablet && tool('/필기', '새 그림', () => void create('draw'))}
                 {tool('/새 노트', '새 메모', () => void create('text'))}
               </>
             ) : (
@@ -840,7 +855,7 @@ export function App() {
                 {here && !dual ? <span className="term-note" ref={setBar} /> : (
                   <>
                     {tool('/할 일', '새 체크리스트', () => void create('checklist'))}
-                    {tool('/필기', '새 그림', () => void create('draw'))}
+                    {tablet && tool('/필기', '새 그림', () => void create('draw'))}
                     {tool('/사진', '새 사진 메모', () => void create('photo'))}
                   </>
                 )}
@@ -903,9 +918,8 @@ export function App() {
               )}
               {canCreate && !phone && !term && (
                 <div className="create">
-                  <button type="button" className="btn" onClick={() => void create('text')} title={isNative || matchMedia('(display-mode: standalone)').matches ? 'Ctrl+N' : 'Alt+N'}><Plus size={18} /> 새 메모</button>
+                  {!tablet && <button type="button" className="btn" onClick={() => void create('text')} title={isNative || matchMedia('(display-mode: standalone)').matches ? 'Ctrl+N' : 'Alt+N'}><Plus size={18} /> 새 메모</button>}
                   <button type="button" className="icon" onClick={() => void create('checklist')} aria-label="새 체크리스트" title="새 체크리스트"><ListChecks size={20} /></button>
-                  <button type="button" className="icon" onClick={() => void create('draw')} aria-label="새 그림" title="새 그림"><Brush size={20} /></button>
                   <button type="button" className="icon" onClick={() => void create('photo')} aria-label="새 사진 메모" title="새 사진 메모"><ImagePlus size={20} /></button>
                 </div>
               )}
@@ -920,6 +934,7 @@ export function App() {
           {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
           {trash && total > 0 && <p className="dim pane-note">Deleted에 넣은 지 {TRASH_DAYS}일이 지난 메모는 완전히 지워집니다</p>}
           {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!notes.some((n) => !n.trashed)} /> : listing}
+          {view === 'split' && fab}
         </div>
         {view === 'split' && (!term || shown) && (
           <div className="edit-pane" data-drop={beside && 'pane:1'}>
@@ -929,12 +944,7 @@ export function App() {
       </main>
       )}
 
-      {phone && !term && canCreate && !picked.size && !shown && (
-        <div className="fab-row">
-          <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 그림"><Brush size={20} /></button>
-          <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모"><Plus size={26} /></button>
-        </div>
-      )}
+      {view !== 'split' && fab}
 
       {view !== 'split' && shown && (
         <Backdrop close={close}><EditorSlot /></Backdrop>
@@ -944,13 +954,45 @@ export function App() {
       {showSettings && <Settings keys={showSettings === 'keys'} close={() => setShowSettings(false)} />}
       <DragGhost />
       <div className="toasts" role="status">
-        {toasts.map((t) => (
-          <div className="toast" key={t.id}>
-            <span className="grow">{t.text}</span>
-            {t.action && <button type="button" onClick={() => { t.action!.run(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>{t.action.label}</button>}
-          </div>
-        ))}
+        {toasts.map((t) => <ToastRow key={t.id} toast={t} gone={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />)}
       </div>
+    </div>
+  );
+}
+
+/** 알림 메시지. 좌우 어느 쪽으로든 밀면 바로 사라진다. 되돌리기는 사라진 뒤에도 Ctrl+Z로 된다. */
+function ToastRow({ toast: t, gone }: { toast: Toast; gone: () => void }) {
+  const from = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
+  const [dx, setDx] = useState(0);
+  const slid = useRef(false);
+  const end = (e: React.PointerEvent) => {
+    const f = from.current;
+    if (!f || f.id !== e.pointerId) return;
+    from.current = null;
+    const quick = Math.abs(dx) > 24 && Math.abs(dx) / Math.max(1, e.timeStamp - f.at) > 0.35;
+    if (e.type === 'pointerup' && (Math.abs(dx) > 64 || quick)) {
+      setDx(Math.sign(dx) * innerWidth);
+      setTimeout(gone, 160);
+    } else setDx(0);
+  };
+  return (
+    <div className="toast" style={{ transform: dx ? `translateX(${dx}px)` : undefined, opacity: dx ? Math.max(0, 1 - Math.abs(dx) / 260) : undefined, transition: from.current ? 'none' : undefined }}
+      onPointerDown={(e) => { slid.current = false; if (e.button === 0) from.current = { x: e.clientX, y: e.clientY, at: e.timeStamp, id: e.pointerId }; }}
+      onPointerMove={(e) => {
+        const f = from.current;
+        if (!f || f.id !== e.pointerId) return;
+        const d = e.clientX - f.x;
+        if (!slid.current) {
+          if (Math.abs(d) < 8) return;
+          slid.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
+        setDx(d);
+      }}
+      onPointerUp={end} onPointerCancel={end}
+      onClickCapture={(e) => { if (slid.current) { e.stopPropagation(); e.preventDefault(); } }}>
+      <span className="grow">{t.text}</span>
+      {t.action && <button type="button" onClick={() => { t.action!.run(); gone(); }}>{t.action.label}</button>}
     </div>
   );
 }

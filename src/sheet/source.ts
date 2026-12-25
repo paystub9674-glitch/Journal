@@ -49,12 +49,12 @@ function paper(ink: InkDoc): PageSource {
     get pages() {
       return Array.from({ length: ink.n ?? 1 }, () => ({ w, h }));
     },
-    async render(_p, c, at) {
+    async render(p, c, at) {
       const g = c.getContext('2d')!;
       g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height);
       g.setTransform(at.k, 0, 0, at.k, -at.x * at.k, -at.y * at.k);
-      paintPattern(g, ink.bg ?? 'blank', w, h);
+      paintPattern(g, ink.bg ?? 'blank', w, h, p === 0);
     },
     text: async () => ({ text: '', scan: false }),
     close() {}

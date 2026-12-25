@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newNote } from '../src/core/model';
 import { makeReminder, moveOnce, moveRest, nextAfter, nextDue, parseRepeat, repeatLabel, settle } from '../src/core/reminders';
 import type { Reminder, Repeat, Rule } from '../src/core/model';
-import { fullTime, typeDigit } from '../src/ui/AlarmMenu';
+import { readWhen } from '../src/ui/AlarmMenu';
 import table from './fixtures/repeats.json';
 
 const t = (s: string) => new Date(s).getTime();
@@ -143,13 +143,21 @@ describe('반복을 글로 적기', () => {
   });
 });
 
-describe('숫자로 시각 넣기', () => {
-  const type = (s: string) => [...s].reduce<string>((a, d) => typeDigit(a, d) ?? a, '');
-  it('네 자리를 차례로 넣고, 있을 수 없는 숫자는 받지 않는다', () => {
-    expect(type('1430')).toBe('1430');
-    expect(type('930')).toBe('0930');
-    expect(type('27')).toBe('2');
-    expect(type('167')).toBe('16');
-    expect([fullTime('14'), fullTime('9'), fullTime('083')]).toEqual(['14:00', '09:00', '08:30']);
+describe('숫자로 알림 때 적기', () => {
+  const now = new Date(2026, 11, 24, 10).getTime();
+  const read = (s: string) => { const w = readWhen(s, '2026-12-30', '09:00', now); return w && `${w.date} ${w.time}${w.whole ? '!' : ''}`; };
+  it('열 자리면 연도부터 분까지 다 적은 것이다', () => {
+    expect(read('2612251300')).toBe('2026-12-25 13:00!');
+    expect(read('202612251300')).toBe('2026-12-25 13:00!');
+    expect(read('2026-12-25 13:00')).toBe('2026-12-25 13:00!');
+    expect(read('26.12.25 13:00')).toBe('2026-12-25 13:00!');
+  });
+  it('덜 적으면 나머지는 고른 날과 시각을 쓴다', () => {
+    expect([read('1745'), read('930'), read('9'), read('14')]).toEqual(['2026-12-30 17:45', '2026-12-30 09:30', '2026-12-30 09:00', '2026-12-30 14:00']);
+    expect([read('261225'), read('20261225')]).toEqual(['2026-12-25 09:00', '2026-12-25 09:00']);
+    expect([read('12251300'), read('01051300')]).toEqual(['2026-12-25 13:00', '2027-01-05 13:00']);
+  });
+  it('있을 수 없는 날이나 시각, 적는 중인 네 자리 연도는 받지 않는다', () => {
+    expect([read('2602301300'), read('2612252400'), read('2612251360'), read('2613011300'), read('2026122513'), read('26122'), read('')]).toEqual([null, null, null, null, null, null, null]);
   });
 });

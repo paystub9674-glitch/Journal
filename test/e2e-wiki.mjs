@@ -8,6 +8,7 @@ mock.put(`${W}00_운영규칙.md`, '# 업무위키 운영규칙\n\n## 5. 문서 
 mock.put(`${W}00_목차.md`, '# 목차\n');
 mock.put(`${W}01_기록/정리완료/2026-12-20_1810_a1b2.md`, '# 2026-12-20 기록\n- 입력: 2026-12-20 18:10 · 웹앱\n- 분류: 회의실 정비\n\n가벽을 세우고 보니 스프링클러 헤드가 막혔다. 다시 뜯었다.\n');
 mock.put(`${W}02_위키/스프링클러.md`, '# 스프링클러\n> 요약: 가벽을 세우기 전에 헤드 위치를 본다\n> 최종 정리: 2026-12-22\n\n## 한눈에\n\n가벽이 헤드를 막으면 **재시공**이다. (근거 2026-12-20 a1b2)\n\n## 확인 필요\n\n- 이설 비용: 확인 필요\n\n## 관련 문서\n\n- [회의실 정비](../03_매뉴얼/회의실%20정비.md)\n');
+mock.put(`${W}02_위키/개인/가계부 2026.md`, '# 가계부 2026\n> 요약: 달마다 쓴 돈과 자주 가는 곳\n> 최종 정리: 2026-12-22\n\n## 한눈에\n\n12월에는 책값이 많았다. (근거 2026-12-20 a1b2)\n');
 mock.put(`${W}03_매뉴얼/회의실 정비.md`, '# 회의실 정비\n> 요약: 회의실을 고치는 순서\n> 최종 정리: 2026-12-22\n\n## 업무 절차\n\n| 단계 | 내용 | 담당 | 기한 |\n|---|---|---|---|\n| 1 | 현장 실측 | 나 | 공사 7일 전 |\n| 2 | 견적 요청 | 업체 | 공사 5일 전 |\n\n<script>window.hacked = 1</script>\n');
 mock.put(`${W}04_체크리스트/가벽 설치 전 실측.md`, '# 가벽 설치 전 실측\n> 요약: 뜯지 않으려면 먼저 볼 것\n> 최종 정리: 2026-12-22\n\n## 사전\n\n- [ ] 스프링클러 헤드 위치 확인 (근거 2026-12-20 a1b2)\n- [ ] 콘센트 위치 확인\n\n## 당일\n\n- [ ] 소음 안내문 붙이기\n');
 mock.put(`${W}05_인수인계/인수인계서.md`, '# 인수인계서\n> 요약: 처음 맡는 사람이 읽을 한 권\n> 최종 정리: 2026-12-22\n\n## 이 업무를 한마디로\n\n공간을 쓸 수 있게 만드는 일.\n\n## 복습 질문\n\n**Q. 가벽을 세우기 전에 먼저 볼 것은?**\n\nA. 헤드 위치. (근거 2026-12-20 a1b2)\n\n**Q. 견적은 언제 부르나?**\n\nA. 공사 5일 전.\n');
@@ -25,6 +26,9 @@ await step('연결 전 안내', async () => {
 });
 
 await step('위키 문서', async () => {
+  const parts = await P.locator('.list-pane section').evaluateAll((all) => all.map((s) => [s.querySelector('h2').textContent, ...[...s.querySelectorAll('.doc-row b')].map((b) => b.textContent)].join('|')));
+  ok('개인 기록으로 쓴 위키는 업무와 나눠 보인다', JSON.stringify(parts) === JSON.stringify(['업무 1|스프링클러', '개인 1|가계부 2026']));
+  await pc.shot('19-wiki-parts');
   await P.locator('.doc-row', { hasText: '스프링클러' }).click();
   await P.locator('.md').waitFor();
   ok('요약과 정리한 날이 보인다', (await P.locator('.doc-top').innerText()).includes('최종 정리 2026-12-22'));
@@ -94,8 +98,8 @@ await step('인수인계', async () => {
   await pc.shot('24-wiki-handover');
 });
 
-await step('업무 기록', async () => {
-  await side(P, '업무 기록');
+await step('모든 기록', async () => {
+  await side(P, '모든 기록');
   ok('분류를 운영규칙에서 읽는다', (await P.getByLabel('분류', { exact: true }).locator('option').allInnerTexts()).join() === '분류 없음,회의실 정비,비용정산,주간 루틴');
   await P.getByLabel('분류', { exact: true }).selectOption('비용정산');
   await P.getByRole('button', { name: '무슨 일' }).click();
@@ -113,7 +117,7 @@ await step('업무 기록', async () => {
   const rec = files.map((k) => mock.text(k)).find((t) => t.includes('세금계산서'));
   ok('기록에 분류와 원문이 그대로 들어간다', rec.includes('- 분류: 비용정산') && rec.includes('무슨 일: 세금계산서가 월말에 몰렸다\n다음엔: 20일에 미리 요청'), rec);
   ok('PC에서는 예약 작업 화면을 연다', (await P.getByRole('link', { name: '예약 작업 화면' }).getAttribute('href')).startsWith('https://claude.ai/code/routines'));
-  await P.locator('.side-item', { hasText: '업무 기록' }).locator('.count', { hasText: '2' }).waitFor();
+  await P.locator('.side-item', { hasText: '모든 기록' }).locator('.count', { hasText: '2' }).waitFor();
   await pc.shot('25-wiki-records');
   // 예약 작업이 기록을 옮기고 문서를 고친 상황
   for (const k of files) mock.move(k, k.replace('01_기록/', '01_기록/정리완료/'));
@@ -145,7 +149,7 @@ await step('휴대폰', async () => {
   const m = await device({ ...devices['Galaxy S9+'], viewport: { width: 393, height: 800 } });
   await connect(m.page);
   const menu = async (t) => { await m.page.getByRole('button', { name: '메뉴', exact: true }).click(); await m.page.waitForTimeout(250); await side(m.page, t); await m.page.waitForTimeout(250); };
-  await menu('업무 기록');
+  await menu('모든 기록');
   await m.page.locator('.quick').waitFor();
   await m.shot('27-phone-records');
   await menu('매뉴얼');

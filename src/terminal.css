@@ -54,6 +54,7 @@
   :is(.topbar, .editor-top) .icon.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
   .icon.danger, .menu-item.danger { color: var(--red); }
   .icon.fav { color: var(--star); }
+  .icon.lit { color: var(--accent); }
   .icon.filled { background: var(--accent) !important; color: var(--accent-text) !important; }
   .burger.trouble { color: var(--alert); }
   .btn { min-height: 34px; padding: 0 1ch; background: none; color: var(--accent); font-weight: 700; &::before { content: '['; margin-right: -6px; } &::after { content: ']'; margin-left: -6px; } }
@@ -63,7 +64,6 @@
     .side-link:hover { background: none; }
     .icon.danger:hover, .menu-item.danger:hover { background: var(--red) !important; color: #000; }
   }
-  .clock { border: 1px solid var(--line); background: #03140a; color: var(--accent); .next { background: var(--accent-soft); } }
   .preset-row button { flex: 1 1 0; padding: 0 2px; font-size: 14px !important; }
   input[type='radio'] {
     appearance: none; flex: none; width: 3ch; height: var(--row); margin: 0; border: 0; background: none;

@@ -1,7 +1,7 @@
 // 글자 인식과 삼성 노트 PDF 가져오기 시험: node test/e2e-read.mjs [스크린샷 폴더]
 // 인식기 자체(ML Kit)는 실제 기기에만 있으므로 가짜로 바꾸고, 넘기는 값과 그 뒤의 흐름을 본다.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { devices, start } from './e2e-lib.mjs';
+import { devices, newDrawing, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('read', 8797);
 
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
@@ -57,7 +57,7 @@ const P = pc.page;
 await connect(P);
 
 await step('PC에서 준비', async () => {
-  await P.getByRole('button', { name: '새 그림' }).click();
+  await newDrawing(P);
   await P.locator('.sheet').getByRole('button', { name: '펜', exact: true }).waitFor();
   const b = await P.locator('.board').boundingBox();
   // 두 줄로 글씨처럼 짧은 획을 여러 개 쓴다
@@ -231,7 +231,7 @@ await step('PC에서 찾기', async () => {
   ok('사진과 스캔본 속 글자로 찾는다', (await find('간판')).join() === '1층 현황,2층 현황,현장 사진', (await find('간판')).join());
   ok('PDF에 들어 있던 글자도 남아 있다', (await find('typed memo')).join() === '1층 현황');
   await P.getByLabel('찾기 지우기').click();
-  await P.locator('.side-item', { hasText: '업무 기록' }).locator('.side-link').click();
+  await P.locator('.side-item', { hasText: '모든 기록' }).locator('.side-link').click();
   await P.getByRole('button', { name: '지금 정리' }).click();
   await P.waitForTimeout(1500);
   ok('기록에도 읽은 글자가 들어간다', [...mock.files.keys()].some((k) => k.includes('/업무위키/') && mock.text(k).includes('천장 배관')));

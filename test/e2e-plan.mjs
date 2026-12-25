@@ -202,8 +202,7 @@ await step('리마인더 달력', async () => {
   ok('리마인더의 달력도 월요일부터 시작한다', (await P.locator('.mini-grid span').allInnerTexts()).join('') === '월화수목금토일');
   await pc.shot('98-reminder');
   await P.getByRole('button', { name: '2026년 12월 30일' }).click();
-  for (const k of '0830') await P.locator('.keypad').getByRole('button', { name: k, exact: true }).click();
-  ok('숫자 단추로 시각을 넣는다', await P.locator('.clock').getAttribute('data-value') === '08:30');
+  await P.locator('.when').fill('0830');
   await P.locator('.reminder-menu').getByRole('button', { name: '확인' }).click();
   await close();
   await synced(P);
@@ -228,7 +227,7 @@ await step('정리 주기와 수동 실행', async () => {
   const meta = mock.json('/journal/meta.json');
   ok('고른 주기가 다른 기기로 간다', meta.tidy.mode === 'weekly' && meta.tidy.days.join() === '2' && meta.tidy.time === '07:15', JSON.stringify(meta.tidy));
   ok('토큰은 드롭박스로 가지 않는다', ![...mock.files.values()].some((f) => f.data.toString().includes('sk-test')));
-  await link('업무 기록');
+  await link('모든 기록');
   await P.getByRole('button', { name: '지금 정리' }).click();
   await P.waitForFunction(() => window.__asked.some((m) => m.op === 'fire'));
   const m = await P.evaluate(() => window.__asked.find((x) => x.op === 'fire'));
@@ -247,7 +246,7 @@ await step('휴대폰', async () => {
   await M.locator('article').first().waitFor();
   await M.getByLabel('Search', { exact: true }).click();
   await m.shot('a0-phone-finder');
-  ok('휴대폰에서도 조건 창이 넘치지 않는다', await M.locator('.finder').evaluate((e) => e.offsetWidth > innerWidth - 40 && ((r) => r.top > 40 && r.top < 90 && r.bottom <= innerHeight)(e.getBoundingClientRect()) && [...e.querySelectorAll('.finder-kinds button')].every((b) => b.offsetHeight < 90)) && await fits());
+  ok('휴대폰에서는 검색창과 조건 창이 화면을 가득 채운다', await M.locator('.search-box').evaluate((e) => ((r) => r.left === 0 && r.top === 0 && r.right === innerWidth && r.bottom === innerHeight)(e.getBoundingClientRect())) && await M.locator('.finder').evaluate((e) => e.offsetWidth > innerWidth - 40 && ((r) => r.top > 40 && r.top < 90 && r.bottom <= innerHeight + 1)(e.getBoundingClientRect()) && [...e.querySelectorAll('.finder-kinds button')].every((b) => b.offsetHeight < 90)) && await fits());
   await M.locator('.finder').getByRole('button', { name: '노랑' }).click();
   await M.waitForTimeout(200);
   ok('휴대폰에서 조건으로 찾는다', await M.locator('article').count() === 2);

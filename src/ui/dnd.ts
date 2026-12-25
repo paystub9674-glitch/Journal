@@ -126,6 +126,73 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
   for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, stop);
 }
 
+/** 옆으로 밀어서 하는 일. 이름은 밀리면서 드러나는 자리에 적는다. */
+export interface Slide { label: string; run: () => void }
+
+/** 손가락으로 노트를 옆으로 민다. 위아래로 움직이면 목록이 굴러가고, 길게 누르면 끌어 옮기기가 된다. */
+export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, right: Slide) {
+  if (e.pointerType !== 'touch' || !e.isPrimary || drag) return;
+  if ((e.target as HTMLElement).closest('button, input, a')) return;
+  const { clientX: x0, clientY: y0, pointerId } = e;
+  const wide = el.offsetWidth;
+  /** 이만큼 밀면 놓았을 때 옮긴다 */
+  const enough = Math.min(110, wide * 0.32);
+  let under: HTMLElement | null = null;
+  let dx = 0;
+  let last = { x: x0, t: e.timeStamp };
+  let speed = 0;
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    dx = ev.clientX - x0;
+    const dy = Math.abs(ev.clientY - y0);
+    if (!under) {
+      if (armed || drag || (dy > 10 && dy > Math.abs(dx))) return end();
+      if (Math.abs(dx) < 12 || Math.abs(dx) < dy * 1.5) return;
+      under = document.createElement('div');
+      under.className = 'slide-under';
+      Object.assign(under.style, { left: `${el.offsetLeft}px`, top: `${el.offsetTop}px`, width: `${wide}px`, height: `${el.offsetHeight}px` });
+      el.before(under);
+      el.classList.add('sliding');
+      suppressUntil = Infinity;
+    }
+    const dt = ev.timeStamp - last.t;
+    if (dt > 0) speed = speed * 0.4 + ((ev.clientX - last.x) / dt) * 0.6;
+    last = { x: ev.clientX, t: ev.timeStamp };
+    under.textContent = (dx < 0 ? left : right).label;
+    under.classList.toggle('left', dx < 0);
+    under.classList.toggle('ready', Math.abs(dx) > enough);
+    el.style.transform = `translateX(${dx}px)`;
+  };
+  const end = (go?: Slide) => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel);
+    if (!under) return;
+    suppressUntil = performance.now() + 80;
+    const u = under;
+    el.style.transition = 'transform 0.16s ease-out';
+    el.style.transform = go ? `translateX(${Math.sign(dx) * wide}px)` : '';
+    setTimeout(() => {
+      go?.run();
+      // 옮긴 노트가 목록에서 빠진 다음에 치운다
+      setTimeout(() => {
+        u.remove();
+        el.classList.remove('sliding');
+        el.style.transition = el.style.transform = '';
+      }, go ? 60 : 0);
+    }, 170);
+  };
+  const up = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    const flick = Math.abs(speed) > 0.6 && Math.abs(dx) > 40 && Math.sign(speed) === Math.sign(dx) && ev.timeStamp - last.t < 60;
+    end(under && (Math.abs(dx) > enough || flick) ? (dx < 0 ? left : right) : undefined);
+  };
+  const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) end(); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', cancel);
+}
+
 export interface Source {
   kind: Drag['kind'];
   ids: () => string[];

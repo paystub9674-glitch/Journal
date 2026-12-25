@@ -1,5 +1,5 @@
 import type { Label, Stroke } from './ink';
-import { AREA_ALPHA, boxOf, inkCount, MARK_ALPHA, penOutline, trails, type Box, type InkDoc } from './ink';
+import { AREA_ALPHA, boxOf, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, penOutline, trails, type Box, type InkDoc } from './ink';
 import type { PageSource } from './source';
 
 /** 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다. */
@@ -16,19 +16,20 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   const keep = !!doc;
   doc ??= await PDFDocument.create();
   const font = Object.values(ink.pages).some((l) => l.some((s) => s.n)) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
-  const last = src.kind === 'paper' ? Math.max(0, ...Object.keys(ink.pages).map(Number)) : src.pages.length - 1;
+  const last = src.kind === 'paper' ? Math.max(0, lastUsed(ink)) : src.pages.length - 1;
 
   for (let i = 0; i <= last; i++) {
+    // 종이는 이어져 있으므로 A4 한 장씩 나누고, 경계에 걸친 획은 양쪽에 그린다
+    const list = inkOn(ink, i);
     // 도면에는 멀리 떨어진 부스러기가 있을 수 있어, 도면이 있는 자리와 필기한 자리만 종이에 담는다
-    const [x0, y0, x1, y1] = src.home && src.frame ? [src.home, ...(ink.pages[i] ?? []).map(boxOf)].reduce(around) : [0, 0, src.pages[i].w, src.pages[i].h];
+    const [x0, y0, x1, y1] = src.home && src.frame ? [src.home, ...list.map(boxOf)].reduce(around) : [0, 0, src.pages[i].w, src.pages[i].h];
     const [w, h] = [x1 - x0, y1 - y0];
     let page;
     /** 쪽 좌표(위가 0)를 PDF 좌표로 */
     let map: (x: number, y: number) => [number, number];
     if (keep) {
       page = doc.getPage(i);
-      const list = ink.pages[i];
-      if (!list?.length) continue;
+      if (!list.length) continue;
       const b = page.getCropBox();
       const turn = ((page.getRotation().angle % 360) + 360) % 360;
       map =
@@ -54,14 +55,40 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
       c.width = c.height = 0;
       map = (x, y) => [(x - x0) * f, (y1 - y) * f];
     }
-    draw(lib, page, ink.pages[i] ?? [], map, font);
+    await stamp(lib, doc, page, list.filter(asPicture), map);
+    draw(lib, page, list.filter((s) => !asPicture(s)), map, font);
   }
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 }
 
 const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
+/** 연필의 결과 한글은 PDF의 선으로 옮길 수 없어 그림으로 얹는다 */
+const asPicture = (s: Stroke) => !!s.x || s.b === 'pencil';
+async function stamp(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number]) {
+  if (!list.length) return;
+  const [x0, y0, x1, y1] = list.map(boxOf).reduce(around);
+  const [w, h] = [x1 - x0, y1 - y0];
+  // 1인치에 300점. 아주 넓어도 화면이 감당할 만큼만
+  const pt = Math.hypot(map(1, 0)[0] - map(0, 0)[0], map(1, 0)[1] - map(0, 0)[1]);
+  const k = Math.min((pt * 300) / 72, 5000 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k));
+  c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d')!;
+  g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+  paintInk(g, list);
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+  c.width = c.height = 0;
+  if (!blob) throw new Error('PDF로 만들지 못했습니다');
+  const key = page.node.newXObject('JournalInk', (await doc.embedPng(await blob.arrayBuffer())).ref);
+  // 그림의 왼쪽 아래, 오른쪽 아래, 왼쪽 위가 놓일 자리. 돌려 놓은 쪽에서도 필기와 같은 방향이 된다.
+  const [o, a, b] = [map(x0, y1), map(x1, y1), map(x0, y0)];
+  page.pushOperators(lib.pushGraphicsState(), lib.concatTransformationMatrix(a[0] - o[0], a[1] - o[1], b[0] - o[0], b[1] - o[1], o[0], o[1]), lib.drawObject(key), lib.popGraphicsState());
+}
+
 type Lib = typeof import('pdf-lib');
+type Doc = Awaited<ReturnType<Lib['PDFDocument']['create']>>;
 type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPage']>;
 type Font = Awaited<ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['embedFont']>>;
 

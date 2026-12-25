@@ -8,7 +8,7 @@ import { kst } from '../core/records';
 import { canFire, cycleOf, cycleText, fireRoutine, lastRun, loadRoutine, nextRun, routinePage, type Routine } from '../core/routine';
 import { addNotes, addTag, editWiki, openWiki, syncNow, toast, useStore } from '../core/store';
 import {
-  categories, docsOf, entries, isReport, parseDoc, resolveLink, stampOf, tabOf, TABS, type Doc, type Entry, type Hit, type WikiTab
+  categories, docsOf, entries, isPersonal, isReport, parseDoc, resolveLink, stampOf, tabOf, TABS, type Doc, type Entry, type Hit, type WikiTab
 } from '../core/wikiDocs';
 import { DateField } from './DateField';
 import { saveBlob } from './files';
@@ -85,7 +85,7 @@ export function WikiPane({ nav, go, openNote, openSettings, phone }: Props) {
 }
 const EMPTY: Record<WikiTab, string> = {
   records: '',
-  wiki: '아직 만들어진 위키가 없습니다. 메모가 정리되면 장소, 설비, 업체, 업무 주제별 문서가 생깁니다',
+  wiki: '아직 만들어진 위키가 없습니다. 기록이 정리되면 장소, 업체, 업무 주제별 문서와 개인 문서가 생깁니다',
   manual: '아직 만들어진 매뉴얼이 없습니다. 순서가 있는 일을 메모해 두면 절차서로 정리됩니다',
   check: '아직 만들어진 체크리스트가 없습니다. 실수나 재작업을 메모해 두면 점검 항목으로 정리됩니다',
   handover: '첫 정리가 끝나면 인수인계서가 만들어집니다',
@@ -95,10 +95,11 @@ const EMPTY: Record<WikiTab, string> = {
 const stampLabel = (s: string) => s.replace(/^\d{4}-(\d\d)-(\d\d)_(\d\d)(\d\d)$/, (_, m, d, h, n) => `${+m}월 ${+d}일 ${h}:${n}`);
 
 function DocList({ docs, tab, active, open }: { docs: Doc[]; tab: WikiTab; active?: string; open: (path: string) => void }) {
-  return (
-    <div className="notes list">
+  const own = tab === 'wiki' ? docs.filter((d) => isPersonal(d.file.path)) : [];
+  const work = own.length ? docs.filter((d) => !own.includes(d)) : docs;
+  const rows = (list: Doc[]) => (
       <div className="rows">
-        {docs.map((d) => (
+        {list.map((d) => (
           <button type="button" key={d.file.path} className={`row doc-row${active === d.file.path ? ' active' : ''}`} onClick={() => open(d.file.path)}>
             <span className="row-main">
               <b>{tab !== 'history' ? d.title : isReport(d.file.path) ? '정리 보고' : `${d.title} (이전 판)`}</b>
@@ -108,6 +109,15 @@ function DocList({ docs, tab, active, open }: { docs: Doc[]; tab: WikiTab; activ
           </button>
         ))}
       </div>
+  );
+  return (
+    <div className="notes list">
+      {own.length ? (
+        <>
+          {work.length > 0 && <section><h2>업무 {work.length}</h2>{rows(work)}</section>}
+          <section><h2>개인 {own.length}</h2>{rows(own)}</section>
+        </>
+      ) : rows(work)}
     </div>
   );
 }
@@ -311,7 +321,7 @@ function QuickRecord() {
           {cats.map((c) => <option key={c}>{c}</option>)}
         </select>
       </div>
-      <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder="오늘 겪은 일을 생각나는 대로 적어 두세요" aria-label="업무 기록"
+      <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder="오늘 겪은 일을 생각나는 대로 적어 두세요" aria-label="새 기록"
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void save(); } }} />
       <div className="quick-row">
         {ASK.map((w) => <button type="button" className="chip" key={w} onClick={() => ask(w)}>{w}</button>)}
@@ -350,7 +360,7 @@ function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; op
   );
   return (
     <div className="list-pane">
-      <div className="head"><h1>업무 기록</h1></div>
+      <div className="head"><h1>모든 기록</h1></div>
       <div className="notes list">
         <QuickRecord />
         <TidyBar count={pending.length} openSettings={openSettings} />
@@ -367,7 +377,7 @@ function Records({ all, openRecord, openNote, openSettings }: { all: Entry[]; op
             {past.length > limit && <button type="button" className="btn ghost" onClick={() => setLimit(limit + 200)}>더 보기</button>}
           </section>
         )}
-        {!all.length && <p className="empty">{sync === 'busy' ? '메모를 업무 기록으로 보내는 중…' : '메모를 쓰면 몇 분 뒤 여기에 업무 기록으로 모입니다. 잠겨진 노트는 보내지 않습니다'}</p>}
+        {!all.length && <p className="empty">{sync === 'busy' ? '메모를 기록으로 보내는 중…' : '메모, 일기, 가계부를 쓰면 몇 분 뒤 여기에 모입니다. 잠겨진 노트는 보내지 않습니다'}</p>}
       </div>
     </div>
   );
@@ -447,7 +457,7 @@ export function WikiHits({ hits, records, words, go, openRecord }: { hits: Hit[]
         {hits.map((h) => (
           <button type="button" className="row doc-row" key={h.doc.file.path} onClick={() => go({ tab: h.tab, doc: h.doc.file.path })}>
             <span className="row-main"><b>{mark(h.doc.title)}</b><span className="snippet">{mark(h.snippet)}</span></span>
-            <time>{TABS.find((t) => t.id === h.tab)!.name}</time>
+            <time>{isPersonal(h.doc.file.path) ? '위키 · 개인' : TABS.find((t) => t.id === h.tab)!.name}</time>
           </button>
         ))}
         {records.slice(0, 30).map((r) => (

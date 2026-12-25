@@ -1,5 +1,6 @@
 import { getStroke } from 'perfect-freehand';
 import { uid } from '../core/model';
+import { NIBS, pencil, type Nib } from './nibs';
 import { head, outline, type Geo } from './shapes';
 
 export interface Stroke {
@@ -8,8 +9,12 @@ export interface Stroke {
   c: string;
   /** 굵기(쪽 좌표) */
   w: number;
-  /** x, y, 필압이 번갈아 들어간다. 도형이면 윤곽점이다. */
+  /** x, y, 필압이 번갈아 들어간다. 도형이면 윤곽점이다. 새 펜(b)은 필압 자리에 굵기 비율의 절반을 적는다. */
   p: number[];
+  /** 새 펜의 종류. 없으면 예전부터 있던 펜이다. */
+  b?: Nib;
+  /** 필기를 바꾼 글자. p의 첫 점이 왼쪽 위고 h는 글자 크기다. */
+  x?: { s: string; h: number };
   g?: Geo;
   /** 잰 치수. 있으면 g는 잰 선이나 둘레다. */
   n?: Label[];
@@ -41,13 +46,36 @@ export const newPaper = (bg: Pattern = 'blank'): InkDoc => ({ v: 1, pages: {}, s
 export const inkCount = (d: InkDoc) => Object.values(d.pages).reduce((n, s) => n + s.length, 0);
 
 export type Box = [number, number, number, number];
-interface Shape { path: Path2D; box: Box; line: number }
+interface Shape { path: Path2D; box: Box; line: number; core?: Path2D }
 const cache = new WeakMap<Stroke, Shape>();
+const boxes = new WeakMap<Stroke, Box>();
 
 /** 치수 글 폭의 절반쯤 */
 const halfWide = (l: Label) => l.s.length * l.h * 0.31;
 
+/* ---------- 글자 ---------- */
+const FONT = "'NanumSquareRound', sans-serif";
+/** 줄과 줄 사이(글자 크기의 배수) */
+const LEAD = 1.4;
+let ruler: CanvasRenderingContext2D | null = null;
+function textWide(t: string, h: number): number {
+  if (typeof document === 'undefined') return [...t].reduce((n, c) => n + (c.charCodeAt(0) > 0x2000 ? 0.92 : 0.56), 0) * h;
+  ruler ??= document.createElement('canvas').getContext('2d')!;
+  ruler.font = `100px ${FONT}`;
+  return (ruler.measureText(t).width * h) / 100;
+}
+
+/** 획이 차지하는 자리. 획은 고치지 않고 새로 만드므로 한 번만 셈한다. */
 export function boxOf(s: Stroke): Box {
+  let b = boxes.get(s);
+  if (!b) boxes.set(s, (b = measureBox(s)));
+  return b;
+}
+function measureBox(s: Stroke): Box {
+  if (s.x) {
+    const l = s.x.s.split('\n');
+    return [s.p[0], s.p[1], s.p[0] + Math.max(...l.map((t) => textWide(t, s.x!.h))), s.p[1] + l.length * s.x.h * LEAD];
+  }
   const b: Box = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < s.p.length; i += 3) {
     b[0] = Math.min(b[0], s.p[i]);
@@ -90,19 +118,41 @@ export function trails(s: Stroke): number[][][] {
   return [pts];
 }
 
-/** 펜 획의 윤곽 다각형. 누르는 힘에 따라 굵기가 달라진다. */
-export function penOutline(s: Stroke): number[][] {
+/** 펜 획의 윤곽 다각형. 누르는 힘에 따라 굵기가 달라진다. live면 쓰는 중이라 끝을 뾰족하게 하지 않는다. thin은 굵기를 줄여 그릴 때 쓴다. */
+export function penOutline(s: Stroke, live = false, thin = (p: number) => p): number[][] {
   // 도면처럼 좌표가 아주 작은 곳에서도 모양이 같도록 굵기 4 기준으로 맞춰 계산한다
   const k = 4 / s.w;
   const pts: number[][] = [];
   for (let i = 0; i < s.p.length; i += 3) pts.push([s.p[i] * k, s.p[i + 1] * k, s.p[i + 2]]);
+  if (s.b) {
+    const n = NIBS[s.b];
+    let long = 0;
+    for (let i = 1; i < pts.length; i++) long += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    // 짧은 획과 점은 뾰족하게 하면 사라진다
+    const tip = (x: number) => (long > 8 ? Math.min(x * 4, long * 0.35) : 0);
+    return getStroke(pts.map(([x, y, p]) => [x, y, thin(p)]), {
+      size: 4, thinning: 1, smoothing: n.smoothing, streamline: n.streamline, simulatePressure: false, last: true,
+      start: { taper: tip(n.tipIn), cap: true }, end: { taper: live ? 0 : tip(n.tipOut), cap: true }
+    }).map(([x, y]) => [x / k, y / k]);
+  }
   return getStroke(pts, { size: 4 * 1.25, thinning: 0.55, smoothing: 0.5, streamline: 0.35, simulatePressure: false, last: true }).map(([x, y]) => [x / k, y / k]);
 }
 
-function shapeOf(s: Stroke): Shape {
+/** 매끄럽게 이은 윤곽 */
+function smooth(path: Path2D, o: number[][]) {
+  path.moveTo((o[0][0] + o[o.length - 1][0]) / 2, (o[0][1] + o[o.length - 1][1]) / 2);
+  o.forEach(([x, y], i) => {
+    const n = o[(i + 1) % o.length];
+    path.quadraticCurveTo(x, y, (x + n[0]) / 2, (y + n[1]) / 2);
+  });
+  path.closePath();
+}
+
+function shapeOf(s: Stroke, live = false): Shape {
   let c = cache.get(s);
   if (c) return c;
   const path = new Path2D();
+  let core: Path2D | undefined;
   const line = s.t === 'mark' || s.g ? s.w : 0;
   if (line)
     for (const t of trails(s)) {
@@ -114,18 +164,16 @@ function shapeOf(s: Stroke): Shape {
       }
     }
   else {
-    const o = penOutline(s);
-    if (o.length < 3) path.arc(s.p[0], s.p[1], s.w / 2, 0, 7);
-    else {
-      path.moveTo((o[0][0] + o[o.length - 1][0]) / 2, (o[0][1] + o[o.length - 1][1]) / 2);
-      o.forEach(([x, y], i) => {
-        const n = o[(i + 1) % o.length];
-        path.quadraticCurveTo(x, y, (x + n[0]) / 2, (y + n[1]) / 2);
-      });
-      path.closePath();
+    const o = penOutline(s, live);
+    if (o.length < 3) path.arc(s.p[0], s.p[1], s.b ? Math.max(0.3, s.p[2]) * s.w : s.w / 2, 0, 7);
+    else smooth(path, o);
+    if (s.b === 'pencil') {
+      // 세게 누른 곳만 한 번 더 칠해 진하게 한다
+      const deep = penOutline(s, live, (p) => Math.max(0.02, p * 1.7 - 0.42));
+      if (deep.length > 2) smooth((core = new Path2D()), deep);
     }
   }
-  cache.set(s, (c = { path, box: boxOf(s), line }));
+  cache.set(s, (c = { path, box: boxOf(s), line, core }));
   return c;
 }
 
@@ -156,18 +204,38 @@ export function paintLabel(g: CanvasRenderingContext2D, l: Label, color: string)
   g.restore();
 }
 
-/** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획은 건너뛴다. */
-export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box) {
+function paintText(g: CanvasRenderingContext2D, s: Stroke) {
+  const h = s.x!.h;
+  g.save();
+  g.translate(s.p[0], s.p[1]);
+  g.scale(h / 100, h / 100);
+  g.font = `100px ${FONT}`;
+  g.textBaseline = 'middle';
+  g.fillStyle = s.c;
+  s.x!.s.split('\n').forEach((t, i) => g.fillText(t, 0, (i + 0.5) * LEAD * 100));
+  g.restore();
+}
+
+/** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획과 skip에 든 획은 건너뛴다. */
+export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip }: { live?: boolean; skip?: ReadonlySet<string> } = {}) {
   g.save();
   g.lineCap = g.lineJoin = 'round';
   for (const s of list) {
-    const { path, box, line } = shapeOf(s);
+    const box = boxOf(s);
     if (view && (box[0] > view[2] || box[2] < view[0] || box[1] > view[3] || box[3] < view[1])) continue;
+    if (skip?.has(s.id)) continue;
+    if (s.x) {
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      paintText(g, s);
+      continue;
+    }
+    const { path, line, core } = shapeOf(s, live);
     g.globalAlpha = s.t === 'mark' ? MARK_ALPHA : 1;
     g.globalCompositeOperation = s.t === 'mark' ? 'multiply' : 'source-over';
     if (line) {
       g.lineWidth = line;
-      g.strokeStyle = s.c;
+      g.strokeStyle = s.b === 'pencil' ? pencil(g, s.c, grainOf(s)) : s.c;
       if (s.n && s.g?.k === 'poly' && s.g.closed) {
         g.globalAlpha = AREA_ALPHA;
         g.fillStyle = s.c;
@@ -176,23 +244,29 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
       }
       g.stroke(path);
     } else {
-      g.fillStyle = s.c;
+      g.fillStyle = s.b === 'pencil' ? pencil(g, s.c, grainOf(s)) : s.c;
       g.fill(path);
+      if (core) g.fill(core);
     }
     for (const l of s.n ?? []) paintLabel(g, l, s.c);
   }
   g.restore();
 }
 
-/** 종이 무늬 */
-export function paintPattern(g: CanvasRenderingContext2D, bg: Pattern, w: number, h: number) {
+/** 연필 결의 크기. 확대한 도면에 쓴 아주 가는 획에서는 결도 함께 작아진다. */
+const grainOf = (s: Stroke) => Math.min(0.5, s.w * 0.22);
+
+/** 종이 무늬. 쪽이 이어져도 끊기지 않게 간격을 쪽 높이에 맞춘다. 첫 쪽(first)의 줄은 위를 조금 비운다. */
+export function paintPattern(g: CanvasRenderingContext2D, bg: Pattern, w: number, h: number, first = true) {
   if (bg === 'blank') return;
-  const gap = bg === 'grid' ? 26 : 34;
+  const rough = bg === 'grid' ? 26 : 34;
+  const rows = Math.max(1, Math.round(h / rough));
+  const gap = h / rows;
   g.save();
   g.strokeStyle = '#d5dde4';
   g.lineWidth = 0.8;
   g.beginPath();
-  for (let y = bg === 'grid' ? gap : gap * 2; y < h; y += gap) { g.moveTo(0, y); g.lineTo(w, y); }
+  for (let i = first ? (bg === 'grid' ? 1 : 2) : 0; i < rows; i++) { g.moveTo(0, i * gap); g.lineTo(w, i * gap); }
   if (bg === 'grid') for (let x = gap; x < w; x += gap) { g.moveTo(x, 0); g.lineTo(x, h); }
   g.stroke();
   g.restore();
@@ -209,9 +283,10 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
   let hit = false;
   const out: Stroke[] = [];
   for (const s of list) {
-    const reach = r + (s.g || s.t === 'mark' ? s.w / 2 : s.w * 0.4);
+    const reach = r + (s.g || s.t === 'mark' || s.b ? s.w / 2 : s.w * 0.4);
     const b = boxOf(s);
     if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) { out.push(s); continue; }
+    if (s.x) { hit = true; continue; }
     const ways = trails(s);
     const touched = ways.some((t) => t.some(([ax, ay], i) => near(x, y, ax, ay, ...((t[i + 1] ?? t[i]) as [number, number])) <= reach))
       || !!s.n?.some((l) => near(x, y, l.x - Math.cos(l.a) * halfWide(l), l.y - Math.sin(l.a) * halfWide(l), l.x + Math.cos(l.a) * halfWide(l), l.y + Math.sin(l.a) * halfWide(l)) <= r + l.h / 2);
@@ -258,7 +333,7 @@ export function tidy(p: number[], unit: number): number[] {
 
 /** 글자 인식에 넘길 줄 단위로 획을 묶는다. 세로로 겹치는 정도를 보고 위에서 아래로 정렬한다. */
 export function inkLines(list: readonly Stroke[]): Stroke[][] {
-  const ink = list.filter((s) => s.t === 'pen' && !s.g && s.p.length >= 3).map((s) => {
+  const ink = list.filter((s) => s.t === 'pen' && !s.g && !s.x && s.p.length >= 3).map((s) => {
     const b = boxOf(s);
     const r = s.w * 3;
     return { s, x0: b[0] + r, y0: b[1] + r, x1: b[2] - r, y1: b[3] - r };
@@ -293,6 +368,95 @@ export function inkLines(list: readonly Stroke[]): Stroke[][] {
   return lines
     .sort((a, b) => a.y0 - b.y0 || Math.min(...a.items.map((i) => i.x0)) - Math.min(...b.items.map((i) => i.x0)))
     .map((l) => l.items.sort((a, b) => a.s.at - b.s.at).map((q) => q.s));
+}
+
+/* ---------- 이어진 종이 ---------- */
+/** 획을 k배로 늘린 뒤 (dx, dy)만큼 옮긴 새 획 */
+export function place(s: Stroke, k: number, dx: number, dy: number): Stroke {
+  const out: Stroke = { ...s, w: s.w * k, p: s.p.map((n, i) => (i % 3 === 0 ? n * k + dx : i % 3 === 1 ? n * k + dy : n)) };
+  if (s.g) {
+    const { p } = s.g;
+    const moved = s.g.k === 'ellipse' ? [p[0] * k + dx, p[1] * k + dy, p[2] * k, p[3]! * k, p[4]!]
+      : s.g.k === 'arc' ? [p[0] * k + dx, p[1] * k + dy, p[2] * k, p[3]!, p[4]!]
+      : p.map((n, i) => n * k + (i % 2 ? dy : dx));
+    out.g = { ...s.g, p: moved } as Geo;
+  }
+  if (s.n) out.n = s.n.map((l) => ({ ...l, x: l.x * k + dx, y: l.y * k + dy, h: l.h * k }));
+  if (s.x) out.x = { ...s.x, h: s.x.h * k };
+  return out;
+}
+
+const spans = new WeakMap<readonly Stroke[], [number, number]>();
+/** 한 쪽에서 쓰기 시작한 획들이 위아래로 닿는 데까지(쪽 좌표). 종이는 쪽이 이어져 있어 쪽 밖으로 나갈 수 있다. */
+export function spanOf(list: readonly Stroke[]): [number, number] {
+  let r = spans.get(list);
+  if (!r) {
+    r = [Infinity, -Infinity];
+    for (const s of list) {
+      const b = boxOf(s);
+      r = [Math.min(r[0], b[1]), Math.max(r[1], b[3])];
+    }
+    spans.set(list, r);
+  }
+  return r;
+}
+
+/** 필기가 있는 마지막 쪽. 없으면 -1 */
+export function lastUsed(d: InkDoc): number {
+  let last = -1;
+  for (const [k, list] of Object.entries(d.pages)) {
+    if (!list.length) continue;
+    // 굵기만큼 둔 여유는 빼고 본다
+    const over = d.size ? Math.floor((spanOf(list)[1] - Math.max(...list.map((s) => s.w)) * 3) / d.size[1]) : 0;
+    last = Math.max(last, +k + Math.max(0, over));
+  }
+  return last;
+}
+
+/** 한 쪽에 보이는 획. 종이에서는 앞뒤 쪽에서 넘어온 획도 이 쪽의 좌표로 옮겨 넣는다. */
+export function inkOn(d: InkDoc, page: number): Stroke[] {
+  if (!d.size) return d.pages[page] ?? [];
+  const h = d.size[1];
+  return Object.keys(d.pages).map(Number).sort((a, b) => a - b).flatMap((i) => {
+    const list = d.pages[i];
+    if (i === page) return list;
+    const dy = (i - page) * h;
+    const [y0, y1] = spanOf(list);
+    if (y1 + dy <= 0 || y0 + dy >= h) return [];
+    return list.filter((s) => { const b = boxOf(s); return b[3] + dy > 0 && b[1] + dy < h; }).map((s) => place(s, 1, 0, dy));
+  });
+}
+
+/* ---------- 올가미 ---------- */
+function within(poly: readonly number[][], x: number, y: number): boolean {
+  let on = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[i];
+    const [bx, by] = poly[j];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) on = !on;
+  }
+  return on;
+}
+/** 둘러싼 선 안에 절반 넘게 든 획인지. 길이로 따지므로 점이 듬성듬성한 도형도 맞게 고른다. */
+export function enclosed(s: Stroke, poly: readonly number[][]): boolean {
+  if (poly.length < 3) return false;
+  const b = boxOf(s);
+  if (s.x) return within(poly, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
+  let all = 0;
+  let inside = 0;
+  for (const t of trails(s).slice(0, 1))
+    for (let i = 1; i < t.length; i++) {
+      const [ax, ay] = t[i - 1];
+      const [bx, by] = t[i];
+      const l = Math.hypot(bx - ax, by - ay);
+      const n = Math.max(1, Math.min(40, Math.ceil(l / (Math.max(b[2] - b[0], b[3] - b[1]) / 40 || 1))));
+      for (let q = 0; q < n; q++) {
+        const f = (q + 0.5) / n;
+        all += l / n;
+        if (within(poly, ax + (bx - ax) * f, ay + (by - ay) * f)) inside += l / n;
+      }
+    }
+  return all ? inside * 2 > all : within(poly, s.p[0], s.p[1]);
 }
 
 /** 1.0의 그리기 형식 */

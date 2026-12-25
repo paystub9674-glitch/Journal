@@ -1,5 +1,5 @@
-import { BellRing, CalendarPlus, ChevronLeft, ChevronRight, Delete, Minus, Plus, Repeat as RepeatIcon } from 'lucide-react';
-import { useState } from 'react';
+import { BellRing, CalendarPlus, ChevronLeft, ChevronRight, Minus, Plus, Repeat as RepeatIcon } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { dayKey, dayOf, WEEKDAYS } from '../core/dates';
 import type { Note, Reminder, Repeat, Rule } from '../core/model';
 import { formatWhen, makeReminder, NTH, REPEAT_LABEL, repeatLabel, weekdayOf } from '../core/reminders';
@@ -26,27 +26,40 @@ export const presets = () =>
 const p2 = (n: number) => String(n).padStart(2, '0');
 const timeStr = (d: Date) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 
-/* ---------- 디지털 시계 ---------- */
-const SEGMENTS = { a: 'M3 2H9', b: 'M10 3V9', c: 'M10 11V17', d: 'M3 18H9', e: 'M2 11V17', f: 'M2 3V9', g: 'M3 10H9' };
-const LIT: Record<string, string> = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgecd', 7: 'abc', 8: 'abcdefg', 9: 'abfgcd' };
-const Digit = ({ v, next }: { v: string; next: boolean }) => (
-  <svg viewBox="0 0 12 20" aria-hidden="true" className={next ? 'next' : undefined}>
-    {Object.entries(SEGMENTS).map(([k, d]) => <path key={k} d={d} className={LIT[v]?.includes(k) ? 'lit' : undefined} />)}
-  </svg>
-);
-
-/** 누른 숫자를 차례로 넣는다. 첫 자리에 3 이상을 누르면 앞에 0을 붙이고, 있을 수 없는 시각이 되는 숫자는 받지 않는다. */
-export function typeDigit(typed: string, d: string): string | null {
-  if (!typed) return d > '2' ? `0${d}` : d;
-  if (typed.length === 1 && typed === '2' && d > '3') return null;
-  if (typed.length === 2 && d > '5') return null;
-  return typed + d;
-}
-/** 다 누르지 않고 확인하면 나머지는 0이다. 14만 누르면 14:00, 9만 누르면 09:00 */
-export const fullTime = (typed: string) => {
-  const s = (typed.length === 1 ? `0${typed}` : typed).padEnd(4, '0');
-  return `${s.slice(0, 2)}:${s.slice(2)}`;
+/* ---------- 숫자로 적는 때 ---------- */
+const realDay = (y: number, m: number, d: number) => {
+  const x = new Date(y, m - 1, d);
+  return x.getMonth() === m - 1 && x.getDate() === d ? dayKey(x) : null;
 };
+const realTime = (h: number, m: number) => (h < 24 && m < 60 ? `${p2(h)}:${p2(m)}` : null);
+
+/**
+ * 적은 글에서 숫자만 읽는다. 2612251300은 2026-12-25 13:00이다.
+ * 덜 적었으면 나머지는 지금 고른 날과 시각을 쓴다: 1300은 시각만, 261225는 날짜만, 12251300은 올해 12월 25일.
+ * whole은 연도부터 분까지 다 적었는지다. 있을 수 없는 날이나 시각이면 null
+ */
+export function readWhen(text: string, date: string, time: string, now = Date.now()): { date: string; time: string; whole: boolean } | null {
+  const loose = /^\s*(\d{4})-(\d\d?)-(\d\d?)\s+(\d\d?):(\d\d?)\s*$/.exec(text);
+  const d = loose ? loose[1] + loose.slice(2).map((x) => x.padStart(2, '0')).join('') : text.replace(/\D/g, '');
+  const n = (i: number, k = 2) => Number(d.slice(i, i + k));
+  const out = (day: string | null, t: string | null, whole = false) => (day && t ? { date: day, time: t, whole } : null);
+  // 20으로 시작하면 네 자리 연도를 적는 중이다. 2020년은 이미 지났으므로 헷갈릴 일이 없다.
+  const long = d.startsWith('20');
+  if (d.length === 12) return long ? out(realDay(n(0, 4), n(4), n(6)), realTime(n(8), n(10)), true) : null;
+  if (d.length === 10) return long ? null : out(realDay(2000 + n(0), n(2), n(4)), realTime(n(6), n(8)), true);
+  if (d.length === 8) {
+    if (long) return out(realDay(n(0, 4), n(4), n(6)), time);
+    const y = new Date(now).getFullYear();
+    const t = realTime(n(4), n(6));
+    const day = realDay(y, n(0), n(2));
+    return out(day && t && new Date(`${day}T${t}`).getTime() < now ? realDay(y + 1, n(0), n(2)) : day, t);
+  }
+  if (d.length === 6) return out(realDay(2000 + n(0), n(2), n(4)), time);
+  if (d.length === 4) return out(date, realTime(n(0), n(2)));
+  if (d.length === 3) return out(date, realTime(n(0, 1), n(1)));
+  if (d.length === 1 || d.length === 2) return out(date, realTime(Number(d), 0));
+  return null;
+}
 
 /* ---------- 알림 창 ---------- */
 type Month = 'date' | 'nth' | 'last';
@@ -59,7 +72,7 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
   const [date, setDate] = useState(dayKey(init));
   const [moved, setMoved] = useState(!was);
   const [time, setTime] = useState(timeStr(init));
-  /** 누르고 있는 숫자. null이면 다 누른 것이다. */
+  /** 적고 있는 글. null이면 다 적은 것이다. */
   const [typed, setTyped] = useState<string | null>(null);
   const [kind, setKind] = useState<Repeat>(was?.repeat ?? 'none');
   const [every, setEvery] = useState(was?.rule?.every ?? 1);
@@ -91,8 +104,11 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
     if (was && start === was.start && kind === was.repeat && bare(rule) === bare(was.rule)) Object.assign(rule, was.rule);
     return makeReminder(start, kind, rule, Date.now());
   };
-  const clock = typed ? fullTime(typed) : time;
-  const next = build(date, clock, moved);
+  const read = typed?.trim() ? readWhen(typed, date, time) : null;
+  /** 지금 화면에 적힌 대로 걸면 될 알림 */
+  const next = typed?.trim() ? read && build(read.date, read.time, moved || read.date !== date) : build(date, time, moved);
+  /** 숫자를 다 적어 방금 걸어 둔 때 */
+  const [done, setDone] = useState<number | null>(null);
 
   const save = async (r: Reminder | null) => {
     if (!r) return;
@@ -100,20 +116,31 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
     await setReminder(note.id, r);
     await ensureNotifications();
   };
-  const press = (d: string) => {
-    const t = typeDigit(typed ?? '', d);
-    if (t === null) return;
-    if (t.length < 4) return setTyped(t);
-    setTime(fullTime(t));
+  const take = (w: { date: string; time: string }) => {
+    const m = moved || w.date !== date;
+    setDate(w.date);
+    setMoved(m);
+    setTime(w.time);
     setTyped(null);
+    return build(w.date, w.time, m);
   };
-  const erase = () => setTyped((typed ?? time.replace(':', '')).slice(0, -1));
+  /** 연도부터 분까지 다 적으면 확인을 누르지 않아도 그때로 알림을 건다 */
+  const write = (text: string) => {
+    setDone(null);
+    const w = readWhen(text, date, time);
+    if (!w?.whole) return setTyped(text);
+    const r = take(w);
+    if (!r) return;
+    setDone(r.at);
+    void setReminder(note.id, r).then(ensureNotifications);
+  };
+  const field = useRef<HTMLInputElement>(null);
+  /** 칸을 누르지 않고 자판의 숫자를 쳐도 칸에 적힌다 */
   const keys = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).matches('input, select')) return;
-    if (/^\d$/.test(e.key)) press(e.key);
-    else if (e.key === 'Backspace') erase();
-    else return;
+    if (!/^\d$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey || (e.target as HTMLElement).matches('input, select')) return;
     e.preventDefault();
+    field.current?.focus();
+    write(e.key);
   };
 
   if (page === 'repeat')
@@ -134,7 +161,6 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
       </>
     );
 
-  const shown = (typed ?? time.replace(':', '')).padEnd(4);
   return (
     <div className="menu reminder-menu" onKeyDown={keys}>
       {found.length > 0 && (
@@ -153,26 +179,24 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
         })}
       </div>
       <div className="alarm-day">
-        <MonthGrid value={date} onPick={(k) => { setDate(k); setMoved(true); }} />
+        <MonthGrid value={date} onPick={(k) => { if (read) setTime(read.time); setTyped(null); setDone(null); setDate(k); setMoved(true); }} />
         <button type="button" className="menu-item" onClick={() => setPage('repeat')}>
           <RepeatIcon size={17} /><span className="grow">반복</span><span className="dim">{kind === 'none' ? '안 함' : next ? repeatLabel(next) : REPEAT_LABEL[kind]}</span><ChevronRight size={16} />
         </button>
       </div>
       <div className="alarm-time">
-        <button type="button" className="clock" data-focus data-value={clock} aria-label={`시각 ${Number(clock.slice(0, 2))}시 ${Number(clock.slice(3))}분`} title="숫자를 눌러 시각을 넣습니다"
-          onClick={(e) => (e.detail ? setTyped('') : void save(next))}>
-          <Digit v={shown[0]} next={typed === ''} /><Digit v={shown[1]} next={typed?.length === 1} />
-          <svg viewBox="0 0 4 20" aria-hidden="true"><path className="lit" d="M2 7V7.1M2 13V13.1" /></svg>
-          <Digit v={shown[2]} next={typed?.length === 2} /><Digit v={shown[3]} next={typed?.length === 3} />
-        </button>
-        <div className="keypad" role="group" aria-label="시각 넣기">
-          {'123456789'.split('').map((d) => <button type="button" key={d} disabled={typeDigit(typed ?? '', d) === null} onClick={() => press(d)}>{d}</button>)}
-          <button type="button" onClick={erase} aria-label="지움" title="지움" data-t="지움"><Delete size={19} /></button>
-          <button type="button" onClick={() => press('0')}>0</button>
-          <button type="button" className="ok" disabled={!next} onClick={() => void save(next)}>확인</button>
-        </div>
-        {next ? kind !== 'none' && next.at !== new Date(`${date}T${clock}`).getTime() && <p className="dim alarm-next">처음 울리는 때 {formatWhen(next.at)}</p>
-          : <p className="warn">{kind === 'none' ? '지난 시각입니다. 앞으로 올 시각을 골라 주세요.' : '이 규칙으로는 앞으로 울릴 때가 없습니다.'}</p>}
+        <form className="when-row" onSubmit={(e) => { e.preventDefault(); void save(next); }}>
+          <input ref={field} className="when" inputMode="numeric" enterKeyHint="done" autoComplete="off" aria-label="알림 날짜와 시각" title="숫자만 이어서 적어도 됩니다. 2612251300은 2026-12-25 13:00입니다"
+            data-focus={matchMedia('(pointer: coarse)').matches ? undefined : ''}
+            value={typed ?? `${date} ${time}`} placeholder="2612251300"
+            onFocus={(e) => e.currentTarget.select()} onChange={(e) => write(e.target.value)} onBlur={() => { if (typed !== null && read) take(read); else setTyped(null); }} />
+          <button type="submit" className="btn" disabled={!next}>확인</button>
+        </form>
+        {typed?.trim() && !read ? <p className="dim alarm-next">{[10, 12].includes(typed.replace(/\D/g, '').length) && !/^\D*20\d{2}\D*\d\d?\D*\d\d?\D*\d{0,2}$/.test(typed) ? '없는 날짜나 시각입니다' : '예: 2612251300 → 2026-12-25 13:00'}</p>
+          : !next ? <p className="warn">{kind === 'none' ? '지난 시각입니다. 앞으로 올 시각을 골라 주세요.' : '이 규칙으로는 앞으로 울릴 때가 없습니다.'}</p>
+          : read ? <p className="dim alarm-next">{read.date} {read.time}</p>
+          : done !== null ? <p className="alarm-next" role="status"><BellRing size={15} /> {formatWhen(done)}에 알림을 걸었습니다</p>
+          : kind !== 'none' && next.at !== new Date(`${date}T${time}`).getTime() ? <p className="dim alarm-next">처음 울리는 때 {formatWhen(next.at)}</p> : null}
       </div>
       <div className="alarm-foot">
         {(was || note.snoozeAt || note.firedAt) && <button type="button" className="menu-item" onClick={() => { void clearReminder(note.id); close(); }}>알림 지우기</button>}

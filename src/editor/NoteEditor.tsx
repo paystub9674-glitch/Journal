@@ -1,8 +1,9 @@
 import type { JSONContent } from '@tiptap/core';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import {
-  Archive, ArchiveRestore, ArrowLeft, Bell, Bold, BookOpenText, Brush, ChevronDown, Code, Columns2, Folder, Heading, Inbox, Highlighter, ImagePlus, Italic, Link as LinkIcon,
-  List, ListChecks, ListOrdered, Lock, Minus, NotebookPen, PanelBottomClose, Paperclip, Pin, PinOff, Quote, Redo2, Star, Strikethrough, Table as TableIcon,
+  Archive, ArrowLeft, Bell, Bold, BookOpenText, Brush, ChevronDown, Code, Columns2, Folder, Heading, Inbox, Highlighter, ImagePlus, Italic, Link as LinkIcon,
+  List, ListChecks, ListOrdered, Lock, Minus, NotebookPen, PanelBottomClose, Paperclip, Pin, Quote, Redo2, Star, Strikethrough, Table as TableIcon,
   Trash2, Type, Underline as UnderlineIcon, Undo2, Unlink, X
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -40,6 +41,12 @@ import { Versions } from './Versions';
 export type StartWith = 'text' | 'checklist' | 'draw' | 'photo';
 
 const EMPTY: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
+/** 사진이나 필기가 골라져 있으면 그것을 바꿔 버리지 않고 바로 아래에 넣는다 */
+function addHere(ed: Editor, content: JSONContent[]) {
+  const s = ed.state.selection;
+  if (s instanceof NodeSelection) ed.chain().focus().insertContentAt(s.to, content).run();
+  else ed.chain().focus().insertContent(content).run();
+}
 const CHECKLIST: JSONContent = {
   type: 'doc',
   content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph' }] }] }]
@@ -186,7 +193,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
         const ed = editorRef.current;
         if (!ed) return;
         if (at !== undefined) ed.chain().insertContentAt(at, node).run();
-        else ed.chain().focus().insertContent([node, { type: 'paragraph' }]).run();
+        else addHere(ed, [node, { type: 'paragraph' }]);
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : '첨부하지 못했습니다');
@@ -202,7 +209,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       const ed = editorRef.current;
       // 새 그림 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
       if (ed?.isEmpty) ed.commands.setContent({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] }, { emitUpdate: true });
-      else ed?.chain().focus().insertContent([{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]).run();
+      else if (ed) addHere(ed, [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]);
       setSheet(a.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : '종이를 만들지 못했습니다');
@@ -309,6 +316,10 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
   const closeSheet = (blank: boolean) => {
     const attId = sheet;
     setSheet(null);
+    // 필기가 골라진 채로 두면 이어서 치는 글이 필기를 지우므로 커서를 바로 아래로 옮긴다
+    const ed = editorRef.current;
+    const s = ed?.state.selection;
+    if (ed && s instanceof NodeSelection) ed.view.dispatch(ed.state.tr.setSelection(TextSelection.near(ed.state.doc.resolve(s.to), 1)));
     if (!blank || !editor) return;
     editor.state.doc.descendants((n, pos) => {
       if (n.type.name !== 'sheet' || n.attrs.attId !== attId) return;
@@ -355,7 +366,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)">{inline ? <X size={20} /> : <ArrowLeft size={20} />}</button>
-          {!term && !note.trashed && <Place note={note} phone={phone} />}
+          {!term && !note.trashed && <div className="place-box"><Place note={note} phone={phone} /></div>}
           {onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>}
           <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
           {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : <span className="grow" />}
@@ -430,7 +441,12 @@ function Place({ note, term, phone }: { note: Note; term?: boolean; phone?: bool
   const name = !path ? (note.archived ? 'Archive' : 'Inbox') : phone ? path.split('/').at(-1) : path.replaceAll('/', ' / ');
   return (
     <PopButton label="폴더 고르기" title={`폴더 고르기 (Ctrl+M)${path ? `: ${path}` : ''}`} className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : note.archived ? <Archive size={15} /> : <Inbox size={15} />}<span>{name}</span><ChevronDown size={15} /></>}>
-      {(close) => <FolderMenu value={path ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || !isAway(note)) void moveToFolder([note.id], f); }} />}
+      {(close) => (
+        <>
+          {!term && <p className="folder-now"><span className="dim">지금 있는 곳</span> <b>{path ? path.replaceAll('/', ' / ') : name}</b></p>}
+          <FolderMenu value={path ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || !isAway(note)) void moveToFolder([note.id], f); }} />
+        </>
+      )}
     </PopButton>
   );
 }
@@ -592,22 +608,24 @@ function TopActions({ note, leave, flush }: { note: Note; leave: (f: () => Promi
   const pin = note.pinned ? '상단 고정 해제' : '상단 고정';
   const gone = isAway(note);
   const found = offered(note)[0];
+  // 알림이 걸려 있으면 노랑, 걸지는 않았지만 본문에서 날짜나 시간을 찾았으면 검정
+  const bell = note.reminder || note.snoozeAt ? ' on lit bell' : found ? ' filled' : note.todos?.some((t) => !t.done) ? ' on lit bell' : '';
   const away = gone ? 'Archive에서 꺼내기' : '보관';
   const fav = note.fav ? 'Favourite 해제' : 'Favourite';
   const back = awayFolder(note);
   const read = note.readOnly ? '읽기 모드 끄기' : '읽기 모드';
   return (
     <>
-      <button type="button" className={`icon${note.pinned ? ' on' : ''}`} onClick={() => void setPinned(ids, !note.pinned)} aria-pressed={note.pinned} data-t="/고정" aria-label={pin} title={`${pin} (Ctrl+P)`}>
-        {note.pinned ? <PinOff size={z} /> : <Pin size={z} />}
+      <button type="button" className={`icon${note.pinned ? ' on lit pin' : ''}`} onClick={() => void setPinned(ids, !note.pinned)} aria-pressed={note.pinned} data-t="/고정" aria-label={pin} title={`${pin} (Ctrl+P)`}>
+        <Pin size={z} />
       </button>
       <button type="button" className={`icon${note.fav ? ' fav' : ''}`} onClick={() => void setFav(ids, !note.fav)} aria-pressed={!!note.fav} data-t="/즐겨찾기" aria-label={fav} title={`${fav} (Alt+S)`}><Star size={z} /></button>
-      <PopButton label="리마인더" t="/알림" className={`icon${note.reminder || note.snoozeAt || note.todos?.some((t) => !t.done) ? ' on' : ''}${found ? ' filled' : ''}`} title={found ? `리마인더: 본문의 ‘${found.text}’로 바로 걸기` : undefined} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
-      <button type="button" className={`icon${note.readOnly ? ' on' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} data-t="/읽기" aria-label={read} title={`${note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'} (Alt+R)`}>
+      <PopButton label="리마인더" t="/알림" className={`icon${bell}`} title={found ? `리마인더: 본문의 ‘${found.text}’로 바로 걸기` : undefined} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
+      <button type="button" className={`icon${note.readOnly ? ' on lit read' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} data-t="/읽기" aria-label={read} title={`${note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'} (Alt+R)`}>
         <BookOpenText size={z} />
       </button>
-      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className="icon" onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} data-t={away === '보관' ? '/보관' : '/꺼내기'} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
-        {away === '보관' ? <Archive size={z} /> : <ArchiveRestore size={z} />}
+      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className={`icon${gone ? ' lit away' : ''}`} aria-pressed={gone} onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} data-t={away === '보관' ? '/보관' : '/꺼내기'} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
+        <Archive size={z} />
       </button>}
     </>
   );

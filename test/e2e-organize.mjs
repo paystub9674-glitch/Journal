@@ -159,7 +159,7 @@ await step('Calendar', async () => {
 await step('Claude 제안', async () => {
   // 메모를 기록으로 내보낸 뒤 예약 작업이 제안 파일을 남긴 상황
   await P.getByRole('button', { name: /^Wiki/ }).click();
-  await link('업무 기록');
+  await link('모든 기록');
   await P.getByRole('button', { name: '지금 정리' }).click();
   await P.getByText('기록을 모두 보냈습니다').waitFor();
   await synced(P);
@@ -282,7 +282,8 @@ await step('휴대폰', async () => {
   await M.getByLabel('새 폴더 이름').fill('탕비실');
   await M.getByRole('button', { name: '폴더 만들기' }).click();
   await M.waitForTimeout(250);
-  ok('휴대폰에서 메뉴로 폴더를 고르고 하위 폴더도 만든다', (await M.locator('.place').innerText()).trim() === '탕비실' && (await M.locator('.place').getAttribute('title')).endsWith('공사/2층/탕비실'), await M.locator('.place').innerText());
+  ok('휴대폰에서 메뉴로 폴더를 고르고 하위 폴더도 만든다', (await M.locator('.place').getAttribute('title')).endsWith('공사/2층/탕비실'), await M.locator('.place').getAttribute('title'));
+  ok('좁은 화면에서는 폴더 이름 없이 ∨만 보인다', (await M.locator('.place').innerText()).trim() === '');
   ok('좁은 화면에는 나란히 보기 버튼이 없다', await M.getByRole('button', { name: '옆에 다른 메모 열기' }).count() === 0);
   await m.shot('86-phone-editor');
   await M.getByRole('button', { name: '닫기' }).click();

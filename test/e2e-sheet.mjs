@@ -1,7 +1,7 @@
 // 도면·PDF 보기와 필기 시험: node test/e2e-sheet.mjs [스크린샷 폴더] [시험할 DWG 파일들…]
 import { readFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
-import { devices, start } from './e2e-lib.mjs';
+import { devices, newDrawing, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('sheet', 8801);
 const dwgs = process.argv.slice(3);
 
@@ -232,7 +232,7 @@ for (const path of dwgs)
   });
 
 await step('종이', async () => {
-  await P.getByRole('button', { name: '새 그림' }).click();
+  await newDrawing(P);
   await P.locator('.sheet').waitFor();
   await P.getByRole('button', { name: '더 보기' }).waitFor();
   await closeSheet(P);
@@ -242,7 +242,7 @@ await step('종이', async () => {
   await closeNote(P);
   await P.waitForTimeout(300);
   ok('빈 종이만 있던 새 메모도 남지 않는다', await P.locator('article').count() === cards - 1 && (await P.locator('article').allInnerTexts()).every((t) => t.trim()));
-  await P.getByRole('button', { name: '새 그림' }).click();
+  await newDrawing(P);
   await P.getByRole('button', { name: '더 보기' }).click();
   await P.getByRole('button', { name: '종이: 모눈' }).click();
   await P.keyboard.press('Escape');
@@ -252,7 +252,7 @@ await step('종이', async () => {
   for (const [x, y] of line(500, 200, 760, 320, 20, 20)) await P.mouse.move(b.x + x, b.y + y);
   await P.mouse.up();
   await P.waitForTimeout(200);
-  ok('마지막 쪽에 쓰면 다음 쪽이 생긴다', (await P.locator('.board-page').innerText()) === '1 / 2');
+  ok('종이에는 쪽 번호가 없다', await P.locator('.board-page').count() === 0);
   await pc.shot('36-paper');
   await P.keyboard.press('Escape');
   await P.locator('.sheet-open img').waitFor({ timeout: 8000 });

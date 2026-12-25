@@ -3,7 +3,7 @@ import type { Attachment, Derived, Note } from '../core/model';
 import { isNative } from '../core/native';
 import { getState, hasFile, readAttachment, setDerived } from '../core/store';
 import { deriveAll, loadInk, setAfterDerive } from './derive';
-import { inkLines, type Stroke } from './ink';
+import { inkLines, place, type InkDoc, type Stroke } from './ink';
 import { sheetKind } from './kind';
 import { openSource, TEXT_LIMIT } from './source';
 
@@ -62,18 +62,40 @@ export function lineInput(line: readonly Stroke[]) {
   return { strokes, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
 }
 
+/** 줄마다 읽어 이어 붙인다. 이미 글자로 바꾼 것은 그대로 넣는다. */
+async function readStrokes(list: readonly Stroke[]): Promise<string> {
+  const out: string[] = [];
+  for (const line of inkLines(list)) {
+    const { text } = await Reader.ink({ ...lineInput(line), before: (out[out.length - 1] ?? '').slice(-20) });
+    if (text.trim()) out.push(text.trim());
+  }
+  return [...out, ...list.flatMap((s) => (s.x ? [s.x.s] : []))].join('\n');
+}
+
+/** 함께 읽을 획의 묶음. 종이는 쪽이 이어져 있어 경계에 걸친 줄이 나뉘지 않게 한 장으로 본다. */
+export function inkSheets(doc: InkDoc): Stroke[][] {
+  const pages = Object.keys(doc.pages).map(Number).sort((x, y) => x - y);
+  if (!doc.size) return pages.map((i) => doc.pages[i]);
+  return [pages.flatMap((i) => (i ? doc.pages[i].map((s) => place(s, 1, 0, i * doc.size![1])) : doc.pages[i]))];
+}
+
 async function readInk(a: Attachment): Promise<string> {
-  const doc = await loadInk(a);
   const pages: string[] = [];
-  for (const i of Object.keys(doc.pages).map(Number).sort((x, y) => x - y)) {
-    const out: string[] = [];
-    for (const line of inkLines(doc.pages[i])) {
-      const { text } = await Reader.ink({ ...lineInput(line), before: (out[out.length - 1] ?? '').slice(-20) });
-      if (text.trim()) out.push(text.trim());
-    }
-    if (out.length) pages.push(out.join('\n'));
+  for (const list of inkSheets(await loadInk(a))) {
+    const text = await readStrokes(list);
+    if (text) pages.push(text);
   }
   return pages.join('\n').slice(0, TEXT_LIMIT);
+}
+
+/** 올가미로 고른 필기를 지금 읽는다. 인식 자료가 없으면 먼저 받는다. */
+export async function readNow(list: readonly Stroke[]): Promise<string> {
+  const st = await Reader.status();
+  if (!st.ink) {
+    if (st.metered) throw new Error('손글씨 인식 자료가 없습니다. 와이파이에서 다시 하거나 설정에서 받아 주세요');
+    await Reader.prepare();
+  }
+  return readStrokes(list);
 }
 
 async function readPages(a: Attachment): Promise<string> {
