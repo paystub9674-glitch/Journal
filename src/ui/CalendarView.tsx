@@ -14,6 +14,7 @@ import { useGrabber } from '../web/grab';
 import { MonthGrid } from './DateField';
 import { useDevice } from './device';
 import { pressStart, useDrag } from './dnd';
+import { smooth } from './motion';
 import { DayPanel, MoveMenu, Results, ScopeMenu } from './CalendarParts';
 import { EventEditor, EventView, moved, type Draft } from './EventSheet';
 import { Months, type Calendar } from './Months';
@@ -229,9 +230,9 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
       </div>
       {side ? <section className="cal-side" aria-label="고른 날">{panel}</section> : phone && sheet && q === null && <section className="cal-side cal-sheet" aria-label="고른 날">{panel}</section>}
       {asking && <Popover anchor={asking.el} label="되풀이되는 것 옮기기" onClose={() => setAsking(null)}>{asking.menu(() => setAsking(null))}</Popover>}
-      {card && (phone || rail ? <EventView e={card.e} edit={edit} copy={writable.length ? copy : undefined} close={() => setCard(null)} page />
+      {card && (phone || rail ? <EventView e={card.e} edit={edit} copy={writable.length ? copy : undefined} close={() => smooth('fade', () => setCard(null))} page />
         : <Popover anchor={card.el} label={card.e.title} onClose={() => setCard(null)}><EventView e={card.e} edit={edit} copy={writable.length ? copy : undefined} close={() => setCard(null)} /></Popover>)}
-      {draft && <EventEditor draft={draft} feeds={writable} close={() => setDraft(null)} page={phone || rail} />}
+      {draft && <EventEditor draft={draft} feeds={writable} close={() => smooth('fade', () => setDraft(null))} page={phone || rail} />}
     </main>
   );
 }

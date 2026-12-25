@@ -26,7 +26,9 @@ import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
 import { parentOf } from '../core/drive';
 import { DriveView } from './DriveView';
+import { warmUp } from '../editor/warm';
 import { clickSuppressed, installTouchGuard, marqueeStart, pressStart, slideStart, useDrag } from './dnd';
+import { glide, rise, rowOf, smooth, spots, still, type Spots } from './motion';
 import { EditorSlot, hosted } from './EditorHost';
 import { Finder, FilterChips } from './Finder';
 import { commandOf, typing, type Cmd } from './keys';
@@ -186,8 +188,16 @@ export function App() {
     setPanes(two);
     setActive(i);
   };
-  const showRef = useRef(show);
-  showRef.current = show;
+  /** 노트가 목록을 덮으며 열리는 화면인지. 옆 칸에 열릴 때는 움직이지 않는다. */
+  const covers = view !== 'split' && panes.length < 2;
+  const sheetEl = () => document.querySelector<HTMLElement>('.editor-host > .editor');
+  /** 목록에서 누른 노트가 그 자리에서 펼쳐진다. 이미 열린 노트에서 다른 노트로 갈 때는 바로 바꾼다. */
+  const unfold = (id: string, extra: Partial<Open> = {}, from?: HTMLElement | null) => {
+    if (covers && !open) smooth('open', () => show(id, extra), from, sheetEl);
+    else show(id, extra);
+  };
+  const showRef = useRef(unfold);
+  showRef.current = unfold;
   const openNote = useCallback((id: string) => showRef.current(id), []);
   const widgetRef = useRef<(to: Go) => void>(() => {});
   const closePane = (i: number) => {
@@ -196,6 +206,11 @@ export function App() {
     setBrowse(false);
   };
   const close = () => closePane(active);
+  /** 노트를 목록의 제자리로 접는다 */
+  const fold = () => {
+    if (covers && open) smooth('close', close, sheetEl(), () => rowOf(open.id));
+    else close();
+  };
 
   useEffect(() => {
     let n = 0;
@@ -230,6 +245,8 @@ export function App() {
     return () => dark.removeEventListener('change', f);
   }, [settings.theme]);
 
+  useEffect(() => { if (s.ready) warmUp(); }, [s.ready]);
+
   const go = useCallback((x: Section) => {
     setSection(x);
     // 달력이나 위키로 가면 옆에 열어 둔 메모가 그 화면을 덮지 않게 닫는다
@@ -249,10 +266,10 @@ export function App() {
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
-    else if (showSettings) setShowSettings(false);
-    else if (presets) setPresets(false);
+    else if (showSettings) smooth('fade', () => setShowSettings(false));
+    else if (presets) smooth('fade', () => setPresets(false));
     else if (slash) setQ('');
-    else if (dual ? !esc : open && (view !== 'split' || term)) close();
+    else if (dual ? !esc : open && (view !== 'split' || term)) fold();
     else if (drawer) setDrawer(false);
     else if (calendarBack.current?.()) return true;
     else if (ask) { setAsk(false); setQ(''); setFinding(false); }
@@ -394,7 +411,7 @@ export function App() {
     });
     if (['archive', 'trash', 'reminders', 'favourite', ...OWN].includes(section.k)) setSection({ k: 'inbox' });
     stopSearch();
-    show(n.id, { isNew: true, startWith });
+    unfold(n.id, { isNew: true, startWith });
   };
   /** 홈 화면 위젯에서 누른 것. 보던 폴더와 상관없이 Inbox에 만든다. */
   widgetRef.current = async (to) => {
@@ -472,7 +489,7 @@ export function App() {
       setPicked(next);
     } else {
       anchor.current = { id, base: new Set() };
-      show(id);
+      unfold(id, {}, e.currentTarget as HTMLElement);
       if (pair) stopSearch();
     }
   };
@@ -792,7 +809,7 @@ export function App() {
   const goWiki = (n: WikiNav) => go({ k: 'wiki', id: n.tab, doc: n.doc });
   const showFolder = section.k !== 'folder' || searching;
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
-    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} onClose={() => closePane(i)} inline={inline} openNote={openNote} onBeside={beside} phone={phone} />
+    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} onBeside={beside} phone={phone} />
   );
 
   const listing = (
@@ -980,12 +997,12 @@ export function App() {
       {view !== 'split' && fab}
 
       {view !== 'split' && shown && (
-        <Backdrop close={close}><EditorSlot /></Backdrop>
+        <Backdrop close={fold}><EditorSlot /></Backdrop>
       )}
       {!dual && shown && hosted(editor(open, shown, active, view === 'split'))}
-      {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => setRecord(null)} openNote={openNote} />}
-      {presets && <Presets close={() => setPresets(false)} />}
-      {showSettings && <Settings keys={showSettings === 'keys'} close={() => setShowSettings(false)} />}
+      {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => smooth('fade', () => setRecord(null))} openNote={openNote} />}
+      {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
+      {showSettings && <Settings keys={showSettings === 'keys'} close={() => smooth('fade', () => setShowSettings(false))} />}
       <DragGhost />
       <div className="toasts" role="status">
         {toasts.map((t) => <ToastRow key={t.id} toast={t} gone={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />)}
@@ -1161,14 +1178,29 @@ function NoteList({ groups, view, picked, active, term, click, press, showFolder
     const off = installTouchGuard(el);
     return () => { ro.disconnect(); off(); };
   }, []);
-  useEffect(() => {
+  const first = useRef(true);
+  useLayoutEffect(() => {
     setLimit(60);
-    box.current?.scrollTo(0, 0);
+    box.current!.scrollTo(0, 0);
+    // 처음 뜰 때는 화면(.main)이 통째로 나타난다
+    if (first.current) first.current = false;
+    else rise(box.current!);
   }, [resetKey]);
+  // 노트가 빠지거나 차례가 바뀌면 남은 노트가 미끄러져 간다. 옛 자리는 화면을 고치기 바로 전에 재어 둔다.
+  const order = groups.map((g) => g.notes.map((n) => n.id).join()).join('|');
+  const was = useRef({ order, resetKey, view, cols });
+  const before = useRef<Spots | null>(null);
+  const same = was.current.resetKey === resetKey && was.current.view === view && was.current.cols === cols;
+  if (box.current && same && was.current.order !== order && !before.current && !still()) before.current = spots(box.current);
+  useLayoutEffect(() => {
+    if (before.current && same) glide(box.current!, before.current);
+    before.current = null;
+    was.current = { order, resetKey, view, cols };
+  }, [order, resetKey, view, cols]);
   const total = groups.reduce((n, g) => n + g.notes.length, 0);
   useEffect(() => {
     if (!more.current) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && setLimit((n) => n + 60), { root: box.current, rootMargin: '800px' });
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && setLimit((n) => n + 60), { root: box.current, rootMargin: '1600px' });
     io.observe(more.current);
     return () => io.disconnect();
   }, [limit, total]);

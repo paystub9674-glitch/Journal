@@ -247,6 +247,59 @@ describe('여러 기기 동기화', () => {
     await c.run();
     expect(hand().samples.map((s: { id: string }) => s.id)).toEqual(['더 새것', '새것']);
   });
+  it('필압을 맞추지 않은 기기는 다른 기기에서 맞춘 값을 쓴다', async () => {
+    const tune = (at: number, soft = 0.1) => ({ soft, mid: 0.3, hard: 0.7, wobble: 0.5, at });
+    const a = await device();
+    const ha = await import('../src/core/hand');
+    const da = await import('../src/core/db');
+    // 6.2까지 이 기기에만 두던 값도 나눈다
+    await da.kvSet('tune', tune(10));
+    await a.add(newNote({ id: 'n' }));
+    await a.run();
+    expect(await ha.tuneHere()).toEqual({ tune: tune(10), own: true });
+    expect(await da.kvGet('tune')).toBeUndefined();
+    const b = await device();
+    const hb = await import('../src/core/hand');
+    expect(await hb.tuneHere()).toEqual({ tune: null, own: false });
+    await b.run();
+    expect(await hb.tuneHere()).toEqual({ tune: tune(10), own: false });
+    // 여기서 맞추면 서로의 값을 바꾸지 않는다
+    await hb.setTune(tune(20, 0.2), 20);
+    await b.run();
+    await a.run();
+    expect([(await ha.tuneHere()).tune!.soft, (await hb.tuneHere()).tune!.soft]).toEqual([0.1, 0.2]);
+    // 기본값으로 되돌린 기기는 다른 기기의 값을 가져오지 않고, 새 기기는 가장 나중 것을 쓴다
+    await ha.setTune(null, 30);
+    await a.run();
+    expect(await ha.tuneHere()).toEqual({ tune: null, own: true });
+    const c = await device();
+    const hc = await import('../src/core/hand');
+    await c.run();
+    expect((await hc.tuneHere()).tune!.soft).toBe(0.2);
+    // 글씨를 지워도 필압은 남는다
+    await hc.editHand((h) => ({ ...h, samples: [], cleared: 40 }));
+    await c.run();
+    expect((await hc.tuneHere()).tune!.soft).toBe(0.2);
+  });
+  it('바뀐 것을 알아차리지 못했어도 일주일에 한 번은 배운 것을 직접 견준다', async () => {
+    const one = (id: string, at: number) => ({ id, at, text: id, read: '', shape: [[0, 0, 50, 100]] });
+    const a = await device();
+    const h = await import('../src/core/hand');
+    const db = await import('../src/core/db');
+    await a.add(newNote({ id: 'n' }));
+    await h.editHand((x) => ({ ...x, samples: [one('하나', 10)] }));
+    await a.run();
+    // 목록에는 나오지 않게 바뀌었다
+    const f = mock.files.get('/journal/hand.json')!;
+    f.data = Buffer.from(JSON.stringify({ samples: [one('둘', 20)], cleared: 0 }));
+    const words = async () => (await h.loadHand()).hand.samples.map((s) => s.id);
+    await a.run();
+    expect(await words()).toEqual(['하나']);
+    await db.kvUpdate<number>('handAt', 0, (t) => t - 7 * 86_400_000);
+    await a.run();
+    expect(await words()).toEqual(['둘', '하나']);
+    expect(JSON.parse(mock.files.get('/journal/hand.json')!.data.toString()).samples).toHaveLength(2);
+  });
   it('첨부 파일을 올린다', async () => {
     const pc = await device();
     await pc.db.putFile({ id: 'a.png', blob: new Blob(['그림']), uploaded: false });

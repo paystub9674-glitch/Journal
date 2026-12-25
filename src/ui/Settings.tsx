@@ -512,7 +512,7 @@ function ReadPart() {
       {err && <p className="error">{err}</p>}
       <p className="dim">{rest ? `${rest}가 읽기를 기다립니다.${isNative ? '' : ' 휴대폰이나 태블릿에서 앱을 열면 읽습니다.'}` : '아직 읽지 않은 것이 없습니다.'}</p>
       <h4>내 글씨 배우기</h4>
-      <p>필기의 <b>더 보기</b>에서 <b>읽은 글 보기·고치기</b>를 열어 잘못 읽은 글자를 고치면, 그 글씨의 모양을 기억해 두었다가 다음부터 그렇게 읽습니다. 배운 것은 이 기기와 내 드롭박스에만 있고, 잠겨진 노트의 글씨는 배우지 않습니다.</p>
+      <p>필기의 <b>더 보기</b>에서 <b>읽은 글 보기·고치기</b>를 열어 잘못 읽은 글자를 고치면, 그 글씨의 모양을 기억해 두었다가 다음부터 그렇게 읽습니다. 배운 것과 펜의 필압 맞춤은 바뀔 때마다, 적어도 일주일에 한 번 드롭박스로 내 다른 기기와 나눕니다. 이 기기와 내 드롭박스에만 있고, 잠겨진 노트의 글씨는 배우지 않습니다.</p>
       <div className="check-row">
         <span className="grow">{learned ? `글씨 ${learned}개를 배웠습니다` : '아직 배운 글씨가 없습니다'}</span>
         {learned > 0 && <button type="button" className="btn ghost" onClick={() => window.confirm('배운 글씨를 모든 기기에서 지울까요? 고쳐 둔 글은 그대로 남습니다.') && void clearHand().then(count)}>배운 것 지우기</button>}

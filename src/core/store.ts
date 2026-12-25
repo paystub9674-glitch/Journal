@@ -25,7 +25,8 @@ import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeIte
 import { ranksFor } from './rank';
 import { joinNotes, whyNotJoin } from './join';
 import { formatWhen, makeReminder, moveOnce, moveRest, nextDue, settle } from './reminders';
-import { editHand, type Sample } from './hand';
+import type { Tune } from '../sheet/tune';
+import { editHand, setTune, type Sample } from './hand';
 import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, onEdits, queueDelete, queueEdit, syncOnce } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { urlsOf } from './urls';
@@ -1002,7 +1003,13 @@ export async function learnHand(samples: Sample[]) {
   syncSoon();
 }
 export async function clearHand() {
-  await editHand(() => ({ samples: [], cleared: Date.now() }));
+  await editHand((h) => ({ ...h, samples: [], cleared: Date.now() }));
+  syncSoon();
+}
+
+/** 필압과 손떨림을 맞춘 값. 맞추지 않은 다른 기기도 가져다 쓴다. */
+export async function saveTune(t: Tune | null) {
+  await setTune(t);
   syncSoon();
 }
 

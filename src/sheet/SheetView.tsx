@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { kvDrop, kvGet, kvSet } from '../core/db';
 import type { Attachment } from '../core/model';
 import { putNow } from '../core/draft';
+import { tuneHere } from '../core/hand';
 import { isNative } from '../core/native';
-import { getState, readAttachment, saveInk, toast, useStore } from '../core/store';
+import { getState, readAttachment, saveInk, saveTune, toast, useStore } from '../core/store';
 import { AskSave } from '../ui/AskSave';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
@@ -92,6 +93,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const [reads, setReads] = useState<InkDoc | null>(null);
   const [tuning, setTuning] = useState(false);
   const [tune, setTune] = useState<Tune | null>(null);
+  const [tuneOwn, setTuneOwn] = useState(true);
   useEffect(() => { if (board.current) board.current.tune = tune; }, [tune, state]);
   const fitting = refit || gauge.scale === null;
   const [, bump] = useState(0);
@@ -137,7 +139,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
     void (async () => {
       try {
         const [pen, tuned, ink, draft, blob] = await Promise.all([
-          kvGet<PenSettings>('pen'), kvGet<Tune | null>('tune'), file ? structuredClone(file.ink) : loadInk(a), kvGet<Draft | null>(draftKey), file ? file.blob : kind === 'paper' ? null : readAttachment(a)
+          kvGet<PenSettings>('pen'), tuneHere(), file ? structuredClone(file.ink) : loadInk(a), kvGet<Draft | null>(draftKey), file ? file.blob : kind === 'paper' ? null : readAttachment(a)
         ]);
         if (file) saved.current.ink = JSON.stringify(ink.pages);
         if (draft && !a.enc && !readOnly) {
@@ -153,7 +155,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
         settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
         source.current = src;
-        setTune(tuned ?? null);
+        setTune(tuned.tune); setTuneOwn(tuned.own);
         doc.current = ink;
         latest.current = settings;
         setO(settings);
@@ -421,7 +423,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
       </div>
       {asking && <AskSave name={a.name} busy={asking === 'busy'} only={file?.onlyBeside} save={(beside) => void saveFile(beside)} close={() => setAsking(false)}
         drop={() => { void kvDrop(draftKey); onClose(false); }} />}
-      {tuning && <PenTune nib={o.nib ?? 'fountain'} now={tune} close={() => setTuning(false)} save={(t) => { setTune(t); void kvSet('tune', t); toast(t ? '필압과 손떨림을 맞췄습니다' : '필압과 손떨림을 기본값으로 되돌렸습니다'); }} />}
+      {tuning && <PenTune nib={o.nib ?? 'fountain'} now={tune} lent={!tuneOwn} close={() => setTuning(false)} save={(t) => { setTune(t); setTuneOwn(true); void saveTune(t); toast(t ? '필압과 손떨림을 맞췄습니다' : '필압과 손떨림을 기본값으로 되돌렸습니다'); }} />}
       {reads && <Reads noteId={noteId} attId={attId} doc={reads} close={() => setReads(null)} />}
       {ready && words && (
         <div className="gauge words">

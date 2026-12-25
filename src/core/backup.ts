@@ -169,7 +169,7 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
     await json('data/notes.json', notes);
     await json('data/meta.json', meta);
     await json('data/settings.json', settings ?? {});
-    if (hand.samples.length) await json('data/hand.json', hand);
+    if (hand.samples.length || hand.tunes) await json('data/hand.json', hand);
     for (const f of feeds) if (f.text) await text(`data/calendar/${f.id}.ics`, f.text);
     let done = 0;
     for (const n of notes) {
@@ -391,8 +391,8 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   const hand = await b.read('data/hand.json');
   // 배운 것을 지운 뒤라도 백업을 되살리면 다시 배운 것으로 한다
   if (hand) {
-    const { samples } = JSON.parse(await hand.text()) as Hand;
-    await editHand((h) => mergeHand(h, { samples: samples.map((s) => (s.at > h.cleared ? s : { ...s, at: h.cleared + 1 })), cleared: 0 }));
+    const { samples, tunes } = JSON.parse(await hand.text()) as Hand;
+    await editHand((h) => mergeHand(h, { samples: samples.map((s) => (s.at > h.cleared ? s : { ...s, at: h.cleared + 1 })), cleared: 0, tunes }));
   }
   if (!have.size) await kvUpdate<object>('settings', {}, (s) => ({ ...s, ...b.settings }));
 

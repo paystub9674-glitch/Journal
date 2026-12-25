@@ -189,10 +189,33 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .side-empty { padding: 4px 10px; font-size: 13px; color: var(--dim); }
 .count { font-size: 13px; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .name-input { width: calc(100% - 8px); margin: 3px 4px; }
-.drawer { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(82vw, 320px * var(--tz)); padding-top: var(--safe-t); background: var(--bg); transform: translateX(-102%); transition: transform 0.2s ease-out; }
+.drawer { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(82vw, 320px * var(--tz)); padding-top: var(--safe-t); background: var(--bg); transform: translateX(-102%); transition: transform 0.26s var(--ease); }
 .drawer.open { transform: none; box-shadow: var(--shadow-lg); }
-.scrim { position: fixed; z-index: 29; inset: 0; background: rgb(0 0 0 / 0.42); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.scrim { position: fixed; z-index: 29; inset: 0; background: rgb(0 0 0 / 0.42); opacity: 0; pointer-events: none; transition: opacity 0.26s; }
 .scrim.show { opacity: 1; pointer-events: auto; }
+
+/*
+ * 움직임(motion.ts). 터미널 화면에서는 쓰지 않는다.
+ * 노트는 목록의 제자리에서 펼쳐지고 접힌다. 앞뒤 모습은 늘이지 않고 왼쪽 위를 맞춰 자리만큼 잘라 보인다.
+ */
+:root { --ease: cubic-bezier(0.2, 0, 0, 1); }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-5px); } }
+@keyframes note-up { from { opacity: 0; transform: translateY(7%); } }
+@keyframes note-down { to { opacity: 0; transform: translateY(7%); } }
+.main { animation: fade-in 0.2s ease-out; }
+.popover { animation: pop-in 0.14s var(--ease); }
+.modal:not(:has(> .slot)) { animation: fade-in 0.16s ease-out; } .modal > :not(.slot) { animation: rise-in 0.22s var(--ease); }
+.toast { animation: rise-in 0.2s var(--ease); }
+.editor.inline > .editor-scroll { animation: fade-in 0.16s ease-out; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 0.26s; animation-timing-function: var(--ease); }
+[data-move='fade']::view-transition-old(root), [data-move='fade']::view-transition-new(root) { animation-duration: 0.16s; }
+::view-transition-image-pair(note) { overflow: clip; border-radius: 2px; }
+::view-transition-old(note), ::view-transition-new(note) { width: auto; height: auto; }
+[data-move='open']::view-transition-old(note), [data-move='close']::view-transition-new(note) { animation-duration: 0.14s; }
+[data-move='open']::view-transition-new(note):only-child { animation-name: note-up; } [data-move='close']::view-transition-old(note):only-child { animation-name: note-down; animation-duration: 0.2s; }
 
 /* 목록 */
 .main { min-width: 0; min-height: 0; display: grid; }
@@ -953,6 +976,8 @@ textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); borde
   /* 단추가 여섯이어도 뒤로 가기, 폴더와 한 줄에 놓이게 한다 */
   .editor-top { gap: 2px; padding: 6px 6px 4px; }
   .editor-top .icon { width: 38px; }
+  /* 폭이 모자라면 단추 사이를 먼저 좁혀 폴더 이름을 적는다. 아주 좁으면 단추를 누를 수 있게 이름을 내준다. */
+  @media (min-width: 340px) { .place-box { min-width: calc(84px * var(--tz)); } }
   .top-actions { gap: 0; }
   .editor-foot { order: 4; }
   .editor-scroll { order: 2; padding: 8px 18px 20px; }

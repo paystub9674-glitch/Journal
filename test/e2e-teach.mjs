@@ -303,7 +303,9 @@ await step('필압과 손떨림 맞추기', async () => {
   ok('같은 힘으로도 붓펜이 더 굵어진다', brush.b === 'brush' && peak(brush) > peak(old) * 1.25, `${peak(brush)} ${peak(old)}`);
   ok('떨림이 줄어 획에 적힌다', shake(brush) < shake(old) * 0.7, `${shake(brush)} ${shake(old)}`);
   ok('기본 펜은 힘도 자리도 그대로다', !basic.b && Math.abs(peak(basic) - 0.4) < 0.02 && shake(basic) > shake(old) * 0.9, `${peak(basic)} ${shake(basic)}`);
-  ok('기기에만 두고 올리지 않는다', ![...mock.files.keys()].some((k) => k.includes('tune')));
+  await t.synced(T);
+  const pens = Object.values(JSON.parse(mock.text('/Journal/hand.json')).tunes ?? {});
+  ok('맞춘 값을 다른 기기와 나눈다', pens.length === 1 && pens[0].tune === null, JSON.stringify(pens));
 });
 
 }

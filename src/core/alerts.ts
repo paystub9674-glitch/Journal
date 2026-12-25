@@ -1,6 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
-import { allRecs, kvUpdate, updateRec } from './db';
+import { allRecs, updateRec } from './db';
 import type { Dropbox, Entry } from './dropbox';
+import { deviceId } from './hand';
 import { docText, newNote, placeOf, type Note } from './model';
 
 /*
@@ -139,7 +140,7 @@ export interface Claimed { id: string; name: string; path: string; text: string 
 export async function claim(dbx: Dropbox, entries: Iterable<Entry>, dir: string): Promise<Claimed[]> {
   const found = [...entries].filter((e) => e['.tag'] === 'file' && e.path_lower.startsWith(dir) && KIND.test(e.path_lower) && !e.path_lower.slice(dir.length).includes('/'));
   if (!found.length) return [];
-  const me = await kvUpdate<string>('device', '', (v) => v || crypto.randomUUID().slice(0, 8));
+  const me = await deviceId();
   const got: Claimed[] = [];
   for (const e of found) {
     let path = e.path_lower;

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { buzz } from './haptic';
 
 /**
  * 마우스와 손가락에서 똑같이 동작하는 끌어다 놓기.
@@ -115,7 +116,7 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
   const stop = (ev: Event) => { if ((ev as PointerEvent).pointerId === pointerId) end(); };
   const t = setTimeout(() => {
     end();
-    navigator.vibrate?.(15);
+    buzz('lift');
     // 손을 뗄 때 따라오는 클릭으로 뒤의 것이 눌리지 않게 한다
     const off = () => { suppressUntil = performance.now() + 400; };
     suppressUntil = Infinity;
@@ -219,7 +220,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
   const hold = touch
     ? setTimeout(() => {
         armed = true;
-        navigator.vibrate?.(12);
+        buzz('lift');
         src.onHold?.();
       }, HOLD_MS)
     : undefined;
@@ -232,6 +233,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       if (touch && !armed) return end();
       emit({ kind: src.kind, ids: src.ids(), label: src.label(), x: ev.clientX, y: ev.clientY, over: null });
       document.body.classList.add('dragging');
+      if (e.pointerType === 'pen') buzz('lift');
       src.onStart?.();
       scroll = requestAnimationFrame(autoScroll);
     }
@@ -283,6 +285,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
     if (ev.pointerId !== pointerId) return;
     const d = drag;
     end();
+    if (d && e.pointerType !== 'mouse') buzz(d.over ? 'drop' : 'back');
     if (d?.over) src.onDrop(d.over, d.ids);
   };
   const cancel = (ev: PointerEvent) => ev.pointerId === pointerId && end();

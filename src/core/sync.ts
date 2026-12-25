@@ -2,7 +2,7 @@ import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, getFeed, ge
 import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
-import { loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
+import { adoptTune, anyHand, loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
 import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { editIcs, type EventEdit } from './ics';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
@@ -228,7 +228,7 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
       return absorbMeta(await parse(d.blob), d.rev);
     }
     if (e.path_lower === HAND) {
-      if (e['.tag'] !== 'file') await updateHand((r) => ({ ...r, rev: null, dirty: r.hand.samples.length > 0 }));
+      if (e['.tag'] !== 'file') await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
       else if ((await loadHand()).rev !== e.rev) {
         const d = await dbx.download(HAND);
         await absorbHand(await parse(d.blob), d.rev);
@@ -341,6 +341,23 @@ async function pushMeta(dbx: Dropbox) {
   }
 }
 
+const WEEK = 7 * 86_400_000;
+/** 배운 것은 바뀔 때마다 나눈다. 혹시 놓친 것이 있어도 일주일에 한 번은 드롭박스의 것을 직접 받아 견준다. */
+async function checkHand(dbx: Dropbox) {
+  await adoptTune();
+  const due = Date.now() - ((await kvGet<number>('handAt')) ?? 0) >= WEEK;
+  if (due)
+    try {
+      const d = await dbx.download(HAND);
+      await absorbHand(await parse(d.blob), d.rev);
+    } catch (e) {
+      if (!(e instanceof DbxError && e.notFound)) throw e;
+      await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
+    }
+  await pushHand(dbx);
+  if (due) await kvSet('handAt', Date.now());
+}
+
 async function pushHand(dbx: Dropbox) {
   for (let i = 0; i < 4; i++) {
     const r = await loadHand();
@@ -400,7 +417,7 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boole
   await moveHome(dbx);
   const { alerted, orders } = await pull(dbx);
   await pushMeta(dbx);
-  await pushHand(dbx);
+  await checkHand(dbx);
   await pushFeeds(dbx);
   await pushEdits(dbx);
   await pushFiles(dbx);
@@ -428,7 +445,8 @@ export async function forgetRemote() {
   await kvSet('claudeAt', null);
   await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
-  await updateHand((r) => ({ ...r, rev: null, dirty: r.hand.samples.length > 0 || r.hand.cleared > 0 }));
+  await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
+  await kvSet('handAt', null);
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));
   for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });
 }

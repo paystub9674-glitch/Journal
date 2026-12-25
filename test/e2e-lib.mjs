@@ -123,12 +123,13 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       try {
         await f();
       } catch (e) {
-        ok(what, false, e.message.split('\n').slice(0, 4).join(' | '));
+        ok(what, false, e.message.split('\n').slice(0, 14).join(' | '));
       }
     },
     /** @param ext PC 확장 프로그램을 설치한 브라우저를 따로 띄운다 */
     async device({ init, ext, ...opts }) {
-      const base = { locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts };
+      // 움직임은 e2e-motion이 따로 본다. MOTION=1이면 모든 시험을 움직임을 켜고 돌린다.
+      const base = { locale: 'ko-KR', reducedMotion: process.env.MOTION ? 'no-preference' : 'reduce', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts };
       let ctx;
       if (ext) {
         const dir = mkdtempSync(join(tmpdir(), 'journal-ext-'));
@@ -188,7 +189,7 @@ export const bigText = (ctx, z) => ctx.route('**/*.css', async (r) => {
 /** 안드로이드 앱의 안쪽(android/app/src/main/java) 흉내. 앱보다 먼저 실행한다. */
 export function fakeAndroid() {
   window.wakes = [];
-  window.calls = { widget: [], done: [], keyboard: 0, pin: [], forget: 0, saved: null };
+  window.calls = { widget: [], done: [], keyboard: 0, haptic: [], pin: [], forget: 0, saved: null };
   window.phone = { shared: [], next: { actions: [], openId: null, query: null, go: null }, finger: 'ok', app: false, key: sessionStorage.getItem('key'), answer: 'ok', pinnable: false, pick: true, cal: { ok: false, answer: true, list: [], done: [], next: null, lost: false } };
   const P = window.phone, C = window.calls;
   const touch = () => { if (P.answer !== 'ok') throw Object.assign(new Error('취소됨'), { code: P.answer }); };
@@ -209,6 +210,7 @@ export function fakeAndroid() {
       pinWidget: async (o) => { C.pin.push(o.kind); return { ok: P.pinnable }; },
       pinQuick: async () => { C.quick = (C.quick ?? 0) + 1; return { ok: false }; },
       showKeyboard: async () => { C.keyboard++; },
+      haptic: async (o) => { C.haptic.push(o.kind); },
       calState: async () => ({ ok: P.cal.ok }),
       calAsk: async () => { P.cal.ok = P.cal.answer; return { ok: P.cal.ok, asked: true }; },
       calRead: async (o) => ({ list: P.cal.list.filter((x) => !o.drop.includes(x.id)).map(({ text, ...x }) => ({ ...x, mark: text, ...(o.have[x.id] === text ? {} : { text }) })) }),

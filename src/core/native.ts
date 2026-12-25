@@ -101,6 +101,8 @@ interface RemindersPlugin {
   doneShared(o: { id: string; ok: boolean }): Promise<void>;
   /** 손으로 누르지 않고 연 새 노트에 글자판을 띄운다 */
   showKeyboard(): Promise<void>;
+  /** 끌어 놓을 때의 진동 */
+  haptic(o: { kind: 'lift' | 'drop' | 'back' }): Promise<void>;
   /** 홈 화면 위젯에 보일 것. 알림은 setAll로 넘긴 것을 쓴다. */
   setWidget(o: WidgetData): Promise<void>;
   /** 위젯을 홈 화면에 놓을지 휴대폰이 묻게 한다. 그렇게 할 수 없는 홈 화면이면 ok가 false다. */

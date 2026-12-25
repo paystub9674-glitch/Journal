@@ -70,7 +70,7 @@ function Pad({ name, hint, dots, nib, tune, add }: { name: string; hint: string;
 }
 
 /** 네 칸에 써 본 것으로 필압과 손떨림을 맞춘다 */
-export function PenTune({ nib, now, save, close }: { nib: Nib; now: Tune | null; save: (t: Tune | null) => void; close: () => void }) {
+export function PenTune({ nib, now, lent, save, close }: { nib: Nib; now: Tune | null; lent: boolean; save: (t: Tune | null) => void; close: () => void }) {
   const [dots, setDots] = useState<Dot[][][]>(() => BOXES.map(() => []));
   const full = dots.every((d) => d.length);
   const got = full ? measure(dots[0], dots[1], dots[2], dots[3]) : null;
@@ -79,11 +79,11 @@ export function PenTune({ nib, now, save, close }: { nib: Nib; now: Tune | null;
     <Backdrop close={close}>
       <div className="reads tune" role="dialog" aria-label="필압과 손떨림 맞추기">
         <h2>필압과 손떨림 맞추기</h2>
-        <p className="dim">칸마다 아무 글이나 한두 번 써 보세요. 만년필, 볼펜, 연필, 붓펜에 적용되고 기본 펜은 그대로입니다. 이 기기에서만 쓰는 값입니다.</p>
+        <p className="dim">칸마다 아무 글이나 한두 번 써 보세요. 만년필, 볼펜, 연필, 붓펜에 적용되고 기본 펜은 그대로입니다. 맞춘 값은 드롭박스로 나누어, 아직 맞추지 않은 기기에서도 씁니다.</p>
         <div className="tune-pads">
           {BOXES.map(([name, hint], i) => <Pad key={name} name={name} hint={hint} dots={dots[i]} nib={nib} tune={tune} add={(d) => setDots((l) => l.map((x, k) => (k === i ? [...x, d] : x)))} />)}
         </div>
-        {typeof got === 'string' ? <p className="error">{got}</p> : <p>{tune ? '맞춘 값으로 다시 그렸습니다. 마음에 들면 저장하세요.' : now ? '이미 맞춘 값을 쓰고 있습니다.' : '네 칸을 모두 쓰면 맞춘 모습을 보여 드립니다.'}</p>}
+        {typeof got === 'string' ? <p className="error">{got}</p> : <p>{tune ? '맞춘 값으로 다시 그렸습니다. 마음에 들면 저장하세요.' : now ? lent ? '다른 기기에서 맞춘 값을 쓰고 있습니다. 여기서 맞추면 이 기기의 값을 따로 씁니다.' : '이미 맞춘 값을 쓰고 있습니다.' : '네 칸을 모두 쓰면 맞춘 모습을 보여 드립니다.'}</p>}
         <div className="gauge-row">
           {now && <button type="button" className="btn ghost" onClick={() => { save(null); close(); }}>기본값으로</button>}
           <button type="button" className="btn ghost" disabled={!dots.some((d) => d.length)} onClick={() => setDots(BOXES.map(() => []))}>다시 쓰기</button>

@@ -194,7 +194,9 @@ function Invoke-Check {
   Look ($alarms -gt 0) "맡겨 둔 알람 $alarms 개" '앞으로 울릴 알림이 없으면 정상'
   $launch = (Sh "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $App") -join "`n"
   Check ($launch -match 'MainActivity' -and $launch -match 'QuickNote') '앱 목록에 Journal과 빠른 노트가 있다' $launch
-  Check (((Sh 'dumpsys shortcut') -join "`n") -match "(?s)Package: $([regex]::Escape($App)).*?id=quick") '아이콘을 길게 누르면 빠른 노트가 나온다'
+  # 기기마다 적는 모양이 달라 찾지 못해도 잘못된 것이라고 할 수 없다
+  $short = ((Sh "cmd shortcut get-shortcuts --flags 1 $App") + (Sh 'dumpsys shortcut')) -join "`n"
+  Look ($short -match '\bid=quick\b' -or $short -match '\.QuickActivity\b') '아이콘을 길게 누르면 빠른 노트가 나온다' '홈 화면에서 Journal 아이콘을 길게 눌러 봅니다'
   $w = @(Sh 'dumpsys appwidget' | Where-Object { $_ -match "provider=.*$([regex]::Escape($App))" }).Count
   Look ($w -gt 0) "홈 화면에 놓은 위젯 $w 개" '위젯을 쓰지 않으면 정상'
   $c = @(Get-Crash)

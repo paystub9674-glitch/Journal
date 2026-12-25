@@ -15,9 +15,12 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.CalendarContract;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import androidx.core.app.NotificationManagerCompat;
@@ -245,6 +248,28 @@ public class RemindersPlugin extends Plugin {
             getContext().getSystemService(InputMethodManager.class).showSoftInput(page, InputMethodManager.SHOW_IMPLICIT);
         });
         call.resolve();
+    }
+
+    /** 노트를 들고 놓을 때의 진동. 시스템이 정한 느낌을 먼저 쓰고, 그것이 없으면 진동기를 직접 울린다. */
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        String kind = call.getString("kind", "");
+        View page = getBridge().getWebView();
+        page.post(() -> buzz(page, kind));
+        call.resolve();
+    }
+
+    @SuppressLint("MissingPermission")
+    static void buzz(View page, String kind) {
+        boolean lift = "lift".equals(kind);
+        boolean drop = "drop".equals(kind);
+        int feel = lift ? (Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.DRAG_START : HapticFeedbackConstants.LONG_PRESS)
+            : drop && Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+        if (page.performHapticFeedback(feel)) return;
+        Vibrator v = page.getContext().getSystemService(Vibrator.class);
+        if (v == null || !v.hasVibrator()) return;
+        if (Build.VERSION.SDK_INT >= 29) v.vibrate(VibrationEffect.createPredefined(lift ? VibrationEffect.EFFECT_HEAVY_CLICK : drop ? VibrationEffect.EFFECT_CLICK : VibrationEffect.EFFECT_TICK));
+        else v.vibrate(lift ? 28 : drop ? 20 : 12);
     }
 
     @PluginMethod
