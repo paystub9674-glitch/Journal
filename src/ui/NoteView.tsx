@@ -203,7 +203,7 @@ export function headline(note: Note) {
   const web = note.web?.[urlsOf(note)[0]];
   // 주소만 적은 메모는 주소 대신 사이트 제목을 보여 준다
   if (!note.title && web?.title && /^https?:\S+$/i.test(lines[0] ?? '')) lines.unshift(web.title);
-  const title = note.title || lines.shift() || (photo ? (collect(note.content, 'photo').length ? '사진' : '필기') : '빈 메모');
+  const title = note.title || lines.shift() || (photo ? (collect(note.content, 'photo').length ? '사진' : '스케치') : '빈 메모');
   return { title, lines, photo, web };
 }
 

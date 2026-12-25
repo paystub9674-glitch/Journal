@@ -1,6 +1,6 @@
 import type { Attachment, Derived, Note } from '../core/model';
 import { getState, hasFile, readAttachment, readInk, setDerived } from '../core/store';
-import { emptyInk, inkCount, inkOn, lastUsed, newPaper, paintInk, type InkDoc } from './ink';
+import { emptyInk, inkCount, inkOn, lastUsed, newPaper, pageBox, paintInk, type InkDoc } from './ink';
 import { sheetKind } from './kind';
 import { openSource, type PageSource } from './source';
 
@@ -15,7 +15,7 @@ export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
   const inked = Object.keys(ink.pages).map(Number).filter((i) => src.pages[i]).sort((a, b) => a - b)[0];
   const i = inked ?? 0;
   const { w, h } = src.pages[i];
-  const b = inked === undefined && src.home ? src.home : [0, 0, w, h];
+  const b = inked === undefined && src.home ? src.home : pageBox(ink, i, w, h);
   const [bw, bh] = [b[2] - b[0], b[3] - b[1]];
   const wide = src.kind === 'image' ? 900 : 520;
   const k = Math.min(wide / bw, (wide * 1.42) / bh);
@@ -51,7 +51,7 @@ export async function bigPages(a: Attachment): Promise<Blob[]> {
     const out: Blob[] = [];
     for (const i of list) {
       const { w, h } = src.pages[i];
-      const [x0, y0, x1, y1] = first === undefined && src.home ? src.home : [0, 0, w, h];
+      const [x0, y0, x1, y1] = first === undefined && src.home ? src.home : pageBox(ink, i, w, h);
       const k = Math.min(kind === 'image' ? 1 : Infinity, 1700 / Math.max(1, x1 - x0), 2400 / Math.max(1, y1 - y0));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round((x1 - x0) * k));

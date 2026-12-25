@@ -1021,7 +1021,7 @@ export async function attach(noteId: string, blob: Blob, name: string): Promise<
 
 /** 파일 없이 필기만 하는 종이를 붙인다 */
 export async function addPaper(noteId: string): Promise<Attachment> {
-  const a: Attachment = { id: `${uid()}.paper`, name: '필기', mime: PAPER, size: 0, ...(findNote(noteId)?.locked ? { enc: true } : {}) };
+  const a: Attachment = { id: `${uid()}.paper`, name: '스케치', mime: PAPER, size: 0, ...(findNote(noteId)?.locked ? { enc: true } : {}) };
   await mutate(noteId, (x) => ({ ...x, attachments: [...x.attachments, a] }));
   return a;
 }

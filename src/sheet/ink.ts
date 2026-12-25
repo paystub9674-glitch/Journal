@@ -1,5 +1,6 @@
 import { getStroke } from 'perfect-freehand';
 import { uid } from '../core/model';
+import { dimEnds, dimParts, dimStroke, type Dim } from './dims';
 import { NIBS, pencil, type Nib } from './nibs';
 import { head, outline, type Geo } from './shapes';
 
@@ -18,6 +19,8 @@ export interface Stroke {
   g?: Geo;
   /** 잰 치수. 있으면 g는 잰 선이나 둘레다. */
   n?: Label[];
+  /** 종이에 손으로 적은 치수. n에는 그 숫자가 들어 있다. */
+  d?: Dim;
   /** 쓰기 시작한 시각과 걸린 시간. 글자 인식에 쓴다. */
   at: number;
   ms: number;
@@ -46,7 +49,7 @@ export const newPaper = (bg: Pattern = 'blank'): InkDoc => ({ v: 1, pages: {}, s
 export const inkCount = (d: InkDoc) => Object.values(d.pages).reduce((n, s) => n + s.length, 0);
 
 export type Box = [number, number, number, number];
-interface Shape { path: Path2D; box: Box; line: number; core?: Path2D }
+interface Shape { path: Path2D; box: Box; line: number; core?: Path2D; /** 치수의 화살촉과 점 */ solid?: Path2D }
 const cache = new WeakMap<Stroke, Shape>();
 const boxes = new WeakMap<Stroke, Box>();
 
@@ -83,13 +86,19 @@ function measureBox(s: Stroke): Box {
     b[2] = Math.max(b[2], s.p[i]);
     b[3] = Math.max(b[3], s.p[i + 1]);
   }
+  if (s.d) {
+    const e = dimEnds(s);
+    for (const [x, y] of [e.a, e.b]) b.splice(0, 4, Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y));
+  }
   const r = s.w * 3;
   for (const l of s.n ?? []) {
-    const n = halfWide(l) + l.h * 0.6;
-    b[0] = Math.min(b[0], l.x - n);
-    b[1] = Math.min(b[1], l.y - n);
-    b[2] = Math.max(b[2], l.x + n);
-    b[3] = Math.max(b[3], l.y + n);
+    const [c, n] = [Math.abs(Math.cos(l.a)), Math.abs(Math.sin(l.a))];
+    const [hw, hh] = [halfWide(l) + l.h * 0.2, l.h * 0.6];
+    const [x, y] = [hw * c + hh * n, hw * n + hh * c];
+    b[0] = Math.min(b[0], l.x - x);
+    b[1] = Math.min(b[1], l.y - y);
+    b[2] = Math.max(b[2], l.x + x);
+    b[3] = Math.max(b[3], l.y + y);
   }
   return [b[0] - r, b[1] - r, b[2] + r, b[3] + r];
 }
@@ -105,6 +114,7 @@ function ticks(o: number[][], r: number): number[][][] {
 
 /** 선으로 긋는 획(형광펜과 도형)의 꺾인 선들 */
 export function trails(s: Stroke): number[][][] {
+  if (s.d) return dimParts(s).lines;
   if (s.g) {
     const o = outline(s.g);
     if (s.n && s.g.k === 'poly' && !s.g.closed) return [o, ...ticks(o, s.w * 4.5)];
@@ -153,6 +163,14 @@ function shapeOf(s: Stroke, live = false): Shape {
   if (c) return c;
   const path = new Path2D();
   let core: Path2D | undefined;
+  let solid: Path2D | undefined;
+  if (s.d && dimParts(s).solids.length) {
+    solid = new Path2D();
+    for (const o of dimParts(s).solids) {
+      o.forEach(([x, y], i) => (i ? solid!.lineTo(x, y) : solid!.moveTo(x, y)));
+      solid.closePath();
+    }
+  }
   const line = s.t === 'mark' || s.g ? s.w : 0;
   if (line)
     for (const t of trails(s)) {
@@ -173,7 +191,7 @@ function shapeOf(s: Stroke, live = false): Shape {
       if (deep.length > 2) smooth((core = new Path2D()), deep);
     }
   }
-  cache.set(s, (c = { path, box: boxOf(s), line, core }));
+  cache.set(s, (c = { path, box: boxOf(s), line, core, solid }));
   return c;
 }
 
@@ -230,7 +248,7 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
       paintText(g, s);
       continue;
     }
-    const { path, line, core } = shapeOf(s, live);
+    const { path, line, core, solid } = shapeOf(s, live);
     g.globalAlpha = s.t === 'mark' ? MARK_ALPHA : 1;
     g.globalCompositeOperation = s.t === 'mark' ? 'multiply' : 'source-over';
     if (line) {
@@ -243,6 +261,10 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
         g.globalAlpha = 1;
       }
       g.stroke(path);
+      if (solid) {
+        g.fillStyle = s.c;
+        g.fill(solid);
+      }
     } else {
       g.fillStyle = s.b === 'pencil' ? pencil(g, s.c, grainOf(s)) : s.c;
       g.fill(path);
@@ -256,8 +278,8 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
 /** 연필 결의 크기. 확대한 도면에 쓴 아주 가는 획에서는 결도 함께 작아진다. */
 const grainOf = (s: Stroke) => Math.min(0.5, s.w * 0.22);
 
-/** 종이 무늬. 쪽이 이어져도 끊기지 않게 간격을 쪽 높이에 맞춘다. 첫 쪽(first)의 줄은 위를 조금 비운다. */
-export function paintPattern(g: CanvasRenderingContext2D, bg: Pattern, w: number, h: number, first = true) {
+/** 종이 무늬. 쪽이 이어져도 끊기지 않게 간격을 쪽 높이에 맞춘다. 첫 쪽(first)의 줄은 위를 조금 비운다. 옆으로 넓힌 종이는 x0에서 x1까지 그린다. */
+export function paintPattern(g: CanvasRenderingContext2D, bg: Pattern, w: number, h: number, first = true, x0 = 0, x1 = w) {
   if (bg === 'blank') return;
   const rough = bg === 'grid' ? 26 : 34;
   const rows = Math.max(1, Math.round(h / rough));
@@ -266,8 +288,8 @@ export function paintPattern(g: CanvasRenderingContext2D, bg: Pattern, w: number
   g.strokeStyle = '#d5dde4';
   g.lineWidth = 0.8;
   g.beginPath();
-  for (let i = first ? (bg === 'grid' ? 1 : 2) : 0; i < rows; i++) { g.moveTo(0, i * gap); g.lineTo(w, i * gap); }
-  if (bg === 'grid') for (let x = gap; x < w; x += gap) { g.moveTo(x, 0); g.lineTo(x, h); }
+  for (let i = first ? (bg === 'grid' ? 1 : 2) : 0; i < rows; i++) { g.moveTo(x0, i * gap); g.lineTo(x1, i * gap); }
+  if (bg === 'grid') for (let i = Math.floor(x0 / gap) + 1; i * gap < x1; i++) { g.moveTo(i * gap, 0); g.lineTo(i * gap, h); }
   g.stroke();
   g.restore();
 }
@@ -294,6 +316,11 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
     hit = true;
     // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다
     if (whole || s.n) continue;
+    // 반듯한 선은 닿은 데만 끊고 남은 쪽은 반듯한 선으로 둔다. 벽에 문 자리를 낼 때 쓴다.
+    if (s.t === 'pen' && (s.g?.k === 'line' || s.g?.k === 'poly')) {
+      out.push(...cutLine(s, x, y, reach));
+      continue;
+    }
     // 도형은 점이 듬성듬성하므로 잘게 나눈 뒤 닿은 점을 뺀다
     const lines = s.g ? ways.map((t) => t.flatMap(([px, py]) => [px, py, 0.5])) : [s.p];
     for (const p of lines) {
@@ -315,6 +342,51 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
     }
   }
   return hit ? out : list;
+}
+
+/** 짚은 자리에 있는 획. 겹쳤으면 위에 있는 것 */
+export function hitStroke(list: readonly Stroke[], x: number, y: number, r: number): Stroke | null {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i];
+    const b = boxOf(s);
+    if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue;
+    if (s.x || trails(s).some((t) => t.some(([ax, ay], k) => near(x, y, ax, ay, ...((t[k + 1] ?? t[k]) as [number, number])) <= r + s.w / 2))) return s;
+  }
+  return null;
+}
+
+/** 꺾인 선에서 원 안에 든 부분을 잘라 낸 나머지 */
+function cutLine(s: Stroke, x: number, y: number, r: number): Stroke[] {
+  const v = outline(s.g!);
+  const parts: number[][][] = [];
+  let now: number[][] = [];
+  const end = () => { if (now.length > 1) parts.push(now); now = []; };
+  const out = ([a, b]: number[]) => Math.hypot(a - x, b - y) > r;
+  for (let i = 0; i < v.length; i++) {
+    if (i) {
+      const [[ax, ay], [bx, by]] = [v[i - 1], v[i]];
+      const [dx, dy] = [bx - ax, by - ay];
+      const l = dx * dx + dy * dy;
+      const m = ((x - ax) * dx + (y - ay) * dy) / l;
+      const q = m * m - ((ax - x) ** 2 + (ay - y) ** 2 - r * r) / l;
+      if (l && q > 0) {
+        const [t0, t1] = [m - Math.sqrt(q), m + Math.sqrt(q)];
+        if (t0 > 0 && t0 < 1) { now.push([ax + dx * t0, ay + dy * t0]); end(); }
+        if (t1 > 0 && t1 < 1) now = [[ax + dx * t1, ay + dy * t1]];
+      }
+    }
+    if (out(v[i])) now.push([...v[i]]);
+    else end();
+  }
+  end();
+  // 닫힌 방은 시작한 모서리가 끊긴 자리가 아니면 처음과 끝을 잇는다
+  if (s.g!.k === 'poly' && s.g!.closed && parts.length && out(v[0])) {
+    if (parts.length > 1) parts[0] = [...parts.pop()!, ...parts[0].slice(1)];
+    const [first] = parts;
+    if (parts.length === 1 && Math.hypot(first[0][0] - first[first.length - 1][0], first[0][1] - first[first.length - 1][1]) < 1e-9) return [s];
+  }
+  return parts.filter((p) => p.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0) > s.w)
+    .map((p): Stroke => ({ ...s, id: uid(), g: p.length === 2 ? { k: 'line', p: [...p[0], ...p[1]] as [number, number, number, number] } : { k: 'poly', p: p.flat(), closed: false }, p: p.flatMap(([a, b]) => [a, b, 0.5]) }));
 }
 
 /** 저장 크기를 줄인다. 눈에 띄지 않을 만큼 가까운 점은 빼고 소수점을 자른다. */
@@ -417,6 +489,11 @@ export function inkLines(list: readonly Stroke[]): Stroke[][] {
 /* ---------- 이어진 종이 ---------- */
 /** 획을 k배로 늘린 뒤 (dx, dy)만큼 옮긴 새 획 */
 export function place(s: Stroke, k: number, dx: number, dy: number): Stroke {
+  if (s.d) {
+    // 치수선은 늘려도 글자와 벽까지의 거리가 그대로다
+    const { a, b } = dimEnds(s);
+    return dimStroke([a[0] * k + dx, a[1] * k + dy], [b[0] * k + dx, b[1] * k + dy], s.d, s.n![0].h, { id: s.id, c: s.c, w: s.w, at: s.at });
+  }
   const out: Stroke = { ...s, w: s.w * k, p: s.p.map((n, i) => (i % 3 === 0 ? n * k + dx : i % 3 === 1 ? n * k + dy : n)) };
   if (s.g) {
     const { p } = s.g;
@@ -457,6 +534,35 @@ export function lastUsed(d: InkDoc): number {
   return last;
 }
 
+/** 획들이 실제로 차지하는 자리. 종이는 첫 쪽의 좌표로 잰다. 없으면 null */
+export function inkBounds(d: InkDoc): Box | null {
+  let r: Box | null = null;
+  for (const [k, list] of Object.entries(d.pages))
+    for (const s of list) {
+      const [x0, y0, x1, y1] = boxOf(s);
+      const [m, dy] = [s.x ? 0 : s.w * 2.5, d.size ? +k * d.size[1] : 0];
+      const b: Box = [x0 + m, y0 + m + dy, x1 - m, y1 - m + dy];
+      r = r ? [Math.min(r[0], b[0]), Math.min(r[1], b[1]), Math.max(r[2], b[2]), Math.max(r[3], b[3])] : b;
+    }
+  return r;
+}
+/** 종이가 차지하는 왼쪽, 위, 오른쪽 끝. A4 폭을 넘겨 쓰면 그만큼 넓어진다. 아래로는 끝이 없다. */
+export function roomOf(d: InkDoc): [number, number, number] {
+  const w = d.size?.[0] ?? A4[0];
+  const b = inkBounds(d);
+  if (!b) return [0, 0, w];
+  // 조금 넘을 때마다 넓어지면 어수선하므로 넉넉히 한 번에 넓힌다
+  const [step, spare] = [w / 6, 24];
+  const over = (n: number) => (n > 1 ? Math.ceil((n + spare) / step) * step : 0);
+  return [0 - over(-b[0]), 0 - over(-b[1]), w + over(b[2] - w)];
+}
+/** 그림으로 만들 때 한 쪽이 차지하는 자리. 넓힌 종이는 넓힌 데까지 담는다. */
+export function pageBox(d: InkDoc, page: number, w: number, h: number): Box {
+  if (!d.size) return [0, 0, w, h];
+  const [x0, y0, x1] = roomOf(d);
+  return [x0, page ? 0 : y0, x1, h];
+}
+
 /** 한 쪽에 보이는 획. 종이에서는 앞뒤 쪽에서 넘어온 획도 이 쪽의 좌표로 옮겨 넣는다. */
 export function inkOn(d: InkDoc, page: number): Stroke[] {
   if (!d.size) return d.pages[page] ?? [];
@@ -466,8 +572,8 @@ export function inkOn(d: InkDoc, page: number): Stroke[] {
     if (i === page) return list;
     const dy = (i - page) * h;
     const [y0, y1] = spanOf(list);
-    if (y1 + dy <= 0 || y0 + dy >= h) return [];
-    return list.filter((s) => { const b = boxOf(s); return b[3] + dy > 0 && b[1] + dy < h; }).map((s) => place(s, 1, 0, dy));
+    if ((page && y1 + dy <= 0) || y0 + dy >= h) return [];
+    return list.filter((s) => { const b = boxOf(s); return (!page || b[3] + dy > 0) && b[1] + dy < h; }).map((s) => place(s, 1, 0, dy));
   });
 }
 

@@ -111,7 +111,7 @@ await step('지우기와 되돌리기', async () => {
   await closeNote(P);
   await synced(P);
   const list = lastInk().pages[0];
-  ok('획 전체 지우기와 닿은 만큼 지우기', list.length === 5 && list.filter((s) => s.t === 'pen' && !s.g).length === 2, JSON.stringify(list.map((s) => s.g?.k ?? s.t)));
+  ok('획 전체 지우기와 닿은 만큼 지우기', list.length === 5 && list.filter((s) => s.g?.k === 'line' && s.g.p[1] === s.g.p[3]).length === 2, JSON.stringify(list.map((s) => s.g?.k ?? s.t)));
   const past = [...mock.files.keys()].filter((k) => k.startsWith('/journal/history/')).map((k) => mock.text(k)).join();
   ok('필기를 고치면 지금 것과 이전 버전이 쓰는 것만 남는다', inks().length === before + 1 && inks().slice(0, -1).every((k) => past.includes(k.split('/').pop())), `${before} -> ${inks().length}`);
   ok('카드에 도면이 보인다', await P.locator('article .sheet-thumb').count() === 1);
