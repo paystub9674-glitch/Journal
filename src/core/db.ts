@@ -151,6 +151,24 @@ export async function updateRec(id: string, fn: (r: Rec | undefined) => Rec | nu
   return next === undefined ? (cur ?? null) : next;
 }
 
+/** 이 기기에 없는 메모만 더한다. @returns 더한 것 */
+export async function addRecs(recs: Rec[]): Promise<Rec[]> {
+  const tx = (await db()).transaction('notes', 'readwrite');
+  const have = new Set(await tx.store.getAllKeys());
+  const fresh = recs.filter((r) => !have.has(r.id));
+  await Promise.all([...fresh.map((r) => tx.store.put(shut(r, 'id'))), tx.done]);
+  return fresh;
+}
+/** 여러 메모를 한 트랜잭션에서 고친다. fn이 undefined를 돌려주면 그대로 둔다. */
+export async function editRecs(ids: string[], fn: (r: Rec) => Rec | undefined) {
+  const tx = (await db()).transaction('notes', 'readwrite');
+  await Promise.all([...ids.map(async (id) => {
+    const cur = open(await tx.store.get(id));
+    const next = cur && fn(cur);
+    if (next) await tx.store.put(shut(next, 'id'));
+  }), tx.done]);
+}
+
 export async function putRecs(recs: Rec[]) {
   const tx = (await db()).transaction('notes', 'readwrite');
   await Promise.all([...recs.map((r) => tx.store.put(shut(r, 'id'))), tx.done]);

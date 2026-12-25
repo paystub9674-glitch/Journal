@@ -55,7 +55,8 @@ export async function thumbFor(a: Attachment): Promise<string> {
 
 const needsThumb = (a: Attachment, d: Derived | undefined) => {
   const kind = sheetKind(a);
-  if (!kind) return false;
+  // 다른 기기가 만든 것을 아직 받지 않았을 뿐이다
+  if (!kind || d?.later) return false;
   if ((d?.thumbOf ?? '') !== (a.ink ?? '')) return true;
   return kind !== 'image' && d?.thumb === undefined;
 };

@@ -1,29 +1,52 @@
 import type { JSONContent } from '@tiptap/core';
 import { ArchiveRestore, BellRing, BookOpenText, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
-import { memo, type ReactNode } from 'react';
-import { folderPath, trashLeft, type Note } from '../core/model';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { folderPath, trashLeft, type Attachment, type Later, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
-import { awayFolder, setContent, toast, useStore } from '../core/store';
+import { awayFolder, bring, readAttachment, setContent, toast, useStore } from '../core/store';
 import { urlsOf } from '../core/urls';
 import { sheetKind } from '../sheet/kind';
-import { useAttachmentUrl } from './files';
+import { useInTurn } from './files';
 import { reminderLabel, SnoozeMenu, todoLabel } from './menus';
 import { PopButton } from './Popover';
 
 function Thumb({ note, attId }: { note: Note; attId: string }) {
   const a = note.attachments.find((x) => x.id === attId);
-  const made = a && (sheetKind(a) !== 'image' || a.ink) ? note.derived?.[attId]?.thumb : '';
-  const { url } = useAttachmentUrl(made ? undefined : a);
-  if (made) return <img src={made} alt="" draggable={false} className="sheet-thumb" />;
-  return url ? <img src={url} alt="" draggable={false} /> : <span className="thumb-wait" />;
+  const d = note.derived?.[attId];
+  const drawn = !!a && (sheetKind(a) !== 'image' || !!a.ink);
+  if (drawn && d?.thumb) return <img src={d.thumb} alt="" draggable={false} className="sheet-thumb" />;
+  return drawn && d?.later ? <Waiting id={note.id} /> : <Photo a={a} />;
+}
+/** 아직 받지 않은 미리보기의 자리. 화면에 보이면 받는다. */
+function Waiting({ id, children }: { id: string; children?: ReactNode }) {
+  const box = useInTurn(() => bring(id), id);
+  return <span className={children ? 'web-blank' : 'thumb-wait'} ref={box}>{children}</span>;
+}
+function Photo({ a }: { a: Attachment | undefined }) {
+  const [url, setUrl] = useState<string>();
+  const now = useRef<string>(undefined);
+  const id = a?.id;
+  const box = useInTurn(a && !url ? async () => {
+    const b = await readAttachment(a);
+    if (now.current === id) setUrl((had) => had ?? URL.createObjectURL(b));
+  } : null, id);
+  useEffect(() => {
+    now.current = id;
+    return () => { now.current = undefined; setUrl(undefined); };
+  }, [id]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  return url ? <img src={url} alt="" draggable={false} /> : <span className="thumb-wait" ref={box} />;
 }
 
 const collect = (doc: JSONContent | null, type: string): JSONContent[] =>
   !doc ? [] : [...(doc.type === type ? [doc] : []), ...(doc.content ?? []).flatMap((c) => collect(c, type))];
 
+/** 미리보기 그림이 있는데 아직 받지 않았다 */
+const awaits = (x: { thumb?: string; later?: Later } | undefined) => x?.later === 'thumb' && x.thumb === undefined;
+
 /** 카드 위에 그림으로 보여 줄 첨부. 도면과 종이는 미리보기가 만들어진 뒤에 나온다. */
 const pictures = (note: Note): string[] =>
-  [...collect(note.content, 'photo'), ...collect(note.content, 'sheet').filter((s) => note.derived?.[s.attrs?.attId]?.thumb)].map((p) => p.attrs?.attId as string).filter(Boolean);
+  [...collect(note.content, 'photo'), ...collect(note.content, 'sheet').filter((s) => { const d = note.derived?.[s.attrs?.attId]; return d?.thumb || awaits(d); })].map((p) => p.attrs?.attId as string).filter(Boolean);
 
 export const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
   if (!path.length) return { ...doc, attrs: { ...doc.attrs, checked: !doc.attrs?.checked } };
@@ -138,12 +161,12 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
 
 /** 본문 아래에 보여 줄 웹페이지. 카드에서는 두 개까지만 */
 function WebMini({ note }: { note: Note }) {
-  const list = urlsOf(note).filter((u) => note.web?.[u]?.title || note.web?.[u]?.thumb).slice(0, 2);
+  const list = urlsOf(note).filter((u) => note.web?.[u]?.title || note.web?.[u]?.thumb || awaits(note.web?.[u])).slice(0, 2);
   return list.map((u) => {
     const w = note.web![u];
     return (
       <div className="web-mini" key={u}>
-        {w.thumb ? <img src={w.thumb} alt="" draggable={false} /> : <span className="web-blank"><Globe size={16} /></span>}
+        {w.thumb ? <img src={w.thumb} alt="" draggable={false} /> : awaits(w) ? <Waiting id={note.id}><Globe size={16} /></Waiting> : <span className="web-blank"><Globe size={16} /></span>}
         <span><b>{w.title}</b><span className="dim">{w.site}{w.file && ' · 저장됨'}</span></span>
       </div>
     );
@@ -201,7 +224,7 @@ export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note
         {!note.locked && lines.length > 0 && <p className="snippet">{lines.join(' ')}</p>}
         <Chips note={note} showFolder={showFolder && !dense} />
       </div>
-      {photo ? <div className="row-thumb"><Thumb note={note} attId={photo} /></div> : web?.thumb && <div className="row-thumb"><img src={web.thumb} alt="" draggable={false} /></div>}
+      {photo ? <div className="row-thumb"><Thumb note={note} attId={photo} /></div> : (web?.thumb || awaits(web)) && <div className="row-thumb">{web!.thumb ? <img src={web!.thumb} alt="" draggable={false} /> : <Waiting id={note.id} />}</div>}
       <time>{formatWhen(note.editedAt).replace(/^(오늘) /, '')}</time>
     </>
   );

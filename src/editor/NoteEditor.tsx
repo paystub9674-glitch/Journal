@@ -16,7 +16,7 @@ import { isNative } from '../core/native';
 import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
 import {
-  addPaper, attach, awayFolder, beginEditing, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk,
+  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk,
   setContent, setFav, setPinned, setReadOnly, setSettings, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
@@ -269,6 +269,8 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
 
   useEffect(() => {
     beginEditing(id);
+    // 새 기기에서는 글만 먼저 받아 둔다. 연 메모의 나머지는 바로 받는다.
+    void bring(id).catch(() => {});
     const hide = () => void flush();
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);

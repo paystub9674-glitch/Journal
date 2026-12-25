@@ -16,7 +16,7 @@ import { lockWeb } from '../core/lock';
 import { isNative, Native, type Go } from '../core/native';
 import { nextDue } from '../core/reminders';
 import {
-  addFolder, addNote, allNotes, deleteForever, getState, isAway, mergeNotes, moveToFolder, onToast, openDiary, placeNotes, putAway, setAlertHandler, setColor, setFav, setFiredHandler, setGoHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings,
+  addFolder, addNote, deleteForever, getState, isAway, mergeNotes, moveToFolder, onToast, openDiary, placeNotes, putAway, setAlertHandler, setColor, setFav, setFiredHandler, setGoHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings,
   setTrashed, syncNow, takeOut, toast, undoLast, useNotes, useStore, type SortKey, type Toast, type ViewMode
 } from '../core/store';
 import { entries, searchDocs, TABS } from '../core/wikiDocs';
@@ -30,7 +30,6 @@ import { DriveView } from './DriveView';
 import { warmUp } from '../editor/warm';
 import { clickSuppressed, installTouchGuard, marqueeStart, pickByClick, pressStart, type Anchor, slideStart, useDrag } from './dnd';
 import { glide, rise, rowOf, smooth, spots, still, type Spots } from './motion';
-import { EarlyNote } from './EarlyNote';
 import { EditorSlot, hosted } from './EditorHost';
 import { Finder, FilterChips } from './Finder';
 import { commandOf, typing, type Cmd } from './keys';
@@ -85,7 +84,7 @@ const useMedia = (q: string) => {
 export function App() {
   const s = useStore((x) => x);
   const { meta, settings } = s;
-  const notes = allNotes(s);
+  const { notes } = s;
   const { phone, lying, rail, tablet, zoom } = useDevice();
   const trouble = useSyncTrouble();
   const wide = useMedia('(min-width: 900px)');
@@ -838,8 +837,7 @@ export function App() {
   const canCreate = !trash && section.k !== 'archive' && section.k !== 'favourite' && !own;
   const goWiki = (n: WikiNav) => go({ k: 'wiki', id: n.tab, doc: n.doc });
   const showFolder = section.k !== 'folder' || searching;
-  const early = useMemo(() => new Set(s.early.map((n) => n.id)), [s.early]);
-  const editor = (o: Open, n: Note, i: number, inline: boolean) => early.has(n.id) ? <EarlyNote key={n.id} note={n} inline={inline} onClose={() => (inline ? closePane(i) : fold())} /> : (
+  const editor = (o: Open, n: Note, i: number, inline: boolean) => (
     <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} onBeside={beside} phone={phone} />
   );
 
@@ -1020,7 +1018,7 @@ export function App() {
           {needle && !within && !trash && <button type="button" className="ask-row" data-t="claude&gt;" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
           {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
           {trash && total > 0 && <p className="dim pane-note">Deleted에 넣은 지 {TRASH_DAYS}일이 지난 메모는 완전히 지워집니다</p>}
-          {s.first && <p className="dim pane-note" role="status">메모를 받는 중입니다 ({s.first.done.toLocaleString()} / {s.first.all.toLocaleString()}){s.early.length > 0 && '. 찾기와 읽기는 지금 됩니다'}</p>}
+          {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
           {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : listing}
           {view === 'split' && fab}
         </div>

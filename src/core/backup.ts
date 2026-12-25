@@ -8,6 +8,7 @@ import { mergeMeta } from './merge';
 import { fileIdsOf, folderPath, folderTree, noteFiles, PAPER, type Meta, type Note, type Vault } from './model';
 import { categoryOf } from './records';
 import { editMeta, filePath, loadMeta, notePath } from './sync';
+import { fill } from './thin';
 import { unseal } from './vault';
 import { fetchWiki } from './wiki';
 
@@ -47,7 +48,7 @@ interface Info {
   /** 받지 못해 빠진 파일의 이름 */
   missing: string[];
 }
-export interface Progress { what: '메모' | '이전 버전' | '첨부' | '업무위키' | '확인'; done: number; total: number }
+export interface Progress { what: '미리보기' | '메모' | '이전 버전' | '첨부' | '업무위키' | '확인'; done: number; total: number }
 export interface Made { notes: number; files: number; versions: number; wiki: number; missing: string[] }
 
 /** 메모나 이전 버전에 딸린 첨부와 필기 */
@@ -127,7 +128,8 @@ async function* ahead<T, R>(items: T[], n: number, get: (t: T) => Promise<R>): A
 export async function makeBackup(o: { password: string; sink: WritableStream<Uint8Array>; dbx: Dropbox | null; history: boolean; on: (p: Progress) => void; signal: AbortSignal; at?: number }): Promise<Made> {
   const { dbx, on, signal, at = Date.now() } = o;
   const [{ hand }, recs, { meta }, feeds, versions, wiki, settings] = await Promise.all([loadHand(), allRecs(), loadMeta(), allFeeds(), o.history ? versionsOf() : [], allWiki(), kvGet('settings')]);
-  const notes = recs.map((r) => r.note);
+  // 덜 받은 표시는 이 기기에서만 쓴다
+  const notes = recs.map((r) => fill(r.note, null));
   const tree: Meta = { ...meta, folders: folderTree(meta.folders) };
 
   // 바깥 zip에 안쪽 zip을 흘려 넣는다. 안쪽 zip은 어디에도 풀린 채로 남지 않는다.

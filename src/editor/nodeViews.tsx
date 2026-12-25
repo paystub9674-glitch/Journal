@@ -87,7 +87,7 @@ export function SheetBox({ node, deleteNode, selected }: NodeViewProps) {
         {d?.thumb ? <img src={d.thumb} alt="" draggable={false} /> : (
           <span className="sheet-blank">
             {kind === 'dwg' || kind === 'dxf' ? <Ruler size={30} /> : paper ? <PenLine size={30} /> : <FileText size={30} />}
-            {!a ? '첨부를 받는 중…' : a.enc ? '눌러서 열기' : d?.thumb === '' ? '미리보기를 만들지 못했습니다' : '미리보기를 만드는 중…'}
+            {!a ? '첨부를 받는 중…' : a.enc ? '눌러서 열기' : d?.thumb === '' ? '미리보기를 만들지 못했습니다' : d?.later ? '미리보기를 받는 중…' : '미리보기를 만드는 중…'}
           </span>
         )}
       </button>

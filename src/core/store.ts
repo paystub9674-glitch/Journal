@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { file as fileAlert, sendAlert } from './alerts';
 import { markOrder, type Order, type OrderFile } from './claude';
 import {
-  allFeeds, allRecs, allWiki, clearDrive, dropFeed, dropFile, editFeed, editVersions, getFile, idleFiles, kvGet, kvSet, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
+  allFeeds, allRecs, allWiki, clearDrive, dropFeed, dropFile, editFeed, editVersions, getFile, getRec, idleFiles, kvGet, kvSet, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
   type FeedRec, type Rec, type Version, type VersionBody, type WikiFile
 } from './db';
 import { addDays, dayKey } from './dates';
@@ -29,6 +29,7 @@ import type { Tune } from '../sheet/tune';
 import { editHand, setTune, type Sample } from './hand';
 import { editMeta, feedPath, fetchNote, filePath, forgetRemote, loadMeta, notePath, onEdits, queueDelete, queueEdit, ROOT, syncOnce, type Follow } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
+import { isThin } from './thin';
 import { urlsOf } from './urls';
 import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
@@ -77,9 +78,7 @@ export interface SyncState {
 export interface State {
   ready: boolean;
   notes: Note[];
-  /** 처음 연결해 메모를 받는 동안, 아직 받지 못한 메모의 찾기용 글자. 읽을 수만 있고 이 기기에 저장하지 않는다. */
-  early: Note[];
-  /** 처음 연결해 메모를 받는 중이면 받은 수와 받을 수 */
+  /** 처음 연결해 메모를 받는 중이면 받은 수와 받을 수. 받을 수를 아직 모르면 all은 0 */
   first: { done: number; all: number } | null;
   meta: Meta;
   settings: Settings;
@@ -101,7 +100,6 @@ const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? 
 let state: State = {
   ready: false,
   notes: [],
-  early: [],
   first: null,
   meta: shape(emptyMeta()),
   settings: DEFAULTS,
@@ -124,14 +122,7 @@ export function useStore<T>(sel: (s: State) => T): T {
   );
 }
 
-let joined: { notes: Note[]; early: Note[]; all: Note[] } = { notes: [], early: [], all: [] };
-/** 아직 받지 못한 메모까지 모두. 보여 주고 찾을 때 쓴다. */
-export function allNotes({ notes, early }: State = state): Note[] {
-  if (!early.length) return notes;
-  if (joined.notes !== notes || joined.early !== early) joined = { notes, early, all: [...notes, ...early] };
-  return joined.all;
-}
-export const useNotes = () => useStore(allNotes);
+export const useNotes = () => useStore((s) => s.notes);
 
 /* ---------- 알림 메시지 ---------- */
 export interface Toast {
@@ -207,8 +198,7 @@ async function reload() {
     const [recs, meta] = await Promise.all([allRecs(), loadMeta()]);
     if (v === version && !writes) {
       for (const r of recs) revs.set(r.id, r.rev);
-      const have = state.early.length ? new Set(recs.map((r) => r.id)) : null;
-      set({ notes: recs.map((r) => r.note), meta: shape(meta.meta), ...(have ? { early: state.early.filter((n) => !have.has(n.id)) } : {}) });
+      set({ notes: recs.map((r) => r.note), meta: shape(meta.meta) });
       return armTimer();
     }
     await new Promise((r) => setTimeout(r, 15));
@@ -226,7 +216,7 @@ function rescue() {
   let room = 60_000;
   for (const id of [...unsent].slice(0, 5)) {
     const n = findNote(id);
-    const body = n && JSON.stringify(n);
+    const body = n && !isThin(n) && JSON.stringify(n);
     // 브라우저가 이렇게 보내 주는 양은 모두 합쳐 64KB까지다
     if (!body || (room -= new Blob([body]).size) < 0) continue;
     const rev = revs.get(id);
@@ -238,33 +228,42 @@ function rescue() {
 /* ---------- 메모 고치기 ---------- */
 const findNote = (id: string) => state.notes.find((n) => n.id === id);
 
-const isEarly = (id: string) => state.early.some((n) => n.id === id);
+/** 저장소에서 메모 하나를 다시 읽는다. reload처럼 읽는 사이에 쓰기가 끼어들었으면 다시 읽는다. */
+async function refresh(id: string) {
+  for (;;) {
+    const v = version;
+    const rec = await getRec(id);
+    if (v === version && !writes) {
+      if (rec) revs.set(id, rec.rev);
+      return set({ notes: state.notes.flatMap((n) => (n.id !== id ? [n] : rec ? [rec.note] : [])) });
+    }
+    await new Promise((r) => setTimeout(r, 15));
+  }
+}
 const bringing = new Map<string, Promise<void>>();
-/** 찾기용 글자만 받아 둔 메모를 차례를 기다리지 않고 받는다 */
+/** 덜 받은 메모의 미리보기 그림과 읽은 글자를 받아 채운다 */
 export function bring(id: string): Promise<void> {
-  if (!isEarly(id)) return Promise.resolve();
+  const n = findNote(id);
+  if (!n || !isThin(n)) return Promise.resolve();
   let p = bringing.get(id);
   if (!p) {
-    p = writing(async () => {
-      const rec = await fetchNote(online(), id);
-      if (rec) revs.set(id, rec.rev);
-      set({ early: state.early.filter((n) => n.id !== id), ...(rec && !findNote(id) ? { notes: [...state.notes, rec.note] } : {}) });
-    });
+    p = (async () => {
+      await fetchNote(online(), id);
+      await refresh(id);
+    })();
     bringing.set(id, p);
     void p.catch(() => {}).finally(() => bringing.delete(id));
   }
   return p;
 }
-/** 고르거나 끌어 놓은 메모 가운데 아직 받지 못한 것이 있으면 그것부터 받은 다음에 한다 */
-const whole = <A extends unknown[], R>(fn: (ids: string[], ...a: A) => Promise<R>) => (ids: string[], ...a: A): Promise<R | void> => {
-  const miss = state.early.length ? ids.filter(isEarly) : [];
-  if (!miss.length) return fn(ids, ...a);
-  return pool(miss, 8, bring).then(() => fn(ids, ...a), () => toast('아직 받지 못한 메모입니다. 인터넷에 연결되면 다시 해 주세요'));
-};
+/** 메모를 베끼거나 다시 쓰기 전에 부른다. 덜 받은 채로 베끼면 빠진 것을 채울 데가 없다. */
+const complete = (ids: string[]) =>
+  pool(ids, 6, bring).catch(() => {
+    throw new Error('아직 다 받지 못한 메모입니다. 인터넷에 연결되면 다시 해 주세요');
+  });
 
 /** 화면에는 바로 반영하고, 저장은 데이터베이스의 최신 값 위에 덧씌운다 */
 async function mutate(id: string, fn: (n: Note) => Note, stamp = true): Promise<void> {
-  if (isEarly(id)) await bring(id);
   const now = Date.now();
   const apply = (n: Note) => {
     const x = fn(n);
@@ -409,7 +408,7 @@ export async function keepTagsToFolders(): Promise<number> {
   return list.length;
 }
 
-export const patchNotes = whole((ids, p: Partial<Note>) => Promise.all(ids.map((id) => mutate(id, (n) => ({ ...n, ...p })))));
+export const patchNotes = (ids: string[], p: Partial<Note>) => Promise.all(ids.map((id) => mutate(id, (n) => ({ ...n, ...p }))));
 
 export function setTitle(id: string, title: string) {
   remember(id);
@@ -439,10 +438,10 @@ export const forkCopy = (n: Note) =>
   addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined });
 
 /** 직접 정한 순서에서 anchor 메모의 바로 위나 아래로 옮긴다. order는 지금 보이는 차례 */
-export const placeNotes = whole(async (ids, anchor: string, after: boolean, order: string[]) => {
+export const placeNotes = async (ids: string[], anchor: string, after: boolean, order: string[]) => {
   const next = ranksFor(ids, anchor, after, order.map(findNote).filter((n) => !!n), Date.now());
   await Promise.all([...next].map(([id, rank]) => mutate(id, (n) => ({ ...n, rank }))));
-});
+};
 
 export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { color });
 
@@ -464,7 +463,7 @@ const liveFolder = (id: string | null) => state.meta.folders.find((f) => f.id ==
 const inFolder = (id: string | null) => (isRoot(id) ? liveFolder(id)!.name : liveFolder(id) ? `‘${liveFolder(id)!.name}’ 폴더` : 'Inbox');
 
 /** 고정한 메모는 폴더나 Archive에 있던 것도 Inbox 맨 위에 나온다. 고정을 풀거나 보관하면 있던 곳으로 돌아간다. */
-export const setPinned = whole((ids, pinned: boolean): Promise<unknown> => {
+export const setPinned = (ids: string[], pinned: boolean): Promise<unknown> => {
   const far = ids.some((id) => {
     const n = findNote(id);
     return !!n && (n.archived || (!n.surfaced && !!liveFolder(n.folderId)));
@@ -478,7 +477,7 @@ export const setPinned = whole((ids, pinned: boolean): Promise<unknown> => {
       : { pinned },
     (now) => (pinned ? 'Inbox 맨 위에 고정했습니다' : now.length === 1 ? `고정을 풀어 ${inFolder(now[0].folderId)}로 돌려놓았습니다` : '고정을 풀었습니다')
   );
-});
+};
 
 /** 일기와 가계부는 폴더나 Archive로 옮기지 않는다. 뺀 나머지를 돌려준다. */
 function notDiary(ids: string[]): string[] {
@@ -490,14 +489,14 @@ function notDiary(ids: string[]): string[] {
 /** 폴더에 넣은 메모는 보관한 것이다 */
 const filed = (folderId: string | null): Partial<Note> => ({ folderId, archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, filedAt: Date.now(), firedAt: null });
 /** 폴더로 옮긴다. 폴더에 넣으면 보관한 것이 되고, null이면 폴더에서 빼서 Inbox에 둔다. */
-export const moveToFolder = whole((list, folderId: string | null): Promise<void> => {
+export const moveToFolder = (list: string[], folderId: string | null): Promise<void> => {
   const ids = notDiary(list);
   return ids.length ? relocate(
     ids,
     () => (liveFolder(folderId) ? filed(folderId) : { folderId, archived: false, archivedAt: null, surfaced: null, filedAt: Date.now(), firedAt: null }),
     (now) => `${inFolder(folderId)}로 옮겼습니다${liveFolder(folderId) && now.some((n) => nextDue(n) !== null) ? '. 알림이 울리면 Inbox에 다시 나타납니다' : ''}`
   ) : Promise.resolve();
-});
+};
 
 /** 폴더나 Archive에 있어 Inbox에 보이지 않는 메모인지 */
 export const isAway = (n: Note) => !inDiary(n) && (n.archived || (!!liveFolder(n.folderId) && !n.surfaced && !n.pinned));
@@ -508,7 +507,7 @@ export const awayFolder = (n: Note) => (!n.archived && (n.surfaced || n.pinned) 
  * 보관. 고정했거나 알림이 울려 폴더에서 나온 메모는 그 폴더로 돌아가고, 그 밖의 메모는 Archive로 간다.
  * @param archive Archive에 직접 끌어다 놓았을 때. 폴더에서 빼서 보관한다.
  */
-export const putAway = whole((list, archive: boolean | void = false): Promise<void> => {
+export const putAway = (list: string[], archive: boolean | void = false): Promise<void> => {
   // 고정했거나 알림이 울려 Inbox에 나온 일기는 Diary로 돌려놓는다
   const out = list.filter((id) => { const n = findNote(id); return n && inDiary(n) && (n.pinned || n.firedAt); });
   const ids = out.length ? list.filter((id) => out.includes(id) || !inDiary(findNote(id)!)) : notDiary(list);
@@ -526,10 +525,10 @@ export const putAway = whole((list, archive: boolean | void = false): Promise<vo
       return now.some((n) => nextDue(n) !== null) ? `${where}. 알림이 울리면 Inbox에 다시 나타납니다` : where;
     }
   ) : Promise.resolve();
-});
+};
 /** Inbox로 꺼낸다. 폴더에 있던 메모는 그 폴더를 기억해 두어 다시 보관하면 돌아간다. */
-export const takeOut = whole((ids) =>
-  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다'));
+export const takeOut = (ids: string[]) =>
+  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다');
 export const setFav = (ids: string[], fav: boolean) => patchNotes(ids, { fav });
 
 export async function setTrashed(ids: string[], trashed: boolean) {
@@ -540,7 +539,7 @@ export async function setTrashed(ids: string[], trashed: boolean) {
   });
 }
 
-export const deleteForever = whole(async (ids) => {
+export const deleteForever = async (ids: string[]) => {
   const gone = state.notes.filter((n) => ids.includes(n.id));
   await writing(async () => {
     set({ notes: state.notes.filter((n) => !ids.includes(n.id)) });
@@ -558,7 +557,7 @@ export const deleteForever = whole(async (ids) => {
   announce();
   pushNativeSoon();
   syncSoon();
-});
+};
 
 /** Deleted에서 30일이 지난 메모를 완전히 지운다 */
 async function emptyOldTrash() {
@@ -569,7 +568,7 @@ async function emptyOldTrash() {
 /** 다른 메모(겹친 수정본 등)나 이전 버전이 아직 쓰는 첨부는 남긴다. note는 첨부가 있던 메모 */
 async function releaseFiles(ids: string[], note?: string): Promise<string[]> {
   // 아직 받지 못한 메모가 쓰고 있을 수 있다. 남은 파일은 나중에 sweepVersions가 치운다.
-  if (state.first || state.early.length) return [];
+  if (unfinished) return [];
   const used = new Set(state.notes.flatMap(noteFiles));
   const free = ids.filter((id) => !used.has(id));
   await keeping;
@@ -611,7 +610,6 @@ export const snooze = (id: string, at: number) => mutate(id, (n) => ({ ...n, fir
 
 /** 달력에서 알림을 다른 날로 옮긴다. 반복 알림이면 rest에 따라 이번 것만, 또는 이후 것을 모두 옮긴다. */
 export async function moveBell(id: string, bell: { at: number; kind: 'fired' | 'snooze' | 'next' }, to: number, rest = false) {
-  await bring(id);
   const n = findNote(id);
   if (!n) return;
   const once: Reminder = { start: to, at: to, repeat: 'none' };
@@ -628,7 +626,7 @@ export async function moveBell(id: string, bell: { at: number; kind: 'fired' | '
 let timer: ReturnType<typeof setTimeout> | undefined;
 function armTimer() {
   clearTimeout(timer);
-  const due = Math.min(...state.notes.map((n) => nextDue(n) ?? Infinity));
+  const due = Math.min(...ringable().map((n) => nextDue(n) ?? Infinity));
   if (due === Infinity) return;
   // 절전에서 깨어났을 때 늦지 않도록 최대 30초마다 다시 확인한다
   timer = setTimeout(() => void settleAll(), Math.min(Math.max(due - Date.now(), 0), 30_000));
@@ -637,9 +635,11 @@ function armTimer() {
 let onFired: (notes: Note[]) => void = () => {};
 export const setFiredHandler = (f: typeof onFired) => (onFired = f);
 
+/** 묶음에서 받은 메모는 조금 옛것일 수 있다. 다른 기기에서 이미 확인한 알림을 다시 울리지 않게, 다 받을 때까지는 이 기기에서 쓴 메모만 울린다. */
+const ringable = () => (unfinished ? state.notes.filter((n) => !revs.get(n.id)) : state.notes);
 async function settleAll() {
   const now = Date.now();
-  const due = state.notes.filter((n) => settle(n, now));
+  const due = ringable().filter((n) => settle(n, now));
   for (const n of due) await mutate(n.id, (x) => settle(x, now) ?? x, false);
   armTimer();
   if (due.length) onFired(due.map((n) => findNote(n.id)!).filter(Boolean));
@@ -1135,10 +1135,16 @@ export const unlinkNotes = (a: string, b: string) =>
 export const answer = (id: string) => changeMeta((m) => ({ ...m, answered: [...(m.answered ?? []).filter((x) => x.id !== id), { id, updatedAt: Date.now() }] }));
 
 /** 메모를 차례대로 이어 하나로 만들고 원래 메모는 Deleted로 옮긴다. @returns 새 메모의 id */
-export const mergeNotes = whole(async (ids): Promise<string | null> => {
-  const list = ids.map(findNote).filter((n) => !!n && !n.trashed) as Note[];
-  const why = whyNotJoin(list);
+export const mergeNotes = async (ids: string[]): Promise<string | null> => {
+  const chosen = () => ids.map(findNote).filter((n) => !!n && !n.trashed) as Note[];
+  const why = whyNotJoin(chosen());
   if (why) return toast(why), null;
+  try {
+    await complete(ids);
+  } catch (e) {
+    return toast((e as Error).message), null;
+  }
+  const list = chosen();
   const { note, moved } = joinNotes(list);
   const made = await addNote(note);
   const now = Date.now();
@@ -1154,12 +1160,12 @@ export const mergeNotes = whole(async (ids): Promise<string | null> => {
     })()
   });
   return made.id;
-});
+};
 
 /* ---------- Diary ---------- */
 /** 그날의 일기를 찾고, 없으면 만든다. isNew면 아무것도 쓰지 않고 닫을 때 지운다. */
 export async function openDiary(date: string): Promise<{ id: string; isNew: boolean }> {
-  const had = diaryOf(allNotes(), date);
+  const had = diaryOf(state.notes, date);
   return had ? { id: had.id, isNew: false } : { id: (await addNote(newDiary(state.notes, date))).id, isNew: true };
 }
 
@@ -1413,6 +1419,7 @@ const swapIds = (doc: JSONContent | null, map: Map<string, string>): JSONContent
 
 /** 똑같은 메모를 하나 더 만든다. 알림과 할 일 날짜는 원래 메모에만 둔다. 첨부는 따로 저장해 한쪽을 고쳐도 다른 쪽이 바뀌지 않는다. */
 export async function duplicate(id: string): Promise<string> {
+  await complete([id]);
   const n = findNote(id);
   if (!n) throw new Error('메모를 찾지 못했습니다');
   if (n.locked && !key) throw new Error('잠금을 먼저 풀어 주세요');
@@ -1467,9 +1474,10 @@ export async function duplicate(id: string): Promise<string> {
 
 /** 본문과 첨부를 모두 다시 쓴다. 첨부는 새 이름으로 저장하고 원래 파일은 지운다. */
 export async function setLocked(id: string, locked: boolean) {
+  if (!key) throw new Error('잠금을 먼저 풀어 주세요');
+  await complete([id]);
   const n = findNote(id);
   if (!n || n.locked === locked) return;
-  if (!key) throw new Error('잠금을 먼저 풀어 주세요');
   const k = key;
   const body: SecretBody = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text, web: n.web, todos: n.todos, autoKeywords: n.autoKeywords };
   // 잠그지 않은 내용이 이전 버전에 남지 않게 함께 잠근다. 받지 못한 버전이 있으면 시작하지 않는다.
@@ -1570,10 +1578,11 @@ export async function disconnect() {
     new Promise<boolean>((r) => setTimeout(r, 8000, false))
   ]);
   await forgetRemote();
+  unfinished = false;
   await clearDrive(true);
   await markFilesPending();
   if (isNative) await nativeAuth(null);
-  await loadWiki();
+  await Promise.all([reload(), loadWiki()]);
   set({ auth: null, sync: { status: 'off', at: null, message: '' } });
   toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 Journal용으로 만든 앱을 해제해 주세요');
 }
@@ -1620,33 +1629,45 @@ let onSynced: () => void = () => {};
 export const setSyncedHandler = (f: () => void) => (onSynced = f);
 
 let partial: ReturnType<typeof setTimeout> | undefined;
-/** 드롭박스에서 메모를 받는 중 */
-let pulling = false;
+/** 드롭박스에 연결했지만 메모를 끝까지 받은 적이 없다. 이 기기에 있는 것만 보고 지우거나 알림을 울리면 안 된다. */
+let unfinished = false;
+/** 메모가 많을수록 다시 읽는 데 오래 걸리므로 그만큼 뜸하게 한다 */
+const reloadSoon = (first?: State['first']) =>
+  void (partial ??= setTimeout(async () => {
+    await reload();
+    partial = undefined;
+    if (first && state.first) set({ first });
+  }, 400 + state.notes.length / 4));
+/** 도중에 끊긴 뒤에도 하던 받기가 조금 더 이어질 수 있다 */
+const busy = () => state.sync.status === 'busy';
 /** 처음 연결했을 때 받는 대로 보여 준다 */
 const firstLook: Follow = {
-  early: (list) => void loadMeta().then(({ meta }) => {
-    if (!pulling || !list.length) return;
-    set({ meta: shape(meta), early: list.filter((n) => !findNote(n.id)), first: state.first ?? { done: 0, all: list.length } });
-  }),
+  packed: async (recs) => {
+    const { meta } = await loadMeta();
+    // 이보다 먼저 읽기 시작한 reload가 이 메모들을 지우지 않게 한다
+    version++;
+    const have = new Set(state.notes.map((n) => n.id));
+    for (const r of recs) revs.set(r.id, r.rev);
+    const notes = [...state.notes, ...recs.filter((r) => !have.has(r.id)).map((r) => r.note)];
+    set({ meta: shape(meta), notes, first: busy() ? { done: notes.length, all: 0 } : null });
+  },
+  read: () => reloadSoon(),
   some: (done, all) => {
-    if (all < 30) return;
+    if (all < 30 || !busy()) return;
     if (!state.first) set({ first: { done, all } });
-    // 메모가 많을수록 다시 읽는 데 오래 걸리므로 그만큼 뜸하게 한다
-    partial ??= setTimeout(async () => {
-      await reload();
-      set({ first: { done, all } });
-      partial = undefined;
-    }, 400 + state.notes.length / 4);
+    reloadSoon({ done, all });
   },
   pulled: async (n) => {
-    pulling = false;
-    if (!n && !state.early.length && !state.first) return;
+    unfinished = false;
+    if (!n && !state.first) return;
     clearTimeout(partial);
     partial = undefined;
     await Promise.all([reload(), loadFeeds()]);
-    set({ early: [], first: null });
+    set({ first: null });
   }
 };
+/** 메모를 끝까지 받으면 cursor가 생긴다 */
+const checkFinished = async () => void (unfinished = !!dbx && !(await kvGet('cursor')));
 
 async function runSync() {
   const client = dbx;
@@ -1654,7 +1675,7 @@ async function runSync() {
   clearTimeout(soon);
   set({ sync: { ...state.sync, status: 'busy', message: '' } });
   const started = version;
-  pulling = true;
+  await checkFinished();
   try {
     // 탭을 여러 개 열어도 동기화는 한 번에 하나만 한다
     const locks = globalThis.navigator?.locks;
@@ -1679,7 +1700,6 @@ async function runSync() {
     await dropUnused().catch((e) => console.warn(e));
     onSynced();
   } catch (e) {
-    pulling = false;
     clearTimeout(partial);
     partial = undefined;
     await Promise.all([reload(), loadWiki()]);
@@ -1693,6 +1713,13 @@ async function runSync() {
 /** 지금까지 쓴 것을 모두 zip 하나에 담아 sink에 쓴다 */
 export async function saveBackup(o: { password: string; sink: WritableStream<Uint8Array>; history: boolean; on: (p: Progress) => void; signal: AbortSignal }): Promise<Made> {
   await keeping;
+  // 미리보기 그림은 없어도 다시 만들 수 있으므로, 받지 못해도 백업은 한다
+  const thin = dbx ? state.notes.filter(isThin) : [];
+  let done = 0;
+  await pool(thin, 6, async (n) => {
+    if (!o.signal.aborted) await bring(n.id).catch(() => {});
+    o.on({ what: '미리보기', done: ++done, total: thin.length });
+  });
   return (await import('./backup')).makeBackup({ ...o, dbx });
 }
 export async function applyBackup(b: Opened, on: (p: Progress) => void): Promise<Restored> {
@@ -1751,6 +1778,7 @@ async function restoreDrafts() {
 export async function init() {
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
   set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null });
+  unfinished = !!auth && !(await kvGet('cursor'));
   // 7.0까지는 '최근 수정순'이 처음 값이었다. 한 번만 '최근 작성순'으로 바꾸고, 그 뒤에 직접 고른 것은 그대로 둔다.
   if (settings && !(await kvGet('sort71')) && settings.sort === 'edited') await setSettings({ sort: 'created' });
   await kvSet('sort71', true);

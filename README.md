@@ -50,7 +50,8 @@
 ## 알아 둘 것
 
 - DWG는 모형 공간만 보여 준다. 배치 탭과 외부 참조는 나오지 않고, 도면 글꼴은 기기의 글꼴로 바꿔 그린다. 치수를 확정할 때는 AutoCAD에서 확인한다.
-- 새 기기에서 로그인하면 찾기용 글자(`index.json.gz`)를 먼저 받아 바로 찾고 읽을 수 있다. 서식과 사진은 뒤에서 최근 메모부터 받고, 누른 메모는 먼저 받는다.
+- 새 기기에서 로그인하면 세 단계로 받는다. 먼저 글과 서식을 묶음(`/Journal/pack`)으로 받아 바로 찾고 열고 고칠 수 있고, 이어서 사진과 PDF에서 읽은 글자를 받는다. 사진, 도면, 미리보기 그림은 그 뒤에 화면에 보이거나 메모를 열 때만 받는다.
+- 묶음에는 사진과 파일, 미리보기 그림이 들지 않으므로 첨부가 아무리 쌓여도 글이 늘어난 만큼만 커진다. 메모가 30개보다 적으면 만들지 않고, 많으면 만든 때에 따라 1,000개 안팎으로 나눈다. 묶음은 동기화를 마친 기기가 만들며, 바뀐 메모가 30개 쌓이거나 12시간이 지나면 다시 만든다. 잠갔거나 완전히 지운 메모는 다음 동기화에서 바로 뺀다.
 - PC 웹은 글은 모두 두고, 30일 동안 열지 않은 사진과 파일은 그 브라우저에서만 비운다. 드롭박스에 같은 파일이 있는 것을 확인한 뒤에 비우며, 다시 열면 받는다. 휴대폰 앱은 비우지 않는다.
 - 드롭박스 앱은 Full Dropbox 권한이 있어야 한다. 앱이 스스로 읽고 쓰는 곳은 `/Journal`과 `/업무위키`뿐이다. 다른 파일은 Drive에서 직접 누른 것만 받거나 고친다.
 - 브라우저는 다른 사이트를 직접 읽지 못하게 막으므로, PC에서 웹페이지를 저장하려면 확장 프로그램(`extension/`)을 한 번 설치한다. 앱의 설정에서 받을 수 있다. 휴대폰은 앱이 직접 읽는다.
@@ -179,7 +180,7 @@ python journal_alert.py run --source 백업 -- python backup.py
 
 - `src/core/reminders.ts` 알림과 보관함 규칙 (`settle`)
 - `src/core/sync.ts`, `merge.ts` 드롭박스 동기화와 기기 간 병합
-- `src/core/digest.ts` 새 기기가 먼저 받는 찾기용 글자 모음
+- `src/core/pack.ts`, `thin.ts` 새 기기가 먼저 받는 글 묶음, 덜 받은 메모 채우기
 - `src/core/address.ts` 메모마다의 주소
 - `src/core/records.ts`, `wiki.ts`, `routine.ts` 업무 기록 내보내기, 업무위키 읽기, 예약 작업 시작
 - `src/core/suggest.ts`, `calendar.ts`, `dates.ts` 제안 읽기(`/업무위키/06_제안`), 캘린더, 본문의 날짜 찾기
@@ -206,7 +207,7 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `tools/alert` 알림을 보내는 스크립트
 - `tools/tablet` PC에 연결한 태블릿에서 앱을 점검하는 순서와 스크립트
 
-드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 새 기기가 먼저 받는 찾기용 글자 `/Journal/index.json.gz`(잠겨진 메모의 글은 넣지 않는다)로 저장된다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 Claude가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
+드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 새 기기가 먼저 받는 글 묶음 `/Journal/pack/{때}-1.json.gz`와 `-2.json.gz`(잠겨진 메모는 암호화된 채로 넣는다)로 저장된다. 7.1이 만들던 `/Journal/index.json.gz`는 비운다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 Claude가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
 
 3.0까지는 앱 이름이 리메모였다. 새 버전이 드롭박스에 처음 연결될 때 `/리메모` 폴더의 이름을 `/Journal`로 바꾼다. 4.0에서 앱 식별자를 `app.journal.personal`로, 기기 안 저장소를 `journal`로 바꾸었으므로 휴대폰에서는 옛 앱을 지우고 새로 설치해 드롭박스에 다시 연결한다.
 

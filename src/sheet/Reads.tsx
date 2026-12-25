@@ -36,7 +36,7 @@ export function Reads({ noteId, attId, doc, close }: { noteId: string; attId: st
   const lines = useMemo(() => known(d), [d]);
   const hand = rows.filter((r) => r.typed === undefined);
   const unread = hand.filter((r) => !lines.has(r.k)).length;
-  const [reading, setReading] = useState(isNative && unread > 0);
+  const [reading, setReading] = useState(isNative && unread > 0 && !d?.later);
   const busy = useRef(Promise.resolve());
   useEffect(() => {
     if (!reading || !a) return;
@@ -60,9 +60,10 @@ export function Reads({ noteId, attId, doc, close }: { noteId: string; attId: st
           <button type="button" className="icon" data-close onClick={close} aria-label="읽은 글 닫기" title="닫기"><X size={20} /></button>
         </div>
         <p className="dim">잘못 읽은 글자를 고치면 기억해 두었다가 다음부터 비슷한 글씨를 그렇게 읽습니다.</p>
+        {d?.later && <p role="status">읽은 글을 받는 중…</p>}
         {!hand.length && <p className="dim">아직 손글씨가 없습니다.</p>}
         {reading ? <p>글씨를 읽는 중…</p> : unread > 0 && !isNative && <p className="dim">글씨는 휴대폰이나 태블릿 앱이 읽습니다. 아직 읽지 않은 줄에 직접 적어도 배웁니다.</p>}
-        <ul>
+        <ul hidden={!!d?.later}>
           {hand.map((r, i) => {
             const l = lines.get(r.k);
             const others = [...new Set(l?.r ?? [])].filter((t) => t && t !== l?.t).slice(0, 3);

@@ -3,19 +3,20 @@ import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { adoptTune, anyHand, loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
-import { DIGEST, fallBehind, keepDigest, mustRedo, seeDigest, unpack } from './digest';
 import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { editIcs, type EventEdit } from './ics';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
 import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from './model';
+import { keepPacks, mustRedo, noteChanged, seePacks, takePacks } from './pack';
 import { settle } from './reminders';
+import { fill, isThin, isUnread } from './thin';
 import { exportRecords, syncWiki } from './wiki';
 
 /*
  * 드롭박스 폴더 구조
  *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
- *   /Journal/index.json.gz        새 기기가 먼저 받는 찾기용 글자. digest.ts에서 다룬다
+ *   /Journal/pack/…                새 기기가 먼저 받는 글 묶음. pack.ts에서 다룬다
  *   /Journal/hand.json             고쳐 준 필기에서 배운 것. hand.ts에서 다룬다
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
  *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정과 휴대폰의 캘린더
@@ -65,9 +66,14 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
     loser = null;
     spare = [];
     if (!r) return { id, note: remote, base: remote, rev, dirty: false };
-    if (r.rev === rev) return undefined;
+    if (r.rev === rev) {
+      // 덜 받은 메모에서 빠진 것만 채운다
+      if (!isThin(r.note) && !(r.base && isThin(r.base))) return undefined;
+      const note = r.dirty ? fill(r.note, remote) : remote;
+      return { ...r, note, base: remote, dirty: r.dirty && !sameNote(note, remote) };
+    }
     if (!r.dirty) return { ...r, note: remote, base: remote, rev };
-    const m = mergeNote(r.base, r.note, remote);
+    const m = mergeNote(r.base && fill(r.base, remote), fill(r.note, remote), remote);
     loser = m.loser;
     web = m.note.web;
     // 두 기기가 같은 웹페이지를 저장했으면 하나만 남긴다
@@ -187,37 +193,40 @@ async function takeEdits(dbx: Dropbox, entries: Entry[]) {
 
 /** 받는 동안 화면에 바로 보여 줄 수 있게 알린다 */
 export interface Follow {
-  /** 찾기용 글자로 만든 메모. 폴더 목록을 받은 뒤에 부른다. */
-  early: (notes: Note[]) => void;
+  /** 새 기기가 글 묶음에서 꺼내 저장한 메모. 폴더 목록을 받은 뒤에 부른다. */
+  packed: (recs: Rec[]) => void | Promise<void>;
+  /** 첨부에서 읽은 글자를 넣었다 */
+  read: () => void;
   /** 받을 메모 all개 가운데 done개를 받았다 */
   some: (done: number, all: number) => void;
   /** 다 받았다. n은 바뀐 메모의 수 */
   pulled: (n: number) => Promise<void>;
 }
-const silent: Follow = { early: () => {}, some: () => {}, pulled: async () => {} };
+const silent: Follow = { packed: () => {}, read: () => {}, some: () => {}, pulled: async () => {} };
 
-/** 폴더와 찾기용 글자를 먼저 받는다. 받지 못해도 뒤에서 다시 받으므로 넘어간다. */
-function ahead(dbx: Dropbox) {
+/** 폴더와 글 묶음을 먼저 받는다. 받지 못해도 뒤에서 다시 받으므로 넘어간다. */
+function ahead(dbx: Dropbox, on: Follow) {
   const folders = dbx.download(META).then(async (d) => absorbMeta(await parse(d.blob), d.rev)).catch(() => {});
-  return { folders, words: dbx.download(DIGEST).then((d) => unpack(d.blob)).catch(() => []).then(async (w) => (await folders, w)) };
+  return { folders, ...takePacks(dbx, { got: async (recs) => (await folders, on.packed(recs)), read: on.read }) };
 }
-/** 메모 하나를 차례를 기다리지 않고 받는다. @returns 드롭박스에 없으면 null */
-export async function fetchNote(dbx: Dropbox, id: string): Promise<Rec | null> {
+/** 메모 하나를 차례를 기다리지 않고 받는다. 덜 받은 메모면 빠진 것을 채운다. */
+export async function fetchNote(dbx: Dropbox, id: string): Promise<void> {
   try {
     const d = await dbx.download(notePath(id));
     await absorb(id, await parse(d.blob), d.rev);
   } catch (e) {
     if (!(e instanceof DbxError && e.notFound)) throw e;
+    // 드롭박스에 없으면 채울 데가 없다. 미리보기는 이 기기에서 다시 만든다.
+    await updateRec(id, (r) => (r && isThin(r.note) ? { ...r, note: fill(r.note, null) } : undefined));
   }
-  return (await getRec(id)) ?? null;
 }
 
 /** @returns alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일 가운데 이 기기가 맡은 것 */
 async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orders: OrderFile[] }> {
   let cursor = (await kvGet<string>('cursor')) ?? null;
-  // 새 기기면 목록을 기다리지 않고 함께 받는다
-  let first = !cursor && !(await allRecs()).length ? ahead(dbx) : null;
-  void first?.words.then(on.early);
+  // 새 기기면 목록을 기다리지 않고 글 묶음을 함께 받는다
+  const fresh = !cursor && !(await allRecs()).length;
+  let first = fresh ? ahead(dbx, on) : null;
   let page: { entries: Entry[]; cursor: string };
   try {
     page = await dbx.list(ROOT, cursor);
@@ -238,26 +247,29 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
   const latest = new Map<string, Entry>();
   for (const e of page.entries) latest.set(e.path_lower, e);
 
-  let missing = 0;
+  /** 이 기기에 있는 메모의 판. 전체 목록을 받았을 때만 견준다 */
+  const revs = new Map<string, string | null>();
   if (!cursor) {
-    // 메모가 하나도 없으면 하나씩 지운 것이 아니라 폴더째 비워진 것이다. 이 기기의 메모를 다시 올린다.
-    if (![...latest.keys()].some(noteIdOf) && (await allRecs()).some((r) => r.rev)) {
-      await forgetRemote();
-      await markFilesPending();
+    if (!fresh) {
+      // 메모가 하나도 없으면 하나씩 지운 것이 아니라 폴더째 비워진 것이다. 이 기기의 메모를 다시 올린다.
+      if (![...latest.keys()].some(noteIdOf) && (await allRecs()).some((r) => r.rev)) {
+        await forgetRemote();
+        await markFilesPending();
+      }
+      // 처음 받다가 끊겼던 기기
+      const recs = await allRecs();
+      const ids = new Set(recs.map((r) => r.id));
+      const missing = [...latest.keys()].filter((p) => noteIdOf(p) && !ids.has(noteIdOf(p)!)).length;
+      if (missing + recs.filter((r) => isUnread(r.note)).length > 50) first = ahead(dbx, on);
     }
+    await first?.notes;
     // 전체 목록에 없는데 전에 올린 적이 있는 메모는 다른 기기에서 지운 것이다
-    const have = await allRecs();
-    const ids = new Set(have.map((r) => r.id));
-    for (const p of latest.keys()) if (noteIdOf(p) && !ids.has(noteIdOf(p)!)) missing++;
-    for (const r of have)
+    for (const r of await allRecs()) {
+      revs.set(r.id, r.rev);
       if (r.rev && !latest.has(notePath(r.id))) latest.set(notePath(r.id), { '.tag': 'deleted', path_lower: notePath(r.id) });
+    }
   }
-
-  // 처음 받다가 끊겼던 기기
-  if (missing > 50) first ??= ahead(dbx);
-  // 그 사이 지워진 메모는 뺀다
-  void first?.words.then((w) => on.early(w.filter((n) => latest.has(notePath(n.id)) && !queued.has(notePath(n.id)))));
-  const digestAt = await seeDigest(latest.get(DIGEST), !cursor);
+  await seePacks(latest.values(), !cursor);
 
   const live = [...latest.values()].filter((e) => !queued.has(e.path_lower));
   // 처음 받을 때는 최근에 고친 메모부터
@@ -269,7 +281,7 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
   const all = live.filter((e) => e['.tag'] === 'file' && noteIdOf(e.path_lower)).length;
   let done = 0;
   let changed = 0;
-  let behind = 0;
+  const news: { note: Note; at: number }[] = [];
   await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), cursor ? 8 : 16, async (e) => {
     if (e.path_lower === META && e['.tag'] === 'file') {
       if ((await loadMeta()).rev === e.rev) return;
@@ -297,11 +309,12 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
     const id = noteIdOf(e.path_lower);
     if (!id) return;
     if (e['.tag'] === 'file') {
-      if ((await getRec(id))?.rev === e.rev) return void done++;
+      if ((cursor ? (await getRec(id))?.rev : revs.get(id)) === e.rev) return void done++;
       // 목록을 받은 뒤 지워졌다면 다음 변경분에서 처리된다
       await fetchNote(dbx, id);
       changed++;
-      if (Date.parse(e.server_modified ?? '') > digestAt) behind++;
+      const got = await getRec(id);
+      if (got) news.push({ note: got.note, at: Date.parse(e.server_modified ?? '') || Date.now() });
       on.some(++done, all);
     } else if (e['.tag'] === 'deleted') {
       let gone: Rec | null = null;
@@ -313,11 +326,20 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
         gone = r;
         return null;
       });
-      if (gone) changed++, behind++;
-      if (gone) for (const f of noteFiles((gone as Rec).note)) await dropFile(f);
+      if (!gone) return;
+      changed++;
+      news.push({ note: (gone as Rec).note, at: Date.parse(e.server_modified ?? '') || Date.now() });
+      for (const f of noteFiles((gone as Rec).note)) await dropFile(f);
     }
   });
-  if (behind) await fallBehind(behind);
+  if (news.length) await noteChanged(news);
+  if (!cursor) {
+    await first?.words;
+    // 읽은 글자를 묶음에서 받지 못한 메모는 하나씩 받는다. 글자가 빠진 채로 업무 기록이나 Claude에게 넘어가지 않게 한다.
+    const rest = (await allRecs()).filter((r) => isUnread(r.note));
+    await pool(rest, 8, (r) => fetchNote(dbx, r.id));
+    changed += rest.length;
+  }
   await on.pulled(changed);
   await takeEdits(dbx, live);
   const alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
@@ -334,10 +356,16 @@ const uploaded = (id: string, sent: Note, rev: string) =>
 
 async function pushNotes(dbx: Dropbox) {
   for (let round = 0; round < 4; round++) {
-    const dirty = (await allRecs()).filter((r) => r.dirty);
+    let dirty = (await allRecs()).filter((r) => r.dirty);
+    // 덜 받은 메모를 그대로 올리면 빠진 것이 사라진다
+    const thin = dirty.filter((r) => isThin(r.note));
+    if (thin.length) {
+      await pool(thin, 8, (r) => fetchNote(dbx, r.id));
+      dirty = (await allRecs()).filter((r) => r.dirty && !isThin(r.note));
+    }
     if (!dirty.length) return;
     if (dirty.some((r) => r.note.locked && r.base && !r.base.locked)) await mustRedo();
-    await fallBehind(dirty.length);
+    await noteChanged(dirty.map((r) => ({ note: r.note, at: null })));
     let conflicts = 0;
     const resolve = async (id: string) => {
       conflicts++;
@@ -484,9 +512,9 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
     changed = true;
     await pushNotes(dbx);
   }
-  const notes = (await allRecs()).map((r) => r.note);
-  await keepDigest(dbx, notes);
-  await pushClaude(dbx, notes, (await loadMeta()).meta, now);
+  const recs = await allRecs();
+  await keepPacks(dbx, recs);
+  await pushClaude(dbx, recs.map((r) => r.note), (await loadMeta()).meta, now);
   return { wiki: changed, alerted, orders };
 }
 
@@ -498,12 +526,12 @@ export async function forgetRemote() {
   await clearWiki();
   await kvSet('deletes', []);
   await kvSet('claudeSeen', {});
-  await kvSet('digest', null);
+  await kvSet('packs', null);
   await kvSet('claudeAt', null);
   await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
   await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
   await kvSet('handAt', null);
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));
-  for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });
+  for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, note: fill(x.note, null), base: null, rev: null, dirty: true });
 }

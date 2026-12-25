@@ -1,15 +1,32 @@
-// 새 기기의 첫 동기화, 메모 주소, 메모 위쪽 줄, 폴더 추가(7.1) 시험: node test/e2e-first.mjs [스크린샷 폴더]
+// 새 기기의 첫 동기화(7.2), 메모 주소, 메모 위쪽 줄, 폴더 추가(7.1) 시험: node test/e2e-first.mjs [스크린샷 폴더]
 import { bigText, devices, seed, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('first', 9011);
 
 const N = 600;
 const day = (i) => new Date(Date.parse('2026-01-01T09:00:00+09:00') + i * 3_600_000).toISOString();
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64');
+const THUMB = `data:image/png;base64,${PNG.toString('base64')}`;
+/** 사진이 든 메모. 메모 560~598의 사이사이에 만들었다. */
+const PHOTOS = 39;
+const pic = (id) => ({ type: 'doc', content: [{ type: 'photo', attrs: { attId: id } }, { type: 'paragraph' }] });
+const sheet = (id) => ({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: id, name: '도면.pdf' } }, { type: 'paragraph' }] });
 seed(mock, [
   ...Array.from({ length: N }, (_, i) => ({ title: `메모 ${i}`, body: `# 큰 제목 ${i}\n본문 ${i}${i === 407 ? ' 고래등집' : ''}\n[ ] 할 일`, at: day(i) })),
   { id: 'old-edit', title: '오래전에 만들고 방금 고친 메모', body: '글', at: day(-10), editedAt: Date.now(), updatedAt: Date.now() },
   { id: 'gone-1', title: '지운 메모', body: '버린 글', at: day(-5), trashed: true, trashedAt: Date.now() },
-  { id: 'lock-1', title: '통장', body: '', at: day(-6), locked: true, content: null, enc: { iv: 'x', data: 'y' } }
+  { id: 'lock-1', title: '통장', body: '', at: day(-6), locked: true, content: null, enc: { iv: 'x', data: 'y' } },
+  ...Array.from({ length: PHOTOS }, (_, i) => ({
+    id: `photo-${i}`, title: `사진 ${i}`, content: pic(`p${i}.png`), text: '', at: new Date(Date.parse(day(560 + i)) + 1_800_000).toISOString(),
+    attachments: [{ id: `p${i}.png`, name: `p${i}.png`, mime: 'image/png', size: PNG.length }], derived: { [`p${i}.png`]: { text: i === 7 ? '비상구 안내판' : '', at: 1 } }
+  })),
+  ...[1, 2].map((k) => ({
+    id: `sheet-${k}`, title: `도면 ${k}`, content: sheet(`s${k}.pdf`), text: '', at: day(-20 + k), attachments: [{ id: `s${k}.pdf`, name: '도면.pdf', mime: 'application/pdf', size: 9 }],
+    derived: { [`s${k}.pdf`]: { thumb: THUMB, thumbOf: '', text: `지하주차장 ${k}층`, pages: 3, at: 1 } }
+  }))
 ]);
+const TOTAL = N + 3 + PHOTOS + 2;
+for (let i = 0; i < PHOTOS; i++) mock.put(`/Journal/files/p${i}.png`, PNG);
+for (const k of [1, 2]) mock.put(`/Journal/files/s${k}.pdf`, 'not a pdf');
 mock.state.pageSize = 2000;
 const note = (id) => JSON.parse(mock.text(`/Journal/notes/${id}.json`));
 const downloads = () => mock.calls.filter((x) => x === '/2/files/download').length;
@@ -22,51 +39,90 @@ const card = (p, t) => p.locator('article', { hasText: t });
 const seek = async (p, t) => { await p.getByLabel('Search', { exact: true }).fill(t); await p.waitForTimeout(350); };
 
 await step('새 기기의 첫 동기화', async () => {
-  ok('찾기용 글자를 만들어 둔다', mock.files.has('/journal/index.json.gz'));
-  mock.state.delay = 200;
+  ok('글 묶음을 만들어 둔다', mock.files.has('/journal/pack/0-1.json.gz') && mock.files.has('/journal/pack/0-2.json.gz'));
+  /** 받은 차례 */
+  const log = [];
+  let now = 0;
+  let most = 0;
+  // 읽은 글자가 든 둘째 묶음을 늦춰, 글만 받은 동안을 살핀다
+  const slow = (more = {}) => (url, arg) => {
+    const path = url.endsWith('/download') ? JSON.parse(arg).path : '';
+    if (path) log.push(path);
+    const wait = path.includes('-2.json.gz') ? 9000 : 200;
+    if (path.includes('/files/')) {
+      most = Math.max(most, ++now);
+      setTimeout(() => now--, wait);
+    }
+    return more[path] ?? wait;
+  };
+  mock.state.delay = slow();
   const q = await device({ viewport: { width: 1360, height: 860 } });
   const Q = q.page;
+  const status = Q.locator('.pane-note[role=status]');
+  const files = () => log.filter((p) => p.includes('/files/'));
+  const single = () => log.filter((p) => p.includes('/notes/'));
   const at = Date.now();
-  const had = downloads();
   await connect(Q, false);
-  await Q.locator('.pane-note[role=status]').waitFor();
   await card(Q, `메모 ${N - 1}`).first().waitFor();
   const seen = Date.now() - at;
-  const early = downloads() - had;
+  ok('글을 받았고 이어서 받는다고 알린다', /글을 받았습니다 \([\d,]+개\)\. 찾기와 고치기는 지금 됩니다/.test(await status.innerText()), await status.innerText());
   await seek(Q, '고래등집');
-  ok('메모를 다 받기 전에 찾는다', await card(Q, '메모 407').count() === 1 && await Q.locator('.pane-note[role=status]').count() === 1);
-  ok('받는 중이라고 알린다', /메모를 받는 중입니다 \(\d+ \/ [\d,]+\)\. 찾기와 읽기는 지금 됩니다/.test(await Q.locator('.pane-note[role=status]').innerText()), await Q.locator('.pane-note[role=status]').innerText());
+  ok('나머지를 받기 전에 찾는다', await card(Q, '메모 407').count() === 1 && await status.count() === 1);
   await q.shot('f1-first');
-  // 맨 나중에 받을 오래된 메모를 연다
-  mock.state.delay = (url, arg) => (arg.includes('seed-407.json') ? 700 : 200);
   await card(Q, '메모 407').click();
-  await Q.locator('.early').waitFor({ timeout: 3000 });
-  ok('서식을 받기 전에도 글을 읽는다', /본문 407 고래등집/.test(await Q.locator('.early').innerText()));
-  await q.shot('f2-early');
-  await Q.locator('.editor .ProseMirror h2').waitFor({ timeout: 5000 });
-  ok('받으면 서식이 있는 편집기로 바뀐다', await Q.locator('.editor .ProseMirror h2').innerText() === '큰 제목 407' && await Q.locator('.editor li[data-checked]').count() === 1);
+  await Q.locator('.editor .ProseMirror h2').waitFor({ timeout: 3000 });
+  ok('서식이 있는 채로 바로 열린다', await Q.locator('.editor .ProseMirror h2').innerText() === '큰 제목 407' && await Q.locator('.editor li[data-checked]').count() === 1 && single().length === 0, single().join());
   await Q.locator('.editor .ProseMirror p').first().click();
   await Q.keyboard.press('End');
   await Q.keyboard.type(' 덧붙임');
+  await q.shot('f2-edit');
   await Q.keyboard.press('Escape');
-  // 아직 받지 않은 메모를 보관한다
   await seek(Q, '메모 433');
-  const c = card(Q, '메모 433').filter({ hasText: '본문 433' }).first();
-  await c.click({ modifiers: ['Control'] });
+  await card(Q, '메모 433').filter({ hasText: '본문 433' }).first().click({ modifiers: ['Control'] });
   await Q.getByRole('button', { name: '보관', exact: true }).click();
+  await seek(Q, '비상구');
+  ok('사진에서 읽은 글자는 아직 나오지 않는다', await Q.locator('article').count() === 0 && await status.count() === 1);
+  // 그림을 아직 받지 않은 메모의 글을 고친다
+  await seek(Q, '도면 1');
+  await card(Q, '도면 1').first().click();
+  await Q.locator('.editor .title-input').fill('도면 1 고침');
+  await Q.keyboard.press('Escape');
+  await seek(Q, '');
+  await card(Q, '사진 38').first().waitFor();
+  ok('글을 다 받기 전에는 사진을 받지 않는다', files().length === 0 && await status.count() === 1, files().join());
+  await status.waitFor({ state: 'detached', timeout: 30000 });
+  await card(Q, '사진 38').first().locator('img').waitFor({ timeout: 10000 });
+  await Q.waitForTimeout(2500);
+  const first = files().length;
+  ok('이어서 화면에 보이는 사진만 받는다', first > 3 && first < PHOTOS && !files().some((p) => p.includes('.pdf')), `${first}개`);
+  ok('한 번에 넷까지만 받는다', most <= 4, String(most));
+  await q.shot('f1b-photos');
+  await Q.locator('.notes').evaluate((e) => e.scrollTo(0, 2400));
+  await Q.waitForTimeout(3000);
+  ok('내려가면 거기 있는 사진을 받는다', files().length > first && new Set(files()).size === files().length, `${first} → ${files().length}`);
+  await seek(Q, '비상구');
+  ok('사진에서 읽은 글자로도 찾는다', await card(Q, '사진 7').count() === 1);
+  // 보기 전에는 미리보기 그림을 받지 않고, 보이면 그 메모만 받는다
+  const before = single().filter((p) => p.includes('sheet-2')).length;
+  await seek(Q, '지하주차장 2층');
+  await card(Q, '도면 2').locator('img.sheet-thumb').waitFor({ timeout: 5000 });
+  ok('도면의 미리보기는 화면에 보일 때 받는다', before === 0 && single().filter((p) => p.includes('sheet-2')).length === 1, single().join());
+  ok('미리보기를 보려고 원본을 받지는 않는다', !files().some((p) => p.includes('.pdf')), files().join());
   mock.state.delay = 0;
-  await Q.locator('.pane-note[role=status]').waitFor({ state: 'detached', timeout: 30000 });
   await seek(Q, '');
   await synced(Q);
   await synced(Q);
   const x = note('seed-407');
   ok('받는 중에 고친 것이 서식과 함께 남는다', x.content.content[0].type === 'heading' && x.content.content.some((b) => b.type === 'taskList') && JSON.stringify(x.content).includes('고래등집 덧붙임'), JSON.stringify(x.content).slice(0, 300));
   const y = note('seed-433');
-  ok('받기 전에 보관한 메모도 내용을 잃지 않는다', y.archived === true && y.content?.content?.[0]?.type === 'heading', JSON.stringify([y.archived, y.content]).slice(0, 200));
-  ok('메모가 겹치거나 빠지지 않는다', [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).length === N + 3);
+  ok('받는 중에 보관한 메모도 내용을 잃지 않는다', y.archived === true && y.content?.content?.[0]?.type === 'heading', JSON.stringify([y.archived, y.content]).slice(0, 200));
+  const z = note('sheet-1');
+  ok('그림을 받기 전에 고친 메모도 그림과 읽은 글자를 잃지 않는다', z.title === '도면 1 고침' && z.derived['s1.pdf'].thumb === THUMB && z.derived['s1.pdf'].text === '지하주차장 1층' && !z.derived['s1.pdf'].later, JSON.stringify([z.title, z.derived]).slice(0, 300));
+  ok('덜 받은 표시를 드롭박스에 올리지 않는다', ![...mock.files].some(([k, f]) => k.startsWith('/journal/notes/') && String(f.data).includes('"later"')));
+  ok('메모가 겹치거나 빠지지 않는다', [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).length === TOTAL);
   ok('건드리지 않은 메모는 다시 올리지 않는다', note('seed-100').content.content.length === 3 && note('seed-100').updatedAt === Date.parse(day(100)));
-  console.log(`     처음 보일 때까지 ${seen}ms, 그때까지 받은 파일 ${early}개`);
-  ok('메모를 하나씩 다 받기 전에 보인다', early < 100, String(early));
+  console.log(`     처음 보일 때까지 ${seen}ms, 하나씩 받은 메모 ${single().length}개`);
+  ok('메모를 하나씩 받지 않는다', single().length < 10, single().join());
   await q.ctx.close();
 });
 
@@ -95,7 +151,7 @@ await step('목록', async () => {
   await P.waitForTimeout(200);
   await P.reload();
   await card(P, '오래전에 만들고').first().waitFor();
-  ok('직접 고른 수정순은 그대로 둔다', (await P.locator('article h3').first().innerText()) === '메모 407', await P.locator('article h3').first().innerText());
+  ok('직접 고른 수정순은 그대로 둔다', (await P.locator('article h3').first().innerText()) === '도면 1 고침', await P.locator('article h3').first().innerText());
   await P.getByRole('button', { name: '정렬', exact: true }).click();
   await P.locator('.popover').getByRole('button', { name: '최근 작성순' }).click();
 });

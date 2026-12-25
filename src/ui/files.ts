@@ -1,9 +1,48 @@
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Attachment } from '../core/model';
 import { isNative } from '../core/native';
 import { readAttachment, toast, useStore } from '../core/store';
+
+/** 목록에 보일 것을 받는 줄. 한 번에 넷까지만 받고, 방금 보인 것부터 한다. 그 사이 지나친 것은 받지 않는다. */
+const queue: { run: () => Promise<unknown>; live: () => boolean }[] = [];
+let going = 0;
+function next() {
+  while (going < 4 && queue.length) {
+    const job = queue.pop()!;
+    if (!job.live()) continue;
+    going++;
+    void job.run().catch(() => {}).finally(() => {
+      going--;
+      next();
+    });
+  }
+}
+/** 화면에 보이는 동안만 차례를 기다린다. 처음 연결해 글을 받는 동안에는 시작하지 않는다. */
+export function useInTurn(run: (() => Promise<unknown>) | null, key: string | undefined) {
+  const box = useRef<HTMLSpanElement>(null);
+  const wait = useStore((x) => !!x.first);
+  const synced = useStore((x) => x.sync.at);
+  const [seen, setSeen] = useState(false);
+  const on = !!run && !wait;
+  useEffect(() => {
+    if (!on || !box.current) return;
+    const io = new IntersectionObserver((e) => setSeen(e.at(-1)!.isIntersecting), { root: box.current.closest('.notes'), rootMargin: '600px' });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [on, key]);
+  useEffect(() => {
+    if (!on || !seen) return;
+    let live = true;
+    queue.push({ run: run!, live: () => live });
+    next();
+    return () => void (live = false);
+    // 받지 못한 것은 다음 동기화가 끝난 뒤 다시 시도한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, seen, key, synced]);
+  return box;
+}
 
 export function useAttachmentUrl(a: Attachment | undefined): { url: string | null; error: string | null } {
   const [s, setS] = useState<{ url: string | null; error: string | null }>({ url: null, error: null });

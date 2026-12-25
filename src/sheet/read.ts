@@ -27,8 +27,8 @@ export const Reader = registerPlugin<ReaderPlugin>('Reader');
 const PAGES = 100;
 
 /** 줄을 나누어 적지 않던 6.1까지의 글은 한 번 다시 읽는다 */
-const inkWaits = (a: Attachment, d?: Derived) => !!a.ink && (d?.inkOf !== a.ink || !d.inkLines);
-const textWaits = (a: Attachment, d?: Derived) => (sheetKind(a) === 'image' ? d?.text === undefined : !!d?.scan);
+const inkWaits = (a: Attachment, d?: Derived) => !!a.ink && !d?.later && (d?.inkOf !== a.ink || !d.inkLines);
+const textWaits = (a: Attachment, d?: Derived) => !d?.later && (sheetKind(a) === 'image' ? d?.text === undefined : !!d?.scan);
 
 export function waiting(notes: readonly Note[]): { ink: number; text: number } {
   const n = { ink: 0, text: 0 };

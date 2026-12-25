@@ -79,6 +79,8 @@ export interface Derived {
   inkOf?: string;
   /** inkText를 줄마다 나눈 것 */
   inkLines?: InkLine[];
+  /** 덜 받은 항목. thin.ts에서 다룬다 */
+  later?: Later;
   at: number;
 }
 
@@ -121,8 +123,11 @@ export interface WebPage {
   /** 실패한 까닭과 횟수 */
   error?: string;
   tries?: number;
+  later?: Later;
   at: number;
 }
+/** 아직 받지 않은 것. text: 읽은 글자와 그림, thumb: 미리보기 그림과 필기의 줄. 드롭박스에 있는 메모에는 없다. */
+export type Later = 'text' | 'thumb';
 
 export interface Sealed {
   iv: string;
