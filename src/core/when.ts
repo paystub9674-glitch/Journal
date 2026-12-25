@@ -4,7 +4,7 @@ import type { Note } from './model';
 
 /*
  * 본문에 적은 날짜와 시각을 읽어 알림 시각을 정한다.
- * 캘린더에 올리는 날짜(dates.ts)와 달리 '내일 3시', '다음 주 화요일'처럼 쓴 날에 따라 달라지는 말도 읽는다. 그런 말은 노트를 마지막으로 고친 때를 기준으로 센다.
+ * 캘린더에 올리는 날짜(dates.ts)와 달리 '내일 3시', '다음 주 화요일'처럼 쓴 날에 따라 달라지는 말도 읽는다. 그런 말은 메모를 마지막으로 고친 때를 기준으로 센다.
  */
 export interface When {
   at: number;
@@ -186,7 +186,7 @@ export function whensIn(lines: string[], base: number, now: number): When[] {
 const inline = (n: JSONContent): string => (n.type === 'text' ? (n.text ?? '') : n.type === 'hardBreak' ? '\n' : (n.content ?? []).map(inline).join(''));
 
 const memo = new WeakMap<Note, { minute: number; list: When[] }>();
-/** 노트의 제목과 본문에서 찾은 때. 체크한 항목과 코드는 보지 않는다. */
+/** 메모의 제목과 본문에서 찾은 때. 체크한 항목과 코드는 보지 않는다. */
 export function whensOf(n: Note, now = Date.now()): When[] {
   // 프로그램이 보낸 알림과 가계부 내역에 적힌 시각은 지난 일이다
   if (n.alert || n.ledger || n.trashed) return [];

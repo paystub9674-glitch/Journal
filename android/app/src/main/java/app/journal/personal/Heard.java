@@ -225,7 +225,7 @@ final class Heard {
         return new JSONArray(prefs(c).getString("queue", "[]"));
     }
 
-    /** 알림에서 적었는데 아직 노트에 넣지 못한 물품이 있는지 */
+    /** 알림에서 적었는데 아직 메모에 넣지 못한 물품이 있는지 */
     static boolean answering(Context c, String note) throws JSONException {
         JSONArray q = queue(c);
         for (int i = 0; i < q.length(); i++) if (q.getJSONObject(i).optString("note").equals(note)) return true;
@@ -356,7 +356,7 @@ final class Heard {
         return "pay-" + hash(name);
     }
 
-    /** 노트에 적을 모양. 거래처 이름을 고쳐 적은 적이 있으면 그 이름으로 바꾸고 원래 이름은 read에 남긴다. */
+    /** 메모에 적을 모양. 거래처 이름을 고쳐 적은 적이 있으면 그 이름으로 바꾸고 원래 이름은 read에 남긴다. */
     private static JSONObject plain(Context c, JSONObject l) throws JSONException {
         JSONObject out = new JSONObject(l.toString());
         out.remove("issuer");
@@ -370,7 +370,7 @@ final class Heard {
         String path = NOTES + x.getString("note") + ".json";
         for (int k = 0; k < 4; k++) {
             SyncWorker.Reply r = SyncWorker.download(token, path);
-            // 다른 기기가 아직 노트를 올리지 못했을 수 있다. 하루가 지나도 없으면 지운 것이다.
+            // 다른 기기가 아직 메모를 올리지 못했을 수 있다. 하루가 지나도 없으면 지운 것이다.
             if (r.code == 409) return System.currentTimeMillis() - x.getLong("at") < DAY ? LATER : SKIP;
             r.check();
             JSONObject n = new JSONObject(r.body), l = n.optJSONObject("ledger");

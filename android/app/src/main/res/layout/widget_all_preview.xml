@@ -276,7 +276,7 @@
             android:ellipsize="end"
             android:textColor="@color/w_dim"
             android:textSize="13sp"
-            android:text="고정 노트" />
+            android:text="고정 메모" />
     </LinearLayout>
 
     <LinearLayout

@@ -1,5 +1,5 @@
 // Search 조건, 임의 정렬, 메모 메뉴, 캘린더 보기와 구독, 정리 주기 시험: node test/e2e-plan.mjs [스크린샷 폴더]
-import { devices, start } from './e2e-lib.mjs';
+import { addFolder, devices, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('plan', 8819);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
 
@@ -52,23 +52,23 @@ await step('메모 화면 위쪽 메뉴', async () => {
   ok('오른쪽 위에 상단 고정, Favourite, 리마인더, 읽기 모드, 보관, 메뉴 순으로 놓인다', top.slice(-6).join() === '상단 고정,Favourite,리마인더,읽기 모드,보관,메뉴', top.join());
   await menu();
   const items = (await P.locator('.note-menu .menu-item .grow').allInnerTexts()).join();
-  ok('메뉴에 아홉 가지가 순서대로 있다', items === '노트 색상,폴더,태그,노트 잠금,노트 사본 만들기,노트에서 찾기,키워드,이전 버전,노트 삭제', items);
+  ok('메뉴에 열 가지가 순서대로 있다', items === '메모 색상,폴더,태그,메모 잠금,메모 사본 만들기,메모에서 찾기,메모 주소 복사,키워드,이전 버전,메모 삭제', items);
   const [r, g, b] = (await P.locator('.note-menu .menu-item').last().evaluate((e) => getComputedStyle(e.querySelector('svg')).color)).match(/[\d.]+/g).map(Number);
   ok('삭제 아이콘은 빨간색이다', r > 190 && g < 60 && b < 60, [r, g, b].join());
   await pc.shot('90-note-menu');
-  await P.getByRole('button', { name: '노트에서 찾기' }).click();
-  await P.getByLabel('노트에서 찾기').fill('석고보드');
-  ok('노트 안에서 찾은 곳을 세고 표시한다', await P.locator('.find-count').innerText() === '1 / 3' && await P.locator('.ProseMirror .find-hit').count() === 3, await P.locator('.find-count').innerText());
+  await P.getByRole('button', { name: '메모에서 찾기' }).click();
+  await P.getByLabel('메모에서 찾기').fill('석고보드');
+  ok('메모 안에서 찾은 곳을 세고 표시한다', await P.locator('.find-count').innerText() === '1 / 3' && await P.locator('.ProseMirror .find-hit').count() === 3, await P.locator('.find-count').innerText());
   await P.keyboard.press('Enter');
   ok('Enter로 다음 자리로 간다', await P.locator('.find-count').innerText() === '2 / 3');
   await pc.shot('91-find');
   await P.keyboard.press('Escape');
   ok('Esc는 찾기만 닫는다', await P.locator('.find-bar').count() === 0 && await P.locator('.editor').count() === 1);
   await menu();
-  await P.getByRole('button', { name: /노트 색상/ }).click();
+  await P.getByRole('button', { name: /메모 색상/ }).click();
   await P.locator('.popover').getByRole('button', { name: '노랑' }).click();
   await menu();
-  await P.getByRole('button', { name: '노트 사본 만들기' }).click();
+  await P.getByRole('button', { name: '메모 사본 만들기' }).click();
   await P.getByText('사본을 만들었습니다').waitFor();
   await close();
   ok('사본이 색상과 내용까지 똑같이 생긴다', await P.locator('article', { hasText: '석고보드 단가' }).count() === 2 && await P.locator('article[data-color]:not([data-color=default])').count() === 2);
@@ -76,10 +76,7 @@ await step('메모 화면 위쪽 메뉴', async () => {
 
 await step('To do와 Notes', async () => {
   for (const [root, name] of [['To do', '이번 주'], ['Notes', '공사']]) {
-    await P.getByRole('button', { name: `${root}에 새 폴더` }).click();
-    await P.getByLabel('폴더 이름').fill(name);
-    await P.keyboard.press('Enter');
-    await P.waitForTimeout(150);
+    await addFolder(P, [root], name);
   }
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim());
   ok('폴더가 저마다 To do와 Notes 아래에 생긴다', t.indexOf('To do') < t.indexOf('이번 주') && t.indexOf('이번 주') < t.indexOf('Notes') && t.indexOf('Notes') < t.indexOf('공사'), t.join());
@@ -113,7 +110,7 @@ await step('Search 조건', async () => {
   await pc.shot('92-finder');
   await f.getByRole('button', { name: 'Lists' }).click();
   await P.waitForTimeout(150);
-  ok('조건을 누르면 맞는 노트만 나온다', (await titles()).join() === '준비물', (await titles()).join());
+  ok('조건을 누르면 맞는 메모만 나온다', (await titles()).join() === '준비물', (await titles()).join());
   await P.getByRole('button', { name: '조건 더하기' }).click();
   await f.getByRole('button', { name: 'URLs' }).click();
   await P.waitForTimeout(150);
@@ -127,7 +124,7 @@ await step('Search 조건', async () => {
   ok('조건 안에서 낱말로 찾는다', await P.locator('article').count() === 2);
   await search.fill('준비물');
   await P.waitForTimeout(200);
-  ok('조건에 맞지 않는 노트는 낱말이 맞아도 나오지 않는다', await P.locator('article').count() === 0);
+  ok('조건에 맞지 않는 메모는 낱말이 맞아도 나오지 않는다', await P.locator('article').count() === 0);
   await pc.shot('93-filtered');
   await P.getByLabel('찾기 지우기').click();
   await P.getByLabel('찾기 지우기').click();
@@ -155,7 +152,7 @@ await step('사용자 지정 정렬', async () => {
   ok('끌어서 맨 위로 옮긴다', (await titles()).slice(0, 3).join() === '하나,셋,둘', (await titles()).join());
   await write('넷', '넷 내용');
   await close();
-  ok('새 노트는 맨 위에 놓인다', (await titles()).slice(0, 4).join() === '넷,하나,셋,둘', (await titles()).join());
+  ok('새 메모는 맨 위에 놓인다', (await titles()).slice(0, 4).join() === '넷,하나,셋,둘', (await titles()).join());
   await synced(P);
   await P.reload();
   await P.locator('article').first().waitFor();
@@ -165,6 +162,7 @@ await step('사용자 지정 정렬', async () => {
 
 await step('캘린더 보기', async () => {
   const d = await settings();
+  await d.getByRole('heading', { name: '캘린더 함께 보기' }).click();
   await d.getByLabel('iCal 형식의 비공개 주소').fill('https://calendar.google.com/calendar/u/0/r');
   await d.getByRole('button', { name: '구독', exact: true }).click();
   ok('화면 주소를 잘못 넣으면 알려 준다', await d.getByText('캘린더 화면의 주소입니다').count() === 1);
@@ -256,7 +254,7 @@ await step('휴대폰', async () => {
   await M.waitForTimeout(200);
   await M.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
   await m.shot('a1-phone-menu');
-  ok('메모 메뉴가 화면 안에 들어온다', await fits() && await M.getByRole('button', { name: '노트 삭제' }).isVisible());
+  ok('메모 메뉴가 화면 안에 들어온다', await fits() && await M.getByRole('button', { name: '메모 삭제' }).isVisible());
   await M.keyboard.press('Escape');
   await M.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
   await M.getByRole('button', { name: '메뉴', exact: true }).click();

@@ -17,7 +17,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
-/** 노트를 들고 놓을 때의 진동 */
+/** 메모를 들고 놓을 때의 진동 */
 @RunWith(RobolectricTestRunner.class)
 public class HapticTest {
     private final Context c = ApplicationProvider.getApplicationContext();

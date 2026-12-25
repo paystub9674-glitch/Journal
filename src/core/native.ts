@@ -99,14 +99,14 @@ interface RemindersPlugin {
   /** 다른 앱에서 공유한 것과 위젯에서 찍은 사진. 저장소에 넣은 다음 doneShared를 부른다. ok가 false면 다음에 다시 준다. */
   takeShared(): Promise<{ list: { note: Note; dir: string }[] }>;
   doneShared(o: { id: string; ok: boolean }): Promise<void>;
-  /** 손으로 누르지 않고 연 새 노트에 글자판을 띄운다 */
+  /** 손으로 누르지 않고 연 새 메모에 글자판을 띄운다 */
   showKeyboard(): Promise<void>;
   /** 끌어 놓을 때의 진동 */
   haptic(o: { kind: 'lift' | 'drop' | 'back' }): Promise<void>;
   /** 홈 화면 위젯에 보일 것. 알림은 setAll로 넘긴 것을 쓴다. */
   setWidget(o: WidgetData): Promise<void>;
   /** 위젯을 홈 화면에 놓을지 휴대폰이 묻게 한다. 그렇게 할 수 없는 홈 화면이면 ok가 false다. */
-  /** 빠른 노트 바로가기를 홈 화면에 놓을지 묻는다 */
+  /** 빠른 메모 바로가기를 홈 화면에 놓을지 묻는다 */
   pinQuick(): Promise<{ ok: boolean }>;
   /** 휴대폰에 동기화된 캘린더를 읽어도 되는지 */
   calState(): Promise<{ ok: boolean }>;
@@ -136,7 +136,7 @@ export interface PhoneCalendar {
   text?: string;
 }
 
-/** 위젯에서 누른 것. text, draw는 새 노트, 나머지는 열 화면 */
+/** 위젯에서 누른 것. text, draw는 새 메모, 나머지는 열 화면 */
 export type Go = 'text' | 'draw' | 'calendar' | 'home';
 interface WidgetItem { note: string; kind: string; date: string; time?: string; title: string; from?: string; done?: boolean }
 export interface WidgetData {
@@ -146,8 +146,8 @@ export interface WidgetData {
 
 /** 큰 파일을 사용자가 고른 자리에 나눠 쓴다 */
 interface SaverPlugin {
-  /** 저장할 자리를 묻는다. 고르지 않으면 ok가 false다. */
-  start(o: { name: string; mime?: string }): Promise<{ ok: boolean }>;
+  /** 저장할 자리를 묻는다. 고르지 않으면 ok가 false다. down이면 묻지 않고 다운로드 폴더에 저장한다(안드로이드 9까지는 묻는다). */
+  start(o: { name: string; mime?: string; down?: boolean }): Promise<{ ok: boolean }>;
   write(o: { data: string }): Promise<void>;
   /** 저장된 파일을 다시 읽어 크기와 CRC-32를 돌려준다. cancel이면 쓰던 파일을 지운다. */
   end(o: { cancel?: boolean }): Promise<{ size: number; crc: number }>;
@@ -160,7 +160,7 @@ export interface LockState {
   screen: boolean;
   /** 앱을 열 때 확인하는지 */
   app: boolean;
-  /** 잠겨진 노트의 열쇠를 지문으로 잠가 두었는지 */
+  /** 잠겨진 메모의 열쇠를 지문으로 잠가 두었는지 */
   vault: boolean;
 }
 /** 지문을 대지 않고 그만두면 code가 cancel인 오류가 난다 */
@@ -178,13 +178,13 @@ export const Lock = registerPlugin<LockPlugin>('Lock');
 export const isNative = Capacitor.isNativePlatform();
 export const Native = registerPlugin<RemindersPlugin>('Reminders');
 
-/** 휴대폰 알람에 넘길 목록. 잠겨진 노트의 본문은 넘기지 않는다. */
+/** 휴대폰 알람에 넘길 목록. 잠겨진 메모의 본문은 넘기지 않는다. */
 export function nativeItems(notes: Note[]): NativeItem[] {
   return notes
     .filter((n) => !n.trashed && (nextDue(n) !== null || n.firedAt !== null))
     .map((n) => ({
       id: n.id,
-      title: n.title || (n.locked ? '잠겨진 노트' : '메모 알림'),
+      title: n.title || (n.locked ? '잠겨진 메모' : '메모 알림'),
       body: n.locked ? '' : n.text.slice(0, 300),
       start: n.reminder?.start ?? 0,
       at: n.reminder?.at ?? 0,
@@ -197,7 +197,7 @@ export function nativeItems(notes: Note[]): NativeItem[] {
 
 /** 이만큼 지난 할 일까지, 이만큼 앞의 일정까지 위젯에 넘긴다. 앱을 오래 열지 않아도 비지 않게 넉넉히 준다. */
 const [BACK, AHEAD] = [30, 45];
-/** 위젯에 보일 할 일과 일정, 고정 노트. 잠겨진 노트는 제목만 넘긴다. */
+/** 위젯에 보일 할 일과 일정, 고정 메모. 잠겨진 메모는 제목만 넘긴다. */
 export function widgetData(notes: Note[], events: FeedEvent[], now = Date.now()): WidgetData {
   const today = dayKey(new Date(now));
   /** 끝냈다고 표시할 때까지 남겨 둘 것. 본문에 적기만 한 날짜는 그날이 지나면 위젯에서 사라진다. */
@@ -227,7 +227,7 @@ export const nativeLearned = (notes: Note[]): Known[] =>
 
 const INDEX_MAX = 20_000;
 const memo = new WeakMap<Note, IndexItem>();
-/** SyncWorker.java의 toIndex와 같은 모양. 잠겨진 노트와 Deleted는 넣지 않는다. */
+/** SyncWorker.java의 toIndex와 같은 모양. 잠겨진 메모와 Deleted는 넣지 않는다. */
 export function indexItems(notes: Note[]): IndexItem[] {
   return notes
     .filter((n) => !n.trashed && !n.locked)

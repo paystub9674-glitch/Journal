@@ -1,4 +1,4 @@
-// 7.0의 위쪽 줄과 메뉴: 제목, 찾기 칸의 양보, 새 메모 단추, 노트의 폴더 이름과 아이콘, 큰 글자: node test/e2e-bar.mjs [스크린샷 폴더]
+// 7.0의 위쪽 줄과 메뉴: 제목, 찾기 칸의 양보, 새 메모 단추, 메모의 폴더 이름과 아이콘, 큰 글자: node test/e2e-bar.mjs [스크린샷 폴더]
 import { bigText, devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
 
 const t = await start('bar', 8971);
@@ -10,10 +10,10 @@ mock.put('/Journal/meta.json', JSON.stringify({
 seed(mock, [
   { id: 'a', title: '도면 수정본 보내기', body: '별관 3층', at: '2026-12-20T00:00:00Z' },
   { id: 'b', title: '자재 주문', body: '석고보드', at: '2026-12-21T00:00:00Z', folderId: 'f1' },
-  { id: 'c', title: '깊은 곳의 노트', body: '글', at: '2026-12-22T00:00:00Z', folderId: 'f3' },
-  { id: 'd', title: '고정한 노트', body: '글', at: '2026-12-22T00:00:00Z', pinned: true },
+  { id: 'c', title: '깊은 곳의 메모', body: '글', at: '2026-12-22T00:00:00Z', folderId: 'f3' },
+  { id: 'd', title: '고정한 메모', body: '글', at: '2026-12-22T00:00:00Z', pinned: true },
   { id: 'e', title: '회의록', body: '글', at: '2026-12-23T00:00:00Z', folderId: 'f2' },
-  { id: 'g', title: '버린 노트', body: '글', at: '2026-12-23T00:00:00Z', trashed: true, trashedAt: Date.parse('2026-12-23T00:00:00Z') }
+  { id: 'g', title: '버린 메모', body: '글', at: '2026-12-23T00:00:00Z', trashed: true, trashedAt: Date.parse('2026-12-23T00:00:00Z') }
 ]);
 const rects = (p) => p.locator('.topbar').evaluate((bar) => [...bar.children].filter((x) => x.offsetWidth).map((x) => { const r = x.getBoundingClientRect(); return { c: x.className || x.tagName, l: r.left, r: r.right, t: r.top, b: r.bottom }; }));
 /** 위쪽 줄의 것들이 한 줄에 놓이고 겹치지도 화면 밖으로 나가지도 않는지 */
@@ -34,7 +34,7 @@ await step('PC', async () => {
   const pc = await t.device({ viewport: { width: 1280, height: 800 } });
   const P = pc.page;
   await t.connect(P); await t.synced(P);
-  ok('목록의 제목과 개수가 맨 위 줄에 있다', (await P.locator('.topbar .bar-title').innerText()).replace(/\s+/g, ' ') === 'Inbox 2' && await P.locator('.list-pane .head').count() === 0, await P.locator('.topbar .bar-title').innerText());
+  ok('목록의 제목만 맨 위 줄에 있다', (await P.locator('.topbar .bar-title').innerText()).replace(/\s+/g, ' ') === 'Inbox' && await P.locator('.list-pane .head').count() === 0, await P.locator('.topbar .bar-title').innerText());
   ok('체크리스트, 사진, 물음표 단추가 없다', await P.getByRole('button', { name: /새 체크리스트|새 사진 메모|Claude에게 묻기/ }).count() === 0);
   for (const v of ['카드형', '목록형', '계층형']) {
     await P.getByRole('button', { name: v }).click();
@@ -57,28 +57,28 @@ await step('PC', async () => {
   await P.setViewportSize({ width: 1280, height: 800 });
   await P.locator('.pickable [aria-label]', { hasText: '도면 수정본' }).first().click({ modifiers: ['Control'] });
   const s = await P.locator('.topbar').innerText();
-  ok('노트를 고르면 맨 위 줄이 고른 노트에 할 일로 바뀐다', /1/.test(s) && await P.locator('.topbar .head.select').count() === 1 && await P.locator('.topbar .search-box').count() === 0, s);
+  ok('메모를 고르면 맨 위 줄이 고른 메모에 할 일로 바뀐다', /1/.test(s) && await P.locator('.topbar .head.select').count() === 1 && await P.locator('.topbar .search-box').count() === 0, s);
   await pc.shot('701-pc-picked');
   await P.getByRole('button', { name: '선택 끝내기' }).click();
   ok('끝내면 돌아온다', await P.locator('.topbar .bar-title').count() === 1);
   await go(P, 'Deleted');
   ok('Deleted에서는 비우기가 같은 줄에 있다', await P.locator('.topbar').getByRole('button', { name: 'Deleted 비우기' }).count() === 1 && (await tidy(P)).ok);
-  // 메뉴의 숫자는 그 폴더에 바로 든 노트만 센다
+  // 메뉴의 숫자는 그 폴더에 바로 든 메모만 센다
   const count = async (n) => { const c = P.locator('.side-item', { hasText: n }).first().locator('.count'); return await c.count() ? (await c.innerText()).trim() : ''; };
-  ok('폴더의 숫자는 바로 든 노트만 센다', await count('별관 8층') === '1', `${await count('별관 8층')}`);
+  ok('폴더의 숫자는 바로 든 메모만 센다', await count('별관 8층') === '1', `${await count('별관 8층')}`);
   await P.getByRole('button', { name: '별관 8층 회의실 가벽 공사 펼치기' }).click();
-  ok('펼쳐도 하위 폴더의 노트를 더하지 않는다', await count('별관 8층') === '1' && await count('아주 깊은') === '1');
+  ok('펼쳐도 하위 폴더의 메모를 더하지 않는다', await count('별관 8층') === '1' && await count('아주 깊은') === '1');
   await go(P, 'Inbox');
-  await open(P, '고정한 노트');
-  const ink = (l) => l.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e.querySelector('svg')).fill, getComputedStyle(document.body).color]);
+  await open(P, '고정한 메모');
+  const ink = (l) => l.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e.querySelector('svg')).fill, 'rgb(74, 74, 74)']);
   const top = P.locator('.editor-top');
   const p1 = await ink(top.getByRole('button', { name: '상단 고정 해제' }));
-  ok('고정한 노트의 핀이 검정으로 찬다', p1[0] === p1[2] && p1[1] === p1[2], p1.join(' '));
+  ok('고정한 메모의 핀이 진한 회색으로 찬다', p1[0] === p1[2] && p1[1] === p1[2], p1.join(' '));
   ok('닫기는 왼쪽 화살표다', await top.getByRole('button', { name: '닫기' }).locator('.lucide-arrow-left').count() === 1);
   await pc.shot('702-pc-note');
   await top.getByRole('button', { name: '닫기' }).click();
-  const m = await P.locator('.pin-mark .lucide-pin').first().evaluate((e) => [getComputedStyle(e).fill, getComputedStyle(document.body).color]);
-  ok('목록의 핀도 검정이다', m[0] === m[1], m.join(' '));
+  const m = await P.locator('.pin-mark .lucide-pin').first().evaluate((e) => [getComputedStyle(e).fill, 'rgb(74, 74, 74)']);
+  ok('목록의 핀도 같은 색이다', m[0] === m[1], m.join(' '));
   await P.getByRole('button', { name: '계층형' }).click();
   await go(P, '아주 깊은');
   await open(P, '깊은 곳의');
@@ -88,7 +88,7 @@ await step('PC', async () => {
   await top.getByRole('button', { name: 'Archive에서 꺼내기' }).waitFor();
   const a = await ink(top.getByRole('button', { name: 'Archive에서 꺼내기' }));
   const lines = await top.getByRole('button', { name: 'Archive에서 꺼내기' }).locator('svg *').evaluateAll((l) => [...new Set(l.map((x) => getComputedStyle(x).stroke))]);
-  ok('보관한 노트의 상자는 빈틈없이 검정으로 찬다', a[0] === a[2] && a[1] === a[2] && lines.join() === a[2], `${a} ${lines}`);
+  ok('보관한 메모의 상자는 빈틈없이 진한 회색으로 찬다', a[0] === a[2] && a[1] === a[2] && lines.join() === a[2], `${a} ${lines}`);
   await pc.shot('703-pc-deep');
   await pc.ctx.close();
 });
@@ -111,7 +111,7 @@ await step('휴대폰', async () => {
   await M.getByRole('button', { name: '찾기 닫기' }).first().tap();
   await open(M, '도면 수정본');
   const place = M.locator('.editor-top .place');
-  ok('휴대폰의 노트에서도 Inbox가 다 보인다', (await place.innerText()).trim() === 'Inbox' && !(await cut(place.locator('span').last())));
+  ok('휴대폰의 메모에서도 Inbox가 다 보인다', (await place.innerText()).trim() === 'Inbox' && !(await cut(place.locator('span').last())));
   await m.shot('706-phone-note');
   await M.getByRole('button', { name: '닫기' }).first().tap();
   await M.waitForTimeout(300);
@@ -154,7 +154,7 @@ for (const [name, vp] of [['세운 태블릿', { width: 823, height: 1271 }], ['
     await P.waitForTimeout(300);
     await open(P, '도면 수정본');
     const place = P.locator('.editor-top .place');
-    ok(`${name}: 노트의 폴더 이름이 다 보인다`, (await place.innerText()).trim() === 'Inbox' && !(await cut(place.locator('span').last())), await place.innerText());
+    ok(`${name}: 메모의 폴더 이름이 다 보인다`, (await place.innerText()).trim() === 'Inbox' && !(await cut(place.locator('span').last())), await place.innerText());
     await d.shot(`709-tablet-${n}`);
     await d.ctx.close();
   });

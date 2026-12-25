@@ -28,7 +28,7 @@ describe('알림 파일 읽기', () => {
   });
 });
 
-describe('노트에 적기', () => {
+describe('메모에 적기', () => {
   it('새 알림을 맨 위에 더하고, 오래된 알림만 지우고, 사용자가 적은 글은 남긴다', () => {
     let n: Note = newNote({ title: '[백업] 실패' });
     n = writeAlert(n, make({ id: 'first', body: '맨 처음' }), NOW);
@@ -79,7 +79,7 @@ describe('드롭박스에서 받기', () => {
   const post = (title: string, body = '', source = '백업') => mock.put(`/Journal/alerts/${++k}.json`, JSON.stringify({ source, title, body }));
   const left = () => [...mock.files.keys()].filter((p) => p.startsWith('/journal/alerts/'));
 
-  it('같은 알림은 노트 하나에 모이고, 보관하면 다음 알림은 새 노트가 된다', async () => {
+  it('같은 알림은 메모 하나에 모이고, 보관하면 다음 알림은 새 메모가 된다', async () => {
     const pc = await device();
     await pc.run();
     post('실패', '하나');
@@ -102,7 +102,7 @@ describe('드롭박스에서 받기', () => {
     expect(l.find((n) => n.id === old.id)!.alert!.count).toBe(2);
   });
 
-  it('여러 기기가 한꺼번에 봐도 노트는 하나만 생긴다', async () => {
+  it('여러 기기가 한꺼번에 봐도 메모는 하나만 생긴다', async () => {
     const [a, b, c] = [await device(), await device(), await device()];
     for (const d of [a, b, c]) await d.run();
     for (let i = 0; i < 4; i++) post('실패', `${i}`);
@@ -117,7 +117,7 @@ describe('드롭박스에서 받기', () => {
     expect(left()).toEqual([]);
   });
 
-  it('노트에 적은 뒤 파일을 지우지 못하고 꺼져도 두 번 적지 않는다', async () => {
+  it('메모에 적은 뒤 파일을 지우지 못하고 꺼져도 두 번 적지 않는다', async () => {
     const pc = await device();
     await pc.run();
     post('실패', '하나');

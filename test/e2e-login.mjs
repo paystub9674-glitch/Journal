@@ -3,7 +3,7 @@ import { seed, start } from './e2e-lib.mjs';
 
 const { mock, ok, step, device, connect, finish } = await start(process.argv[3] === 'built' ? 'login2' : 'login', process.argv[3] === 'built' ? 8904 : 8901);
 const built = process.argv[3] === 'built';
-seed(mock, [{ title: '드롭박스에 있던 노트', at: '2026-12-01T09:00:00+09:00' }]);
+seed(mock, [{ title: '드롭박스에 있던 메모', at: '2026-12-01T09:00:00+09:00' }]);
 const site = `http://localhost:${built ? 8905 : 8902}/`;
 
 /** 드롭박스 화면. 허용을 누르면 code와 state를 붙여 돌려보낸다. */
@@ -20,7 +20,7 @@ async function dropbox(ctx) {
 const pc = await device({ viewport: { width: 1200, height: 800 } });
 const P = pc.page;
 await dropbox(pc.ctx);
-const linked = () => P.locator('article', { hasText: '드롭박스에 있던 노트' });
+const linked = () => P.locator('article', { hasText: '드롭박스에 있던 메모' });
 async function press() {
   if (built) return P.getByRole('button', { name: 'Dropbox로 로그인' }).first().click();
   await P.getByRole('button', { name: '드롭박스 연결' }).first().click();
@@ -55,7 +55,8 @@ await step('로그인', async () => {
   ok('누를 때마다 확인 글자가 다르다', new Set(asks.map((a) => a.state)).size === asks.length);
   await P.getByText('Allow').click();
   await linked().waitFor();
-  ok('돌아오면 바로 연결되어 노트를 받아온다', await P.locator('button.sync.idle').count() === 1);
+  await P.locator('button.sync.idle').waitFor({ state: 'attached' });
+  ok('돌아오면 바로 연결되어 메모를 받아온다', await linked().count() === 1);
   ok('주소에 코드가 남지 않는다', P.url() === site, P.url());
   ok('쓴 것은 지운다', await P.evaluate(() => localStorage.getItem('journal-login')) === null);
   const kept = await P.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)))).flat());

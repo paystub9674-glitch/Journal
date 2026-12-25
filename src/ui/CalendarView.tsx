@@ -6,7 +6,7 @@ import { addDays, dayKey, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import { BELLS, canEdit, OWN, shownBy } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
-import { answer, addTodo, changeEvent, connectPhone, editTodo, moveBell, readPhone, setSettings, toast, useStore } from '../core/store';
+import { answer, addTodo, changeEvent, connectPhone, editTodo, moveBell, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
 import { openSuggestions, readSuggestions } from '../core/suggest';
 import { isNative, Native } from '../core/native';
 import { live, refreshFeeds, useFeedEvents } from '../web/feeds';
@@ -44,7 +44,7 @@ export const calendarFind: { current: (() => void) | null } = { current: null };
 
 /**
  * @param bar 화면 맨 위 줄에서 캘린더가 쓸 자리. 없으면 달력 위에 직접 그린다.
- * @param remind 그날 08시에 알림이 울리는 새 노트를 쓴다
+ * @param remind 그날 08시에 알림이 울리는 새 메모를 쓴다
  */
 export function CalendarView({ phone, bar, openNote, create, remind, findNotes, busy }: {
   phone: boolean;
@@ -53,10 +53,10 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
   create: (date: string) => void;
   remind: (date: string) => void;
   findNotes: (q: string) => void;
-  /** 노트가 위에 떠 있어 단축키를 받지 않는다 */
+  /** 메모가 위에 떠 있어 단축키를 받지 않는다 */
   busy: boolean;
 }) {
-  const notes = useDeferredValue(useStore((s) => s.notes));
+  const notes = useDeferredValue(useNotes());
   const meta = useStore((s) => s.meta);
   const files = useStore((s) => s.wiki.files);
   const view = useStore((s) => s.settings.calView) === 'year' ? 'year' : 'month';

@@ -14,9 +14,9 @@ seed(mock, [
   { id: 'b', title: '장보기', body: '[ ] 우유\n[x] 달걀', at: ago(2) },
   { id: 'c', title: '책 목록', body: '읽을 책', at: ago(3), pinned: true },
   { id: 'd', title: '주차 자리', body: '지하 2층 B12', at: ago(4) },
-  { id: 'old', title: '예전 폴더 노트', body: '5.3에서 폴더에 넣은 노트', at: ago(90), folderId: 'f1' },
-  { id: 'ar1', title: '먼저 보관한 노트', body: '폴더 없음', at: ago(80), archived: true, archivedAt: NOW - 50 * 3600_000 },
-  { id: 'ar2', title: '폴더에 보관한 노트', body: '성가 연습', at: ago(70), archived: true, archivedAt: NOW - 5 * 3600_000, folderId: 'f2' }
+  { id: 'old', title: '예전 폴더 메모', body: '5.3에서 폴더에 넣은 메모', at: ago(90), folderId: 'f1' },
+  { id: 'ar1', title: '먼저 보관한 메모', body: '폴더 없음', at: ago(80), archived: true, archivedAt: NOW - 50 * 3600_000 },
+  { id: 'ar2', title: '폴더에 보관한 메모', body: '성가 연습', at: ago(70), archived: true, archivedAt: NOW - 5 * 3600_000, folderId: 'f2' }
 ]);
 const note = (id) => JSON.parse(mock.files.get(`/journal/notes/${id}.json`).data);
 const bubble = (p) => p.locator('.name-tip');
@@ -41,14 +41,14 @@ const editor = P.locator('.editor');
 
 await step('PC 화면', async () => {
   await P.getByRole('button', { name: '카드형' }).click();
-  ok('폴더에 있던 예전 노트는 Inbox에 나오지 않는다', await P.locator('article').count() === 4, `${await P.locator('article').count()}`);
+  ok('폴더에 있던 예전 메모는 Inbox에 나오지 않는다', await P.locator('article').count() === 4, `${await P.locator('article').count()}`);
   // 바깥을 누르면 닫기만 한다
   await P.locator('article', { hasText: '내일 회의 준비' }).click();
   await editor.waitFor();
   const other = await P.locator('article', { hasText: '책 목록' }).boundingBox();
   await P.mouse.click(other.x + 6, other.y + 6);
   await P.waitForTimeout(250);
-  ok('노트 바깥의 다른 노트를 눌러도 닫히기만 한다', await editor.count() === 0);
+  ok('메모 바깥의 다른 메모를 눌러도 닫히기만 한다', await editor.count() === 0);
   // 안에서 글을 끌어 고르다 바깥에서 놓아도 닫히지 않는다
   await P.locator('article', { hasText: '내일 회의 준비' }).click();
   const box = await editor.locator('.ProseMirror').boundingBox();
@@ -65,7 +65,7 @@ await step('PC 화면', async () => {
   await editor.getByRole('button', { name: '서식 도구 펼치기' }).click();
   ok('다시 펼친다', await editor.getByRole('toolbar').count() === 1);
   // 키워드는 메뉴에 있다
-  ok('노트 아래에는 키워드 칸이 없다', await editor.locator('.keywords').count() === 0);
+  ok('메모 아래에는 키워드 칸이 없다', await editor.locator('.keywords').count() === 0);
   await editor.getByRole('button', { name: '메뉴', exact: true }).click();
   const items = await P.locator('.note-menu .menu-item .grow').allInnerTexts();
   ok('키워드는 이전 버전 바로 위에 있다', items.indexOf('키워드') === items.indexOf('이전 버전') - 1, items.join());
@@ -104,12 +104,12 @@ await step('폴더와 Archive', async () => {
   await side(P, 'Archive').locator('.side-link').click();
   const heads = await P.locator('.notes h2').allInnerTexts();
   const list = await P.locator('article').evaluateAll((l) => l.map((a) => a.getAttribute('aria-label')));
-  ok('폴더에 없는 노트가 먼저, 그 아래에 폴더 노트가 보관한 차례로 나온다', heads.join() === '폴더에 없는 노트,폴더에 있는 노트' && list.join() === '먼저 보관한 노트,주차 자리,폴더에 보관한 노트,예전 폴더 노트', `${heads} / ${list}`);
+  ok('폴더에 없는 메모가 먼저, 그 아래에 폴더 메모가 보관한 차례로 나온다', heads.join() === '폴더에 없는 메모,폴더에 있는 메모' && list.join() === '먼저 보관한 메모,주차 자리,폴더에 보관한 메모,예전 폴더 메모', `${heads} / ${list}`);
   await pc.shot('602-archive');
-  await P.locator('article', { hasText: '예전 폴더 노트' }).click();
+  await P.locator('article', { hasText: '예전 폴더 메모' }).click();
   await editor.getByRole('button', { name: 'Archive에서 꺼내기' }).click();
   await side(P, 'Inbox').locator('.side-link').click();
-  await P.locator('article', { hasText: '예전 폴더 노트' }).click();
+  await P.locator('article', { hasText: '예전 폴더 메모' }).click();
   ok('꺼내면 Inbox로 나온다', await editor.count() === 1);
   await editor.getByRole('button', { name: '보관', exact: true }).click();
   await t.synced(P);
@@ -129,7 +129,7 @@ await step('선택 윤곽과 보기 전환', async () => {
   const before = mock.files.size;
   await P.getByRole('button', { name: '목록형' }).click();
   await P.waitForTimeout(300);
-  ok('계층형에서 목록형으로 바꾸면 노트 창이 뜨지 않는다', await P.locator('.modal').count() === 0 && await editor.count() === 0 && mock.files.size === before);
+  ok('계층형에서 목록형으로 바꾸면 메모 창이 뜨지 않는다', await P.locator('.modal').count() === 0 && await editor.count() === 0 && mock.files.size === before);
 });
 
 await step('동기화 문제', async () => {
@@ -171,7 +171,7 @@ await step('휴대폰', async () => {
   await M.locator('article', { hasText: '내일 회의 준비' }).tap();
   await M.waitForTimeout(300);
   await hold(ph, M.locator('.editor').getByRole('button', { name: '리마인더' }));
-  ok('노트의 단추도 이름이 나온다', await bubble(M).innerText().catch(() => '') === '리마인더');
+  ok('메모의 단추도 이름이 나온다', await bubble(M).innerText().catch(() => '') === '리마인더');
   await M.waitForTimeout(1300);
   await M.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).tap();
   await M.waitForTimeout(200);
@@ -179,7 +179,7 @@ await step('휴대폰', async () => {
   ok('메뉴가 상태 표시줄 아래에서 시작하고 화면 안에 있다', pop.y >= 32 && pop.y + pop.height <= 832 - 20, JSON.stringify(pop));
   await ph.shot('611-note-menu');
   const tops = await M.locator('.editor-top > button, .place-box, .top-actions button').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().y));
-  ok('노트 위쪽 단추가 한 줄에 놓인다', Math.max(...tops) - Math.min(...tops) < 10, tops.join());
+  ok('메모 위쪽 단추가 한 줄에 놓인다', Math.max(...tops) - Math.min(...tops) < 10, tops.join());
   // 아주 낮은 화면에서도 항목을 모두 누를 수 있다
   await lay(ph, 384, 420);
   const low = await M.locator('.popover').boundingBox();
@@ -216,7 +216,7 @@ await step('눕힌 휴대폰', async () => {
   ok('본문이 화면의 3분의 1을 넘는다', pane.width >= 832 / 3, JSON.stringify(pane));
   await ph.shot('613-lying');
   const tops = await M.locator('.editor-top > button, .place-box, .top-actions button').evaluateAll((l) => l.map((b) => b.getBoundingClientRect().y));
-  ok('눕혀도 노트 위쪽 단추가 한 줄에 놓인다', Math.max(...tops) - Math.min(...tops) < 10, tops.join());
+  ok('눕혀도 메모 위쪽 단추가 한 줄에 놓인다', Math.max(...tops) - Math.min(...tops) < 10, tops.join());
   await M.getByRole('button', { name: '찾기', exact: true }).tap();
   await M.waitForTimeout(200);
   await ph.shot('614-lying-search');
@@ -228,7 +228,7 @@ await step('눕힌 휴대폰', async () => {
   ok('다시 누르면 찾기를 끝낸다', await M.locator('.search-box:visible').count() === 0 && await M.locator('article').count() > 1);
   await M.getByRole('button', { name: '목록형' }).tap();
   await M.waitForTimeout(200);
-  ok('눕힌 채 목록형으로 바꿔도 노트 창이 뜨지 않는다', await M.locator('.modal').count() === 0);
+  ok('눕힌 채 목록형으로 바꿔도 메모 창이 뜨지 않는다', await M.locator('.modal').count() === 0);
   await ph.shot('616-lying-list');
 });
 await t.finish();

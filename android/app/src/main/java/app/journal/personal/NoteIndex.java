@@ -14,8 +14,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 휴대폰의 검색(삼성 Finder)이 찾아볼 노트. 앱 화면의 저장소는 앱이 켜져 있을 때만 읽을 수 있어 따로 둔다.
- * 잠겨진 노트와 휴지통에 있는 노트는 넣지 않는다.
+ * 휴대폰의 검색(삼성 Finder)이 찾아볼 메모. 앱 화면의 저장소는 앱이 켜져 있을 때만 읽을 수 있어 따로 둔다.
+ * 잠겨진 메모와 휴지통에 있는 메모는 넣지 않는다.
  */
 final class NoteIndex extends SQLiteOpenHelper {
     private static final int BODY_MAX = 20_000;
@@ -80,7 +80,7 @@ final class NoteIndex extends SQLiteOpenHelper {
         db.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
-    /** 앱이 닫혀 있는 동안 드롭박스에서 받은 노트. null이면 지워진 것이다. */
+    /** 앱이 닫혀 있는 동안 드롭박스에서 받은 메모. null이면 지워진 것이다. */
     synchronized void upsert(String id, JSONObject note) throws JSONException {
         if (!on()) return;
         SQLiteDatabase db = getWritableDatabase();
@@ -129,7 +129,7 @@ final class NoteIndex extends SQLiteOpenHelper {
         }
     }
 
-    /** 띄어 쓴 낱말이 모두 들어 있는 노트. 제목에 있는 것을 먼저, 그다음 최근에 고친 것부터 */
+    /** 띄어 쓴 낱말이 모두 들어 있는 메모. 제목에 있는 것을 먼저, 그다음 최근에 고친 것부터 */
     synchronized List<Hit> find(String text, int limit) {
         List<Hit> hits = new ArrayList<>();
         String[] words = text.trim().split("\\s+");

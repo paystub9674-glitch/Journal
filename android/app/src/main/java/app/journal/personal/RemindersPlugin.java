@@ -48,7 +48,7 @@ public class RemindersPlugin extends Plugin {
     private static WeakReference<RemindersPlugin> live = new WeakReference<>(null);
     private String openId;
     private String query;
-    /** 위젯에서 누른 것: 새 노트를 무엇으로 시작할지, 어느 화면을 열지 */
+    /** 위젯에서 누른 것: 새 메모를 무엇으로 시작할지, 어느 화면을 열지 */
     private String go;
 
     @Override
@@ -68,7 +68,7 @@ public class RemindersPlugin extends Plugin {
         if (i == null) return false;
         String id = i.getStringExtra(Reminders.EXTRA_ID);
         Uri link = i.getData();
-        // 휴대폰의 검색에서 노트를 눌렀거나, 찾던 말을 그대로 들고 들어왔다
+        // 휴대폰의 검색에서 메모를 눌렀거나, 찾던 말을 그대로 들고 들어왔다
         if (id == null && link != null && "journal".equals(link.getScheme()) && "note".equals(link.getAuthority())) id = link.getLastPathSegment();
         String text = Intent.ACTION_SEARCH.equals(i.getAction()) ? i.getStringExtra(SearchManager.QUERY) : null;
         String to = i.getStringExtra(Widgets.EXTRA_GO);
@@ -250,7 +250,7 @@ public class RemindersPlugin extends Plugin {
         call.resolve();
     }
 
-    /** 노트를 들고 놓을 때의 진동. 시스템이 정한 느낌을 먼저 쓰고, 그것이 없으면 진동기를 직접 울린다. */
+    /** 메모를 들고 놓을 때의 진동. 시스템이 정한 느낌을 먼저 쓰고, 그것이 없으면 진동기를 직접 울린다. */
     @PluginMethod
     public void haptic(PluginCall call) {
         String kind = call.getString("kind", "");
@@ -286,7 +286,7 @@ public class RemindersPlugin extends Plugin {
             r.put("asked", Reminders.prefs(getContext()).getLong("finderAsked", 0));
             call.resolve(r);
         } catch (JSONException e) {
-            call.reject("검색할 노트를 읽지 못했습니다", e);
+            call.reject("검색할 메모를 읽지 못했습니다", e);
         }
     }
 
@@ -296,7 +296,7 @@ public class RemindersPlugin extends Plugin {
             NoteIndex.of(getContext()).change(Boolean.TRUE.equals(call.getBoolean("on")), call.getArray("put"), call.getArray("drop"));
             call.resolve();
         } catch (JSONException e) {
-            call.reject("검색할 노트를 넣지 못했습니다", e);
+            call.reject("검색할 메모를 넣지 못했습니다", e);
         }
     }
 

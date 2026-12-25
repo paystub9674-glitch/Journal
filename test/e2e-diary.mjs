@@ -45,16 +45,16 @@ await step('하위 폴더', async () => {
   ok('하위 폴더를 이름 차례로 보여 준다', (await rows.allInnerTexts()).map((x) => x.split('\n')[0]).join() === '가동 9층,가동 10층,나동', (await rows.allInnerTexts()).join());
   const top = await rows.last().boundingBox();
   const card = await P.locator('article', { hasText: '현장 메모' }).boundingBox();
-  ok('폴더가 노트보다 위에 있다', top.y + top.height <= card.y);
-  ok('더 깊은 폴더의 노트는 세지 않는다', await rows.last().locator('.count').count() === 0);
-  ok('다른 폴더의 노트에는 폴더를 적는다', (await P.locator('article', { hasText: '깊은 메모' }).innerText()).includes('깊은 곳') && !(await P.locator('article', { hasText: '현장 메모' }).innerText()).includes('현장\n'));
+  ok('폴더가 메모보다 위에 있다', top.y + top.height <= card.y);
+  ok('더 깊은 폴더의 메모는 세지 않는다', await rows.last().locator('.count').count() === 0);
+  ok('다른 폴더의 메모에는 폴더를 적는다', (await P.locator('article', { hasText: '깊은 메모' }).innerText()).includes('깊은 곳') && !(await P.locator('article', { hasText: '현장 메모' }).innerText()).includes('현장\n'));
   await pc.shot('300-folders');
   await rows.filter({ hasText: '나동' }).click();
   ok('누르면 그 폴더로 들어간다', (await P.locator('.bar-title h1').innerText()).includes('나동') && await P.locator('.folder-row').count() === 1);
   await P.locator('.folder-row').click();
   await P.locator('article', { hasText: '깊은 메모' }).waitFor();
   ok('하위 폴더가 없으면 폴더 줄이 없다', await P.locator('.folder-row').count() === 0);
-  // 노트를 끌어다 폴더 줄에 놓는다
+  // 메모를 끌어다 폴더 줄에 놓는다
   await folder('현장').click();
   const a = await P.locator('article', { hasText: '현장 메모' }).boundingBox();
   const b = await P.locator('.folder-row', { hasText: '가동 9층' }).boundingBox();
@@ -64,7 +64,7 @@ await step('하위 폴더', async () => {
   await P.mouse.move(b.x + 80, b.y + b.height / 2, { steps: 8 });
   await P.mouse.up();
   await synced(P);
-  ok('노트를 폴더 줄에 끌어다 놓으면 옮긴다', note('n-old').folderId === 's9', note('n-old').folderId);
+  ok('메모를 폴더 줄에 끌어다 놓으면 옮긴다', note('n-old').folderId === 's9', note('n-old').folderId);
 });
 
 /** 화면을 정리할 틈 없이 닫는다 */
@@ -72,8 +72,8 @@ const kill = async (page) => { await page.close({ runBeforeUnload: false }); };
 await step('실시간 저장', async () => {
   const d = await device({ viewport: { width: 1100, height: 800 } });
   for (const [what, act, want] of [
-    ['새 노트에 글자를 치자마자 닫는다', async (q) => { await q.keyboard.press('Alt+n'); await q.locator('.editor .ProseMirror').click(); await q.keyboard.type('바로 꺼도 남는 글'); }, '바로 꺼도 남는 글'],
-    ['있던 노트를 고치자마자 닫는다', async (q) => { await q.locator('article', { hasText: '바로 꺼도' }).click(); await q.locator('.editor .ProseMirror').click(); await q.keyboard.press('End'); await q.keyboard.type(' 덧붙임'); }, '바로 꺼도 남는 글 덧붙임'],
+    ['새 메모에 글자를 치자마자 닫는다', async (q) => { await q.keyboard.press('Alt+n'); await q.locator('.editor .ProseMirror').click(); await q.keyboard.type('바로 꺼도 남는 글'); }, '바로 꺼도 남는 글'],
+    ['있던 메모를 고치자마자 닫는다', async (q) => { await q.locator('article', { hasText: '바로 꺼도' }).click(); await q.locator('.editor .ProseMirror').click(); await q.keyboard.press('End'); await q.keyboard.type(' 덧붙임'); }, '바로 꺼도 남는 글 덧붙임'],
     ['제목을 치자마자 닫는다', async (q) => { await q.locator('article', { hasText: '바로 꺼도' }).click(); await q.getByLabel('제목', { exact: true }).pressSequentially('급한 제목'); }, '급한 제목']
   ]) {
     const q = await d.ctx.newPage();
@@ -113,7 +113,7 @@ await step('드롭박스에도 곧 올라간다', async () => {
   await q.waitForTimeout(500);
   await q.keyboard.press('Alt+n');
   await q.locator('.editor .ProseMirror').click();
-  await q.keyboard.type('쓰자마자 닫은 노트');
+  await q.keyboard.type('쓰자마자 닫은 메모');
   await q.waitForTimeout(500);
   await kill(q);
   await P.waitForTimeout(700);
@@ -187,14 +187,14 @@ await step('가계부', async () => {
   const csv = readFileSync(await down.path(), 'utf8');
   ok('CSV로 저장한다', csv.startsWith('\ufeff') && csv.includes('현장 식대') && csv.trim().split('\n').length === 7, csv);
   await P.locator('.ledger-row', { hasText: '스타벅스' }).click();
-  await f.getByRole('button', { name: '노트로 열기' }).click();
-  ok('노트로 열면 금액과 분류가 나온다', /4,500/.test(await P.locator('.ledger-bar').innerText()));
+  await f.getByRole('button', { name: '메모로 열기' }).click();
+  ok('메모로 열면 금액과 분류가 나온다', /4,500/.test(await P.locator('.ledger-bar').innerText()));
   await pc.shot('304-ledger-note');
   await P.getByRole('button', { name: '가계부 내역 고치기' }).click();
   await f.getByLabel('금액').fill('5000');
   await f.getByRole('button', { name: '저장' }).click();
   await P.waitForTimeout(150);
-  ok('노트 안에서 고쳐도 글은 그대로다', /5,000/.test(await P.locator('.ledger-bar').innerText()) && (await editor.innerText()).includes('회의 전 커피'));
+  ok('메모 안에서 고쳐도 글은 그대로다', /5,000/.test(await P.locator('.ledger-bar').innerText()) && (await editor.innerText()).includes('회의 전 커피'));
   await P.keyboard.press('Escape');
   await P.locator('.side-item', { hasText: 'Archive' }).locator('.side-link').click();
   await P.waitForTimeout(200);
@@ -273,7 +273,7 @@ await step('Claude에게 묻기', async () => {
   await pc.shot('306-ask');
   await P.keyboard.type('이번 달 식비가 얼마야?');
   await P.waitForTimeout(100);
-  ok('묻는 동안에는 노트를 거르지 않는다', await P.locator('.ask-row').count() === 0);
+  ok('묻는 동안에는 메모를 거르지 않는다', await P.locator('.ask-row').count() === 0);
   await P.keyboard.press('Enter');
   await P.waitForTimeout(200);
   const [url] = await P.evaluate(() => window.links);
@@ -287,12 +287,12 @@ await step('Claude에게 묻기', async () => {
   const files = [...mock.files.keys()].filter((k) => k.startsWith('/journal/claude/'));
   const body = files.map((k) => mock.text(k)).join('\n');
   ok('Claude가 읽을 자료를 드롭박스에 둔다', files.some((k) => k.endsWith('목록.md')) && files.some((k) => k.includes('/가계부/')) && body.includes('참석자 확인') && body.includes('현장 식대') && body.includes('눈이 왔다'), files.join());
-  ok('잠겨진 노트는 제목도 넣지 않는다', !body.includes('통장 비밀번호') && !body.includes('n-lock'));
+  ok('잠겨진 메모는 제목도 넣지 않는다', !body.includes('통장 비밀번호') && !body.includes('n-lock'));
 });
 
 await step('Claude에게 시키기', async () => {
   const J = [
-    { 일: '새 노트', 제목: 'Claude가 만든 노트', 본문: '## 할 일\n- [ ] 첫째\n- [x] 둘째', 태그: ['정리'] },
+    { 일: '새 노트', 제목: 'Claude가 만든 메모', 본문: '## 할 일\n- [ ] 첫째\n- [x] 둘째', 태그: ['정리'] },
     { 일: '태그', 노트: 'n-tag', 더하기: ['타일'] },
     { 일: '고치기', 노트: 'n-edit', 제목: '회의 준비 (정리)', 본문: '참석자 확인\n\n**자료** 만들기', 까닭: '맞춤법을 고쳤습니다' },
     { 일: '지우기', 노트: ['n-trash'] },
@@ -302,11 +302,11 @@ await step('Claude에게 시키기', async () => {
   await synced(P);
   await P.waitForTimeout(800);
   await synced(P);
-  const made = all().find((n) => n.title === 'Claude가 만든 노트');
-  ok('새 노트는 바로 만든다', made?.content.content.some((b) => b.type === 'taskList') && made.tags.length === 1, JSON.stringify(made?.content));
+  const made = all().find((n) => n.title === 'Claude가 만든 메모');
+  ok('새 메모는 바로 만든다', made?.content.content.some((b) => b.type === 'taskList') && made.tags.length === 1, JSON.stringify(made?.content));
   ok('태그는 바로 붙인다', note('n-tag').tags.length === 1);
   ok('본문은 확인하기 전에 바뀌지 않는다', note('n-edit').title === '회의 준비' && note('n-edit').text === '참석자 확인\n자료 만들기' && !note('n-trash').trashed);
-  ok('잠겨진 노트에는 손대지 못한다', note('n-lock').enc.data === 'y' && !note('n-lock').asked?.length);
+  ok('잠겨진 메모에는 손대지 못한다', note('n-lock').enc.data === 'y' && !note('n-lock').asked?.length);
   ok('못 한 일을 Inbox에 알린다', all().some((n) => n.alert && n.alert.source === 'Claude' && n.pinned));
   ok('지시 파일은 처리한 뒤 지운다', ![...mock.files.keys()].some((k) => k.includes('/지시/')));
   await folder('Proposal').click();

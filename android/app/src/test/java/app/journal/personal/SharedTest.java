@@ -198,7 +198,7 @@ public class SharedTest {
     }
 
     @Test
-    public void 위젯에서_찍은_사진을_담고_그_노트를_연다() throws Exception {
+    public void 위젯에서_찍은_사진을_담고_그_메모를_연다() throws Exception {
         ActivityController<SnapActivity> a = Robolectric.buildActivity(SnapActivity.class).setup();
         ShadowActivity s = shadowOf((Activity) a.get());
         Intent cam = s.getNextStartedActivityForResult().intent;
@@ -215,7 +215,7 @@ public class SharedTest {
         assertTrue(n.getJSONArray("attachments").getJSONObject(0).getString("name").matches("사진 \\d{4}-\\d\\d-\\d\\d \\d{6}\\.jpg"));
         assertFalse(shot.exists());
 
-        // 찍지 않고 돌아오면 노트를 만들지 않는다
+        // 찍지 않고 돌아오면 메모를 만들지 않는다
         a = Robolectric.buildActivity(SnapActivity.class).setup();
         s = shadowOf((Activity) a.get());
         s.receiveResult(s.getNextStartedActivityForResult().intent, Activity.RESULT_CANCELED, null);

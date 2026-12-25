@@ -22,8 +22,8 @@ import java.util.Collections;
 import org.json.JSONException;
 
 /**
- * 빠른 노트. 홈 화면 바로가기나 One Hand Operation +에서 부르면 쓰던 앱 위에 작은 입력창과 자판을 띄운다.
- * 적은 것은 공유로 받은 글과 같은 길로 Inbox에 들어간다. 적기만 할 뿐 있는 노트를 보여 주지 않으므로 앱 잠금을 묻지 않는다.
+ * 빠른 메모. 홈 화면 바로가기나 One Hand Operation +에서 부르면 쓰던 앱 위에 작은 입력창과 자판을 띄운다.
+ * 적은 것은 공유로 받은 글과 같은 길로 Inbox에 들어간다. 적기만 할 뿐 있는 메모를 보여 주지 않으므로 앱 잠금을 묻지 않는다.
  * 저장하지 않고 닫은 글은 남겨 두었다가 다음에 열 때 그대로 보여 준다.
  */
 public class QuickActivity extends Activity {

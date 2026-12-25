@@ -22,7 +22,7 @@
             android:ellipsize="end"
             android:gravity="center_vertical"
             android:maxLines="1"
-            android:text="고정 노트"
+            android:text="고정 메모"
             android:textColor="@color/w_text"
             android:textSize="16sp"
             android:textStyle="bold" />

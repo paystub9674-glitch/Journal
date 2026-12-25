@@ -6,7 +6,7 @@ import { beginAuth, DbxError, finishAuth, type Auth } from './dropbox';
 import { isNative } from './native';
 
 /**
- * 드롭박스 앱의 App key. 비밀값이 아니다. 어느 앱이 연결을 청하는지 알릴 뿐이고, 노트를 읽으려면 드롭박스 계정으로 로그인해야 한다.
+ * 드롭박스 앱의 App key. 비밀값이 아니다. 어느 앱이 연결을 청하는지 알릴 뿐이고, 메모를 읽으려면 드롭박스 계정으로 로그인해야 한다.
  * App secret은 쓰지 않으며 어디에도 적지 않는다. 비어 있으면 화면에서 직접 적는다.
  */
 const BUILT = 'ztwhuw2ugtlrafi';

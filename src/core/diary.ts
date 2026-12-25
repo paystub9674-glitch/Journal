@@ -1,7 +1,7 @@
 import { knownOf, learner, shopKey } from './learn';
 import { diaryTitle, type Ledger, type Note } from './model';
 
-/* 일기와 가계부. 둘 다 보통 노트이고 diary나 ledger 값이 붙어 있을 뿐이라 찾기, 동기화, 이전 버전이 그대로 된다. */
+/* 일기와 가계부. 둘 다 보통 메모이고 diary나 ledger 값이 붙어 있을 뿐이라 찾기, 동기화, 이전 버전이 그대로 된다. */
 
 export const diaryId = (date: string) => `diary-${date}`;
 /** 하루에 하나. 지운 일기는 되살리지 않고 새로 쓴다. */

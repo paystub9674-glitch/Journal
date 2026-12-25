@@ -149,7 +149,7 @@ await step('다른 기기와 잠금', async () => {
 
   await P.locator('article', { hasText: '참고 자료' }).first().click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await P.getByRole('button', { name: '노트 잠금' }).click();
+  await P.getByRole('button', { name: '메모 잠금' }).click();
   await P.getByLabel('비밀번호', { exact: true }).fill('secret1');
   await P.getByLabel('비밀번호 확인').fill('secret1');
   await P.getByRole('button', { name: '만들기' }).click();

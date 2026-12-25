@@ -33,7 +33,7 @@ export const toggleAt = (doc: JSONContent, path: number[]): JSONContent => {
 
 /** 체크리스트의 칸을 켜거나 끈다 */
 export const check = (n: Note, path: number[]) =>
-  n.readOnly ? toast('읽기 모드인 노트라 고칠 수 없습니다') : void setContent(n.id, toggleAt(n.content!, path));
+  n.readOnly ? toast('읽기 모드인 메모라 고칠 수 없습니다') : void setContent(n.id, toggleAt(n.content!, path));
 
 const inline = (n: JSONContent, k: number): ReactNode => {
   if (n.type === 'hardBreak') return <br key={k} />;
@@ -168,7 +168,7 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
       )}
       {note.title && <h3>{note.title}</h3>}
       {note.ledger?.item && <p>{note.ledger.item}</p>}
-      {note.locked ? <p className="locked-line"><Lock size={15} /> 잠겨진 노트</p> : <Body note={note} />}
+      {note.locked ? <p className="locked-line"><Lock size={15} /> 잠겨진 메모</p> : <Body note={note} />}
       {!note.locked && <WebMini note={note} />}
       <Chips note={note} showFolder={showFolder} />
     </>

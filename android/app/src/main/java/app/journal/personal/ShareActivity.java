@@ -16,7 +16,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
 
-/** 다른 앱의 공유 목록에서 Journal을 골랐을 때. 묻지 않고 새 노트로 적어 두고 쓰던 앱으로 돌아간다. */
+/** 다른 앱의 공유 목록에서 Journal을 골랐을 때. 묻지 않고 새 메모로 적어 두고 쓰던 앱으로 돌아간다. */
 public class ShareActivity extends Activity {
     @VisibleForTesting static Executor worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());

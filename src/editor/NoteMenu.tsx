@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, KeyRound, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { addressOf } from '../core/address';
 import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
 import { duplicate, isAway, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
 import { ColorMenu, FolderMenu, Keywords, TagMenu } from '../ui/menus';
@@ -11,7 +12,7 @@ import { VaultForm } from '../ui/VaultForm';
 import { findState, setFind } from './find';
 
 type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words';
-const TITLE: Record<Page, string> = { color: '노트 색상', folder: '폴더', tag: '태그', lock: '노트 잠금', words: '키워드' };
+const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', tag: '태그', lock: '메모 잠금', words: '키워드' };
 
 interface Props {
   note: Note;
@@ -64,15 +65,16 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
   const path = folderPath(meta.folders, note.folderId);
   return (
     <div className="menu note-menu">
-      {item(<Palette size={18} />, '노트 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
+      {item(<Palette size={18} />, '메모 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
       {!inDiary(note) && item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
-      {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '노트 잠금 풀기' : '노트 잠금', () => (unlocked ? void lock() : setPage('lock')))}
-      {item(<CopyPlus size={18} />, '노트 사본 만들기', () => void copy())}
-      {item(<Search size={18} />, '노트에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
+      {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
+      {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
+      {item(<Search size={18} />, '메모에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
+      {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
       {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {item(<History size={18} />, '이전 버전', () => { close(); past(); })}
-      {item(<Trash2 size={18} />, '노트 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, phone ? '' : 'Ctrl+D', false, true)}
+      {item(<Trash2 size={18} />, '메모 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, phone ? '' : 'Ctrl+D', false, true)}
     </div>
   );
 }
@@ -96,7 +98,7 @@ export function FindBar({ editor, again, close }: { editor: Editor; /** 찾기�
       close();
     }}>
       <Search size={17} className="dim" />
-      <input ref={box} value={q} placeholder="노트에서 찾기" aria-label="노트에서 찾기" enterKeyHint="search"
+      <input ref={box} value={q} placeholder="메모에서 찾기" aria-label="메모에서 찾기" enterKeyHint="search"
         onChange={(e) => { setQ(e.target.value); setFind(editor, { q: e.target.value }); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }} />
       <span className="dim find-count" role="status">{q.trim() ? (f.n ? `${f.at + 1} / ${f.n}` : '없음') : ''}</span>

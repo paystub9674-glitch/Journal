@@ -114,7 +114,7 @@ type Change = { page: number; before: readonly Stroke[]; after: readonly Stroke[
 interface Picked { page: number; ids: Map<number, Set<string>>; /** 기준 쪽의 좌표로 옮긴 획 */ list: Stroke[]; box: Box; /** 옮기거나 늘리는 중인 정도 */ k: number; dx: number; dy: number }
 /** 올가미를 그리거나, 고른 것을 옮기거나, 모서리를 끌어 크기를 바꾸는 중 */
 type Loop = { pointer: number; from: { x: number; y: number } } & ({ k: 'draw'; page: number; pts: V[] } | { k: 'move'; at: V } | { k: 'size'; fixed: V; span: number });
-/** 복사해 둔 획. 다른 노트의 필기에도 붙일 수 있다. */
+/** 복사해 둔 획. 다른 메모의 필기에도 붙일 수 있다. */
 let clip: { list: Stroke[]; box: Box; wide: number } | null = null;
 
 /** 도면·종이를 보여 주고 필기를 받는 판. 화면 틀(React)과 떨어져 스스로 그린다. */
@@ -1326,7 +1326,7 @@ export class Board {
   pickColor(c: string) {
     this.change((s) => ({ ...s, c }));
   }
-  /** 고른 획을 담아 둔다. 다른 노트의 필기에도 붙일 수 있다. */
+  /** 고른 획을 담아 둔다. 다른 메모의 필기에도 붙일 수 있다. */
   pickCopy() {
     const q = this.picked;
     if (q) clip = { list: this.strokes, box: q.box, wide: this.slots[q.page].pw };

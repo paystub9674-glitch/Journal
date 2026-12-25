@@ -25,10 +25,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 홈 화면 위젯. 한눈에(전부), 오늘, 일정, 고정 노트 네 가지이고 어느 것에나 새 노트·사진·필기 단추가 있다.
+ * 홈 화면 위젯. 한눈에(전부), 오늘, 일정, 고정 메모 네 가지이고 어느 것에나 새 메모·사진·필기 단추가 있다.
  *
- * 할 일, 일정, 고정 노트는 앱 화면이 앞으로 여러 날 것을 미리 넘겨 두고, 알림은 Reminders가 가진 목록에서 바로 읽는다.
- * 앱이 닫혀 있는 동안 다른 기기에서 고친 노트는 SyncWorker가 note()로 알려 준다.
+ * 할 일, 일정, 고정 메모는 앱 화면이 앞으로 여러 날 것을 미리 넘겨 두고, 알림은 Reminders가 가진 목록에서 바로 읽는다.
+ * 앱이 닫혀 있는 동안 다른 기기에서 고친 메모는 SyncWorker가 note()로 알려 준다.
  */
 final class Widgets {
     static final String EXTRA_KIND = "kind";
@@ -91,7 +91,7 @@ final class Widgets {
         refresh(c);
     }
 
-    /** 다른 기기에서 고친 노트 하나를 반영한다. 화면은 이어서 부르는 Reminders.tick이 다시 그린다. */
+    /** 다른 기기에서 고친 메모 하나를 반영한다. 화면은 이어서 부르는 Reminders.tick이 다시 그린다. */
     static synchronized void note(Context c, String id, JSONObject n) throws JSONException {
         boolean gone = n == null || n.optBoolean("trashed");
         boolean locked = !gone && n.optBoolean("locked");
@@ -122,7 +122,7 @@ final class Widgets {
     private static String nameOf(JSONObject n) {
         String t = n.optString("title").trim();
         if (!t.isEmpty()) return t;
-        if (n.optBoolean("locked")) return "잠겨진 노트";
+        if (n.optBoolean("locked")) return "잠겨진 메모";
         for (String l : n.optString("text").split("\n")) if (!l.trim().isEmpty()) return l.trim().length() > 80 ? l.trim().substring(0, 80) : l.trim();
         return "메모";
     }
@@ -187,7 +187,7 @@ final class Widgets {
                 if (t.isEmpty()) out.add(new Row(Row.NONE, "알림과 할 일이 없습니다"));
                 out.addAll(t);
                 out.addAll(p);
-                if (!n.isEmpty()) out.add(new Row(Row.HEAD, "고정 노트"));
+                if (!n.isEmpty()) out.add(new Row(Row.HEAD, "고정 메모"));
                 out.addAll(n);
             }
         } catch (JSONException e) {
@@ -323,9 +323,9 @@ final class Widgets {
     static RemoteViews frame(Context c, String kind, int id) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         String date = new SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(new Date());
-        v.setTextViewText(R.id.title, kind.equals(PLAN) ? "일정" : kind.equals(PINS) ? "고정 노트" : kind.equals(TODAY) ? "오늘 " + date : date);
+        v.setTextViewText(R.id.title, kind.equals(PLAN) ? "일정" : kind.equals(PINS) ? "고정 메모" : kind.equals(TODAY) ? "오늘 " + date : date);
         v.setTextViewText(R.id.empty, !prefs(c).getBoolean("fed", false) ? "Journal을 한 번 열면 여기에 나타납니다"
-            : kind.equals(PLAN) ? "2주 안에 잡힌 일정이 없습니다" : kind.equals(PINS) ? "고정한 노트가 없습니다" : "오늘 알림과 할 일이 없습니다");
+            : kind.equals(PLAN) ? "2주 안에 잡힌 일정이 없습니다" : kind.equals(PINS) ? "고정한 메모가 없습니다" : "오늘 알림과 할 일이 없습니다");
         v.setEmptyView(R.id.list, R.id.empty);
         // 주소가 달라야 위젯마다 따로 자료를 받는다
         v.setRemoteAdapter(R.id.list, new Intent(c, WidgetService.class).putExtra(EXTRA_KIND, kind).setData(Uri.parse("journal://widget/" + kind + "/" + id)));
@@ -334,7 +334,7 @@ final class Widgets {
         v.setOnClickPendingIntent(R.id.add_pen, go(c, "draw"));
         v.setOnClickPendingIntent(R.id.add_photo, PendingIntent.getActivity(c, 0,
             new Intent(c, SnapActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        // 누른 줄이 어느 노트인지는 줄마다 채워 넣으므로 이것만은 바꿀 수 있어야 한다. 갈 곳은 이 앱의 화면으로 못 박혀 있다.
+        // 누른 줄이 어느 메모인지는 줄마다 채워 넣으므로 이것만은 바꿀 수 있어야 한다. 갈 곳은 이 앱의 화면으로 못 박혀 있다.
         int open = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
         v.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, 0, screen(c).setAction("widget:row"), open));
         return v;

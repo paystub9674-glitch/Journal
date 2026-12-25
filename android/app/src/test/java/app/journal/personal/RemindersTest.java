@@ -225,7 +225,7 @@ public class RemindersTest {
         assertEquals(Long.valueOf(now + 20 * MIN), alarmAt());
         assertNull(stored("old"));
         assertNotNull(stored("mine"));
-        assertEquals("잠겨진 노트", shown("lock").extras.getString(Notification.EXTRA_TITLE));
+        assertEquals("잠겨진 메모", shown("lock").extras.getString(Notification.EXTRA_TITLE));
         // 토큰 1번, 목록 2쪽, 메모 2개. 이 기기에서 고친 메모와 사진은 받지 않는다
         assertEquals(5, seen.size());
     }

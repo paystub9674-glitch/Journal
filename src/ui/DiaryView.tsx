@@ -2,13 +2,13 @@ import { NotebookPen } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { diaryOf } from '../core/diary';
 import { dayKey } from '../core/dates';
-import { useStore } from '../core/store';
+import { useNotes } from '../core/store';
 import { MonthGrid } from './DateField';
 import { NoteCard } from './NoteView';
 
 /** 일기. 왼쪽에 그달에 쓴 것을, 오른쪽에 쓴 날을 표시한 달력을 둔다. */
 export function DiaryView({ openNote, write, heading }: { openNote: (id: string) => void; write: (date: string) => void; heading: ReactNode }) {
-  const notes = useStore((s) => s.notes);
+  const notes = useNotes();
   const today = dayKey(new Date());
   const [day, setDay] = useState(today);
   const [month, setMonth] = useState(today.slice(0, 7));

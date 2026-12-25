@@ -22,8 +22,8 @@ import { VaultForm } from './VaultForm';
 import { Backdrop } from './Modal';
 import { WebLockPart } from './WebLockSettings';
 
-/** @param keys 단축키 목록을 펼쳐서 보여 준다 */
-export function Settings({ keys, close }: { keys: boolean; close: () => void }) {
+/** @param part 펼쳐서 보여 줄 곳: 단축키 목록이나 캘린더 */
+export function Settings({ part, close }: { part?: 'keys' | 'cal'; close: () => void }) {
   const theme = useStore((s) => s.settings.theme);
   return (
     <Backdrop close={close}>
@@ -42,9 +42,9 @@ export function Settings({ keys, close }: { keys: boolean; close: () => void }) 
               ))}
             </div>
           </section>
-          <KeysPart all={keys} />
+          <KeysPart all={part === 'keys'} />
           <TidySettings />
-          <FeedSettings />
+          <FeedSettings show={part === 'cal'} />
           <NotifyPart />
           {isNative && <HeardPart />}
           <AlertPart />
@@ -96,7 +96,7 @@ function AlertPart() {
   return (
     <section>
       <h3>프로그램 알림 받기</h3>
-      <p>직접 만든 프로그램이나 스크립트에서 오류가 나면 그 내용이 Inbox 맨 위에 고정된 노트로 들어옵니다. 같은 프로그램의 같은 제목은 노트 하나에 모이고, 노트를 보관하거나 지운 뒤에 온 알림은 새 노트가 됩니다.</p>
+      <p>직접 만든 프로그램이나 스크립트에서 오류가 나면 그 내용이 Inbox 맨 위에 고정된 메모로 들어옵니다. 같은 프로그램의 같은 제목은 메모 하나에 모이고, 메모를 보관하거나 지운 뒤에 온 알림은 새 메모가 됩니다.</p>
       {!appKey ? (
         <p className="warn">먼저 위에서 드롭박스에 연결해 주세요.</p>
       ) : (
@@ -112,7 +112,7 @@ function AlertPart() {
             <pre>{'journal-alert "백업 실패" "디스크가 가득 참" -Source 백업'}</pre>
             <p>파이썬 프로그램은 같은 폴더의 <code>journal_alert.py</code>를 옆에 두고 맨 앞에 두 줄을 넣으면, 오류로 멈췄을 때 저절로 보냅니다.</p>
             <pre>{"import journal_alert\njournal_alert.install('백업')"}</pre>
-            <p className="dim">이 연결은 드롭박스에 쓰기만 할 수 있고 노트를 읽지는 못합니다. 중간에 거치는 다른 서버는 없습니다.</p>
+            <p className="dim">이 연결은 드롭박스에 쓰기만 할 수 있고 메모를 읽지는 못합니다. 중간에 거치는 다른 서버는 없습니다.</p>
           </details>
           <p className="dim">PC에서는 Journal이 열려 있으면 1분 안에 뜨고, 휴대폰에는 앱이 닫혀 있어도 약 15분마다 확인해 알려 드립니다.</p>
           <div className="field-row">
@@ -175,7 +175,7 @@ function HeardPart() {
               </details>
             );
           })}
-          <p className="dim">알림은 휴대폰 안에서만 읽습니다. 적은 결제는 다른 노트처럼 드롭박스에 저장합니다.</p>
+          <p className="dim">알림은 휴대폰 안에서만 읽습니다. 적은 결제는 다른 메모처럼 드롭박스에 저장합니다.</p>
           {st.last > 0 && <p className="dim">마지막으로 적은 결제: {st.lastApp}, {new Date(st.last).toLocaleString('ko-KR')}</p>}
         </>
       )}
@@ -183,20 +183,20 @@ function HeardPart() {
   );
 }
 
-/** Claude 앱에서 노트를 읽게 하는 준비 */
+/** Claude 앱에서 메모를 읽게 하는 준비 */
 function ClaudePart() {
   const at = useStore((s) => s.settings.claudeAt);
   return (
     <section>
       <h3>Claude에게 묻기</h3>
-      <p>검색창의 말풍선 단추를 누르고 묻거나 시킬 말을 적으면 Claude 앱이 열립니다. Claude가 드롭박스의 노트를 읽어 답하고, 시킨 일은 Journal이 받아서 합니다. 본문을 고치거나 지우는 일은 Proposal에서 확인해야 바뀝니다. 쓰시던 Claude 구독으로 동작하며 API 키나 추가 요금이 필요하지 않습니다.</p>
+      <p>검색창의 말풍선 단추를 누르고 묻거나 시킬 말을 적으면 Claude 앱이 열립니다. Claude가 드롭박스의 메모를 읽어 답하고, 시킨 일은 Journal이 받아서 합니다. 본문을 고치거나 지우는 일은 Proposal에서 확인해야 바뀝니다. 쓰시던 Claude 구독으로 동작하며 API 키나 추가 요금이 필요하지 않습니다.</p>
       <details>
         <summary>처음 한 번 준비하기</summary>
         <ol>
           <li>Claude의 <b>설정 → 커넥터</b>에서 <b>Dropbox</b>를 연결합니다. Journal과 같은 드롭박스 계정이어야 합니다.</li>
           <li>Claude가 파일을 읽거나 저장해도 되는지 물으면 허용합니다.</li>
         </ol>
-        <p className="dim">잠겨진 노트는 Claude가 읽을 수 없습니다. 노트를 고친 직후라면 드롭박스에 올라갈 때까지 몇 초 걸립니다.</p>
+        <p className="dim">잠겨진 메모는 Claude가 읽을 수 없습니다. 메모를 고친 직후라면 드롭박스에 올라갈 때까지 몇 초 걸립니다.</p>
       </details>
       {!isNative && (
         <div className="cycle">
@@ -210,7 +210,7 @@ function ClaudePart() {
   );
 }
 
-/** 갤럭시의 Finder에서 노트를 찾게 한다 */
+/** 갤럭시의 Finder에서 메모를 찾게 한다 */
 function FinderPart() {
   const on = useStore((s) => s.settings.finder);
   const [st, setSt] = useState<FinderState | null>(null);
@@ -223,11 +223,11 @@ function FinderPart() {
   return (
     <section>
       <h3>휴대폰 검색(Finder)</h3>
-      <p>갤럭시 앱 서랍의 검색창(Finder)에서 노트의 제목, 본문, 키워드, 첨부에서 읽은 글자를 찾습니다. 잠겨진 노트와 Deleted에 있는 노트는 나오지 않습니다.</p>
-      <label className="check-row"><input type="checkbox" checked={on} onChange={(e) => void setFinder(e.target.checked).then(() => Native.finderState().then(setSt))} /><span className="grow">Finder에서 노트 찾기</span></label>
+      <p>갤럭시 앱 서랍의 검색창(Finder)에서 메모의 제목, 본문, 키워드, 첨부에서 읽은 글자를 찾습니다. 잠겨진 메모와 Deleted에 있는 메모는 나오지 않습니다.</p>
+      <label className="check-row"><input type="checkbox" checked={on} onChange={(e) => void setFinder(e.target.checked).then(() => Native.finderState().then(setSt))} /><span className="grow">Finder에서 메모 찾기</span></label>
       {on && st && (
         <>
-          <p className="dim">{st.asked ? <><Check size={16} className="inline-ok" /> 노트 {Object.keys(st.marks).length}개를 넣어 두었고, Finder가 {new Date(st.asked).toLocaleString('ko-KR')}에 찾아보았습니다</> : `노트 ${Object.keys(st.marks).length}개를 넣어 두었습니다. Finder가 아직 찾아보지 않았습니다.`}</p>
+          <p className="dim">{st.asked ? <><Check size={16} className="inline-ok" /> 메모 {Object.keys(st.marks).length}개를 넣어 두었고, Finder가 {new Date(st.asked).toLocaleString('ko-KR')}에 찾아보았습니다</> : `메모 ${Object.keys(st.marks).length}개를 넣어 두었습니다. Finder가 아직 찾아보지 않았습니다.`}</p>
           {!st.asked && <p className="dim">나오지 않으면 Finder를 열고 오른쪽 위 메뉴의 <b>설정</b>에서 검색할 앱 목록의 <b>Journal</b>을 켜 주세요.</p>}
         </>
       )}
@@ -258,6 +258,7 @@ function DropboxPart() {
           <Check size={16} className="inline-ok" /> 연결됨
           {sync.at && <span className="dim"> · 마지막 동기화 {new Date(sync.at).toLocaleString('ko-KR')}</span>}
         </p>
+        {!isNative && <p className="dim">글은 모두 이 브라우저에 두고, 30일 동안 열지 않은 사진과 파일은 이 브라우저에서만 비웁니다. 드롭박스에는 그대로 있어 다시 열면 받아 옵니다.</p>}
         {sync.status === 'error' && <p className="error">{sync.message}</p>}
         <div className="field-row">
           <button type="button" className="btn" disabled={sync.status === 'busy'} onClick={() => void syncNow()}>{sync.status === 'busy' ? '동기화하는 중…' : '지금 동기화'}</button>
@@ -424,7 +425,7 @@ function WebPart() {
 }
 
 function KeepPart() {
-  // 노트가 바뀔 때마다 다시 센다
+  // 메모가 바뀔 때마다 다시 센다
   useStore((s) => s.notes);
   const tagged = keepTagged().length;
   const [step, setStep] = useState('');
@@ -512,7 +513,7 @@ function ReadPart() {
       {err && <p className="error">{err}</p>}
       <p className="dim">{rest ? `${rest}가 읽기를 기다립니다.${isNative ? '' : ' 휴대폰이나 태블릿에서 앱을 열면 읽습니다.'}` : '아직 읽지 않은 것이 없습니다.'}</p>
       <h4>내 글씨 배우기</h4>
-      <p>필기의 <b>더 보기</b>에서 <b>읽은 글 보기·고치기</b>를 열어 잘못 읽은 글자를 고치면, 그 글씨의 모양을 기억해 두었다가 다음부터 그렇게 읽습니다. 배운 것과 펜의 필압 맞춤은 바뀔 때마다, 적어도 일주일에 한 번 드롭박스로 내 다른 기기와 나눕니다. 이 기기와 내 드롭박스에만 있고, 잠겨진 노트의 글씨는 배우지 않습니다.</p>
+      <p>필기의 <b>더 보기</b>에서 <b>읽은 글 보기·고치기</b>를 열어 잘못 읽은 글자를 고치면, 그 글씨의 모양을 기억해 두었다가 다음부터 그렇게 읽습니다. 배운 것과 펜의 필압 맞춤은 바뀔 때마다, 적어도 일주일에 한 번 드롭박스로 내 다른 기기와 나눕니다. 이 기기와 내 드롭박스에만 있고, 잠겨진 메모의 글씨는 배우지 않습니다.</p>
       <div className="check-row">
         <span className="grow">{learned ? `글씨 ${learned}개를 배웠습니다` : '아직 배운 글씨가 없습니다'}</span>
         {learned > 0 && <button type="button" className="btn ghost" onClick={() => window.confirm('배운 글씨를 모든 기기에서 지울까요? 고쳐 둔 글은 그대로 남습니다.') && void clearHand().then(count)}>배운 것 지우기</button>}
@@ -544,7 +545,7 @@ function SamsungPart() {
     <section>
       <h3>삼성 노트 필기 가져오기</h3>
       <ol>
-        <li>삼성 노트에서 옮길 노트를 길게 눌러 여러 개 고르고, <b>공유</b>나 <b>파일로 저장</b>에서 <b>PDF 파일</b>을 고릅니다.</li>
+        <li>삼성 노트에서 옮길 메모를 길게 눌러 여러 개 고르고, <b>공유</b>나 <b>파일로 저장</b>에서 <b>PDF 파일</b>을 고릅니다.</li>
         <li>저장된 PDF를 아래에서 한꺼번에 고르세요.</li>
       </ol>
       <p className="dim">PDF 하나가 메모 하나가 되어 ‘{SAMSUNG}’ 폴더로 들어갑니다. 위에 덧쓸 수 있지만 예전 획을 하나씩 고칠 수는 없습니다. 같은 파일을 다시 골라도 겹치지 않습니다.</p>
@@ -565,11 +566,11 @@ function QuickPart() {
   const [msg, setMsg] = useState('');
   return (
     <section>
-      <h3>빠른 노트</h3>
-      <p className="dim">쓰던 앱 위에 작은 입력창과 자판이 바로 뜨고, 저장하면 Inbox에 넣은 뒤 쓰던 앱으로 돌아갑니다. 앱 잠금을 켜 두었어도 적기만은 묻지 않고 됩니다. One Hand Operation +에서는 동작에 ‘앱 실행’을 고르고 앱 목록에서 ‘빠른 노트’를 고르세요.</p>
+      <h3>빠른 메모</h3>
+      <p className="dim">쓰던 앱 위에 작은 입력창과 자판이 바로 뜨고, 저장하면 Inbox에 넣은 뒤 쓰던 앱으로 돌아갑니다. 앱 잠금을 켜 두었어도 적기만은 묻지 않고 됩니다. One Hand Operation +에서는 동작에 ‘앱 실행’을 고르고 앱 목록에서 ‘빠른 메모’를 고르세요.</p>
       <div className="check-row">
         <span className="grow"><b>바로가기</b> <span className="dim">Journal 아이콘을 길게 눌러도 나옵니다</span></span>
-        <button type="button" className="btn ghost" aria-label="빠른 노트 바로가기 놓기" onClick={() => void Native.pinQuick().then((r) => setMsg(r.ok ? '' : 'Journal 아이콘을 길게 누르고 ‘빠른 노트’를 끌어서 홈 화면에 놓아 주세요'))}>홈 화면에 놓기</button>
+        <button type="button" className="btn ghost" aria-label="빠른 메모 바로가기 놓기" onClick={() => void Native.pinQuick().then((r) => setMsg(r.ok ? '' : 'Journal 아이콘을 길게 누르고 ‘빠른 메모’를 끌어서 홈 화면에 놓아 주세요'))}>홈 화면에 놓기</button>
       </div>
       {msg && <p>{msg}</p>}
     </section>
@@ -577,10 +578,10 @@ function QuickPart() {
 }
 
 const WIDGETS = [
-  ['all', '한눈에', '오늘 할 것, 앞으로 2주 일정, 고정 노트'],
+  ['all', '한눈에', '오늘 할 것, 앞으로 2주 일정, 고정 메모'],
   ['today', '오늘', '오늘 알림과 할 일, 날짜가 지난 것'],
   ['plan', '일정', '오늘부터 2주 동안의 일정'],
-  ['pins', '고정 노트', 'Inbox 맨 위에 고정한 노트']
+  ['pins', '고정 메모', 'Inbox 맨 위에 고정한 메모']
 ] as const;
 function WidgetPart() {
   const [msg, setMsg] = useState('');
@@ -589,7 +590,7 @@ function WidgetPart() {
   return (
     <section>
       <h3>홈 화면 위젯</h3>
-      <p className="dim">어느 위젯에나 새 노트, 필기, 사진 단추가 있습니다. 잠겨진 노트는 제목만 보입니다.</p>
+      <p className="dim">어느 위젯에나 새 메모, 필기, 사진 단추가 있습니다. 잠겨진 메모는 제목만 보입니다.</p>
       {WIDGETS.map(([kind, name, what]) => (
         <div className="check-row" key={kind}>
           <span className="grow"><b>{name}</b> <span className="dim">{what}</span></span>
@@ -620,7 +621,7 @@ function VaultPart() {
   return (
     <section>
       <h3>메모 잠금</h3>
-      <p className="dim">잠겨진 노트는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 Calendar에 남습니다.</p>
+      <p className="dim">잠겨진 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 Calendar에 남습니다.</p>
       {!vault ? (
         <VaultForm quiet />
       ) : changing ? (

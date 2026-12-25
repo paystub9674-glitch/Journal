@@ -3,7 +3,7 @@ import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from 'rea
 import { CATEGORIES, filler, guessCategory, INCOMES, ledgerCsv, LEDGER_KIND, money, monthLedger, needsItem, signed, totals, type LedgerNote } from '../core/diary';
 import { dayKey, dayOf } from '../core/dates';
 import type { Ledger, Note } from '../core/model';
-import { putLedger, setTrashed, toast, useStore } from '../core/store';
+import { putLedger, setTrashed, toast, useNotes } from '../core/store';
 import { DateField } from './DateField';
 import { saveBlob } from './files';
 import { Popover } from './Popover';
@@ -12,8 +12,8 @@ const ETC = '직접 입력…';
 const plain = (n: Note) => (n.content?.content ?? []).every((b) => b.type === 'paragraph' && (b.content ?? []).every((t) => t.type === 'text' && !t.marks?.length));
 
 /** 가계부 한 줄을 적거나 고치는 창 */
-export function LedgerForm({ note, close, open, inNote }: { note?: Note; close: () => void; /** 노트로 연다 */ open?: (id: string) => void; /** 이미 노트 안에서 연 것 */ inNote?: boolean }) {
-  const notes = useStore((s) => s.notes);
+export function LedgerForm({ note, close, open, inNote }: { note?: Note; close: () => void; /** 메모로 연다 */ open?: (id: string) => void; /** 이미 메모 안에서 연 것 */ inNote?: boolean }) {
+  const notes = useNotes();
   const was = note?.ledger;
   const now = new Date();
   const fill = useMemo(() => filler(notes), [notes]);
@@ -21,7 +21,7 @@ export function LedgerForm({ note, close, open, inNote }: { note?: Note; close: 
   const [l, setL] = useState<Ledger>(was ? { ...was, shop: fill(was).shop } : { date: dayKey(now), time: now.toTimeString().slice(0, 5), kind: 'out', amount: 0, shop: '' });
   const [amount, setAmount] = useState(was ? was.amount.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : '');
   const [own, setOwn] = useState(false);
-  // 노트에서 글이나 사진을 넣은 것은 노트에서 고친다
+  // 메모에서 글이나 사진을 넣은 것은 메모에서 고친다
   const simple = !inNote && (!note || plain(note));
   const [memo, setMemo] = useState(note?.text ?? '');
   const put = (p: Partial<Ledger>) => setL((x) => ({ ...x, ...p }));
@@ -73,7 +73,7 @@ export function LedgerForm({ note, close, open, inNote }: { note?: Note; close: 
       {simple && <textarea value={memo} rows={2} placeholder="메모" aria-label="메모" onChange={(e) => setMemo(e.target.value)} />}
       <div className="field-row end">
         {note && !inNote && <button type="button" className="btn ghost danger" onClick={() => { close(); void setTrashed([note.id], true); }}>지우기</button>}
-        {note && open && <button type="button" className="btn ghost" onClick={() => { close(); open(note.id); }}>노트로 열기</button>}
+        {note && open && <button type="button" className="btn ghost" onClick={() => { close(); open(note.id); }}>메모로 열기</button>}
         <button type="submit" className="btn" disabled={!value}>저장</button>
       </div>
     </form>
@@ -108,7 +108,7 @@ const monthName = (m: string) => `${m.slice(0, 4)}년 ${Number(m.slice(5))}월`;
 const shift = (m: string, n: number) => dayKey(new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + n, 1)).slice(0, 7);
 
 export function LedgerView({ openNote, heading }: { openNote: (id: string) => void; heading: ReactNode }) {
-  const notes = useStore((s) => s.notes);
+  const notes = useNotes();
   const [month, setMonth] = useState(() => dayKey(new Date()).slice(0, 7));
   const [only, setOnly] = useState<string | null>(null);
   const [form, setForm] = useState<{ at: HTMLElement; note?: Note } | null>(null);

@@ -41,7 +41,7 @@ export function announceAlerts(notes: Note[], open: (id: string) => void) {
 /** 휴대폰에서는 시스템 알람이 직접 울리므로 웹에서만 알림창을 띄운다 */
 export function announceFired(notes: Note[], open: (id: string) => void) {
   for (const n of notes.slice(0, 5)) {
-    const title = n.title || (n.locked ? '잠겨진 노트' : n.text.split('\n')[0].slice(0, 60)) || '메모 알림';
+    const title = n.title || (n.locked ? '잠겨진 메모' : n.text.split('\n')[0].slice(0, 60)) || '메모 알림';
     toast(`알림: ${title}`, { label: '열기', run: () => open(n.id) });
     if (Date.now() - (n.firedAt ?? 0) <= 12 * 3600_000) popup(n, title, n.locked ? '' : n.text.slice(0, 200), open);
   }

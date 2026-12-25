@@ -1,5 +1,5 @@
 // 폴더 트리, 키워드, 캘린더, 제안, 두 메모 편집 시험: node test/e2e-organize.mjs [스크린샷 폴더]
-import { devices, start } from './e2e-lib.mjs';
+import { addFolder, devices, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('organize', 8815);
 const W = '/업무위키/';
 mock.put(`${W}00_운영규칙.md`, '# 업무위키 운영규칙\n');
@@ -11,7 +11,7 @@ await P.clock.install({ time: NOW });
 await P.reload();
 const side = (t) => P.locator('.side-item', { hasText: t }).first();
 const link = (t) => side(t).locator('.side-link').click();
-/** 노트 메뉴의 키워드 */
+/** 메모 메뉴의 키워드 */
 const words = async () => { await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click(); await P.locator('.note-menu .menu-item', { hasText: '키워드' }).click(); await P.getByLabel('키워드 추가').waitFor(); };
 const write = async (title, body, stay = false) => {
   await P.getByRole('button', { name: '새 메모' }).first().click();
@@ -51,17 +51,10 @@ await step('왼쪽 순서와 접기', async () => {
 });
 
 await step('폴더 안의 폴더', async () => {
-  await P.getByRole('button', { name: 'Notes에 새 폴더' }).click();
-  await P.getByLabel('폴더 이름').fill('공사');
-  await P.keyboard.press('Enter');
-  for (const [parent, name] of [['공사', '2층'], ['2층', '회의실'], ['회의실', '가벽']]) {
-    await side(parent).hover();
-    await P.getByRole('button', { name: `${parent} 폴더 메뉴` }).click();
-    await P.getByRole('button', { name: '하위 폴더 만들기' }).click();
-    await P.getByLabel('하위 폴더 이름').fill(name);
-    await P.keyboard.press('Enter');
-    await P.waitForTimeout(120);
-  }
+  await addFolder(P, ['Notes'], '공사');
+  const path = ['공사', '2층', '회의실', '가벽'];
+  for (let i = 1; i < path.length; i++) await addFolder(P, ['Notes', ...path.slice(0, i)], path[i]);
+  for (const x of path.slice(0, 3)) await P.getByRole('button', { name: `${x} 펼치기` }).click();
   const depth = await side('가벽').evaluate((e) => parseInt(e.style.paddingLeft));
   ok('폴더를 네 단계까지 이어 만든다', depth === 42, String(depth));
   await write('현장 실측', '12월 30일까지 견적 제출');
@@ -82,7 +75,7 @@ await step('폴더 안의 폴더', async () => {
   for (const name of ['공사', '2층', '회의실']) await P.getByRole('button', { name: `${name} 펼치기` }).click();
   ok('끌어서 깊은 폴더에 넣는다', await side('가벽').locator('.count').innerText() === '1');
   await link('가벽');
-  ok('왼쪽에는 폴더만 보이고 노트는 오른쪽 목록에 보인다', await P.locator('.side', { hasText: '현장 실측' }).count() === 0 && await P.locator('article', { hasText: '현장 실측' }).count() === 1);
+  ok('왼쪽에는 폴더만 보이고 메모는 오른쪽 목록에 보인다', await P.locator('.side', { hasText: '현장 실측' }).count() === 0 && await P.locator('article', { hasText: '현장 실측' }).count() === 1);
   await (await drag(P.locator('article', { hasText: '현장 실측' }), () => side('2층')))();
   ok('목록에서 끌어 다른 폴더로 옮긴다', await side('가벽').locator('.count').count() === 0 && await side('2층').locator('.count').innerText() === '1');
 });
@@ -209,7 +202,7 @@ await step('두 메모 나란히', async () => {
   await link('Inbox');
   await P.locator('article', { hasText: '업체 연락처' }).click();
   await P.getByRole('button', { name: '옆에 다른 메모 열기' }).click();
-  ok('오른쪽에서 함께 볼 메모를 고른다', await P.locator('.main.dual .edit-pane').count() === 2 && await P.locator('.pick article').count() >= 3);
+  ok('보던 메모는 오른쪽으로 가고 왼쪽에서 함께 볼 메모를 고른다', await P.locator('.main.dual .edit-pane').count() === 2 && await P.locator('.edit-pane').first().locator('.pick article').count() >= 3);
   await P.locator('.pick article', { hasText: '단가표' }).click();
   const pane = (i) => P.locator('.edit-pane').nth(i);
   const title = (i) => pane(i).getByLabel('제목', { exact: true }).inputValue();
@@ -222,13 +215,13 @@ await step('두 메모 나란히', async () => {
   await P.waitForTimeout(600);
   await pc.shot('84-dual');
   await synced(P);
-  ok('두 메모를 번갈아 고쳐도 각각 저장된다', notes().find((n) => n.title === '업체 연락처').text.endsWith('왼쪽') && notes().find((n) => n.title === '단가표').text.endsWith('오른쪽'));
+  ok('두 메모를 번갈아 고쳐도 각각 저장된다', notes().find((n) => n.title === '업체 연락처').text.endsWith('오른쪽') && notes().find((n) => n.title === '단가표').text.endsWith('왼쪽'));
   await link('2층');
   await P.locator('article', { hasText: '현장 실측' }).click();
-  ok('폴더에서 고르면 마지막에 만진 쪽에 열린다', await title(0) === '업체 연락처' && await title(1) === '현장 실측');
+  ok('폴더에서 고르면 마지막에 만진 쪽에 열린다', await title(0) === '단가표' && await title(1) === '현장 실측', `${await title(0)} ${await title(1)}`);
   await link('Inbox');
   await P.getByRole('button', { name: '두 메모로 돌아가기' }).click();
-  ok('목록을 보고 와도 두 메모가 그대로다', await title(0) === '업체 연락처' && await title(1) === '현장 실측');
+  ok('목록을 보고 와도 두 메모가 그대로다', await title(0) === '단가표' && await title(1) === '현장 실측');
   await P.setViewportSize({ width: 800, height: 1100 });
   await P.waitForTimeout(200);
   ok('세로로 돌리면 만지던 메모만 보인다', await P.locator('.editor').count() === 1);
@@ -246,14 +239,14 @@ await step('두 메모 나란히', async () => {
   await P.keyboard.press('End');
   await P.keyboard.type(' 바로');
   await P.getByRole('button', { name: '옆에 다른 메모 열기' }).click();
-  await pane(0).locator('.ProseMirror p').last().click();
+  await pane(1).locator('.ProseMirror p').last().click();
   await P.keyboard.press('End');
   await P.keyboard.type(' 이어서');
   await P.setViewportSize({ width: 800, height: 1100 });
   await P.waitForTimeout(700);
-  ok('저장 전에 화면이 바뀌어도 글이 이어진다', (await P.locator('.ProseMirror').innerText()).trim().endsWith('왼쪽 바로 이어서'), await P.locator('.ProseMirror').innerText());
+  ok('저장 전에 화면이 바뀌어도 글이 이어진다', (await P.locator('.ProseMirror').innerText()).trim().endsWith('오른쪽 바로 이어서'), await P.locator('.ProseMirror').innerText());
   await P.setViewportSize({ width: 1280, height: 820 });
-  await pane(1).getByRole('button', { name: '닫기' }).click();
+  await pane(0).getByRole('button', { name: '닫기' }).click();
   await P.keyboard.press('Escape');
   await P.waitForTimeout(300);
   ok('겹친 수정본이 생기지 않는다', await P.locator('article').count() === before && await P.getByText('겹친 수정본').count() === 0);
@@ -262,8 +255,8 @@ await step('두 메모 나란히', async () => {
   await P.getByRole('button', { name: '새 메모' }).first().click();
   await P.getByRole('button', { name: '옆에 다른 메모 열기' }).click();
   await P.waitForTimeout(300);
-  ok('빈 새 메모도 나란히 보기로 옮겨진다', await pane(0).locator('.ProseMirror').count() === 1);
-  await pane(1).getByRole('button', { name: '닫기' }).click();
+  ok('빈 새 메모도 나란히 보기로 옮겨진다', await pane(1).locator('.ProseMirror').count() === 1);
+  await pane(0).getByRole('button', { name: '닫기' }).click();
   await P.keyboard.press('Escape');
   await P.waitForTimeout(300);
   ok('끝내 비어 있으면 남기지 않는다', await P.locator('article').count() === n);
@@ -283,7 +276,7 @@ await step('휴대폰', async () => {
   await M.getByRole('button', { name: '폴더 만들기' }).click();
   await M.waitForTimeout(250);
   ok('휴대폰에서 메뉴로 폴더를 고르고 하위 폴더도 만든다', (await M.locator('.place').getAttribute('title')).endsWith('공사/2층/탕비실'), await M.locator('.place').getAttribute('title'));
-  ok('좁은 화면에서는 노트가 든 폴더의 이름만 보인다', (await M.locator('.place').innerText()).trim() === '탕비실', await M.locator('.place').innerText());
+  ok('좁은 화면에서는 메모가 든 폴더의 이름만 보인다', (await M.locator('.place').innerText()).trim() === '탕비실', await M.locator('.place').innerText());
   ok('좁은 화면에는 나란히 보기 버튼이 없다', await M.getByRole('button', { name: '옆에 다른 메모 열기' }).count() === 0);
   await m.shot('86-phone-editor');
   await M.getByRole('button', { name: '닫기' }).click();
@@ -300,7 +293,7 @@ await step('Deleted 30일', async () => {
   await P.locator('.side-item', { hasText: '자료' }).locator('.side-link').click();
   await P.locator('article', { hasText: '단가표' }).click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await P.getByRole('button', { name: '노트 삭제' }).click();
+  await P.getByRole('button', { name: '메모 삭제' }).click();
   await P.waitForTimeout(200);
   await link('Deleted');
   ok('남은 날을 보여 준다', (await P.locator('article').innerText()).includes('30일 뒤 지워짐') && await P.getByText('30일이 지난 메모는 완전히 지워집니다').count() === 1);

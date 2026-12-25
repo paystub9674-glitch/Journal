@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { beforeTurn } from './device';
 
 /*
- * 노트 하나를 담는 틀. 기기를 돌리면 노트가 전체 화면과 옆 칸 사이를 오가는데, 그때 편집기를 새로 만들면
+ * 메모 하나를 담는 틀. 기기를 돌리면 메모가 전체 화면과 옆 칸 사이를 오가는데, 그때 편집기를 새로 만들면
  * 커서와 실행 취소 내역을 잃고 펼쳐 둔 도면이 닫힌다. 그래서 편집기는 그대로 두고 틀째 옮긴다.
  */
 const host = document.createElement('div');

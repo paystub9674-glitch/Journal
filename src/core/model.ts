@@ -37,7 +37,7 @@ export interface Attachment {
   name: string;
   mime: string;
   size: number;
-  /** 잠겨진 노트의 첨부는 암호화된 채로 저장된다 */
+  /** 잠겨진 메모의 첨부는 암호화된 채로 저장된다 */
   enc?: boolean;
   /** 이 첨부 위에 쓴 필기가 담긴 파일. 고칠 때마다 새 파일로 저장하고 이 값을 바꾼다. */
   ink?: string;
@@ -222,7 +222,7 @@ export interface Note {
   related?: string[];
   /** 주소별로 가져온 것 */
   web?: Record<string, WebPage>;
-  /** 잠겨진 노트의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */
+  /** 잠겨진 메모의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */
   lockedFiles?: string[];
   record?: RecordLink | null;
   /** 읽기 모드. 제목과 본문을 고칠 수 없다. */
@@ -234,7 +234,7 @@ export interface Note {
   diary?: string;
   ledger?: Ledger;
   asked?: Asked[];
-  /** 다른 앱의 알림을 적은 노트 */
+  /** 다른 앱의 알림을 적은 메모 */
   heard?: { app: string; at: number };
   createdAt: number;
   editedAt: number;
@@ -403,7 +403,7 @@ export function newNote(init: Partial<Note> = {}): Note {
 
 export const emptyMeta = (): Meta => ({ folders: [], tags: [], vault: null, answered: [], feeds: [], tidy: null });
 
-/** 일기의 제목. 직접 바꾸지 않았으면 이 제목만 있는 일기는 빈 노트로 본다. */
+/** 일기의 제목. 직접 바꾸지 않았으면 이 제목만 있는 일기는 빈 메모로 본다. */
 export function diaryTitle(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return `${y}년 ${m}월 ${d}일 (${'일월화수목금토'[new Date(y, m - 1, d).getDay()]})`;

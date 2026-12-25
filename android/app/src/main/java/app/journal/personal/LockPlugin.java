@@ -14,7 +14,7 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import javax.crypto.Cipher;
 
-/** 설정 화면과 잠겨진 노트에서 지문을 묻는다 */
+/** 설정 화면과 잠겨진 메모에서 지문을 묻는다 */
 @CapacitorPlugin(name = "Lock")
 public class LockPlugin extends Plugin {
     interface Done {
@@ -42,7 +42,7 @@ public class LockPlugin extends Plugin {
         });
     }
 
-    /** 잠겨진 노트의 열쇠를 지문으로 잠가 이 기기에 둔다 */
+    /** 잠겨진 메모의 열쇠를 지문으로 잠가 이 기기에 둔다 */
     @PluginMethod
     public void keepVault(PluginCall call) {
         byte[] key = Base64.decode(call.getString("key", ""), Base64.DEFAULT);

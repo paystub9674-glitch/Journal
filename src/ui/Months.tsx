@@ -273,7 +273,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
         const cls = ['cal-day', t?.cls, first && 'some', i === 5 && 'sat', red && 'red', d === today && 'today', d === day && 'on', d === over && 'over', d.slice(0, 7) !== month && 'other', bars.some((b) => b.col + b.span - 1 > i) && 'join', bars.some((b) => b.col < i) && 'joined'];
         return (
           <div key={d} data-day={d} data-drop={`day:${d}`} className={cls.filter(Boolean).join(' ')} style={t?.style}
-            title={act.current!.phone ? undefined : '길게 누르면 그날 08시에 알림이 울리는 노트를 씁니다'}
+            title={act.current!.phone ? undefined : '길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
             onClick={() => !clickSuppressed() && act.current!.pick(d)}
             onDoubleClick={() => act.current!.write?.(d)}
             onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); act.current!.remind(d); }); }}>

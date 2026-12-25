@@ -7,7 +7,7 @@ import { WIKI } from './wiki';
 
 /*
  * 드롭박스의 모든 폴더를 그대로 보여 주는 Drive.
- * 노트와 달리 동기화하지 않는다. 무엇이 있는지만 기억해 두고, 파일은 누를 때 받는다.
+ * 메모와 달리 동기화하지 않는다. 무엇이 있는지만 기억해 두고, 파일은 누를 때 받는다.
  */
 export interface DriveItem {
   path: string;
@@ -30,7 +30,7 @@ export const driveKey = (path: string) => path.normalize('NFC').toLowerCase();
 export const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'));
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const inside = (path: string, dir: string) => driveKey(path) === driveKey(dir) || driveKey(path).startsWith(`${driveKey(dir)}/`);
-/** 이 앱이 노트를 두는 폴더. 손대면 노트가 망가지므로 보기만 한다. */
+/** 이 앱이 메모를 두는 폴더. 손대면 메모가 망가지므로 보기만 한다. */
 export const isOurs = (path: string) => inside(path, ROOT);
 /** 이름을 바꾸거나 옮기거나 지우면 안 되는 것 */
 export const isFixed = (path: string) => isOurs(path) || driveKey(path) === driveKey(WIKI);

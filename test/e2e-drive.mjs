@@ -14,7 +14,7 @@ const pdf = Buffer.from(await d.save());
 /** '가나 다'와 줄 바꿈을 CP949로 적은 것 */
 const cp949 = Buffer.from([0xb0, 0xa1, 0xb3, 0xaa, 0x20, 0xb4, 0xd9, 13, 10, 0x31, 13, 10]);
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-seed(mock, [{ title: '노트 하나', body: '내용', at: '2026-10-01T09:00:00+09:00' }]);
+seed(mock, [{ title: '메모 하나', body: '내용', at: '2026-10-01T09:00:00+09:00' }]);
 mock.put('/업무/도면/평면도.pdf', pdf);
 mock.put('/업무/도면/지하 1층 소방 배관 평면도 및 입상관 계통도 최종 수정본 (2026년 10월 기준).pdf', pdf);
 mock.put('/업무/메모.txt', cp949);

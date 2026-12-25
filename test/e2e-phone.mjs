@@ -41,7 +41,7 @@ await step('위젯에 넘기는 것', async () => {
   const w = (await calls()).widget.at(-1);
   const line = (x) => `${x.kind} ${x.date} ${x.time ?? '-'} ${x.done ?? '-'}`;
   ok('지난 할 일, 오늘 것, 앞으로의 일정만 넘긴다', w.items.length === 3 && w.items.some((x) => x.date === late && x.done === false) && w.items.some((x) => x.date === today && x.time === '14:00' && !('done' in x)) && w.items.some((x) => x.date === soon), JSON.stringify(w.items.map(line)));
-  ok('고정 노트는 제목을 되풀이하지 않는다', w.pins.length === 1 && w.pins[0].title === '비상 연락처' && w.pins[0].body === '소장 전화\n사무실 전화', JSON.stringify(w.pins));
+  ok('고정 메모는 제목을 되풀이하지 않는다', w.pins.length === 1 && w.pins[0].title === '비상 연락처' && w.pins[0].body === '소장 전화\n사무실 전화', JSON.stringify(w.pins));
   const n = (await calls()).widget.length;
   await M.waitForTimeout(3000);
   ok('바뀌지 않으면 다시 넘기지 않는다', (await calls()).widget.length === n);
@@ -56,17 +56,17 @@ await step('공유로 받기', async () => {
   await M.locator('article', { hasText: '공유한 사진' }).waitFor();
   await M.waitForFunction(() => window.calls.done.length === 2);
   ok('넣은 것은 끝났다고, 읽지 못한 것은 다시 달라고 한다', JSON.stringify((await calls()).done) === '[{"id":"n1","ok":true},{"id":"bad","ok":false}]', JSON.stringify((await calls()).done));
-  ok('읽지 못한 것은 빈 노트로 남기지 않는다', await M.locator('article', { hasText: '읽지 못한 것' }).count() === 0);
+  ok('읽지 못한 것은 빈 메모로 남기지 않는다', await M.locator('article', { hasText: '읽지 못한 것' }).count() === 0);
   ok('쓰던 화면을 바꾸지 않는다', await M.locator('.editor').count() === 0);
   await synced(M);
   await M.waitForTimeout(500);
-  ok('드롭박스에 노트와 파일이 올라간다', mock.files.has('/journal/notes/n1.json') && mock.files.has('/journal/files/pic.png'));
+  ok('드롭박스에 메모와 파일이 올라간다', mock.files.has('/journal/notes/n1.json') && mock.files.has('/journal/files/pic.png'));
   // 넣고 나서 끊겨 같은 것을 또 받는다
   await wake({}, [{ dir: '/shared/n1', note: noted('n1', { title: '덮어쓴 제목', attachments: [{ id: 'pic.png', name: '사진.png', mime: 'image/png', size: png.length }] }) }]);
   await M.waitForFunction(() => window.calls.done.length === 3);
   ok('같은 것을 또 받아도 하나다', await M.locator('article', { hasText: '공유한 사진' }).count() === 1 && await M.locator('article', { hasText: '덮어쓴' }).count() === 0);
   await wake({ openId: 'n2' }, [{ dir: '/shared/n2', note: noted('n2', { title: '찍은 사진' }) }]);
-  ok('위젯에서 찍은 것은 그 노트를 연다', await seen(M.locator('.editor')) && await M.getByLabel('제목', { exact: true }).inputValue() === '찍은 사진');
+  ok('위젯에서 찍은 것은 그 메모를 연다', await seen(M.locator('.editor')) && await M.getByLabel('제목', { exact: true }).inputValue() === '찍은 사진');
   await M.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
 });
 
@@ -76,7 +76,7 @@ await step('위젯에서 누른 것', async () => {
   await wake({ go: 'text' });
   await M.locator('.editor').waitFor();
   await M.waitForFunction(() => window.calls.keyboard === 1);
-  ok('새 노트를 열고 글자판을 부른다', true);
+  ok('새 메모를 열고 글자판을 부른다', true);
   await M.locator('.ProseMirror').click();
   await M.keyboard.type('위젯에서 적음');
   await M.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
@@ -94,7 +94,7 @@ await step('위젯에서 누른 것', async () => {
 
 await step('지문', async () => {
   await settings('지문으로 열기');
-  ok('잠겨진 노트를 만들기 전에는 앱 잠금만 보인다', await M.getByText('잠겨진 노트를 지문으로 열기').count() === 0);
+  ok('잠겨진 메모를 만들기 전에는 앱 잠금만 보인다', await M.getByText('잠겨진 메모를 지문으로 열기').count() === 0);
   await M.getByText('Journal을 열 때 지문 확인').click();
   ok('앱 잠금을 켜면 보이는 것을 알려 준다', await seen(M.getByText('제목이 그대로 보입니다')) && await M.evaluate(() => window.phone.app));
   await M.evaluate(() => (window.phone.answer = 'cancel'));
@@ -104,20 +104,20 @@ await step('지문', async () => {
   await M.evaluate(() => (window.phone.answer = 'ok'));
   await shut();
 
-  // 노트 하나를 잠근다
+  // 메모 하나를 잠근다
   await M.locator('article', { hasText: '비상 연락처' }).click();
   await M.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: '노트 잠금' }).click();
+  await M.getByRole('button', { name: '메모 잠금' }).click();
   await M.getByLabel('비밀번호', { exact: true }).fill('secret-pw');
   await M.getByLabel('비밀번호 확인').fill('secret-pw');
   await M.getByRole('button', { name: '만들기' }).click();
   await M.waitForTimeout(600);
   await M.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
   await M.waitForFunction(() => window.calls.widget.at(-1).pins.some((p) => p.title === '비상 연락처' && p.body === ''), null, { timeout: 8000 });
-  ok('잠겨진 노트는 위젯에 제목만 넘긴다', true);
+  ok('잠겨진 메모는 위젯에 제목만 넘긴다', true);
 
   await settings('지문으로 열기');
-  await M.getByText('잠겨진 노트를 지문으로 열기').click();
+  await M.getByText('잠겨진 메모를 지문으로 열기').click();
   await M.getByLabel('잠금 비밀번호', { exact: true }).fill('wrong');
   await M.getByRole('button', { name: '켜기', exact: true }).click();
   ok('비밀번호가 틀리면 켜지 않는다', await seen(M.getByText('비밀번호가 맞지 않습니다')) && !await M.evaluate(() => window.phone.key));
@@ -125,13 +125,13 @@ await step('지문', async () => {
   await M.getByLabel('잠금 비밀번호', { exact: true }).fill('secret-pw');
   await M.getByRole('button', { name: '켜기', exact: true }).click();
   await M.waitForFunction(() => window.phone.key);
-  ok('비밀번호를 확인하고 열쇠를 맡긴다', await seen(M.getByText('이제 잠겨진 노트를 지문으로 엽니다')) && await M.getByLabel('잠겨진 노트를 지문으로 열기').isChecked());
+  ok('비밀번호를 확인하고 열쇠를 맡긴다', await seen(M.getByText('이제 잠겨진 메모를 지문으로 엽니다')) && await M.getByLabel('잠겨진 메모를 지문으로 열기').isChecked());
   await shut();
 
   // 앱을 껐다 켜면 잠금이 닫혀 있다
   await M.reload();
   await M.locator('article', { hasText: '비상 연락처' }).click();
-  ok('잠겨진 노트를 열면 바로 지문을 물어 연다', await seen(M.locator('.ProseMirror', { hasText: '소장 전화' })) && (await calls()).opened === 1);
+  ok('잠겨진 메모를 열면 바로 지문을 물어 연다', await seen(M.locator('.ProseMirror', { hasText: '소장 전화' })) && (await calls()).opened === 1);
 
   await M.reload();
   await M.evaluate(() => (window.phone.answer = 'cancel'));

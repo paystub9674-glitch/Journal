@@ -22,7 +22,7 @@
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 
-    <!-- 쓰던 앱 위에 뜨는 빠른 노트 -->
+    <!-- 쓰던 앱 위에 뜨는 빠른 메모 -->
     <style name="AppTheme.Quick" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

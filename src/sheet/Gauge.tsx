@@ -14,7 +14,7 @@ interface Props {
   area: boolean;
   /** 축척을 맞추는 중 */
   fitting: boolean;
-  /** 남길 수 없는 노트(읽기 모드 등) */
+  /** 남길 수 없는 메모(읽기 모드 등) */
   fixed: boolean;
   /** 도면에 단위가 없어 짐작했을 때 */
   guess: string | null;

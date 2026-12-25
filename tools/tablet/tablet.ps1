@@ -2,16 +2,16 @@
 PC에 USB로 연결한 태블릿이나 휴대폰에서 Journal을 점검한다. adb만 있으면 된다(scrcpy에 들어 있다).
 
   tablet.cmd check                     연결, 버전, 권한, 알람, 위젯, 바로가기를 살핀다. 기기를 건드리지 않는다.
-  tablet.cmd try                       빠른 노트, 공유, 눕히기와 세우기를 직접 해 본다. '[점검]' 노트가 생긴다.
-  tablet.cmd install <APK 파일>        새 버전을 덮어 설치한다. 노트는 그대로 있다.
+  tablet.cmd try                       빠른 메모, 공유, 눕히기와 세우기를 직접 해 본다. '[점검]' 메모가 생긴다.
+  tablet.cmd install <APK 파일>        새 버전을 덮어 설치한다. 메모는 그대로 있다.
   tablet.cmd ui [글]                   화면에 보이는 것의 이름과 자리
   tablet.cmd tap <이름 | x y>          누르기
   tablet.cmd hold <이름 | x y>         길게 누르기
   tablet.cmd drag <이름> <이름>        길게 눌러 끌어다 놓기. 자리는 x,y로도 적는다.
   tablet.cmd type <영문>               글자 넣기. 한글은 share를 쓴다.
   tablet.cmd key <back | home | 번호>  키 누르기
-  tablet.cmd share <글>                다른 앱에서 공유한 것처럼 새 노트 만들기
-  tablet.cmd quick                     빠른 노트 열기
+  tablet.cmd share <글>                다른 앱에서 공유한 것처럼 새 메모 만들기
+  tablet.cmd quick                     빠른 메모 열기
   tablet.cmd open                      Journal 열기
   tablet.cmd turn <landscape | portrait | auto>   눕히기, 세우기, 원래대로
   tablet.cmd shot <이름>               화면을 tablet-check 폴더에 저장
@@ -193,10 +193,10 @@ function Invoke-Check {
   $alarms = @(Sh 'dumpsys alarm' | Where-Object { $_ -match "(RTC_WAKEUP|RTC|ELAPSED\w*) .*$([regex]::Escape($App))" }).Count
   Look ($alarms -gt 0) "맡겨 둔 알람 $alarms 개" '앞으로 울릴 알림이 없으면 정상'
   $launch = (Sh "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $App") -join "`n"
-  Check ($launch -match 'MainActivity' -and $launch -match 'QuickNote') '앱 목록에 Journal과 빠른 노트가 있다' $launch
+  Check ($launch -match 'MainActivity' -and $launch -match 'QuickNote') '앱 목록에 Journal과 빠른 메모가 있다' $launch
   # 기기마다 적는 모양이 달라 찾지 못해도 잘못된 것이라고 할 수 없다
   $short = ((Sh "cmd shortcut get-shortcuts --flags 1 $App") + (Sh 'dumpsys shortcut')) -join "`n"
-  Look ($short -match '\bid=quick\b' -or $short -match '\.QuickActivity\b') '아이콘을 길게 누르면 빠른 노트가 나온다' '홈 화면에서 Journal 아이콘을 길게 눌러 봅니다'
+  Look ($short -match '\bid=quick\b' -or $short -match '\.QuickActivity\b') '아이콘을 길게 누르면 빠른 메모가 나온다' '홈 화면에서 Journal 아이콘을 길게 눌러 봅니다'
   $w = @(Sh 'dumpsys appwidget' | Where-Object { $_ -match "provider=.*$([regex]::Escape($App))" }).Count
   Look ($w -gt 0) "홈 화면에 놓은 위젯 $w 개" '위젯을 쓰지 않으면 정상'
   $c = @(Get-Crash)
@@ -209,11 +209,11 @@ function Invoke-Try {
   if (Find-Ui '비밀번호로 열기') { Stop-With '앱이 잠겨 있습니다. 태블릿에서 지문으로 연 다음 다시 해 주세요.' }
   Look ([bool](Wait-Ui 'Search' 10)) 'Journal이 열린다' '첫 화면에서 Search를 찾지 못했습니다. shot으로 확인'
 
-  # 빠른 노트는 다른 앱 위에 떠야 하므로 홈 화면에서 부른다
+  # 빠른 메모는 다른 앱 위에 떠야 하므로 홈 화면에서 부른다
   $null = Sh 'input keyevent KEYCODE_HOME'; Start-Sleep -Milliseconds 800
   Open-Quick
   $save = Wait-Ui 'Inbox에 저장' 6
-  Check ([bool]$save) '빠른 노트 입력창이 뜬다'
+  Check ([bool]$save) '빠른 메모 입력창이 뜬다'
   if ($save) {
     Check (((Sh 'dumpsys input_method') -join "`n") -match 'mInputShown=true') '자판이 저절로 뜬다'
     $null = Sh "input text 'quick-$stamp'"; Start-Sleep -Milliseconds 600
@@ -225,7 +225,7 @@ function Invoke-Try {
   }
   Send-Share "[점검] 공유 $stamp"
   Open-App
-  Check ([bool](Wait-Ui "quick-$stamp" 12)) '빠른 노트가 Inbox에 있다' 'Inbox가 아닌 화면이 열려 있으면 Inbox를 누르고 ui로 확인'
+  Check ([bool](Wait-Ui "quick-$stamp" 12)) '빠른 메모가 Inbox에 있다' 'Inbox가 아닌 화면이 열려 있으면 Inbox를 누르고 ui로 확인'
   $note = Wait-Ui "[점검] 공유 $stamp" 12
   Check ([bool]$note) '공유한 글이 Inbox에 있다'
 
@@ -240,11 +240,11 @@ function Invoke-Try {
   if ($note) {
     $null = Sh "input tap $($note.X) $($note.Y)"; Start-Sleep -Milliseconds 1500
     $s = Get-Size; $title = Find-Ui '제목'
-    # 제목 칸은 노트 자리의 양쪽 여백을 뺀 폭이다
-    if ($title) { Check ($title.W -ge $s.W * 0.29) "노트가 화면의 3분의 1을 차지한다($([int]($title.W * 100 / $s.W))%, 여백 빼고)" 'shot으로 폭을 확인' }
-    else { Say '확인' '노트의 폭' '제목 칸을 읽지 못했습니다. 03-landscape 그림에서 확인' }
-    Look ([bool](Find-Ui "quick-$stamp")) '눕히면 목록과 노트가 함께 보인다' '03-landscape 그림에서 확인'
-  } else { Say '확인' '눕힌 화면의 노트' '노트를 찾지 못했습니다. 03-landscape 그림에서 확인' }
+    # 제목 칸은 메모 자리의 양쪽 여백을 뺀 폭이다
+    if ($title) { Check ($title.W -ge $s.W * 0.29) "메모가 화면의 3분의 1을 차지한다($([int]($title.W * 100 / $s.W))%, 여백 빼고)" 'shot으로 폭을 확인' }
+    else { Say '확인' '메모의 폭' '제목 칸을 읽지 못했습니다. 03-landscape 그림에서 확인' }
+    Look ([bool](Find-Ui "quick-$stamp")) '눕히면 목록과 메모가 함께 보인다' '03-landscape 그림에서 확인'
+  } else { Say '확인' '눕힌 화면의 메모' '메모를 찾지 못했습니다. 03-landscape 그림에서 확인' }
   Save-Shot '03-landscape'
   $null = Set-Turn 'portrait'
   Start-Sleep -Milliseconds 1200; Save-Shot '04-portrait-again'
@@ -253,7 +253,7 @@ function Invoke-Try {
   $null = Set-Turn 'auto'
   $c = @(Get-Crash | Where-Object { $_ })
   Check (-not $c) '해 보는 동안 앱이 멈추지 않았다' ("`n" + (($c | Select-Object -First 14) -join "`n"))
-  Write-Host "만든 노트 두 개(quick-$stamp, [점검] 공유 $stamp)는 앱에서 지워 주세요."
+  Write-Host "만든 메모 두 개(quick-$stamp, [점검] 공유 $stamp)는 앱에서 지워 주세요."
 }
 
 if ($Do -in 'help', '-h', '/?') { Get-Content $PSCommandPath -Encoding UTF8 | Select-Object -Skip 1 | ForEach-Object { if ($_ -eq '#>') { exit 0 }; $_ } }
@@ -265,7 +265,7 @@ switch ($Do) {
     if (-not $Rest -or -not (Test-Path $Rest[0])) { Stop-With '설치할 APK 파일의 경로를 적어 주세요.' }
     $r = (Adb install -r $Rest[0]) -join "`n"
     if ($r -match 'Success') { Write-Host '설치했습니다.' }
-    elseif ($r -match 'UPDATE_INCOMPATIBLE') { Stop-With "서명이 다른 APK입니다. 앱을 지우면 아직 올리지 않은 노트가 사라지므로 지우지 말고, 원래 열쇠로 만든 APK를 쓰세요.`n$r" }
+    elseif ($r -match 'UPDATE_INCOMPATIBLE') { Stop-With "서명이 다른 APK입니다. 앱을 지우면 아직 올리지 않은 메모가 사라지므로 지우지 말고, 원래 열쇠로 만든 APK를 쓰세요.`n$r" }
     else { Stop-With "설치하지 못했습니다.`n$r" }
   }
   'ui' { Get-Ui | Where-Object { -not $Rest -or $_.Name.Contains($Rest -join ' ') } | ForEach-Object { '{0},{1}  {2}x{3}  {4}  {5}' -f $_.X, $_.Y, $_.W, $_.H, $_.Kind, $_.Name.Replace("`n", ' / ') } }

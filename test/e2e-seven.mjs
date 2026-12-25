@@ -1,4 +1,4 @@
-// 6.1에서 바뀐 화면: 노트 위쪽 줄, 옆으로 밀기, 토스트, 전체 화면 찾기, 태블릿의 새로 쓰기 단추
+// 6.1에서 바뀐 화면: 메모 위쪽 줄, 옆으로 밀기, 토스트, 전체 화면 찾기, 태블릿의 새로 쓰기 단추
 import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
 
 const t = await start('seven', 8981);
@@ -12,9 +12,9 @@ mock.put('/Journal/meta.json', JSON.stringify({
 seed(mock, [
   { id: 'a', title: '견적 보내기', body: '업체에 견적을 보낸다', at: ago(1) },
   { id: 'b', title: '회의록', body: '지난 회의', at: ago(2) },
-  { id: 'c', title: '날짜가 든 노트', body: '2026년 12월 30일 오후 3시에 점검', at: ago(3) },
-  { id: 'd', title: '폴더 노트', body: '도면', at: ago(4), folderId: 'f1', archived: true, archivedAt: NOW - 1000 },
-  { id: 'e', title: '남는 노트', body: '그대로', at: ago(5) }
+  { id: 'c', title: '날짜가 든 메모', body: '2026년 12월 30일 오후 3시에 점검', at: ago(3) },
+  { id: 'd', title: '폴더 메모', body: '도면', at: ago(4), folderId: 'f1', archived: true, archivedAt: NOW - 1000 },
+  { id: 'e', title: '남는 메모', body: '그대로', at: ago(5) }
 ]);
 const note = (id) => JSON.parse(mock.files.get(`/journal/notes/${id}.json`).data);
 const { defaultBrowserType: _, ...phone } = devices['Galaxy S9+'];
@@ -58,8 +58,8 @@ await step('옆으로 밀기', async () => {
   await slide(ph, card('회의록'), 170);
   await t.synced(M);
   ok('오른쪽으로 밀면 Notes로 간다', note('b').folderId === 'notes' && await card('회의록').count() === 0);
-  await slide(ph, card('남는 노트'), 50);
-  ok('조금만 밀면 제자리로 돌아오고 열리지 않는다', note('e').folderId === null && await card('남는 노트').count() === 1 && await editor.count() === 0 && await M.locator('.slide-under').count() === 0 && !(await card('남는 노트').getAttribute('style')));
+  await slide(ph, card('남는 메모'), 50);
+  ok('조금만 밀면 제자리로 돌아오고 열리지 않는다', note('e').folderId === null && await card('남는 메모').count() === 1 && await editor.count() === 0 && await M.locator('.slide-under').count() === 0 && !(await card('남는 메모').getAttribute('style')));
 });
 
 await step('되돌리기 토스트', async () => {
@@ -68,16 +68,16 @@ await step('되돌리기 토스트', async () => {
   ok('조금 밀면 그대로 있다', await M.locator('.toast').count() === 1);
   await slide(ph, M.locator('.toast'), -150);
   ok('왼쪽으로 밀면 사라진다', await M.locator('.toast').count() === 0);
-  await slide(ph, card('남는 노트'), 170);
+  await slide(ph, card('남는 메모'), 170);
   await M.locator('.toast').waitFor();
   await slide(ph, M.locator('.toast'), 150);
-  ok('오른쪽으로 밀어도 사라지고, 되돌리기가 눌리지는 않는다', await M.locator('.toast').count() === 0 && await card('남는 노트').count() === 0);
+  ok('오른쪽으로 밀어도 사라지고, 되돌리기가 눌리지는 않는다', await M.locator('.toast').count() === 0 && await card('남는 메모').count() === 0);
 });
 
-await step('노트 위쪽 줄', async () => {
-  await card('날짜가 든 노트').tap();
+await step('메모 위쪽 줄', async () => {
+  await card('날짜가 든 메모').tap();
   await M.waitForTimeout(300);
-  ok('본문에 날짜가 있으면 리마인더가 검정으로 찬다', await fill(btn('리마인더')) === 'rgb(26, 26, 26)', await fill(btn('리마인더')));
+  ok('본문에 날짜가 있으면 리마인더가 진한 회색으로 찬다', await fill(btn('리마인더')) === 'rgb(74, 74, 74)', await fill(btn('리마인더')));
   ok('꺼진 단추는 윤곽만 있다', await fill(btn('상단 고정')) === 'none' && await fill(btn('보관')) === 'none' && await fill(btn('읽기 모드')) === 'none');
   await btn('리마인더').tap();
   await M.waitForTimeout(400);
@@ -87,17 +87,17 @@ await step('노트 위쪽 줄', async () => {
   await btn('상단 고정').tap();
   await btn('읽기 모드').tap();
   await M.waitForTimeout(300);
-  ok('고정과 읽기 모드는 검정이고 음영이 없다', await fill(btn('상단 고정 해제')) === 'rgb(26, 26, 26)' && await fill(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)' && await bg(btn('상단 고정 해제')) === CLEAR && await bg(btn('읽기 모드 끄기')) === CLEAR);
-  ok('읽기 모드의 책은 안의 줄까지 모두 검정이다', await paints(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)', await paints(btn('읽기 모드 끄기')));
+  ok('고정과 읽기 모드는 진한 회색이고 음영이 없다', await fill(btn('상단 고정 해제')) === 'rgb(74, 74, 74)' && await fill(btn('읽기 모드 끄기')) === 'rgb(74, 74, 74)' && await bg(btn('상단 고정 해제')) === CLEAR && await bg(btn('읽기 모드 끄기')) === CLEAR);
+  ok('읽기 모드의 책은 안의 줄까지 모두 진한 회색이다', await paints(btn('읽기 모드 끄기')) === 'rgb(74, 74, 74)', await paints(btn('읽기 모드 끄기')));
   await ph.shot('701-icons');
   await btn('닫기').tap();
   await M.getByRole('button', { name: '메뉴', exact: true }).tap();
   await M.waitForTimeout(300);
   await M.locator('.side').getByRole('button', { name: /^Archive/ }).tap();
   await M.waitForTimeout(400);
-  await card('폴더 노트').tap();
+  await card('폴더 메모').tap();
   await M.waitForTimeout(300);
-  ok('보관한 노트의 상자도 안의 줄까지 모두 검정이다', await paints(btn('Archive에서 꺼내기')) === 'rgb(26, 26, 26)' && await bg(btn('Archive에서 꺼내기')) === CLEAR);
+  ok('보관한 메모의 상자도 안의 줄까지 모두 진한 회색이다', await paints(btn('Archive에서 꺼내기')) === 'rgb(74, 74, 74)' && await bg(btn('Archive에서 꺼내기')) === CLEAR);
   await ph.shot('702-away');
   const line = async () => M.locator('.editor-top').evaluate((e) => {
     const all = [...e.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
@@ -129,9 +129,9 @@ await step('휴대폰의 찾기', async () => {
   await ph.shot('704-search');
   const full = () => M.locator('.search-box').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top === 0 && r.left === 0 && r.width === innerWidth && r.height === innerHeight; });
   ok('검색창과 조건 창이 화면을 가득 채운다', await full() && await M.locator('.finder').isVisible());
-  await M.keyboard.type('노트');
+  await M.keyboard.type('메모');
   await M.waitForTimeout(200);
-  ok('적기 시작하면 결과가 보인다', !(await full()) && await M.locator('article').count() >= 2 && await M.locator('.search input').inputValue() === '노트');
+  ok('적기 시작하면 결과가 보인다', !(await full()) && await M.locator('article').count() >= 2 && await M.locator('.search input').inputValue() === '메모');
   await M.getByRole('button', { name: '찾기 지우기' }).tap();
   await M.getByLabel('Search', { exact: true }).tap();
   await M.getByRole('button', { name: '찾기 닫기' }).tap();
@@ -162,7 +162,7 @@ await step('태블릿과 PC의 새로 쓰기 단추', async () => {
   await pc.page.getByRole('button', { name: '목록형' }).click();
   await pc.page.waitForTimeout(200);
   const round = await pc.page.locator('.rows, .row').evaluateAll((l) => l.map((e) => getComputedStyle(e).borderRadius));
-  ok('목록형의 노트는 모두 직각이다', round.length > 1 && round.every((x) => x === '0px'), round.join());
+  ok('목록형의 메모는 모두 직각이다', round.length > 1 && round.every((x) => x === '0px'), round.join());
   await pc.shot('706-square');
 });
 

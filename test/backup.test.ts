@@ -49,7 +49,7 @@ async function device() {
 }
 type Device = Awaited<ReturnType<typeof device>>;
 
-/** 폴더, 첨부, 이전 버전, 잠겨진 노트가 다 있는 기기 */
+/** 폴더, 첨부, 이전 버전, 잠겨진 메모가 다 있는 기기 */
 async function filled(d: Device) {
   const folder = await d.store.addFolder('현장', null);
   const { id } = await d.store.addNote({ folderId: folder });
@@ -68,7 +68,7 @@ async function filled(d: Device) {
 }
 
 describe('백업 파일', () => {
-  it('바깥에서는 노트 제목도 파일 이름도 보이지 않고, 7-Zip으로 암호를 넣으면 풀린다', async () => {
+  it('바깥에서는 메모 제목도 파일 이름도 보이지 않고, 7-Zip으로 암호를 넣으면 풀린다', async () => {
     const d = await device();
     await filled(d);
     const { made, ended, file } = await d.save();
@@ -92,11 +92,11 @@ describe('백업 파일', () => {
       run('x', '-y', `-p${PW}`, `-o${dir}`, join(dir, 'b.zip'));
       const inner = readdirSync(dir).find((f) => f.startsWith('Journal-data'))!;
       run('x', '-y', `-o${dir}/in`, join(dir, inner));
-      const md = readFileSync(join(dir, 'in/노트/Notes/현장/회의_ 3층_4층.md'), 'utf8');
+      const md = readFileSync(join(dir, 'in/메모/Notes/현장/회의_ 3층_4층.md'), 'utf8');
       expect(md).toContain('고쳐 쓴 글');
       expect(md).toContain('첨부/회의_ 3층_4층/도면 1.pdf');
       expect(readFileSync(join(dir, 'in/첨부/회의_ 3층_4층/도면 1.pdf')).length).toBe(5000);
-      expect(readFileSync(join(dir, 'in/노트/Inbox/통장.md'), 'utf8')).toContain('잠겨진 노트입니다');
+      expect(readFileSync(join(dir, 'in/메모/Inbox/통장.md'), 'utf8')).toContain('잠겨진 메모입니다');
       for (const f of readdirSync(join(dir, 'in'), { recursive: true, withFileTypes: true }))
         if (f.isFile()) expect(readFileSync(join(f.parentPath, f.name), 'utf8')).not.toContain('바나나');
     } finally {
@@ -146,7 +146,7 @@ describe('백업 파일', () => {
 });
 
 describe('되살리기', () => {
-  it('빈 기기에서 폴더, 첨부, 이전 버전, 잠겨진 노트까지 되살린다', async () => {
+  it('빈 기기에서 폴더, 첨부, 이전 버전, 잠겨진 메모까지 되살린다', async () => {
     const a = await device();
     const ids = await filled(a);
     await a.store.setSettings({ theme: 'terminal' });
@@ -176,7 +176,7 @@ describe('되살리기', () => {
     await d.backup.restoreBackup(await d.backup.openBackup(file, PW), null, () => {});
     expect((await hand.loadHand()).hand).toMatchObject({ samples: [{ text: '회의실', at: 101 }], cleared: 100 });
   });
-  it('되살린 노트와 첨부는 드롭박스에도 다시 올라간다', async () => {
+  it('되살린 메모와 첨부는 드롭박스에도 다시 올라간다', async () => {
     const a = await device();
     const ids = await filled(a);
     const { file } = await a.save();
@@ -209,7 +209,7 @@ describe('되살리기', () => {
     expect(await e.past(id)).toContain('고쳐 쓴 글');
   });
 
-  it('지운 노트와 그 폴더를 되살린다', async () => {
+  it('지운 메모와 그 폴더를 되살린다', async () => {
     const d = await device();
     await d.link();
     const { id, folder } = await filled(d);
@@ -228,7 +228,7 @@ describe('되살리기', () => {
     expect(mock.files.has(`/journal/notes/${id}.json`)).toBe(true);
   });
 
-  it('잠금 비밀번호를 새로 만든 기기에서는 열리지 않는 노트를 건너뛴다', async () => {
+  it('잠금 비밀번호를 새로 만든 기기에서는 열리지 않는 메모를 건너뛴다', async () => {
     const a = await device();
     await filled(a);
     const { file } = await a.save();

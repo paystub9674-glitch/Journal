@@ -15,8 +15,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 삼성 Finder가 물어보면 맞는 노트를 알려 준다.
- * 시스템 검색 권한(GLOBAL_SEARCH)이 있는 앱 가운데 삼성 검색에만 답한다. 구글 앱 등에는 노트가 있다는 것도 알리지 않는다.
+ * 삼성 Finder가 물어보면 맞는 메모를 알려 준다.
+ * 시스템 검색 권한(GLOBAL_SEARCH)이 있는 앱 가운데 삼성 검색에만 답한다. 구글 앱 등에는 메모가 있다는 것도 알리지 않는다.
  */
 public class FinderProvider extends ContentProvider {
     private static final Set<String> ALLOWED = new HashSet<>(Arrays.asList("com.samsung.android.app.galaxyfinder", "com.sec.android.app.launcher"));

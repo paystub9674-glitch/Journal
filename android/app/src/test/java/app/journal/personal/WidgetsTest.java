@@ -108,14 +108,14 @@ public class WidgetsTest {
         String a = rows("all");
         assertTrue(a, a.startsWith("# 오늘\n!12/20"));
         assertTrue(a, a.contains("# 내일 12월 25일 (금)\n"));
-        assertTrue(a, a.endsWith("# 고정 노트\n장보기 / 우유 달걀\n통장\n"));
+        assertTrue(a, a.endsWith("# 고정 메모\n장보기 / 우유 달걀\n통장\n"));
         Reminders.prefs(c).edit().remove("items").commit();
         Widgets.replaceAll(c, new JSONArray(), new JSONArray());
         assertEquals("# 오늘\n알림과 할 일이 없습니다\n", rows("all"));
     }
 
     @Test
-    public void 다른_기기에서_고친_노트를_반영한다() throws Exception {
+    public void 다른_기기에서_고친_메모를_반영한다() throws Exception {
         fill();
         JSONObject n = new JSONObject().put("id", "n5").put("title", "일지").put("text", "일지\n16:30 도면 검토\n내용").put("pinned", true)
             .put("todos", new JSONArray().put(new JSONObject().put("id", "t").put("date", "2026-12-24").put("time", "11:00").put("text", "사진 정리").put("done", false)));
@@ -127,7 +127,7 @@ public class WidgetsTest {
         Widgets.note(c, "n5", n.put("text", "다른 글").put("pinned", false).put("todos", new JSONArray()));
         assertTrue(!rows("today").contains("도면 검토") && !rows("today").contains("사진 정리"));
         assertEquals("장보기 / 우유 달걀\n통장\n", rows("pins"));
-        // 잠겨진 노트는 제목만
+        // 잠겨진 메모는 제목만
         Widgets.note(c, "p1", new JSONObject().put("id", "p1").put("title", "장보기").put("text", "").put("locked", true).put("pinned", true));
         assertEquals("장보기\n통장\n", rows("pins"));
         Widgets.note(c, "p2", null);

@@ -2,11 +2,11 @@ import type { JSONContent } from '@tiptap/core';
 import { marked, type Token, type Tokens } from 'marked';
 import { docMarkdown } from './markdown';
 
-/* Claude가 마크다운으로 적은 글을 노트 본문으로 바꾼다. 편집기가 아는 모양만 만든다. */
+/* Claude가 마크다운으로 적은 글을 메모 본문으로 바꾼다. 편집기가 아는 모양만 만든다. */
 
 type Marks = NonNullable<JSONContent['marks']>;
 const unescape = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, k: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[k]!);
-/** 노트에서 바로 열 수 있게 두어도 되는 주소 */
+/** 메모에서 바로 열 수 있게 두어도 되는 주소 */
 const LINK = /^(https?:|mailto:|tel:)/i;
 
 function inline(tokens: Token[] | undefined, marks: Marks = []): JSONContent[] {

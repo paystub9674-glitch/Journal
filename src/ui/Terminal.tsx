@@ -30,7 +30,7 @@ export const pathIn = (folders: Folder[], id: string | null) => {
 const tasks = (doc: JSONContent | null): boolean[] =>
   !doc ? [] : [...(doc.type === 'taskItem' ? [!!doc.attrs?.checked] : []), ...(doc.content ?? []).flatMap(tasks)];
 
-/** 한 줄에 노트 하나. 휴대폰에서는 두 줄 */
+/** 한 줄에 메모 하나. 휴대폰에서는 두 줄 */
 export function TermRow({ note, showFolder }: { note: Note; showFolder: boolean }) {
   const meta = useStore((s) => s.meta);
   const list = note.locked ? [] : tasks(note.content);

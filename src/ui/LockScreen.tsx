@@ -22,8 +22,8 @@ export function LockScreen({ open }: { open?: () => void }) {
       <h1>Journal</h1>
       {!open ? <p className="dim">잠그는 중…</p> : lost ? (
         <>
-          <p>암호는 어디에도 저장하지 않으므로 찾을 수 없습니다. 이 브라우저에 저장한 것을 모두 지우고 드롭박스에 다시 연결하면 노트를 되찾을 수 있습니다.</p>
-          <p className="warn">드롭박스에 올리지 못한 글은 사라집니다. 드롭박스에 연결하지 않고 썼다면 모든 노트가 사라집니다.</p>
+          <p>암호는 어디에도 저장하지 않으므로 찾을 수 없습니다. 이 브라우저에 저장한 것을 모두 지우고 드롭박스에 다시 연결하면 메모를 되찾을 수 있습니다.</p>
+          <p className="warn">드롭박스에 올리지 못한 글은 사라집니다. 드롭박스에 연결하지 않고 썼다면 모든 메모가 사라집니다.</p>
           <div className="field-row">
             <button type="button" className="btn danger" onClick={() => window.confirm('이 브라우저에 저장한 Journal 자료를 모두 지울까요? 되돌릴 수 없습니다.') && void forget()}>모두 지우고 다시 시작</button>
             <button type="button" className="btn ghost" onClick={() => setLost(false)}>돌아가기</button>

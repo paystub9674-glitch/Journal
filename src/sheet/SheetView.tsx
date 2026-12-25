@@ -47,7 +47,7 @@ function join(cur: InkDoc, draft: InkDoc): InkDoc {
   return { ...draft, ...cur, pages };
 }
 
-/** 노트에 붙은 것이 아니라 드롭박스에 있는 파일 */
+/** 메모에 붙은 것이 아니라 드롭박스에 있는 파일 */
 export interface LooseFile {
   /** 기기에 적어 두는 초안의 이름 */
   key: string;
@@ -166,7 +166,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           tool: (tool) => set({ tool }),
           changed: () => {
             dirty.current = true;
-            // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠겨진 노트는 풀린 내용을 남기지 않는다.
+            // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠겨진 메모는 풀린 내용을 남기지 않는다.
             if (!a.enc) void keepDraft();
           }
         });

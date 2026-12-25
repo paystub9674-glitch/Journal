@@ -23,7 +23,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * 지문으로 열기.
  *
  * 앱 잠금은 화면을 가리는 것이다. 지문이 안 되면 휴대폰의 화면 잠금 비밀번호로도 열린다.
- * 잠겨진 노트는 실제로 암호화되어 있어 열쇠가 있어야 열린다. 그 열쇠를 지문을 대야만 쓸 수 있는 휴대폰 안의 열쇠(Keystore)로 한 번 더 잠가 두고,
+ * 잠겨진 메모는 실제로 암호화되어 있어 열쇠가 있어야 열린다. 그 열쇠를 지문을 대야만 쓸 수 있는 휴대폰 안의 열쇠(Keystore)로 한 번 더 잠가 두고,
  * 지문을 댈 때마다 풀어서 화면에 넘긴다. 지문을 새로 등록하면 휴대폰이 그 열쇠를 없애므로 비밀번호로 다시 켜야 한다.
  */
 final class Lock {
@@ -89,7 +89,7 @@ final class Lock {
         return r == BiometricManager.BIOMETRIC_SUCCESS ? "ok" : r == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ? "empty" : "none";
     }
 
-    /* ---------- 잠겨진 노트 ---------- */
+    /* ---------- 잠겨진 메모 ---------- */
     static boolean vault(Context c) {
         return prefs(c).contains("vault");
     }

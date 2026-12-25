@@ -1,5 +1,5 @@
 // 찾기와 단축키, 무채색 화면 시험: node test/e2e-keys.mjs [스크린샷 폴더]
-import { seed, start } from './e2e-lib.mjs';
+import { addFolder, seed, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('keys', 8871);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
 seed(mock, [
@@ -30,9 +30,7 @@ const ctrlClick = async (...l) => { for (const t of l) await card(t).click({ mod
 await step('준비', async () => {
   await connect(P);
   await card('천장').waitFor();
-  await P.getByRole('button', { name: 'Notes에 새 폴더' }).click();
-  await P.getByLabel('폴더 이름').fill('공사');
-  await key('Enter');
+  await addFolder(P, ['Notes'], '공사');
 });
 
 await step('색과 글꼴', async () => {
@@ -59,23 +57,23 @@ await step('색과 글꼴', async () => {
     ok(`${name}: 목록에 색이 없다`, (await colored()).length === 0, (await colored()).slice(0, 4).join(' / '));
     await card('가구').click();
     const bad = await colored();
-    ok(`${name}: 노트에 색이 없다`, bad.length === 0, bad.slice(0, 4).join(' / '));
+    ok(`${name}: 메모에 색이 없다`, bad.length === 0, bad.slice(0, 4).join(' / '));
     await editor.getByRole('button', { name: '메뉴', exact: true }).click();
     const red = await colored();
-    ok(`${name}: 노트 삭제만 빨강이다`, red.length > 0 && red.every((x) => x.includes('danger') || /svg|path|line|SPAN/i.test(x)) && await P.locator('.menu-item.danger').count() === 1, red.slice(0, 6).join(' / '));
+    ok(`${name}: 메모 삭제만 빨강이다`, red.length > 0 && red.every((x) => x.includes('danger') || /svg|path|line|SPAN/i.test(x)) && await P.locator('.menu-item.danger').count() === 1, red.slice(0, 6).join(' / '));
     await pc.shot(`300-gray-${theme}`);
     await key('Escape');
     const font = await P.locator('.ProseMirror').evaluate((e) => getComputedStyle(e).fontFamily);
-    ok(`${name}: 노트의 글꼴은 나눔스퀘어라운드다`, font.replace(/"/g, '').startsWith('NanumSquareRound'), font);
+    ok(`${name}: 메모의 글꼴은 나눔스퀘어라운드다`, font.replace(/"/g, '').startsWith('NanumSquareRound'), font);
     await key('Escape');
   }
   await key('Control+,');
   await settings.getByRole('button', { name: '밝게', exact: true }).click();
   await key('Control+,');
-  ok('색을 고른 노트는 그 색으로 보인다', await (async () => {
+  ok('색을 고른 메모는 그 색으로 보인다', await (async () => {
     await card('벽').click();
     await editor.getByRole('button', { name: '메뉴', exact: true }).click();
-    await P.getByRole('button', { name: '노트 색상' }).click();
+    await P.getByRole('button', { name: '메모 색상' }).click();
     await P.locator('.popover [data-color="yellow"]').click();
     await key('Escape');
     return (await colored()).length > 0;
@@ -101,12 +99,12 @@ await step('Ctrl+F', async () => {
   await key('Control+f');
   await P.keyboard.type('의자');
   await P.waitForTimeout(100);
-  ok('노트를 열었으면 그 노트 안에서 찾는다', await P.locator('.find-hit').count() === 2 && await P.locator('.find-count').innerText() === '1 / 2');
+  ok('메모를 열었으면 그 메모 안에서 찾는다', await P.locator('.find-hit').count() === 2 && await P.locator('.find-count').innerText() === '1 / 2');
   await P.locator('.ProseMirror').click();
   await key('Control+f');
-  ok('한 번 더 누르면 찾던 칸으로 돌아간다', await P.getByLabel('노트에서 찾기').evaluate((e) => e === document.activeElement && e.selectionEnd === 2) && await editor.count() === 1);
+  ok('한 번 더 누르면 찾던 칸으로 돌아간다', await P.getByLabel('메모에서 찾기').evaluate((e) => e === document.activeElement && e.selectionEnd === 2) && await editor.count() === 1);
   await key('Control+Shift+F');
-  ok('Ctrl+Shift+F는 노트를 연 상태에서도 전체에서 찾는다', await editor.count() === 0 && await inSearch());
+  ok('Ctrl+Shift+F는 메모를 연 상태에서도 전체에서 찾는다', await editor.count() === 0 && await inSearch());
   await P.keyboard.type('의자');
   await P.waitForTimeout(200);
   ok('전체에서 세 개를 찾는다', (await titles()).join() === '가구,조명,바닥', (await titles()).join());
@@ -121,10 +119,10 @@ await step('Ctrl+F', async () => {
 
   await ctrlClick('조명', '바닥', '벽');
   await key('Control+f');
-  ok('여러 개를 골랐으면 고른 노트 안에서 찾는다', await inSearch() && (await titles()).sort().join() === '바닥,벽,조명' && await heading() === '고른 노트 3개에서 찾기', `${await titles()} / ${await heading()}`);
+  ok('여러 개를 골랐으면 고른 메모 안에서 찾는다', await inSearch() && (await titles()).sort().join() === '바닥,벽,조명' && await heading() === '고른 메모 3개에서 찾기', `${await titles()} / ${await heading()}`);
   await P.keyboard.type('의자');
   await P.waitForTimeout(200);
-  ok('고르지 않은 노트는 나오지 않는다', (await titles()).sort().join() === '바닥,조명', (await titles()).join());
+  ok('고르지 않은 메모는 나오지 않는다', (await titles()).sort().join() === '바닥,조명', (await titles()).join());
   await pc.shot('301-within');
   await key('Control+Shift+F');
   await P.waitForTimeout(100);
@@ -134,15 +132,15 @@ await step('Ctrl+F', async () => {
   await ctrlClick('바닥');
   await key('Control+f');
   await editor.waitFor();
-  ok('하나만 골랐으면 그 노트를 열어 찾는다', await opened() === '바닥' && await P.locator('.find-bar').count() === 1 && await picked() === '');
+  ok('하나만 골랐으면 그 메모를 열어 찾는다', await opened() === '바닥' && await P.locator('.find-bar').count() === 1 && await picked() === '');
   await key('Escape');
   await key('Escape');
   await key('Control+f');
-  ok('연 노트도 고른 노트도 없으면 전체에서 찾는다', await inSearch() && await editor.count() === 0);
+  ok('연 메모도 고른 메모도 없으면 전체에서 찾는다', await inSearch() && await editor.count() === 0);
   await key('Escape');
 });
 
-await step('노트 단축키', async () => {
+await step('메모 단축키', async () => {
   await P.evaluate(() => document.activeElement.blur());
   await card('가구').click();
   await key('Control+p');
@@ -179,19 +177,19 @@ await step('노트 단축키', async () => {
   await key('Enter');
   await P.waitForTimeout(200);
   ok('화살표와 Enter로 옮긴다', (await editor.locator('.place').innerText()).includes('공사'), await editor.locator('.place').innerText());
-  ok('커서가 노트로 돌아온다', await P.evaluate(() => !!document.activeElement.closest('.ProseMirror')));
+  ok('커서가 메모로 돌아온다', await P.evaluate(() => !!document.activeElement.closest('.ProseMirror')));
   await key('Escape');
   ok('Inbox에서 빠졌다', !(await titles()).includes('가구!'));
   await key('Control+z');
   ok('Ctrl+Z로 되돌린다', (await titles()).includes('가구!') && await P.getByText('되돌렸습니다').count() === 1, (await titles()).join());
   await ctrlClick('조명', '바닥');
   await key('Control+p');
-  ok('고른 노트를 한꺼번에 고정한다', (await P.locator('.notes h2').first().innerText()).includes('고정됨') && (await titles()).slice(0, 2).sort().join() === '바닥,조명' && await picked() === '', (await titles()).join());
+  ok('고른 메모를 한꺼번에 고정한다', (await P.locator('.notes h2').first().innerText()).includes('고정됨') && (await titles()).slice(0, 2).sort().join() === '바닥,조명' && await picked() === '', (await titles()).join());
   await ctrlClick('조명', '바닥');
   await key('Control+p');
   await ctrlClick('조명', '바닥');
   await key('Control+m');
-  ok('고른 노트도 Ctrl+M으로 옮긴다', await P.locator('.popover .folder-menu').count() === 1);
+  ok('고른 메모도 Ctrl+M으로 옮긴다', await P.locator('.popover .folder-menu').count() === 1);
   await key('Escape');
   await key('Escape');
   await key('Control+a');
@@ -215,17 +213,18 @@ await step('화면 옮기기', async () => {
   ok('목록에서는 커서가 움직인다', await P.evaluate(() => document.activeElement.getAttribute('aria-label')) === order[1] && await editor.count() === 0);
   await key('Enter');
   await key('Alt+ArrowDown');
-  ok('노트를 연 상태에서는 다음 노트가 열린다', await opened() === order[2], `${await opened()} ${order}`);
+  ok('메모를 연 상태에서는 다음 메모가 열린다', await opened() === order[2], `${await opened()} ${order}`);
   await key('Alt+ArrowUp');
   await key('Alt+ArrowUp');
-  ok('이전 노트로도 간다', await opened() === order[0], await opened());
+  const first = await opened() || (await editor.locator('.ProseMirror').innerText()).trim(); // 제목이 없으면 첫 줄이 제목이다
+  ok('이전 메모로도 간다', first === order[0], first);
   await key('Alt+4');
-  ok('노트를 연 상태에서 화면을 바꾸면 노트가 닫힌다', await editor.count() === 0 && await on() === 'Calendar');
+  ok('메모를 연 상태에서 화면을 바꾸면 메모가 닫힌다', await editor.count() === 0 && await on() === 'Calendar');
   await key('Alt+1');
   await P.getByRole('button', { name: '계층형' }).click();
   await card('천장').click();
   await key('Alt+4');
-  ok('나란히 보던 노트가 캘린더를 덮지 않는다', await editor.count() === 0);
+  ok('나란히 보던 메모가 캘린더를 덮지 않는다', await editor.count() === 0);
   await key('Alt+1');
   await P.getByRole('button', { name: '카드형' }).click();
 });
@@ -258,7 +257,7 @@ await step('Setting', async () => {
   ok('Ctrl+/로 단축키 목록을 펼쳐서 보여 준다', await settings.locator('.key-group[open]').count() === 6 && await settings.getByText('Ctrl + Shift + F').isVisible());
   await pc.shot('302-keys');
   await key('Control+n');
-  ok('설정이 떠 있으면 노트를 건드리지 않는다', await editor.count() === 0);
+  ok('설정이 떠 있으면 메모를 건드리지 않는다', await editor.count() === 0);
   await key('Control+/');
   ok('다시 누르면 닫힌다', await settings.count() === 0);
   await key('Control+,');

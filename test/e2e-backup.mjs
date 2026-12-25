@@ -78,7 +78,7 @@ await step('백업 만들기', async () => {
   await go.click();
   await P.getByText('저장된 파일을 다시 읽어').waitFor({ timeout: 30000 });
   await pc.shot('b2-made');
-  ok('무엇을 담았는지 알린다', await P.getByText(/노트 2개, 첨부 1개/).isVisible());
+  ok('무엇을 담았는지 알린다', await P.getByText(/메모 2개, 첨부 1개/).isVisible());
   ok('파일 이름에 날짜가 있다', /^Journal-backup-\d{4}-\d\d-\d\d\.zip$/.test(await P.evaluate(() => window.asked)));
   zip = Buffer.from(await picked(P), 'base64');
   ok('제목이 드러나지 않는다', zip.length > 1000 && !zip.includes(Buffer.from('회의')) && !zip.includes(Buffer.from('배관')), zip.length);
@@ -112,7 +112,7 @@ await step('다른 기기에서 되살리기', async () => {
   await M.getByText('에 만든 백업입니다').waitFor();
   await m.shot('b3-open');
   await M.getByRole('button', { name: '되살리기', exact: true }).click();
-  await M.getByText('없던 노트를 되살렸습니다').waitFor();
+  await M.getByText('없던 메모를 되살렸습니다').waitFor();
   await m.shot('b4-back');
   ok('두 개를 되살렸다', await M.locator('.result').getByText('2개').isVisible());
   await M.keyboard.press('Escape');

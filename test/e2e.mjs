@@ -1,6 +1,6 @@
 // 실제 브라우저에서 앱을 조작하는 시험: node test/e2e.mjs [스크린샷 폴더]
 import { createRequire } from 'node:module';
-import { link, newDrawing, stage } from './e2e-lib.mjs';
+import { addFolder, link, newDrawing, stage } from './e2e-lib.mjs';
 import { startMock } from './mock-dropbox.mjs';
 const { devices } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? 'test-shots';
@@ -103,7 +103,7 @@ await step('저장 중에 계속 입력', async () => {
   const got = await P.locator('.ProseMirror').innerText();
   ok('글자가 빠지거나 되돌아가지 않는다', got.trim() === typed, got);
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await P.getByRole('button', { name: '노트 삭제' }).click();
+  await P.getByRole('button', { name: '메모 삭제' }).click();
   await P.waitForTimeout(200);
 });
 
@@ -117,7 +117,8 @@ await step('빈 메모', async () => {
 });
 
 await step('폴더와 태그', async () => {
-  for (const [btn, label, name] of [['Notes에 새 폴더', '폴더 이름', '업무'], ['Notes에 새 폴더', '폴더 이름', '집안일'], ['새 태그', '태그 이름', '급함']]) {
+  for (const name of ['업무', '집안일']) await addFolder(P, ['Notes'], name);
+  for (const [btn, label, name] of [['새 태그', '태그 이름', '급함']]) {
     await P.getByRole('button', { name: btn }).click();
     await P.getByLabel(label).fill(name);
     await P.keyboard.press('Enter');
@@ -253,7 +254,7 @@ await step('휴대폰 끌기', async () => {
 await step('잠금', async () => {
   await card(P, '주간 회의').click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await P.getByRole('button', { name: '노트 잠금' }).click();
+  await P.getByRole('button', { name: '메모 잠금' }).click();
   await P.getByLabel('비밀번호', { exact: true }).fill('secret1');
   await P.getByLabel('비밀번호 확인').fill('secret1');
   await P.getByRole('button', { name: '만들기' }).click();
@@ -310,7 +311,7 @@ await step('찾기와 Deleted', async () => {
   await P.locator('.side-item[data-drop]', { hasText: '업무' }).first().locator('.side-link').click();
   await P.locator('article', { hasText: '배치 스케치' }).click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await P.getByRole('button', { name: '노트 삭제' }).click();
+  await P.getByRole('button', { name: '메모 삭제' }).click();
   await P.locator('.side-item', { hasText: 'Deleted' }).locator('.side-link').click();
   await P.getByRole('button', { name: 'Deleted 비우기' }).click();
   await P.waitForTimeout(200);

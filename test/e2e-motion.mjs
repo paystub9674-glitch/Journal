@@ -1,7 +1,7 @@
 // 움직임과 진동 시험: node test/e2e-motion.mjs [스크린샷 폴더]
 import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('motion', 8991);
-seed(mock, Array.from({ length: 30 }, (_, i) => ({ title: `노트 ${i}`, body: `내용 ${i}\n둘째 줄`, at: `2026-10-${String(28 - (i % 28)).padStart(2, '0')}T09:00:00+09:00`, ...(i === 5 ? { archived: true, archivedAt: 1 } : {}) })));
+seed(mock, Array.from({ length: 30 }, (_, i) => ({ title: `메모 ${i}`, body: `내용 ${i}\n둘째 줄`, at: `2026-10-${String(28 - (i % 28)).padStart(2, '0')}T09:00:00+09:00`, ...(i === 5 ? { archived: true, archivedAt: 1 } : {}) })));
 /** 지금 하는 일 동안의 움직임을 적는다 */
 const watch = (p) => p.evaluate(() => {
   window.seen = [];
@@ -17,16 +17,16 @@ const p = ph.page;
 await connect(p);
 await synced(p);
 
-await step('노트가 제자리에서 펼쳐지고 접힌다', async () => {
+await step('메모가 제자리에서 펼쳐지고 접힌다', async () => {
   await calmNow(p);
   await watch(p);
-  const row = p.locator('.notes article', { hasText: '노트 3' }).first();
+  const row = p.locator('.notes article', { hasText: '메모 3' }).first();
   await row.tap();
   await p.locator('.editor').waitFor();
   await p.waitForTimeout(90);
   await ph.shot('m1-open');
   let s = await seen(p);
-  ok('누른 노트와 열린 노트를 잇는다', s.some((x) => x.startsWith('open|::view-transition-old(note)')) && s.some((x) => x.startsWith('open|::view-transition-new(note)')), s.join(' '));
+  ok('누른 메모와 열린 메모를 잇는다', s.some((x) => x.startsWith('open|::view-transition-old(note)')) && s.some((x) => x.startsWith('open|::view-transition-new(note)')), s.join(' '));
   await calmNow(p);
   ok('끝나면 붙인 이름을 치운다', await p.evaluate(() => ![...document.querySelectorAll('*')].some((e) => e.style?.viewTransitionName)));
   await watch(p);
@@ -37,7 +37,7 @@ await step('노트가 제자리에서 펼쳐지고 접힌다', async () => {
   s = await seen(p);
   ok('닫으면 그 자리로 돌아간다', s.some((x) => x.startsWith('close|::view-transition-new(note)')), s.join(' '));
   // 움직이는 동안에도 누를 수 있다
-  await p.locator('.notes article', { hasText: '노트 4' }).first().tap();
+  await p.locator('.notes article', { hasText: '메모 4' }).first().tap();
   await p.locator('.editor').waitFor();
   await p.evaluate(() => window.goBack());
   await p.locator('.editor').waitFor({ state: 'detached' });
@@ -46,7 +46,7 @@ await step('노트가 제자리에서 펼쳐지고 접힌다', async () => {
 
 await step('움직이는 동안 눌러도 듣는다', async () => {
   const at = async (l) => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
-  const card = p.locator('.notes article', { hasText: '노트 4' }).first();
+  const card = p.locator('.notes article', { hasText: '메모 4' }).first();
   const spot = await at(card);
   const moving = () => p.waitForFunction(() => document.documentElement.dataset.move && document.getAnimations().some((a) => a.effect?.pseudoElement?.includes('note')));
   await card.tap();
@@ -57,7 +57,7 @@ await step('움직이는 동안 눌러도 듣는다', async () => {
   await moving();
   await p.touchscreen.tap(...spot);
   await p.locator('.editor').waitFor();
-  ok('접히는 동안 누른 노트가 열린다', await p.getByLabel('제목', { exact: true }).inputValue() === '노트 4');
+  ok('접히는 동안 누른 메모가 열린다', await p.getByLabel('제목', { exact: true }).inputValue() === '메모 4');
   await moving();
   await p.touchscreen.tap(...back);
   await p.locator('.editor').waitFor({ state: 'detached' });
@@ -79,13 +79,13 @@ await step('움직이는 동안 눌러도 듣는다', async () => {
   await calmNow(p);
 });
 
-await step('새 노트와 화면 전환', async () => {
+await step('새 메모와 화면 전환', async () => {
   await watch(p);
   await p.locator('.fab').last().tap();
   await p.locator('.ProseMirror').waitFor();
   // 움직임은 화면이 바뀐 다음 장면에서 시작한다
   for (let i = 0; i < 40 && !(await seen(p)).some((x) => x.includes('note-up')); i++) await p.waitForTimeout(25);
-  ok('새 노트는 아래에서 올라온다', (await seen(p)).some((x) => x.includes('note-up')), (await seen(p)).join(' '));
+  ok('새 메모는 아래에서 올라온다', (await seen(p)).some((x) => x.includes('note-up')), (await seen(p)).join(' '));
   await p.locator('.ProseMirror').fill('빨리 적은 글');
   await p.locator('.editor-top .icon').first().tap();
   await p.locator('.notes article', { hasText: '빨리 적은 글' }).waitFor();
@@ -93,13 +93,13 @@ await step('새 노트와 화면 전환', async () => {
   await watch(p);
   await p.getByRole('button', { name: '메뉴', exact: true }).tap();
   await p.locator('.side').getByRole('button', { name: /^Archive/ }).tap();
-  await p.locator('.notes article', { hasText: '노트 5' }).waitFor();
+  await p.locator('.notes article', { hasText: '메모 5' }).waitFor();
   await p.waitForTimeout(60);
   const s = await seen(p);
   ok('다른 목록은 살짝 올라오며 나타난다', s.some((x) => x.includes('|notes ')), s.join(' '));
   await p.getByRole('button', { name: '메뉴', exact: true }).tap();
   await p.locator('.side').getByRole('button', { name: /^Inbox/ }).tap();
-  await p.locator('.notes article', { hasText: '노트 3' }).first().waitFor();
+  await p.locator('.notes article', { hasText: '메모 3' }).first().waitFor();
   await calmNow(p);
 });
 
@@ -129,7 +129,7 @@ await step('들고 놓을 때 떤다', async () => {
   const now = await names();
   ok('놓은 자리로 옮겨진다', now[3] === was[1] && now[1] === was[2], JSON.stringify([was.slice(0, 4), now.slice(0, 4)]));
   const s = await seen(p);
-  ok('다른 노트가 미끄러져 비켜 준다', s.some((v) => /\|row.*\|js/.test(v)), s.join(' '));
+  ok('다른 메모가 미끄러져 비켜 준다', s.some((v) => /\|row.*\|js/.test(v)), s.join(' '));
   await p.locator('.head.select button').first().tap().catch(() => {});
   await p.waitForTimeout(300);
   [x, y] = await at(1);

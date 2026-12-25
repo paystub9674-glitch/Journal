@@ -109,7 +109,7 @@ describe('Claude가 읽을 자료', () => {
   const all = [note({ id: 'a', title: '견적 | 회의' }, '도면 3장'), note({ id: 'b', title: '비밀', locked: true, text: '금고 번호', content: null }), note({ id: 'c', title: '버린 것', trashed: true }, '버린 글'), paid({ shop: '김밥천국', amount: 12000 }, { id: 'pay' })];
   const files = claudeFiles(all, emptyMeta());
   const text = [...files.values()].join('\n');
-  it('잠겨진 노트와 지운 노트는 넣지 않는다', () => {
+  it('잠겨진 메모와 지운 메모는 넣지 않는다', () => {
     expect(text).toContain('도면 3장');
     for (const s of ['비밀', '금고 번호', '버린']) expect(text).not.toContain(s);
     expect(files.get('목록.md')).toContain('견적 / 회의 | a | 노트/2026-12.md | Inbox');
@@ -118,10 +118,10 @@ describe('Claude가 읽을 자료', () => {
     expect(files.get('가계부/2026-12.md')).toMatch(/지출 12,000원[\s\S]*김밥천국/);
     expect(files.get('노트/2026-12.md')).not.toContain('김밥천국');
   });
-  it('같은 노트에서는 차례가 달라도 같은 글이 나온다', () => {
+  it('같은 메모에서는 차례가 달라도 같은 글이 나온다', () => {
     expect([...claudeFiles([...all].reverse(), emptyMeta())].sort()).toEqual([...files].sort());
   });
-  it('잠겨진 노트는 질문에도 적지 않는다', () => {
+  it('잠겨진 메모는 질문에도 적지 않는다', () => {
     const q = askText('이번 주에 할 일은?', all);
     expect(q).toContain('[a]');
     expect(q).not.toContain('비밀');

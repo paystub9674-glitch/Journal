@@ -6,7 +6,7 @@ import { changePassword, makeKey, unwrap } from './vault';
 
 /*
  * PC 웹 잠금. Journal을 열 때 암호를 묻고, 한동안 쓰지 않으면 다시 잠그며, 이 브라우저에 저장하는 것을 모두 암호화한다.
- * 이 브라우저에만 해당한다. 드롭박스와 다른 기기의 노트는 그대로다. 휴대폰 앱에는 지문 잠금이 따로 있다.
+ * 이 브라우저에만 해당한다. 드롭박스와 다른 기기의 메모는 그대로다. 휴대폰 앱에는 지문 잠금이 따로 있다.
  */
 export interface WebLock extends Vault {
   /** 이만큼(분) 쓰지 않으면 잠근다 */

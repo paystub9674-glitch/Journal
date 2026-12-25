@@ -102,6 +102,8 @@ export async function startMock(port = 0) {
       return send(res, 200, { access_token: 'access-1', expires_in: 14400 });
     }
     if (req.headers.authorization !== 'Bearer access-1') return err(res, 401, 'expired_access_token/');
+    // 느린 인터넷. 파일마다 따로 기다리므로 한꺼번에 여러 개를 청하면 함께 기다린다.
+    if (state.delay) await new Promise((r) => setTimeout(r, typeof state.delay === 'function' ? state.delay(url, req.headers['dropbox-api-arg'] ?? '') : state.delay));
     if (state.failNext > 0) {
       state.failNext--;
       return send(res, 429, { error_summary: 'too_many_requests/' }, { 'Retry-After': '0' });

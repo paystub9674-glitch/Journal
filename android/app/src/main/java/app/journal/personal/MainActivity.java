@@ -19,7 +19,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private final PenButton pen = new PenButton();
-    /** 앱 잠금이 켜져 있을 때 지문을 확인하기 전까지 노트를 가리는 것 */
+    /** 앱 잠금이 켜져 있을 때 지문을 확인하기 전까지 메모를 가리는 것 */
     private View cover;
     private boolean asking;
     /** 화면을 연 뒤 이미 한 번 물었는지. 취소했는데 또 묻지 않는다. */
@@ -39,7 +39,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SaverPlugin.class);
         registerPlugin(LockPlugin.class);
         super.onCreate(savedInstanceState);
-        // 나중에 더한 것이 먼저 받으므로, 가려져 있는 동안 뒤로 단추가 노트 화면에 닿지 않는다
+        // 나중에 더한 것이 먼저 받으므로, 가려져 있는 동안 뒤로 단추가 메모 화면에 닿지 않는다
         getOnBackPressedDispatcher().addCallback(this, back);
         lockChanged();
         if (Lock.closed(this)) hide();
@@ -65,7 +65,7 @@ public class MainActivity extends BridgeActivity {
         if (!asking) Lock.left(cover != null);
     }
 
-    /** 최근 앱 목록에 노트가 비치지 않게 한다. 안드로이드 12까지는 화면 캡처까지 막아야만 가려진다. */
+    /** 최근 앱 목록에 메모가 비치지 않게 한다. 안드로이드 12까지는 화면 캡처까지 막아야만 가려진다. */
     void lockChanged() {
         boolean on = Lock.app(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!on);
@@ -84,7 +84,7 @@ public class MainActivity extends BridgeActivity {
         v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER);
         v.setBackgroundColor(dark ? 0xFF121212 : 0xFFF4F4F4);
-        // 뒤의 노트가 눌리지 않게 한다
+        // 뒤의 메모가 눌리지 않게 한다
         v.setClickable(true);
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.w_lock);

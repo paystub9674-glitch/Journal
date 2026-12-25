@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""내가 만든 프로그램의 알림을 Journal의 Inbox에 고정한 노트로 보낸다. 파이썬 3.8 이상, 따로 설치할 것 없음.
+"""내가 만든 프로그램의 알림을 Journal의 Inbox에 고정한 메모로 보낸다. 파이썬 3.8 이상, 따로 설치할 것 없음.
 
     python journal_alert.py connect                          처음 한 번, 드롭박스 연결
     python journal_alert.py "백업 실패" "디스크가 가득 참" --source 백업
@@ -11,7 +11,7 @@
     send("백업 실패", "디스크가 가득 참", source="백업")
     install("백업")      # 이 프로그램이 예외로 죽으면 그 내용을 보낸다
 
-드롭박스에는 '쓰기' 권한만 받는다. 이 연결로는 노트를 읽을 수 없다.
+드롭박스에는 '쓰기' 권한만 받는다. 이 연결로는 메모를 읽을 수 없다.
 인터넷이 끊겨 보내지 못한 알림은 이 컴퓨터에 두었다가 다음에 보낼 때 함께 보낸다.
 """
 import base64
@@ -240,7 +240,7 @@ def run(source: str, command: list) -> int:
         tail.append(line)
     code = p.wait()
     if code:
-        # 코드는 제목에 넣어 같은 오류끼리 한 노트에 모이게 한다
+        # 코드는 제목에 넣어 같은 오류끼리 한 메모에 모이게 한다
         send(f"오류로 끝남 (코드 {code})", f"{subprocess.list2cmdline(command)}\n\n{_decode(b''.join(tail))}".strip(), source)
     return code
 

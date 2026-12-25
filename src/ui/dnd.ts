@@ -42,12 +42,43 @@ export function installTouchGuard(el: HTMLElement) {
   return () => el.removeEventListener('touchmove', f);
 }
 
-/** 비어 있는 곳에서 시작하거나 Ctrl, Shift를 누르고 끌면 네모 안의 메모를 한꺼번에 고른다. 손가락으로는 목록을 굴려야 하므로 마우스에서만 한다. */
+/** Shift로 범위를 고를 때 시작하는 것과, 그때 이미 골라 둔 것 */
+export interface Anchor { id: string; base: Set<string> }
+/**
+ * 눌러서 고르기. Ctrl은 하나씩 더하거나 빼고 Shift는 마지막으로 누른 것부터 이것까지 고른다. 하나라도 골라 두었으면 그냥 눌러도 더하거나 뺀다.
+ * @param order 화면에 보이는 차례
+ * @returns 이제 골라 둔 것. 고르는 중이 아니어서 열어야 하면 null
+ */
+export function pickByClick(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }, id: string, order: string[], picked: Set<string>, anchor: { current: Anchor | null }): Set<string> | null {
+  if (e.shiftKey) {
+    // 다시 Shift를 누르고 고르면 범위를 고쳐 잡는다
+    const from = order.indexOf(anchor.current?.id ?? id);
+    const [a, b] = [from < 0 ? order.indexOf(id) : from, order.indexOf(id)];
+    if (from < 0) anchor.current = null;
+    anchor.current ??= { id, base: picked };
+    return new Set([...(picked.size ? anchor.current.base : []), ...order.slice(Math.min(a, b), Math.max(a, b) + 1)]);
+  }
+  if (picked.size || e.ctrlKey || e.metaKey) {
+    const next = new Set(picked);
+    if (!next.delete(id)) next.add(id);
+    anchor.current = { id, base: next };
+    return next;
+  }
+  anchor.current = { id, base: new Set() };
+  return null;
+}
+
+/**
+ * 비어 있는 곳에서 시작하거나 Ctrl, Shift를 누르고 끌면 네모 안의 메모를 한꺼번에 고른다. 손가락으로는 목록을 굴려야 하므로 마우스에서만 한다.
+ * Drive의 줄은 끌어 옮기지 않으므로 줄 위에서 끌어도 고른다.
+ */
 export function marqueeStart(e: React.PointerEvent, box: HTMLElement, o: { onHits: (ids: string[]) => void; onEmpty: () => void }) {
   if (e.button !== 0 || e.pointerType !== 'mouse' || drag) return;
   const t = e.target as HTMLElement;
   const keys = e.ctrlKey || e.metaKey || e.shiftKey;
-  if (t.closest('button, input, a, textarea, select') || (!keys && t.closest('[data-id]'))) return;
+  const row = t.closest('[data-id]');
+  const inDrive = !!row?.matches('.drive-row');
+  if (t.closest('button:not(.drive-open), input, a, textarea, select, label') || (!keys && row && !inDrive)) return;
   const r0 = box.getBoundingClientRect();
   // 스크롤 막대를 잡은 것이다
   if (e.clientY >= r0.top && e.clientX >= r0.left + box.clientWidth) return;
@@ -65,7 +96,7 @@ export function marqueeStart(e: React.PointerEvent, box: HTMLElement, o: { onHit
     const [l, t, right, b] = [Math.min(ax, x), Math.min(ay, y), Math.max(ax, x), Math.max(ay, y)];
     const [cl, ct] = [Math.max(l, r.left), Math.max(t, r.top)];
     Object.assign(el!.style, { left: `${cl}px`, top: `${ct}px`, width: `${Math.max(0, Math.min(right, r.right) - cl)}px`, height: `${Math.max(0, Math.min(b, r.bottom) - ct)}px` });
-    const hits = [...box.querySelectorAll<HTMLElement>('article[data-id]')].filter((a) => {
+    const hits = [...box.querySelectorAll<HTMLElement>('article[data-id], .drive-row[data-id]')].filter((a) => {
       const c = a.getBoundingClientRect();
       return c.left < right && c.right > l && c.top < b && c.bottom > t;
     });
@@ -97,7 +128,7 @@ export function marqueeStart(e: React.PointerEvent, box: HTMLElement, o: { onHit
     if (el) {
       el.remove();
       suppressUntil = performance.now() + 80;
-    } else if (!keys && ev.type === 'pointerup') o.onEmpty();
+    } else if (!keys && !row && ev.type === 'pointerup') o.onEmpty();
   };
   window.addEventListener('pointermove', move);
   for (const k of ['pointerup', 'pointercancel', 'keydown']) window.addEventListener(k, end);
@@ -130,7 +161,7 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
 /** 옆으로 밀어서 하는 일. 이름은 밀리면서 드러나는 자리에 적는다. */
 export interface Slide { label: string; run: () => void }
 
-/** 손가락으로 노트를 옆으로 민다. 위아래로 움직이면 목록이 굴러가고, 길게 누르면 끌어 옮기기가 된다. */
+/** 손가락으로 메모를 옆으로 민다. 위아래로 움직이면 목록이 굴러가고, 길게 누르면 끌어 옮기기가 된다. */
 export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, right: Slide) {
   if (e.pointerType !== 'touch' || !e.isPrimary || drag) return;
   if ((e.target as HTMLElement).closest('button, input, a')) return;
@@ -175,7 +206,7 @@ export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, 
     el.style.transform = go ? `translateX(${Math.sign(dx) * wide}px)` : '';
     setTimeout(() => {
       go?.run();
-      // 옮긴 노트가 목록에서 빠진 다음에 치운다
+      // 옮긴 메모가 목록에서 빠진 다음에 치운다
       setTimeout(() => {
         u.remove();
         el.classList.remove('sliding');

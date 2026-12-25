@@ -38,10 +38,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 다른 앱에서 공유한 것과 위젯에서 찍은 사진을 새 노트로 만든다.
+ * 다른 앱에서 공유한 것과 위젯에서 찍은 사진을 새 메모로 만든다.
  *
- * 먼저 이 기기에 노트와 파일을 통째로 적어 둔다(filesDir/shared/노트 id). 그다음 앱 화면이 떠 있으면 화면이 가져가고,
- * 아니면 인터넷이 될 때 드롭박스에 올린다. 노트와 파일의 이름을 처음에 정하므로 하다가 끊겨 다시 해도 두 개가 되지 않는다.
+ * 먼저 이 기기에 메모와 파일을 통째로 적어 둔다(filesDir/shared/메모 id). 그다음 앱 화면이 떠 있으면 화면이 가져가고,
+ * 아니면 인터넷이 될 때 드롭박스에 올린다. 메모와 파일의 이름을 처음에 정하므로 하다가 끊겨 다시 해도 두 개가 되지 않는다.
  */
 final class Shared {
     private static final String NOTE = "note.json";
@@ -119,7 +119,7 @@ final class Shared {
         return n.length() > 150 ? n.substring(n.length() - 150) : n;
     }
 
-    /** @return 만든 노트의 id. 담을 것이 없으면 null */
+    /** @return 만든 메모의 id. 담을 것이 없으면 null */
     static String add(Context c, String title, String text, List<Item> items) throws IOException, JSONException {
         title = title == null ? "" : title.replaceAll("\\s+", " ").trim();
         text = text == null ? "" : text.replace("\r\n", "\n").trim();

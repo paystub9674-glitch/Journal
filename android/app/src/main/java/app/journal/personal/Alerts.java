@@ -20,7 +20,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 내가 만든 프로그램이 보낸 알림을 알림창에 띄운다. 노트로 만드는 일은 화면 쪽(src/core/alerts.ts)이 하고,
+ * 내가 만든 프로그램이 보낸 알림을 알림창에 띄운다. 메모로 만드는 일은 화면 쪽(src/core/alerts.ts)이 하고,
  * 여기서는 앱이 닫혀 있는 동안 온 것을 알려 주기만 한다. 같은 프로그램의 같은 제목은 알림창에서도 하나로 모은다.
  */
 final class Alerts {
@@ -34,7 +34,7 @@ final class Alerts {
 
     private Alerts() {}
 
-    /** 아직 노트가 되지 않은 알림 파일이면 그 번호. 화면 쪽이 노트의 seen에 적는 것과 같다. */
+    /** 아직 메모가 되지 않은 알림 파일이면 그 번호. 화면 쪽이 메모의 seen에 적는 것과 같다. */
     static String idOf(JSONObject entry) {
         String path = entry.optString("path_lower");
         Matcher m = FILE.matcher(path);
@@ -62,7 +62,7 @@ final class Alerts {
             .put("brief", body.length() > 300 ? body.substring(0, 300) : body);
     }
 
-    /** 새로 온 알림 파일. 노트가 아직 없으므로 누르면 앱만 연다. */
+    /** 새로 온 알림 파일. 메모가 아직 없으므로 누르면 앱만 연다. */
     static synchronized void file(Context c, String id, JSONObject alert) throws JSONException {
         JSONArray seen = seen(c);
         if (has(seen, id)) return;
@@ -70,7 +70,7 @@ final class Alerts {
         mark(c, seen, new JSONArray().put(id));
     }
 
-    /** 드롭박스에서 받은 노트. 알림이 새로 적혔으면 띄우고, 보관하거나 지웠으면 알림창에서도 치운다. */
+    /** 드롭박스에서 받은 메모. 알림이 새로 적혔으면 띄우고, 보관하거나 지웠으면 알림창에서도 치운다. */
     static synchronized void note(Context c, String id, JSONObject n) throws JSONException {
         JSONObject a = n == null ? null : n.optJSONObject("alert");
         boolean live = a != null && n.optBoolean("pinned") && !n.optBoolean("archived") && !n.optBoolean("trashed");
@@ -84,13 +84,13 @@ final class Alerts {
         boolean fresh = false;
         for (int i = 0; i < ids.length(); i++) fresh |= !has(seen, ids.getString(i));
         String title = n.optString("title");
-        // 파일일 때 이미 띄운 것은 소리 없이 노트를 여는 알림으로 바꾼다
+        // 파일일 때 이미 띄운 것은 소리 없이 메모를 여는 알림으로 바꾼다
         if (fresh ? System.currentTimeMillis() - a.optLong("at") < STALE : shown.optString(key, "-").isEmpty())
             show(c, key, title, a.optString("brief"), id, !fresh);
         mark(c, seen, ids);
     }
 
-    /** 앱 화면에서 이미 본 알림은 다시 띄우지 않고, 노트를 보관하거나 지운 알림은 치운다. */
+    /** 앱 화면에서 이미 본 알림은 다시 띄우지 않고, 메모를 보관하거나 지운 알림은 치운다. */
     static synchronized void replaceAll(Context c, JSONArray list) throws JSONException {
         JSONArray seen = seen(c);
         Set<String> live = new HashSet<>();
@@ -100,7 +100,7 @@ final class Alerts {
             mark(c, seen, a.getJSONArray("seen"));
         }
         JSONObject shown = shown(c);
-        // 노트가 되기 전의 알림(빈 글자)은 아직 화면이 모르는 것이다
+        // 메모가 되기 전의 알림(빈 글자)은 아직 화면이 모르는 것이다
         for (String key : keys(shown)) if (!shown.getString(key).isEmpty() && !live.contains(key)) drop(c, shown, key);
     }
 

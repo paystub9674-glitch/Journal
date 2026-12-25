@@ -78,11 +78,11 @@ public class AlertsTest {
     }
 
     @Test
-    public void 노트가_만들어지면_소리_없이_노트를_여는_알림으로_바꾸고_보관하면_치운다() throws Exception {
+    public void 메모가_만들어지면_소리_없이_메모를_여는_알림으로_바꾸고_보관하면_치운다() throws Exception {
         Alerts.file(c, "r1.1.json", Alerts.parse("1.json", "{\"source\":\"백업\",\"title\":\"실패\",\"body\":\"하나\"}"));
         assertNotNull(shown(KEY));
         assertNull(noteOf(shown(KEY)));
-        // 앱이 먼저 만들어 둔 목록을 넘겨도 아직 노트가 없는 알림은 치우지 않는다
+        // 앱이 먼저 만들어 둔 목록을 넘겨도 아직 메모가 없는 알림은 치우지 않는다
         Alerts.replaceAll(c, new JSONArray());
         assertNotNull(shown(KEY));
 
@@ -115,7 +115,7 @@ public class AlertsTest {
     public void 앱이_닫힌_동안_온_알림을_받아_띄우고_드롭박스에는_쓰지_않는다() throws Exception {
         Map<String, String> files = new HashMap<>();
         files.put("/journal/alerts/1.json", "{\"source\":\"서버\",\"title\":\"꺼짐\",\"body\":\"응답 없음\"}");
-        files.put("/journal/notes/n1.json", note("n1", "PC가 만든 노트", "r9.9.json").put("editedAt", 5).toString());
+        files.put("/journal/notes/n1.json", note("n1", "PC가 만든 메모", "r9.9.json").put("editedAt", 5).toString());
         List<String> asked = new ArrayList<>();
         server = new MockWebServer();
         server.setDispatcher(new Dispatcher() {

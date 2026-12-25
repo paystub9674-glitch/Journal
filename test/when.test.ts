@@ -62,7 +62,7 @@ describe('본문에서 알림 시각 찾기', () => {
     expect(whensIn(['내일 3시'], wrote, NOW)).toEqual([]);
     expect(fmt(whensIn(['다음 주 금요일'], wrote, NOW)[0].at)).toBe('12-25 08:00');
   });
-  it('체크한 항목, 가계부, 지운 노트는 보지 않는다', () => {
+  it('체크한 항목, 가계부, 지운 메모는 보지 않는다', () => {
     const p = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
     const note = (x: object) => newNote({ editedAt: NOW, ...x });
     const task = (checked: boolean) => ({ type: 'doc', content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked }, content: [p('내일 3시 통화')] }] }] });

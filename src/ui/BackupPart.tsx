@@ -16,14 +16,14 @@ const Bar = ({ p }: { p: Progress | null }) => (
   </div>
 );
 
-/** 모든 노트를 암호를 건 zip 하나로 저장하고, 그 파일에서 되살린다 */
+/** 모든 메모를 암호를 건 zip 하나로 저장하고, 그 파일에서 되살린다 */
 export function BackupPart() {
   const last = useStore((s) => s.settings.backupAt);
   const [mode, setMode] = useState<'make' | 'back' | null>(null);
   return (
     <section>
       <h3>백업</h3>
-      <p>노트, 첨부, 필기, 이전 버전, 업무위키 문서를 암호(AES-256)를 건 zip 파일 하나에 담습니다. 드롭박스 밖의 외장 디스크나 USB에 두면 드롭박스 계정에 문제가 생겨도 되살릴 수 있습니다.</p>
+      <p>메모, 첨부, 필기, 이전 버전, 업무위키 문서를 암호(AES-256)를 건 zip 파일 하나에 담습니다. 드롭박스 밖의 외장 디스크나 USB에 두면 드롭박스 계정에 문제가 생겨도 되살릴 수 있습니다.</p>
       <p className="dim">{last ? `이 기기에서 마지막으로 백업한 때: ${new Date(last).toLocaleString('ko-KR')}` : '이 기기에서는 아직 백업하지 않았습니다.'}</p>
       {mode === 'make' ? <Make close={() => setMode(null)} /> : mode === 'back' ? <Back close={() => setMode(null)} /> : (
         <div className="field-row">
@@ -86,7 +86,7 @@ function Make({ close }: { close: () => void }) {
   if (done)
     return (
       <div className="result">
-        <p><Check size={16} className="inline-ok" /> 노트 {n(done.notes)}개, 첨부 {n(done.files)}개, 이전 버전 {n(done.versions)}개를 담았습니다. {size(done.size)}</p>
+        <p><Check size={16} className="inline-ok" /> 메모 {n(done.notes)}개, 첨부 {n(done.files)}개, 이전 버전 {n(done.versions)}개를 담았습니다. {size(done.size)}</p>
         {done.checked && <p className="dim">저장된 파일을 다시 읽어 쓴 것과 같은지 확인했습니다.</p>}
         {done.missing.length > 0 && (
           <details>
@@ -124,7 +124,7 @@ function Make({ close }: { close: () => void }) {
       </div>
       <details>
         <summary>Journal 없이 여는 방법</summary>
-        <p className="dim">7-Zip이나 반디집으로 열고 암호를 넣으면 안에 zip 파일이 하나 더 있습니다. 그것을 풀면 노트는 글 파일로, 첨부는 원래 파일로 볼 수 있습니다. 윈도우 탐색기만으로는 AES-256 암호를 풀 수 없습니다.</p>
+        <p className="dim">7-Zip이나 반디집으로 열고 암호를 넣으면 안에 zip 파일이 하나 더 있습니다. 그것을 풀면 메모는 글 파일로, 첨부는 원래 파일로 볼 수 있습니다. 윈도우 탐색기만으로는 AES-256 암호를 풀 수 없습니다.</p>
       </details>
     </form>
   );
@@ -169,8 +169,8 @@ function Back({ close }: { close: () => void }) {
 
   if (done) {
     const rows: [number, string][] = [
-      [done.added, '없던 노트를 되살렸습니다'], [done.newer, '백업의 것이 더 새것이라 바꾸고, 있던 내용은 이전 버전에 두었습니다'],
-      [done.older, '지금 것이 더 새것이라 그대로 두고, 백업의 내용은 이전 버전에 두었습니다'], [done.same, '이미 같은 내용입니다'], [done.skipped, '잠금 비밀번호가 다른 때 만든 노트라 건너뛰었습니다']
+      [done.added, '없던 메모를 되살렸습니다'], [done.newer, '백업의 것이 더 새것이라 바꾸고, 있던 내용은 이전 버전에 두었습니다'],
+      [done.older, '지금 것이 더 새것이라 그대로 두고, 백업의 내용은 이전 버전에 두었습니다'], [done.same, '이미 같은 내용입니다'], [done.skipped, '잠금 비밀번호가 다른 때 만든 메모라 건너뛰었습니다']
     ];
     return (
       <div className="result">
@@ -183,8 +183,8 @@ function Back({ close }: { close: () => void }) {
   if (open)
     return (
       <>
-        <p>{new Date(open.info.at).toLocaleString('ko-KR')}에 만든 백업입니다. 노트 {n(open.info.notes)}개, 첨부 {n(Object.keys(open.info.files).length)}개, 이전 버전 {n(open.info.versions)}개가 들어 있습니다.</p>
-        <p className="dim">지금 있는 노트는 지우지 않습니다. 없는 노트는 되살리고, 내용이 다르면 새것을 남기고 다른 쪽은 그 노트의 이전 버전에 둡니다.</p>
+        <p>{new Date(open.info.at).toLocaleString('ko-KR')}에 만든 백업입니다. 메모 {n(open.info.notes)}개, 첨부 {n(Object.keys(open.info.files).length)}개, 이전 버전 {n(open.info.versions)}개가 들어 있습니다.</p>
+        <p className="dim">지금 있는 메모는 지우지 않습니다. 없는 메모는 되살리고, 내용이 다르면 새것을 남기고 다른 쪽은 그 메모의 이전 버전에 둡니다.</p>
         {msg && <p className="error">{msg}</p>}
         {unlock && <VaultForm onDone={() => { setUnlock(false); void run(); }} />}
         {busy ? <Bar p={p} /> : (

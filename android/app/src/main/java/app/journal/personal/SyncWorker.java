@@ -134,7 +134,7 @@ public class SyncWorker extends Worker {
             Bought.note(c, id, note);
             Widgets.note(c, id, note);
         }
-        // 다른 기기가 노트로 만든 것은 위에서 이미 띄웠고, 아직 아무도 가져가지 않은 것만 남아 있다
+        // 다른 기기가 메모로 만든 것은 위에서 이미 띄웠고, 아직 아무도 가져가지 않은 것만 남아 있다
         for (JSONObject e : alerts.values()) {
             String id = Alerts.idOf(e);
             if (id == null) continue;
@@ -171,7 +171,7 @@ public class SyncWorker extends Worker {
         String text = locked ? "" : n.optString("text");
         return new JSONObject()
             .put("id", n.getString("id"))
-            .put("title", !title.isEmpty() ? title : locked ? "잠겨진 노트" : "메모 알림")
+            .put("title", !title.isEmpty() ? title : locked ? "잠겨진 메모" : "메모 알림")
             .put("body", text.length() > 300 ? text.substring(0, 300) : text)
             .put("start", r == null ? 0 : r.getLong("start"))
             .put("at", r == null ? 0 : r.getLong("at"))

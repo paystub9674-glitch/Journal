@@ -109,7 +109,7 @@ public class FinderTest {
     }
 
     @Test
-    public void 앱이_닫힌_동안_받은_노트도_찾고_잠그거나_지운_노트는_뺀다() throws Exception {
+    public void 앱이_닫힌_동안_받은_메모도_찾고_잠그거나_지운_메모는_뺀다() throws Exception {
         NoteIndex x = NoteIndex.of(c);
         JSONObject n = new JSONObject().put("id", "d").put("title", "도면").put("text", "본문").put("editedAt", 9)
             .put("keywords", new JSONArray().put("방음")).put("autoKeywords", new JSONArray().put("차음"))

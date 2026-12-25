@@ -63,7 +63,7 @@ export function VaultForm({ onDone, quiet }: { onDone?: () => void; /** 다른 �
       {!exists && (
         <>
           <input type="password" value={b} onChange={(e) => setB(e.target.value)} placeholder="한 번 더 입력" aria-label="비밀번호 확인" autoComplete="new-password" />
-          <p className="warn">이 비밀번호를 잊으면 잠겨진 노트를 되찾을 방법이 없습니다. 제목은 잠기지 않습니다.</p>
+          <p className="warn">이 비밀번호를 잊으면 잠겨진 메모를 되찾을 방법이 없습니다. 제목은 잠기지 않습니다.</p>
         </>
       )}
       {msg && <p className="error">{msg}</p>}

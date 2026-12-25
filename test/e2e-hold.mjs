@@ -1,5 +1,5 @@
 // 5.3에서 더한 것 시험: node test/e2e-hold.mjs [스크린샷 폴더] [pc|touch]
-// 알림 지정 화면과 반복, 달력에서 길게 누르기와 끌기, 폴더 순서, 눕힌 화면, 병합, 노트 화면의 배치
+// 알림 지정 화면과 반복, 달력에서 길게 누르기와 끌기, 폴더 순서, 눕힌 화면, 병합, 메모 화면의 배치
 import { devices, seed, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start(`hold-${process.argv[3] ?? 'all'}`, process.argv[3] === 'touch' ? 8894 : 8891);
 const only = process.argv[3];
@@ -82,7 +82,7 @@ await step('달력에서 길게 누르기', async () => {
   await P.keyboard.press('Escape');
   await synced(P);
   const n = notes().find((v) => v.text.includes('안전 교육'));
-  ok('그날 08시 알림이 걸린 노트가 Inbox에 생긴다', n?.reminder?.at === ms('2026-12-16T08:00') && !n.folderId && n.reminder.repeat === 'none', JSON.stringify(n?.reminder));
+  ok('그날 08시 알림이 걸린 메모가 Inbox에 생긴다', n?.reminder?.at === ms('2026-12-16T08:00') && !n.folderId && n.reminder.repeat === 'none', JSON.stringify(n?.reminder));
   ok('달력에 바로 보인다', (await day(P, '2026-12-16').locator('.cal-item.reminder').innerText()).includes('안전 교육'));
   await P.mouse.move(...await center(day(P, '2026-12-01')));
   await P.mouse.down();
@@ -161,7 +161,7 @@ await step('병합', async () => {
   const m = notes().find((n) => n.title.endsWith('외 2개') && !n.trashed);
   ok('보이는 차례대로 이어지고 제목은 소제목이 된다', m?.text.replace(/\s+/g, ' ').trim() === '현장 사진 정리 사진 고르기 제목 없는 글 둘째 줄 자재 목록 1차 석고보드 12장 앙카 확인', m?.text);
   ok('태그와 폴더, 알림이 따라온다', m?.tags.sort().join() === 't1,t2' && m.folderId === 'b' && m.reminder?.at === ms('2026-12-20T09:00'));
-  ok('원래 노트는 Deleted로 간다', note('자재 목록').trashed && note('현장 사진 정리').trashed);
+  ok('원래 메모는 Deleted로 간다', note('자재 목록').trashed && note('현장 사진 정리').trashed);
   await P.keyboard.press('Control+z');
   await P.waitForTimeout(300);
   await synced(P);
@@ -199,7 +199,7 @@ await step('태블릿을 눕히고 세우기', async () => {
   await lay(t, 1280, 800);
   ok('다시 눕히면 또 계층 보기로 시작한다', await kind() === 'split');
   await lay(t, 800, 1280);
-  ok('눕힌 동안 열어 둔 노트는 세우면 닫힌다', await M.locator('.editor').count() === 0 && await kind() === 'cards');
+  ok('눕힌 동안 열어 둔 메모는 세우면 닫힌다', await M.locator('.editor').count() === 0 && await kind() === 'cards');
   // 쓰던 중에 돌리면 커서와 읽던 자리가 남아야 한다
   await M.locator('article', { hasText: '긴 글' }).tap();
   await M.locator('.ProseMirror p').nth(30).tap();
@@ -212,7 +212,7 @@ await step('태블릿을 눕히고 세우기', async () => {
   ok('쓰던 중에 눕혀도 같은 자리에서 이어 쓴다', (await M.locator('.ProseMirror p').nth(30).innerText()).endsWith('가나') && Math.abs(s - top) < 5, `${s} ${await M.locator('.ProseMirror p').nth(30).innerText()}`);
   await lay(t, 800, 1280);
   await M.keyboard.type('다');
-  ok('쓰던 중에 세우면 노트를 닫지 않는다', (await M.locator('.ProseMirror p').nth(30).innerText()).endsWith('가나다'));
+  ok('쓰던 중에 세우면 메모를 닫지 않는다', (await M.locator('.ProseMirror p').nth(30).innerText()).endsWith('가나다'));
   await M.getByRole('button', { name: '실행 취소' }).tap();
   ok('실행 취소 내역도 남는다', !(await M.locator('.ProseMirror p').nth(30).innerText()).endsWith('가나다'));
   await M.getByRole('button', { name: '닫기' }).tap();
@@ -307,7 +307,7 @@ if (only !== 'pc') await step('터미널 테마로 눕히기', async () => {
   await M.locator('article', { hasText: '긴 글' }).tap();
   await M.waitForTimeout(300);
   const b = await M.evaluate(() => ({ note: document.querySelector('.edit-pane').getBoundingClientRect(), list: document.querySelector('.list-pane').getBoundingClientRect() }));
-  ok('터미널 화면도 낮으면 목록 옆에 노트를 둔다', b.note.left >= b.list.right - 1 && b.note.width >= 832 / 3 && b.note.height > 200, JSON.stringify(b));
+  ok('터미널 화면도 낮으면 목록 옆에 메모를 둔다', b.note.left >= b.list.right - 1 && b.note.width >= 832 / 3 && b.note.height > 200, JSON.stringify(b));
   await t.shot('320-term-phone-landscape');
   await M.getByRole('button', { name: '리마인더', exact: true }).tap();
   await M.waitForTimeout(200);

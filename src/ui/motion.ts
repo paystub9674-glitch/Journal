@@ -21,7 +21,7 @@ const call = (el: Box, name: string) => {
 let live: ViewTransition | null = null;
 
 /*
- * 움직이는 동안 브라우저는 누른 것을 모두 맨 바깥(html)에 준다. 닫자마자 목록을 넘기거나 다음 노트를 누른 것이 사라지지 않게,
+ * 움직이는 동안 브라우저는 누른 것을 모두 맨 바깥(html)에 준다. 닫자마자 목록을 넘기거나 다음 메모를 누른 것이 사라지지 않게,
  * 움직임을 끝내고 손끝에 있는 것에 다시 전한다.
  */
 let lost: Element | null = null;
@@ -43,7 +43,7 @@ window.addEventListener('click', (e) => {
 
 /**
  * update로 화면을 바꾼다. from과 to가 있으면 from이 있던 자리에서 to의 자리로 커지거나 줄어든다.
- * @param kind open: 노트가 펼쳐진다, close: 접힌다, fade: 창이 스르르 사라진다
+ * @param kind open: 메모가 펼쳐진다, close: 접힌다, fade: 창이 스르르 사라진다
  */
 export function smooth(kind: 'open' | 'close' | 'fade', update: () => void, from?: Box, to?: () => Box) {
   if (!document.startViewTransition || still()) return update();
@@ -67,7 +67,7 @@ export function smooth(kind: 'open' | 'close' | 'fade', update: () => void, from
   });
 }
 
-/** 보고 있는 목록에 이 노트가 있으면 그 자리 */
+/** 보고 있는 목록에 이 메모가 있으면 그 자리 */
 export function rowOf(id: string): HTMLElement | null {
   const el = document.querySelector<HTMLElement>(`.notes article[data-id="${CSS.escape(id)}"]`);
   const box = el?.closest('.notes')?.getBoundingClientRect();
@@ -81,7 +81,7 @@ export function rise(el: HTMLElement) {
 }
 
 export type Spots = Map<string, { x: number; y: number }>;
-/** 화면에 보이는 노트의 자리 */
+/** 화면에 보이는 메모의 자리 */
 export function spots(box: HTMLElement): Spots {
   const b = box.getBoundingClientRect();
   const out: Spots = new Map();
@@ -92,7 +92,7 @@ export function spots(box: HTMLElement): Spots {
   }
   return out;
 }
-/** 노트가 빠지거나 차례가 바뀌면 남은 노트가 새 자리로 미끄러져 간다 */
+/** 메모가 빠지거나 차례가 바뀌면 남은 메모가 새 자리로 미끄러져 간다 */
 export function glide(box: HTMLElement, before: Spots) {
   const now = spots(box);
   for (const [id, r] of now) {

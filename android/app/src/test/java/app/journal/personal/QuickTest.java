@@ -107,7 +107,7 @@ public class QuickTest {
         List<ResolveInfo> apps = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(c.getPackageName()), 0);
         assertEquals(2, apps.size());
         assertEquals("Journal을 열면 원래 화면이 뜬다", MainActivity.class.getName(), pm.getLaunchIntentForPackage(c.getPackageName()).getComponent().getClassName());
-        assertTrue(apps.stream().anyMatch((r) -> r.activityInfo.name.endsWith(".QuickNote") && r.loadLabel(pm).toString().equals("빠른 노트")));
+        assertTrue(apps.stream().anyMatch((r) -> r.activityInfo.name.endsWith(".QuickNote") && r.loadLabel(pm).toString().equals("빠른 메모")));
 
         ActivityController<QuickActivity> a = Robolectric.buildActivity(QuickActivity.class, new Intent(Intent.ACTION_CREATE_SHORTCUT)).create();
         assertTrue(a.get().isFinishing());

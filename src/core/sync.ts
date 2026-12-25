@@ -3,6 +3,7 @@ import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { adoptTune, anyHand, loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
+import { DIGEST, fallBehind, keepDigest, mustRedo, seeDigest, unpack } from './digest';
 import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { editIcs, type EventEdit } from './ics';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
@@ -14,6 +15,7 @@ import { exportRecords, syncWiki } from './wiki';
  * 드롭박스 폴더 구조
  *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
+ *   /Journal/index.json.gz        새 기기가 먼저 받는 찾기용 글자. digest.ts에서 다룬다
  *   /Journal/hand.json             고쳐 준 필기에서 배운 것. hand.ts에서 다룬다
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
  *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정과 휴대폰의 캘린더
@@ -183,9 +185,39 @@ async function takeEdits(dbx: Dropbox, entries: Entry[]) {
   }
 }
 
+/** 받는 동안 화면에 바로 보여 줄 수 있게 알린다 */
+export interface Follow {
+  /** 찾기용 글자로 만든 메모. 폴더 목록을 받은 뒤에 부른다. */
+  early: (notes: Note[]) => void;
+  /** 받을 메모 all개 가운데 done개를 받았다 */
+  some: (done: number, all: number) => void;
+  /** 다 받았다. n은 바뀐 메모의 수 */
+  pulled: (n: number) => Promise<void>;
+}
+const silent: Follow = { early: () => {}, some: () => {}, pulled: async () => {} };
+
+/** 폴더와 찾기용 글자를 먼저 받는다. 받지 못해도 뒤에서 다시 받으므로 넘어간다. */
+function ahead(dbx: Dropbox) {
+  const folders = dbx.download(META).then(async (d) => absorbMeta(await parse(d.blob), d.rev)).catch(() => {});
+  return { folders, words: dbx.download(DIGEST).then((d) => unpack(d.blob)).catch(() => []).then(async (w) => (await folders, w)) };
+}
+/** 메모 하나를 차례를 기다리지 않고 받는다. @returns 드롭박스에 없으면 null */
+export async function fetchNote(dbx: Dropbox, id: string): Promise<Rec | null> {
+  try {
+    const d = await dbx.download(notePath(id));
+    await absorb(id, await parse(d.blob), d.rev);
+  } catch (e) {
+    if (!(e instanceof DbxError && e.notFound)) throw e;
+  }
+  return (await getRec(id)) ?? null;
+}
+
 /** @returns alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일 가운데 이 기기가 맡은 것 */
-async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFile[] }> {
+async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orders: OrderFile[] }> {
   let cursor = (await kvGet<string>('cursor')) ?? null;
+  // 새 기기면 목록을 기다리지 않고 함께 받는다
+  let first = !cursor && !(await allRecs()).length ? ahead(dbx) : null;
+  void first?.words.then(on.early);
   let page: { entries: Entry[]; cursor: string };
   try {
     page = await dbx.list(ROOT, cursor);
@@ -206,6 +238,7 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
   const latest = new Map<string, Entry>();
   for (const e of page.entries) latest.set(e.path_lower, e);
 
+  let missing = 0;
   if (!cursor) {
     // 메모가 하나도 없으면 하나씩 지운 것이 아니라 폴더째 비워진 것이다. 이 기기의 메모를 다시 올린다.
     if (![...latest.keys()].some(noteIdOf) && (await allRecs()).some((r) => r.rev)) {
@@ -213,15 +246,31 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
       await markFilesPending();
     }
     // 전체 목록에 없는데 전에 올린 적이 있는 메모는 다른 기기에서 지운 것이다
-    for (const r of await allRecs())
+    const have = await allRecs();
+    const ids = new Set(have.map((r) => r.id));
+    for (const p of latest.keys()) if (noteIdOf(p) && !ids.has(noteIdOf(p)!)) missing++;
+    for (const r of have)
       if (r.rev && !latest.has(notePath(r.id))) latest.set(notePath(r.id), { '.tag': 'deleted', path_lower: notePath(r.id) });
   }
 
+  // 처음 받다가 끊겼던 기기
+  if (missing > 50) first ??= ahead(dbx);
+  // 그 사이 지워진 메모는 뺀다
+  void first?.words.then((w) => on.early(w.filter((n) => latest.has(notePath(n.id)) && !queued.has(notePath(n.id)))));
+  const digestAt = await seeDigest(latest.get(DIGEST), !cursor);
+
   const live = [...latest.values()].filter((e) => !queued.has(e.path_lower));
+  // 처음 받을 때는 최근에 고친 메모부터
+  if (!cursor) live.sort((a, b) => (b.server_modified ?? '').localeCompare(a.server_modified ?? ''));
   await pullVersions(live, !cursor);
   await seeClaude(live, !cursor);
   await seeEdits(latest, !cursor);
-  await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), 8, async (e) => {
+  await first?.folders;
+  const all = live.filter((e) => e['.tag'] === 'file' && noteIdOf(e.path_lower)).length;
+  let done = 0;
+  let changed = 0;
+  let behind = 0;
+  await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), cursor ? 8 : 16, async (e) => {
     if (e.path_lower === META && e['.tag'] === 'file') {
       if ((await loadMeta()).rev === e.rev) return;
       const d = await dbx.download(META);
@@ -248,14 +297,12 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
     const id = noteIdOf(e.path_lower);
     if (!id) return;
     if (e['.tag'] === 'file') {
-      if ((await getRec(id))?.rev === e.rev) return;
-      try {
-        const d = await dbx.download(notePath(id));
-        await absorb(id, await parse(d.blob), d.rev);
-      } catch (err) {
-        // 목록을 받은 뒤 지워졌다면 다음 변경분에서 처리된다
-        if (!(err instanceof DbxError && err.notFound)) throw err;
-      }
+      if ((await getRec(id))?.rev === e.rev) return void done++;
+      // 목록을 받은 뒤 지워졌다면 다음 변경분에서 처리된다
+      await fetchNote(dbx, id);
+      changed++;
+      if (Date.parse(e.server_modified ?? '') > digestAt) behind++;
+      on.some(++done, all);
     } else if (e['.tag'] === 'deleted') {
       let gone: Rec | null = null;
       await updateRec(id, (r) => {
@@ -266,9 +313,12 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
         gone = r;
         return null;
       });
+      if (gone) changed++, behind++;
       if (gone) for (const f of noteFiles((gone as Rec).note)) await dropFile(f);
     }
   });
+  if (behind) await fallBehind(behind);
+  await on.pulled(changed);
   await takeEdits(dbx, live);
   const alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
   const orders = await takeOrders(dbx, live);
@@ -286,6 +336,8 @@ async function pushNotes(dbx: Dropbox) {
   for (let round = 0; round < 4; round++) {
     const dirty = (await allRecs()).filter((r) => r.dirty);
     if (!dirty.length) return;
+    if (dirty.some((r) => r.note.locked && r.base && !r.base.locked)) await mustRedo();
+    await fallBehind(dirty.length);
     let conflicts = 0;
     const resolve = async (id: string) => {
       conflicts++;
@@ -402,7 +454,9 @@ async function pushFeeds(dbx: Dropbox) {
 }
 
 async function pushDeletes(dbx: Dropbox) {
-  for (const p of (await kvGet<string[]>('deletes')) ?? []) {
+  const list = (await kvGet<string[]>('deletes')) ?? [];
+  if (list.some(noteIdOf)) await mustRedo();
+  for (const p of list) {
     await dbx.remove(p);
     await kvUpdate<string[]>('deletes', [], (d) => d.filter((x) => x !== p));
   }
@@ -413,9 +467,9 @@ async function pushDeletes(dbx: Dropbox) {
  * now: 방금 고친 메모도 기다리지 않고 업무 기록으로 내보낸다.
  * @returns wiki: 업무위키 문서가 바뀌었는지, alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일
  */
-export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boolean; alerted: string[]; orders: OrderFile[] }> {
+export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<{ wiki: boolean; alerted: string[]; orders: OrderFile[] }> {
   await moveHome(dbx);
-  const { alerted, orders } = await pull(dbx);
+  const { alerted, orders } = await pull(dbx, on);
   await pushMeta(dbx);
   await checkHand(dbx);
   await pushFeeds(dbx);
@@ -430,7 +484,9 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boole
     changed = true;
     await pushNotes(dbx);
   }
-  await pushClaude(dbx, (await allRecs()).map((r) => r.note), (await loadMeta()).meta, now);
+  const notes = (await allRecs()).map((r) => r.note);
+  await keepDigest(dbx, notes);
+  await pushClaude(dbx, notes, (await loadMeta()).meta, now);
   return { wiki: changed, alerted, orders };
 }
 
@@ -442,6 +498,7 @@ export async function forgetRemote() {
   await clearWiki();
   await kvSet('deletes', []);
   await kvSet('claudeSeen', {});
+  await kvSet('digest', null);
   await kvSet('claudeAt', null);
   await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));

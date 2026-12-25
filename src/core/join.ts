@@ -8,17 +8,17 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const blank = (c?: JSONContent) => c?.type === 'paragraph' && !c.content?.length;
 const union = (list: (string[] | undefined)[]) => [...new Set(list.flatMap((x) => x ?? []))];
 
-/** 하나로 합칠 수 없는 노트가 있으면 그 까닭 */
+/** 하나로 합칠 수 없는 메모가 있으면 그 까닭 */
 export function whyNotJoin(list: Note[]): string | null {
-  if (list.length < 2) return '노트를 두 개 이상 골라 주세요';
-  if (list.some((n) => n.locked)) return '잠겨진 노트는 병합할 수 없습니다. 먼저 노트 잠금을 풀어 주세요';
+  if (list.length < 2) return '메모를 두 개 이상 골라 주세요';
+  if (list.some((n) => n.locked)) return '잠겨진 메모는 병합할 수 없습니다. 먼저 메모 잠금을 풀어 주세요';
   if (list.some((n) => n.diary || n.ledger)) return '일기와 가계부는 병합할 수 없습니다';
-  if (list.some((n) => n.alert)) return '프로그램 알림을 모으는 노트는 병합할 수 없습니다';
+  if (list.some((n) => n.alert)) return '프로그램 알림을 모으는 메모는 병합할 수 없습니다';
   return null;
 }
 
 /**
- * 노트 여러 개를 차례대로 이어 붙인 새 노트의 값. 제목은 소제목이 되고 첨부, 태그, 키워드, 할 일은 모두 옮긴다.
+ * 메모 여러 개를 차례대로 이어 붙인 새 메모의 값. 제목은 소제목이 되고 첨부, 태그, 키워드, 할 일은 모두 옮긴다.
  * 알림은 하나만 가질 수 있으므로 가장 이른 것을 남기고 나머지는 그날의 할 일로 바꾼다.
  */
 export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } {
@@ -41,7 +41,7 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } 
   const fired = Math.max(0, ...list.map((n) => n.firedAt ?? 0));
   const same = <T,>(f: (n: Note) => T): T | undefined => (list.every((n) => f(n) === f(list[0])) ? f(list[0]) : undefined);
   const web: NonNullable<Note['web']> = {};
-  // 같은 주소를 여러 노트에 적었으면 통째로 저장해 둔 쪽을 남긴다
+  // 같은 주소를 여러 메모에 적었으면 통째로 저장해 둔 쪽을 남긴다
   for (const n of list) for (const [url, w] of Object.entries(n.web ?? {})) if (!web[url] || (!web[url].file && w.file)) web[url] = w;
   const names = list.map(nameOf);
   const auto = union(list.map((n) => n.autoKeywords));

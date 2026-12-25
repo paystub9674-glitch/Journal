@@ -178,7 +178,7 @@ public class HeardTest {
     }
 
     @Test
-    public void 결제는_보관한_노트로_가계부에_적는다() throws Exception {
+    public void 결제는_보관한_메모로_가계부에_적는다() throws Exception {
         hear(CARD, "k1", "신한카드 승인", "신한카드(1234)승인 5,000원(일시불) 스타벅스 누적1,000원", now);
         assertTrue(Heard.run(c));
         JSONObject n = notes().get(0);
@@ -378,7 +378,7 @@ public class HeardTest {
         down = false;
         assertTrue(Heard.run(c));
         assertEquals(1, notes().size());
-        // 이름만 올리고 노트를 올리기 전에 꺼졌다
+        // 이름만 올리고 메모를 올리기 전에 꺼졌다
         hear(CARD, "k9", "신한카드", "신한카드(1234)승인 9,000원 다이소", now);
         String queue = c.getSharedPreferences("heard", Context.MODE_PRIVATE).getString("queue", "");
         Heard.run(c);

@@ -76,7 +76,7 @@ public class LockTest {
     }
 
     @Test
-    public void 잠겨진_노트의_열쇠는_잠긴_채로만_남는다() throws Exception {
+    public void 잠겨진_메모의_열쇠는_잠긴_채로만_남는다() throws Exception {
         byte[] key = new byte[32];
         new SecureRandom().nextBytes(key);
         // 시험하는 자리에는 Keystore가 없으므로 보통 열쇠로 대신한다

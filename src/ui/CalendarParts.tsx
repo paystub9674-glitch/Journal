@@ -158,7 +158,7 @@ export function Results({ q, notes, shown, today, go, findNotes }: { q: string; 
     <div className="cal-results">
       {!key ? <p className="side-empty">일정, 알림, 할 일의 제목과 장소, 메모에서 찾습니다</p> : (
         <>
-          <button type="button" className="ask-row" onClick={() => findNotes(q.trim())}><Search size={18} /><span className="grow">노트에서 ‘{q.trim()}’ 찾기</span></button>
+          <button type="button" className="ask-row" onClick={() => findNotes(q.trim())}><Search size={18} /><span className="grow">메모에서 ‘{q.trim()}’ 찾기</span></button>
           {!hits.next.length && !hits.past.length && <p className="side-empty">찾은 일정이 없습니다</p>}
           {hits.next.length > 0 && <><h3>앞으로 {hits.next.length}</h3>{hits.next.slice(0, 100).map(row)}</>}
           {hits.past.length > 0 && <><h3>지난 일 {hits.past.length}</h3>{hits.past.slice(0, 200).map(row)}</>}

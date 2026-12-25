@@ -183,7 +183,7 @@ describe('지우기', () => {
     expect(await d.store.readInk((await d.store.readVersion(v)).attachments[0])).toBe('처음');
   });
 
-  it('노트를 완전히 지우면 이전 버전과 거기 딸린 파일도 드롭박스에서 지운다', async () => {
+  it('메모를 완전히 지우면 이전 버전과 거기 딸린 파일도 드롭박스에서 지운다', async () => {
     const d = await device();
     await d.link();
     const { id } = await d.store.addNote({});
@@ -266,7 +266,7 @@ describe('잠금', () => {
 });
 
 describe('고정과 보관', () => {
-  it('고정한 노트를 보관하면 원래 폴더로, Archive에서 고정한 노트는 Archive로 돌아간다', async () => {
+  it('고정한 메모를 보관하면 원래 폴더로, Archive에서 고정한 메모는 Archive로 돌아간다', async () => {
     const d = await device();
     const f = await d.store.addFolder('공사', null);
     const live = new Set([f]);
@@ -288,7 +288,7 @@ describe('고정과 보관', () => {
     expect(at()).toBe('inbox');
     await d.store.putAway([id]);
     expect([at(), d.note(id).pinned]).toEqual(['archive', false]);
-    // Inbox의 노트를 폴더에 넣으면 그 자리에서 보관한 것이 된다
+    // Inbox의 메모를 폴더에 넣으면 그 자리에서 보관한 것이 된다
     await d.store.takeOut([id]);
     await d.store.setPinned([id], true);
     await d.store.moveToFolder([id], f);
@@ -298,7 +298,7 @@ describe('고정과 보관', () => {
     expect(at()).toBe('inbox');
     await d.store.putAway([id]);
     expect(at()).toBe('folder');
-    // 폴더가 없는 고정 노트는 Archive로 간다
+    // 폴더가 없는 고정 메모는 Archive로 간다
     const b = await d.store.addNote({ title: 'b', pinned: true });
     await d.store.putAway([b.id]);
     expect(placeOf(d.note(b.id), live)).toBe('archive');

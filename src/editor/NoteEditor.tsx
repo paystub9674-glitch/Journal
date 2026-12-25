@@ -13,6 +13,7 @@ import { filler, LEDGER_KIND, signed } from '../core/diary';
 import { dropDraft, keepDraft } from '../core/draft';
 import { allKeywords, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
 import { isNative } from '../core/native';
+import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
 import {
   addPaper, attach, awayFolder, beginEditing, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk,
@@ -56,9 +57,9 @@ interface Props {
   note: Note;
   isNew: boolean;
   startWith?: StartWith;
-  /** 열면서 노트 안에서 찾기를 시작한다 */
+  /** 열면서 메모 안에서 찾기를 시작한다 */
   find?: boolean;
-  /** 터미널 화면에서 맨 아래 명령 줄에 노트 버튼을 놓을 자리 */
+  /** 터미널 화면에서 맨 아래 명령 줄에 메모 버튼을 놓을 자리 */
   bar?: HTMLElement | null;
   onClose: () => void;
   inline?: boolean;
@@ -77,7 +78,7 @@ export function NoteEditor(p: Props) {
       <div className={`editor${p.inline ? ' inline' : ''}`} data-color={note.color}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={p.onClose} aria-label="닫기"><ArrowLeft size={20} /></button>
-          <b className="grow">{note.title || '잠겨진 노트'}</b>
+          <b className="grow">{note.title || '잠겨진 메모'}</b>
         </div>
         <div className="unlock-box">
           <Lock size={28} />
@@ -94,7 +95,7 @@ const mounted = new Map<string, number>();
 
 function Loaded(p: Props) {
   const [doc, setDoc] = useState<JSONContent | null>(p.note.locked ? null : (p.note.content ?? EMPTY));
-  /** 잠겨진 노트와 함께 감춰 둔 웹페이지 */
+  /** 잠겨진 메모와 함께 감춰 둔 웹페이지 */
   const [web, setWeb] = useState<Note['web']>();
   useEffect(() => {
     openedNote(p.note.id);
@@ -125,10 +126,10 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
   /** 저장소에 있는 본문으로 마지막에 확인한 값. 다른 기기의 변경이 들어왔는지 가리는 기준 */
   const seen = useRef(JSON.stringify(note.locked ? note.enc : note.content));
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** 아직 노트에 옮겨 적지 않은 글을 치기 시작한 때 */
+  /** 아직 메모에 옮겨 적지 않은 글을 치기 시작한 때 */
   const since = useRef(0);
   const line = useRef<Promise<void>>(Promise.resolve());
-  /** 아직 노트에 옮겨 적지 않은 제목 */
+  /** 아직 메모에 옮겨 적지 않은 제목 */
   const naming = useRef<string | null>(null);
   /** 저장 중에는 내가 저장한 값이 '새로 도착한 변경'으로 보여 입력을 되돌리는 일을 막는다 */
   const saving = useRef(false);
@@ -163,7 +164,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
     return next;
   }, [put]);
 
-  /** 글자마다 초안을 적어 바로 꺼져도 잃지 않는다. 잠겨진 노트의 본문은 적지 않는다. */
+  /** 글자마다 초안을 적어 바로 꺼져도 잃지 않는다. 잠겨진 메모의 본문은 적지 않는다. */
   const draft = (ed: Editor | null) => keepDraft({
     id,
     at: Date.now(),
@@ -241,7 +242,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       if (pending.current) clearTimeout(pending.current);
       const now = Date.now();
       since.current ||= now;
-      // 잠겨진 노트는 초안을 남기지 않으므로 곧바로 암호화해 적는다
+      // 잠겨진 메모는 초안을 남기지 않으므로 곧바로 암호화해 적는다
       pending.current = setTimeout(() => void flush(), note.locked ? 0 : now - since.current > 2000 ? 0 : 400);
       draft(ed);
     }
@@ -357,17 +358,18 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
     <>
       <TopActions note={note} leave={leave} flush={flush} />
       <NoteMenu note={note} leave={leave} flush={flush} find={again} past={() => void flush().then(() => setPast(true))} openNote={openNote} />
-      {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="노트 삭제" title="노트 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
+      {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );
+
+  const beside = onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>;
 
   return (
     <EditorContext.Provider value={ctx}>
       <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
         <div className="editor-top">
           <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
-          {!term && !note.trashed && <div className="place-box"><Place note={note} /></div>}
-          {onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>}
+          {!term && !note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
           <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
           {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
           {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
@@ -375,7 +377,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
           ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} fold={() => void setSettings({ tools: false })} />
-          : <button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} data-t="/서식" aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button>)}
+          : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} data-t="/서식" aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
           {!term && <Marks note={note} />}
@@ -411,7 +413,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
   );
 }
 
-/** 터미널 화면에서 노트 맨 아래에 두는 한 줄 */
+/** 터미널 화면에서 메모 맨 아래에 두는 한 줄 */
 function Status({ note }: { note: Note }) {
   const meta = useStore((s) => s.meta);
   const due = nextDue(note);
@@ -437,7 +439,7 @@ function Place({ note, term }: { note: Note; term?: boolean }) {
     return <span className="place"><NotebookPen size={15} /><span className="up">Diary /</span><span>{where}</span></span>;
   }
   if (term && note.trashed) return <span className="ps">~/Deleted</span>;
-  // 자리가 모자라면 위 폴더들의 이름(up)부터 줄이고 노트가 든 폴더의 이름은 끝까지 남긴다
+  // 자리가 모자라면 위 폴더들의 이름(up)부터 줄이고 메모가 든 폴더의 이름은 끝까지 남긴다
   const steps = path ? path.split('/') : [note.archived ? 'Archive' : 'Inbox'];
   const name = steps.pop()!;
   return (
@@ -452,11 +454,11 @@ function Place({ note, term }: { note: Note; term?: boolean }) {
   );
 }
 
-/** 제목 위에 작게 적는 노트의 상태 */
+/** 제목 위에 작게 적는 메모의 상태 */
 function Marks({ note }: { note: Note }) {
   const path = folderPath(useStore((s) => s.meta.folders), note.folderId);
   const list = [
-    note.locked && <span key="lock" className="lock-note"><Lock size={14} /> 잠겨진 노트</span>,
+    note.locked && <span key="lock" className="lock-note"><Lock size={14} /> 잠겨진 메모</span>,
     note.archived && !inDiary(note) && !path && <span key="away">Archive에 있음</span>,
     note.heard && <span key="heard">{note.heard.app} 알림</span>,
     note.readOnly && <span key="read" className="lock-note"><BookOpenText size={14} /> 읽기 모드</span>
@@ -480,7 +482,8 @@ function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
 
 function Related({ note, openNote }: { note: Note; openNote: (id: string) => void }) {
   const notes = useStore((s) => s.notes);
-  const list = (note.related ?? []).map((id) => notes.find((n) => n.id === id && !n.trashed)).filter((n) => !!n);
+  const tied = note.related ?? [];
+  const list = [...new Set([...tied, ...(note.locked ? [] : notesIn(note))])].map((id) => notes.find((n) => n.id === id && !n.trashed)).filter((n) => !!n);
   if (!list.length) return null;
   return (
     <div className="related">
@@ -488,7 +491,7 @@ function Related({ note, openNote }: { note: Note; openNote: (id: string) => voi
       {list.map((n) => (
         <div className="related-row" key={n.id}>
           <button type="button" onClick={() => openNote(n.id)}>{nameOf(n)}</button>
-          <button type="button" className="icon small" onClick={() => void unlinkNotes(note.id, n.id)} aria-label={`${nameOf(n)} 이음 끊기`} title="이음 끊기"><Unlink size={15} /></button>
+          {tied.includes(n.id) && <button type="button" className="icon small" onClick={() => void unlinkNotes(note.id, n.id)} aria-label={`${nameOf(n)} 이음 끊기`} title="이음 끊기"><Unlink size={15} /></button>}
         </div>
       ))}
     </div>

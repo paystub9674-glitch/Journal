@@ -103,7 +103,7 @@ async function spread(samples: readonly Sample[], T: Teacher) {
   }
 }
 
-/** 한 줄을 고쳐 적고 배운다. 잠겨진 노트의 필기는 남기지 않는다. */
+/** 한 줄을 고쳐 적고 배운다. 잠겨진 메모의 필기는 남기지 않는다. */
 export async function correct(noteId: string, a: Attachment, rows: readonly Row[], row: Row, text: string) {
   const n = getState().notes.find((x) => x.id === noteId);
   if (!n || n.locked) return;

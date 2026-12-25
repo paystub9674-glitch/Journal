@@ -1,5 +1,5 @@
 import { CalendarPlus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { feedUrl } from '../core/ics';
 import { uid, type Feed } from '../core/model';
 import { isNative } from '../core/native';
@@ -14,8 +14,10 @@ const COLOR_NAMES: Record<string, string> = { blue: '파랑', green: '초록', o
 
 const FeedDot = ({ color }: { color: string }) => <i className={`feed-dot ${color.startsWith('#') ? '' : `feed-${color}`}`} style={color.startsWith('#') ? ({ '--kd': color } as React.CSSProperties) : undefined} />;
 
-/** 휴대폰의 캘린더와, 비공개 주소로 구독해 읽기만 하는 구글 캘린더 */
-export function FeedSettings() {
+/** 휴대폰의 캘린더와, 비공개 주소로 구독해 읽기만 하는 구글 캘린더. 자리를 많이 차지해 평소에는 접어 둔다. */
+export function FeedSettings({ show }: { show: boolean }) {
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => { if (show) box.current!.scrollIntoView({ block: 'start' }); }, [show]);
   const feeds = live(useStore((s) => s.meta.feeds));
   const recs = useStore((s) => s.feeds);
   useGrabber();
@@ -49,8 +51,10 @@ export function FeedSettings() {
     return <span className="dim">{r.at ? `${when(r.at)}에 받음` : '다른 기기가 받은 일정을 보여 줍니다'}</span>;
   };
   return (
-    <section>
-      <h3>캘린더 함께 보기</h3>
+    <section ref={box}>
+      <details className="fold" open={show}>
+      <summary><h3>캘린더 함께 보기</h3><span className="dim">{feeds.some((f) => recs[f.id]?.error) ? '확인할 것이 있습니다' : feeds.length ? `${feeds.length}개` : ''}</span></summary>
+      <div>
       <p>구글·삼성 캘린더의 일정을 Journal Calendar에서 함께 보고 고칩니다. {isNative ? '이 휴대폰에 동기화된 캘린더를 앱이 직접 읽고 씁니다.' : '휴대폰의 Journal 앱에서 캘린더를 연결하면 여기에도 나타납니다. 여기에서 고친 것은 휴대폰이 받아 캘린더에 옮기므로 구글에는 15분 넘게 지나 반영될 수 있습니다.'}</p>
       {waiting > 0 && <p className="dim">휴대폰이 옮기기를 기다리는 일정 {waiting}건</p>}
       {feeds.map((f) => (
@@ -81,6 +85,8 @@ export function FeedSettings() {
         <button type="submit" className="btn" disabled={!raw.trim() || busy}>구독</button>
       </form>
       {err && <p className="error">{err}</p>}
+      </details>
+      </div>
       </details>
     </section>
   );

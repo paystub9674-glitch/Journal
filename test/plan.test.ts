@@ -83,7 +83,7 @@ describe('Search 조건', () => {
     newNote({ id: '주소', text: 'https://example.com/a', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'https://example.com/a' }] }] } })
   ];
   const got = (...f: Filter[]) => notes.filter(passes(f, folders)).map((n) => n.id).join();
-  it('고른 조건에 모두 맞는 노트만 남긴다', () => {
+  it('고른 조건에 모두 맞는 메모만 남긴다', () => {
     expect([got({ k: 'list' }), got({ k: 'image' }), got({ k: 'url' }), got({ k: 'color', id: 'yellow' }), got({ k: 'tag', id: 't' })]).toEqual(['목록', '사진', '주소', '목록', '사진']);
     expect(got({ k: 'folder', id: '공사' })).toBe('목록,사진');
     expect(got({ k: 'folder', id: NOTES }, { k: 'image' })).toBe('사진');
@@ -167,7 +167,7 @@ describe('구글 캘린더 구독', () => {
   });
 });
 
-describe('노트 사본', () => {
+describe('메모 사본', () => {
   it('첨부 파일을 새로 만들어 원본을 지워도 사본에 남는다', async () => {
     const n = await store.addNote({ title: '원본', color: 'green' });
     const a = await store.attach(n.id, new Blob(['내용'], { type: 'text/plain' }), '견적.txt');

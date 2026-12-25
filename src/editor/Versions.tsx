@@ -39,7 +39,7 @@ export function Versions({ note, phone, close }: { note: Note; phone: boolean; c
           {x.body && !x.body.locked && <span className="dim">{size(x.body)}</span>}
         </button>
       ))}
-      {list && !list.length && <p className="side-empty">아직 남은 버전이 없습니다. 노트를 고치면 고치기 전의 내용이 여기에 남습니다.</p>}
+      {list && !list.length && <p className="side-empty">아직 남은 버전이 없습니다. 메모를 고치면 고치기 전의 내용이 여기에 남습니다.</p>}
       <p className="side-empty">최근 30일은 고칠 때마다, 그보다 오래된 것은 하루에 하나씩 1년 동안 남깁니다.</p>
     </div>
   );

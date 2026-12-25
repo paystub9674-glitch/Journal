@@ -88,7 +88,7 @@ if (only !== 'phone') {
     ok('한 줄에 체크한 수와 알림이 보인다', row.includes('2/4') && row.includes('@12-28 09:00') && (await card('3층').boundingBox()).height <= 32, row);
     ok('프로그램 알림은 몇 번째인지 보인다', (await card('백업').innerText()).includes('! 2번째') && (await titles())[0] === '[백업] 백업 실패');
     ok('목록이 초록 계열이다', (await odd(P, RED)).length === 0, (await odd(P, RED)).slice(0, 5).join(' / '));
-    ok('노트를 열지 않으면 목록이 화면을 다 쓴다', await P.locator('.edit-pane').count() === 0);
+    ok('메모를 열지 않으면 목록이 화면을 다 쓴다', await P.locator('.edit-pane').count() === 0);
     await pc.shot('202-term-list');
     await P.getByRole('button', { name: '공사 펼치기' }).click();
     await P.locator('.side-link', { hasText: '공사' }).click();
@@ -96,20 +96,20 @@ if (only !== 'phone') {
     await key('Alt+1');
   });
 
-  await step('노트', async () => {
+  await step('메모', async () => {
     await card('3층').click();
     await P.locator('.ProseMirror').click();
     await P.waitForTimeout(200);
-    ok('목록 아래에 노트가 열린다', (await editor.boundingBox()).y > (await card('치과').boundingBox()).y);
+    ok('목록 아래에 메모가 열린다', (await editor.boundingBox()).y > (await card('치과').boundingBox()).y);
     ok('줄 번호가 붙는다', await P.locator('.ProseMirror p').first().evaluate((e) => getComputedStyle(e, '::before').content.includes('counter(ln)')));
     ok('고른 줄은 바탕과 글자가 뒤집힌다', await card('3층').evaluate((e) => getComputedStyle(e).backgroundColor) === 'rgb(157, 255, 185)');
     const st = await P.locator('.term-status').innerText();
     ok('아래 줄에 상태가 보인다', ['편집', 'Inbox/3층 회의실', '@12-28 09:00', '#회의실', '#가구', '저장됨 09:40'].every((x) => st.includes(x)), st);
-    ok('노트가 초록 계열이다', (await odd(P, RED)).length === 0, (await odd(P, RED)).slice(0, 5).join(' / '));
+    ok('메모가 초록 계열이다', (await odd(P, RED)).length === 0, (await odd(P, RED)).slice(0, 5).join(' / '));
     const [c, where] = await contrast(P);
     ok('글자가 바탕에서 또렷하다(4.5:1 이상)', c >= 4.5, `${c.toFixed(2)} ${where}`);
     await pc.shot('203-term-note');
-    ok('명령 줄에 노트 버튼이 모인다', (await Promise.all(['상단 고정', '리마인더', '읽기 모드', '보관', '메뉴', '노트 삭제'].map((n) => bar.getByRole('button', { name: n, exact: true }).count()))).join('') === '111111');
+    ok('명령 줄에 메모 버튼이 모인다', (await Promise.all(['상단 고정', '리마인더', '읽기 모드', '보관', '메뉴', '메모 삭제'].map((n) => bar.getByRole('button', { name: n, exact: true }).count()))).join('') === '111111');
     await bar.getByRole('button', { name: '메뉴', exact: true }).click();
     await P.locator('.popover').waitFor();
     await pc.shot('204-term-menu');
@@ -131,7 +131,7 @@ if (only !== 'phone') {
     await pc.shot('206-term-move');
     await key('Escape');
     await key('Escape');
-    ok('Esc로 노트를 닫는다', await editor.count() === 0);
+    ok('Esc로 메모를 닫는다', await editor.count() === 0);
   });
 
   await step('명령 줄', async () => {
@@ -149,19 +149,19 @@ if (only !== 'phone') {
     ok('캘린더가 초록 계열이다', (await odd(P, RED)).length === 0, (await odd(P, RED)).slice(0, 5).join(' / '));
     await pc.shot('208-term-cal');
     await cmd('inbox');
-    await cmd('새노트');
+    await cmd('새메모');
     await P.locator('.ProseMirror-focused').waitFor();
-    await P.keyboard.type('명령으로 만든 노트');
+    await P.keyboard.type('명령으로 만든 메모');
     await P.waitForTimeout(500);
     await key('Escape');
-    ok('명령으로 노트를 만든다', (await titles()).includes('명령으로 만든 노트'), (await titles()).join());
+    ok('명령으로 메모를 만든다', (await titles()).includes('명령으로 만든 메모'), (await titles()).join());
     await card('명령으로').click();
     await cmd('고정');
     ok('명령으로 고정한다', (await card('명령으로').locator('.t-mark').innerText()) === '^');
     await cmd('rm');
-    ok('명령으로 지운다', !(await titles()).includes('명령으로 만든 노트') && await editor.count() === 0);
+    ok('명령으로 지운다', !(await titles()).includes('명령으로 만든 메모') && await editor.count() === 0);
     await key('Control+z');
-    ok('되돌린다', (await titles()).includes('명령으로 만든 노트'));
+    ok('되돌린다', (await titles()).includes('명령으로 만든 메모'));
     await key('Control+Shift+F');
     await P.keyboard.type('의자');
     await P.waitForTimeout(200);
@@ -172,7 +172,7 @@ if (only !== 'phone') {
     await key('Control+f');
     await P.keyboard.type('의자');
     await P.waitForTimeout(150);
-    ok('노트 안에서도 찾는다', await P.locator('.find-hit').count() > 0);
+    ok('메모 안에서도 찾는다', await P.locator('.find-hit').count() > 0);
     await pc.shot('210-term-find');
     await key('Escape');
     await key('Escape');
@@ -197,7 +197,7 @@ if (only !== 'phone') {
     await editor.getByRole('button', { name: '옆에 다른 메모 열기' }).click();
     await P.locator('.pick article', { hasText: '주간' }).click();
     await P.waitForTimeout(300);
-    ok('두 노트를 나란히 띄운다', await editor.count() === 2 && await editor.first().getByRole('button', { name: '상단 고정' }).count() === 1);
+    ok('두 메모를 나란히 띄운다', await editor.count() === 2 && await editor.first().getByRole('button', { name: '상단 고정' }).count() === 1);
     await pc.shot('214-term-dual');
     await editor.last().getByRole('button', { name: '닫기' }).click();
     await cmd('필기');
@@ -240,7 +240,7 @@ if (only !== 'pc') {
     await ph.shot('230-term-phone-settings');
     await tap(M.getByRole('dialog').getByRole('button', { name: '닫기' }));
     ok('목록에 넘치는 것이 없다', await fits(M));
-    ok('노트 하나의 높이는 손가락에 맞다', (await M.locator('article').first().boundingBox()).height >= 60);
+    ok('메모 하나의 높이는 손가락에 맞다', (await M.locator('article').first().boundingBox()).height >= 60);
     const small = await M.locator('.topbar button').evaluateAll((l) => l.map((b) => [b.getAttribute('aria-label'), b.getBoundingClientRect().height]).filter(([, h]) => h < 44));
     ok('아래 버튼은 모두 44px 이상이다', small.length === 0, JSON.stringify(small));
     const [c, where] = await contrast(M);
@@ -251,7 +251,7 @@ if (only !== 'pc') {
     await M.touchscreen.tap(310, 300);
     await M.waitForTimeout(400);
     await tap(M.locator('article', { hasText: '3층' }));
-    ok('노트에 넘치는 것이 없다', await fits(M));
+    ok('메모에 넘치는 것이 없다', await fits(M));
     await ph.shot('233-term-phone-note');
     await tap(M.locator('.editor').getByRole('button', { name: '메뉴', exact: true }));
     await ph.shot('234-term-phone-menu');

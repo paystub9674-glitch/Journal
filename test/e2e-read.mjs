@@ -179,7 +179,7 @@ await step('휴대폰: 결제 알림', async () => {
   ok('켜기, 허용, 묻기, 앱 고르기를 휴대폰에 넘긴다', JSON.stringify(h) === JSON.stringify([{ on: true }, { page: 'access' }, { ask: false }, { app: 'com.kakao.talk', appOn: false }]), JSON.stringify(h));
   await d.getByRole('button', { name: '닫기' }).click();
 
-  // Heard.java가 올리는 것과 같은 모양의 노트
+  // Heard.java가 올리는 것과 같은 모양의 메모
   const at = Date.now();
   const made = (id, title, text, more) => mock.put(`/Journal/notes/${id}.json`, JSON.stringify({ id, title, content: { type: 'doc', content: text.split('\n').map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) }, text, color: 'default', pinned: false, archived: false, archivedAt: null, trashed: false, trashedAt: null, folderId: null, tags: [], reminder: null, snoozeAt: null, firedAt: null, locked: false, enc: null, attachments: [], createdAt: at, editedAt: at, updatedAt: at, heard: { app: '카카오톡', at }, ...more }));
   const today = new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 10);

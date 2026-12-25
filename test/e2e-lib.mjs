@@ -64,7 +64,7 @@ export async function link(mock, page) {
     await allow(mock, page.context());
     await login.click();
     await page.waitForURL((u) => u.href === LIVE);
-    // 노트가 수백 개면 처음 받는 데 몇 초 걸린다
+    // 메모가 수백 개면 처음 받는 데 몇 초 걸린다
     await page.locator('button.sync.idle').waitFor({ state: 'attached', timeout: 20000 });
     return null;
   }
@@ -80,8 +80,19 @@ export async function link(mock, page) {
   return new URL(url);
 }
 
+/** 폴더로 들어가 그 안에 새 폴더를 만들고 Inbox로 돌아온다. path의 첫째는 왼쪽 메뉴에 있는 폴더, 나머지는 그 안의 폴더 */
+export async function addFolder(p, path, name) {
+  await p.locator('.side-head.root', { hasText: path[0] }).locator('.side-fold').click();
+  for (const x of path.slice(1)) await p.locator('.folder-row', { hasText: x }).first().click();
+  await p.locator('.topbar').getByRole('button', { name: '새 폴더' }).click();
+  await p.getByLabel('폴더 이름').fill(name);
+  await p.keyboard.press('Enter');
+  await p.locator('.folder-row', { hasText: name }).first().waitFor();
+  await p.locator('.side .side-item[data-drop]', { hasText: 'Inbox' }).locator('.side-link').click();
+}
+
 const para = (t) => ({ type: 'paragraph', ...(t ? { content: [{ type: 'text', text: t }] } : {}) });
-/** 드롭박스에 노트를 미리 넣어 둔다. body의 줄이 '[ ] '나 '[x] '로 시작하면 체크리스트, '# '이면 제목이 된다. */
+/** 드롭박스에 메모를 미리 넣어 둔다. body의 줄이 '[ ] '나 '[x] '로 시작하면 체크리스트, '# '이면 제목이 된다. */
 export function seed(mock, notes) {
   notes.forEach(({ body = '', at, ...n }, i) => {
     const content = [];
@@ -123,7 +134,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       try {
         await f();
       } catch (e) {
-        ok(what, false, e.message.split('\n').slice(0, 4).join(' | '));
+        ok(what, false, e.message.split('\n').slice(0, process.env.LONG ? 30 : 4).join(' | '));
       }
     },
     /** @param ext PC 확장 프로그램을 설치한 브라우저를 따로 띄운다 */
@@ -225,7 +236,7 @@ export function fakeAndroid() {
       forgetVault: async () => { C.forget++; P.key = null; sessionStorage.removeItem('key'); return lock(); }
     },
     Saver: {
-      start: async (o) => { C.saveName = o.name; parts.length = 0; return { ok: P.pick }; },
+      start: async (o) => { C.saveName = o.name; (C.saves ??= []).push({ name: o.name, down: !!o.down }); parts.length = 0; return { ok: P.pick }; },
       write: async (o) => { parts.push(o.data); },
       end: async (o) => {
         if (o.cancel) return { size: 0, crc: 0 };
@@ -236,6 +247,7 @@ export function fakeAndroid() {
         let s = '';
         for (let i = 0; i < u.length; i += 30000) s += String.fromCharCode(...u.subarray(i, i + 30000));
         C.saved = btoa(s);
+        C.saves.at(-1).data = C.saved;
         C.parts = parts.length;
         return { size: u.length, crc: P.spoil ? 1 : (crc ^ -1) >>> 0 };
       }
@@ -255,7 +267,7 @@ export function fakeAndroid() {
   };
 }
 
-/** 새 노트에 필기를 넣는다. 새 그림 단추는 태블릿 앱에만 있다. */
+/** 새 메모에 필기를 넣는다. 새 그림 단추는 태블릿 앱에만 있다. */
 export async function newDrawing(page) {
   await page.getByRole('button', { name: '새 메모', exact: true }).click();
   await page.locator('.editor').getByRole('button', { name: '필기와 그림', exact: true }).click();

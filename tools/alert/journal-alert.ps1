@@ -1,12 +1,12 @@
 ﻿<#
-내가 만든 프로그램의 알림을 Journal의 Inbox에 고정한 노트로 보낸다. 윈도우에 들어 있는 PowerShell만 있으면 된다.
+내가 만든 프로그램의 알림을 Journal의 Inbox에 고정한 메모로 보낸다. 윈도우에 들어 있는 PowerShell만 있으면 된다.
 
   journal-alert.cmd -Connect                                처음 한 번, 드롭박스 연결
   journal-alert.cmd -Connect -Show                          다른 곳(GitHub 등)에 넣을 연결 값을 만들어 보여 줌
   journal-alert.cmd "백업 실패" "디스크가 가득 참" -Source 백업
   journal-alert.cmd "백업 실패" -Log C:\backup\log.txt -Source 백업     기록 파일의 끝부분을 함께 보냄
 
-드롭박스에는 '쓰기' 권한만 받는다. 이 연결로는 노트를 읽을 수 없다.
+드롭박스에는 '쓰기' 권한만 받는다. 이 연결로는 메모를 읽을 수 없다.
 파이썬 판(journal_alert.py)과 연결을 함께 쓰므로 어느 쪽에서든 한 번만 연결하면 된다.
 #>
 param(

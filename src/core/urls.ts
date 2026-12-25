@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import { noteAt } from './address';
 import type { Note } from './model';
 
 const URL_RE = /https?:\/\/[^\s<>"'`{}|\\^]+/gi;
@@ -26,13 +27,19 @@ export function cleanUrl(s: string): string | null {
 }
 
 /** 본문과 링크에 있는 주소를 나온 차례대로. 글이 바뀌지 않으면 다시 훑지 않는다. 프로그램이 보낸 알림의 주소는 가져올 것이 아니다. */
-const memo = new WeakMap<JSONContent, string[]>();
-export function urlsOf(n: Note): string[] {
-  if (!n.content || n.locked || n.alert) return [];
+const memo = new WeakMap<JSONContent, { urls: string[]; notes: string[] }>();
+export const urlsOf = (n: Note): string[] => (n.locked || n.alert ? [] : linksOf(n).urls);
+/** 본문에 주소로 적힌 다른 메모 */
+export const notesIn = (n: Note): string[] => linksOf(n).notes.filter((id) => id !== n.id);
+function linksOf(n: Note): { urls: string[]; notes: string[] } {
+  if (!n.content) return { urls: [], notes: [] };
   const had = memo.get(n.content);
   if (had) return had;
   const out = new Set<string>();
+  const notes = new Set<string>();
   const add = (s: string) => {
+    const id = noteAt(trim(s));
+    if (id) return void notes.add(id);
     const u = cleanUrl(s);
     if (u) out.add(u);
   };
@@ -42,7 +49,7 @@ export function urlsOf(n: Note): string[] {
     x.content?.forEach(walk);
   };
   walk(n.content);
-  const list = [...out].slice(0, 30);
+  const list = { urls: [...out].slice(0, 30), notes: [...notes].slice(0, 30) };
   memo.set(n.content, list);
   return list;
 }

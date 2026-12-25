@@ -123,7 +123,7 @@ await step('PC에서 읽은 글을 고친다', async () => {
   ok('고친 글이 다른 기기로 간다', await until(P, () => derived('첫 필기')?.inkText === '현장 회의실\n가구 배치') && derived('첫 필기').inkLines.every((l) => l.fixed && l.r.length > 1), JSON.stringify(derived('첫 필기')));
   const h = hand();
   ok('낱말마다 배운다', h.samples.map((s) => `${s.read}>${s.text}`).sort().join() === ['가구>가구', '배지>배치', '현장>현장', '회의심>회의실'].sort().join(), JSON.stringify(h?.samples.map((s) => [s.read, s.text])));
-  ok('획의 모양만 남기고 노트를 가리키는 것은 남기지 않는다', h.samples.every((s) => Object.keys(s).sort().join() === 'at,id,read,shape,text'));
+  ok('획의 모양만 남기고 메모를 가리키는 것은 남기지 않는다', h.samples.every((s) => Object.keys(s).sort().join() === 'at,id,read,shape,text'));
 });
 
 await step('배운 대로 읽는다', async () => {
@@ -207,10 +207,10 @@ await step('배운 것 지우기', async () => {
   ok('다른 기기에서도 되살아나지 않는다', hand().samples.length === 0 && hand().cleared > 0 && derived('첫 필기').inkText === '현장 회의실\n가구 배치', JSON.stringify([hand().samples.length, derived('첫 필기').inkText]));
 });
 
-await step('잠겨진 노트의 글씨는 배우지 않는다', async () => {
+await step('잠겨진 메모의 글씨는 배우지 않는다', async () => {
   await P.locator('article', { hasText: '둘째 필기' }).first().click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  await P.getByRole('button', { name: '노트 잠금' }).click();
+  await P.getByRole('button', { name: '메모 잠금' }).click();
   await P.getByLabel('비밀번호', { exact: true }).fill('secret1');
   await P.getByLabel('비밀번호 확인').fill('secret1');
   await P.getByRole('button', { name: '만들기' }).click();
@@ -218,7 +218,7 @@ await step('잠겨진 노트의 글씨는 배우지 않는다', async () => {
   await P.waitForTimeout(500);
   await P.locator('.editor .sheet-box button').first().click();
   await tool(P, '더 보기').click();
-  ok('잠겨진 노트에는 읽은 글 메뉴가 없다', await P.getByRole('button', { name: 'PDF로 저장' }).count() === 1 && await P.getByRole('button', { name: '읽은 글 보기·고치기' }).count() === 0);
+  ok('잠겨진 메모에는 읽은 글 메뉴가 없다', await P.getByRole('button', { name: 'PDF로 저장' }).count() === 1 && await P.getByRole('button', { name: '읽은 글 보기·고치기' }).count() === 0);
   await P.keyboard.press('Escape');
   await shut(P);
   const raw = mock.text([...mock.files.keys()].find((k) => k.startsWith('/journal/notes/') && mock.json(k).locked));

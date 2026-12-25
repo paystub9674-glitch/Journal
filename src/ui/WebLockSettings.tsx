@@ -34,8 +34,8 @@ export function WebLockPart() {
   return (
     <section>
       <h3>브라우저 잠금</h3>
-      <p>Journal을 열 때 암호를 묻고, 한동안 쓰지 않으면 저절로 잠급니다. 이 브라우저에 저장하는 노트, 첨부, 드롭박스 연결 정보는 모두 AES-256으로 암호화합니다.</p>
-      <p className="dim">이 브라우저에만 해당하며 드롭박스와 다른 기기의 노트는 그대로입니다. 새로고침을 해도 암호를 묻습니다. 암호는 어디에도 저장하지 않으므로, 잊으면 이 브라우저의 자료를 지우고 드롭박스에 다시 연결해야 합니다.</p>
+      <p>Journal을 열 때 암호를 묻고, 한동안 쓰지 않으면 저절로 잠급니다. 이 브라우저에 저장하는 메모, 첨부, 드롭박스 연결 정보는 모두 AES-256으로 암호화합니다.</p>
+      <p className="dim">이 브라우저에만 해당하며 드롭박스와 다른 기기의 메모는 그대로입니다. 새로고침을 해도 암호를 묻습니다. 암호는 어디에도 저장하지 않으므로, 잊으면 이 브라우저의 자료를 지우고 드롭박스에 다시 연결해야 합니다.</p>
       {doing ? (
         <form className="vault-form" onSubmit={(e) => { e.preventDefault(); void go(); }}>
           <input type="password" autoFocus value={a} onChange={(e) => setA(e.target.value)} placeholder={doing === 'on' ? `암호 (${PASSWORD_MIN}자 이상)` : '지금 암호'} aria-label={doing === 'on' ? '새 암호' : '지금 암호'} autoComplete={doing === 'on' ? 'new-password' : 'current-password'} />

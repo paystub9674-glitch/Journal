@@ -5,7 +5,7 @@ import { keepFinger, toast, useStore } from '../core/store';
 const quit = (e: unknown) => (e as { code?: string }).code === 'cancel';
 const say = (e: unknown) => (e instanceof Error ? e.message : '바꾸지 못했습니다');
 
-/** 휴대폰에서 지문으로 앱과 잠겨진 노트를 연다 */
+/** 휴대폰에서 지문으로 앱과 잠겨진 메모를 연다 */
 export function FingerPart() {
   const vault = useStore((s) => !!s.meta.vault);
   const [st, setSt] = useState<LockState | null>(null);
@@ -38,7 +38,7 @@ export function FingerPart() {
       setPw('');
       setAsking(false);
       setSt(await Lock.state());
-      toast('이제 잠겨진 노트를 지문으로 엽니다');
+      toast('이제 잠겨진 메모를 지문으로 엽니다');
     } catch (e) {
       if (!quit(e)) setMsg(say(e));
     } finally {
@@ -53,13 +53,13 @@ export function FingerPart() {
         <input type="checkbox" checked={st.app} disabled={!st.screen} onChange={(e) => void run(() => Lock.setApp({ on: e.target.checked }))} />
         <span className="grow">Journal을 열 때 지문 확인</span>
       </label>
-      <p className="dim">{st.screen ? '지문이 안 되면 휴대폰의 화면 잠금(PIN, 패턴)으로 열 수 있습니다. 1분 안에 돌아오면 다시 묻지 않습니다. 최근 앱 화면에서도 노트가 가려집니다.' : '휴대폰 설정에서 화면 잠금을 먼저 정해 주세요.'}</p>
-      {st.app && <p className="dim">위젯, 알림, 삼성 검색에는 노트의 제목이 그대로 보입니다. 보이지 않게 하려면 위젯을 치우고 삼성 검색 설정을 꺼 주세요.</p>}
+      <p className="dim">{st.screen ? '지문이 안 되면 휴대폰의 화면 잠금(PIN, 패턴)으로 열 수 있습니다. 1분 안에 돌아오면 다시 묻지 않습니다. 최근 앱 화면에서도 메모가 가려집니다.' : '휴대폰 설정에서 화면 잠금을 먼저 정해 주세요.'}</p>
+      {st.app && <p className="dim">위젯, 알림, 삼성 검색에는 메모의 제목이 그대로 보입니다. 보이지 않게 하려면 위젯을 치우고 삼성 검색 설정을 꺼 주세요.</p>}
       {vault && (
         <>
           <label className="check-row">
             <input type="checkbox" checked={st.vault} disabled={st.finger !== 'ok' && !st.vault} onChange={(e) => (e.target.checked ? setAsking(true) : void run(Lock.forgetVault))} />
-            <span className="grow">잠겨진 노트를 지문으로 열기</span>
+            <span className="grow">잠겨진 메모를 지문으로 열기</span>
           </label>
           {st.finger !== 'ok' && <p className="dim">{st.finger === 'empty' ? '휴대폰 설정에서 지문을 먼저 등록해 주세요.' : '이 휴대폰은 지문으로 잠그는 기능을 지원하지 않습니다.'}</p>}
           {asking && !st.vault && (

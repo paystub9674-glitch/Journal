@@ -75,7 +75,7 @@ final class Learn {
         save(c, list);
     }
 
-    /** 앱이 닫혀 있는 동안 받거나 고친 노트. null이면 지워진 것이다. */
+    /** 앱이 닫혀 있는 동안 받거나 고친 메모. null이면 지워진 것이다. */
     static synchronized void upsert(Context c, String id, JSONObject note) throws JSONException {
         JSONObject l = note == null || note.optBoolean("trashed") || note.optBoolean("locked") ? null : note.optJSONObject("ledger");
         boolean use = l != null && (l.has("item") || !l.optString("read").isEmpty());

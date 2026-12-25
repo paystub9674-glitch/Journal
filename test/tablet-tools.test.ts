@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 /* 기기를 점검하는 스크립트(tools/tablet). 가짜 adb로 시험한다. PWSH에 pwsh의 경로를 줄 때만 돌린다. */
 let file: string;
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
-const put = (o: object) => writeFileSync(file, JSON.stringify({ devices: ['R54X\tdevice'], version, rot: 0, auto: 1, lying: false, front: 'home', notes: ['내 노트'], pane: 900, busy: 0, signed: true, log: [], ...o }));
+const put = (o: object) => writeFileSync(file, JSON.stringify({ devices: ['R54X\tdevice'], version, rot: 0, auto: 1, lying: false, front: 'home', notes: ['내 메모'], pane: 900, busy: 0, signed: true, log: [], ...o }));
 const now = () => JSON.parse(readFileSync(file, 'utf8'));
 beforeEach(() => {
   file = join(mkdtempSync(join(tmpdir(), 'journal-tablet-')), 'device.json');
@@ -43,7 +43,7 @@ describe.skipIf(!process.env.PWSH)('기기 점검 스크립트', { timeout: 60_0
     expect(d.notes[0]).toMatch(/^\[점검\] 공유 \d+$/);
     expect([d.auto, d.rot, d.keep]).toEqual([1, 0, undefined]);
     put({ pane: 700 });
-    expect((await run('try')).out).toMatch(/실패 {2}노트가 화면의 3분의 1/);
+    expect((await run('try')).out).toMatch(/실패 {2}메모가 화면의 3분의 1/);
   });
 
   it('똑바로 선 방향이 가로인 태블릿도 눕히고 세운다', async () => {
@@ -58,11 +58,11 @@ describe.skipIf(!process.env.PWSH)('기기 점검 스크립트', { timeout: 60_0
   });
 
   it('이름으로 누르고, 한글과 따옴표를 그대로 넘긴다', async () => {
-    put({ front: 'app', notes: ['내 노트 둘', '내 노트'] });
-    expect((await run('ui', '내 노트')).out.trim().split('\n')).toHaveLength(2);
-    await run('tap', '내 노트');
+    put({ front: 'app', notes: ['내 메모 둘', '내 메모'] });
+    expect((await run('ui', '내 메모')).out.trim().split('\n')).toHaveLength(2);
+    await run('tap', '내 메모');
     expect(now().log.at(-1)).toBe('shell input tap 590 265');
-    await run('drag', '내 노트', '10,20');
+    await run('drag', '내 메모', '10,20');
     expect(now().log.at(-1)).toMatch(/^shell input motionevent DOWN 590 265; sleep 0\.8; .*input motionevent UP 10 20$/);
     await run('share', "it's 회의");
     expect(now().log.at(-1)).toContain("--es android.intent.extra.TEXT 'it'\\''s 회의'");

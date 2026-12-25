@@ -69,7 +69,7 @@ export function DriveText({ item, blob, rev, fixed, close, download }: { item: D
   const can = useRef(false);
   can.current = dirty && !fixed;
   useEffect(() => {
-    // 앱의 단축키는 뒤에 있는 노트의 것이므로 여기까지 온 것은 넘기지 않는다
+    // 앱의 단축키는 뒤에 있는 메모의 것이므로 여기까지 온 것은 넘기지 않는다
     const f = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.code !== 'KeyS') return;
       e.preventDefault();

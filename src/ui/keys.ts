@@ -33,17 +33,17 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
   {
     title: '찾기',
     keys: [
-      ['Ctrl + F', '열어 둔 노트에서 찾기. 목록에서 노트를 여러 개 골랐으면 고른 노트 안에서만 찾습니다'],
-      ['Ctrl + Shift + F', '전체 노트에서 찾기'],
-      ['Enter, Shift + Enter', '노트에서 찾는 중에 다음, 이전으로 가기'],
+      ['Ctrl + F', '열어 둔 메모에서 찾기. 목록에서 메모를 여러 개 골랐으면 고른 메모 안에서만 찾습니다'],
+      ['Ctrl + Shift + F', '전체 메모에서 찾기'],
+      ['Enter, Shift + Enter', '메모에서 찾는 중에 다음, 이전으로 가기'],
       ['Alt + C', 'Claude에게 묻거나 시키기'],
-      ['Ctrl + Enter', '전체 노트에서 찾던 말을 Claude에게 묻기']
+      ['Ctrl + Enter', '전체 메모에서 찾던 말을 Claude에게 묻기']
     ]
   },
   {
-    title: '노트',
+    title: '메모',
     keys: [
-      ['Ctrl + N', '새 노트. 브라우저 탭에서는 새 창이 열리므로 Alt + N을 쓰거나 Journal을 앱으로 설치해 쓰세요'],
+      ['Ctrl + N', '새 메모. 브라우저 탭에서는 새 창이 열리므로 Alt + N을 쓰거나 Journal을 앱으로 설치해 쓰세요'],
       ['Ctrl + P', '고정하거나 풀기'],
       ['Alt + S', 'Favourite로 정하거나 풀기'],
       ['Alt + R', '읽기 모드 켜거나 끄기'],
@@ -59,8 +59,8 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
     title: '화면 옮기기',
     keys: [
       ['Alt + 1 ~ 7', 'Inbox, Reminders, Recent, Calendar, Proposal, 일기, 가계부'],
-      ['Alt + ↑, Alt + ↓', '목록의 이전 노트, 다음 노트'],
-      ['Esc', '맨 위에 떠 있는 창이나 노트 닫기'],
+      ['Alt + ↑, Alt + ↓', '목록의 이전 메모, 다음 메모'],
+      ['Esc', '맨 위에 떠 있는 창이나 메모 닫기'],
       ['Alt + L', '브라우저 잠금을 켰을 때 바로 잠그기'],
       ['Ctrl + ,', 'Setting 열고 닫기'],
       ['Ctrl + /', '이 단축키 목록 열고 닫기']
@@ -69,10 +69,10 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
   {
     title: '목록에서 고르기',
     keys: [
-      ['Ctrl + 클릭', '노트를 하나씩 더 고르거나 빼기'],
-      ['Shift + 클릭', '마지막에 고른 노트부터 누른 노트까지 고르기'],
-      ['빈 곳에서 끌기', '네모 안의 노트를 한꺼번에 고르기. Ctrl이나 Shift를 누르고 끌면 노트 위에서도 됩니다'],
-      ['Ctrl + A', '목록의 노트 모두 고르기'],
+      ['Ctrl + 클릭', '메모를 하나씩 더 고르거나 빼기'],
+      ['Shift + 클릭', '마지막에 고른 메모부터 누른 메모까지 고르기'],
+      ['빈 곳에서 끌기', '네모 안의 메모를 한꺼번에 고르기. Ctrl이나 Shift를 누르고 끌면 메모 위에서도 됩니다'],
+      ['Ctrl + A', '목록의 메모 모두 고르기'],
       ['Ctrl + Z', '방금 한 삭제, 보관, 옮기기를 되돌리기']
     ]
   },

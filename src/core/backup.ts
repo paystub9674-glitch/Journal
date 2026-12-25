@@ -13,9 +13,9 @@ import { fetchWiki } from './wiki';
 
 /*
  * 전체 백업. 압축 파일 두 겹이다.
- *   바깥: AES-256으로 잠근 zip. 들어 있는 것은 안쪽 zip 하나뿐이라 노트 제목이나 파일 이름이 드러나지 않는다.
- *   안쪽: 사람이 바로 읽을 수 있는 노트(md)와 첨부, 되살릴 때 쓰는 data 폴더
- * 드롭박스와 예약 작업의 토큰은 넣지 않는다. 잠겨진 노트는 잠긴 채로 넣는다.
+ *   바깥: AES-256으로 잠근 zip. 들어 있는 것은 안쪽 zip 하나뿐이라 메모 제목이나 파일 이름이 드러나지 않는다.
+ *   안쪽: 사람이 바로 읽을 수 있는 메모(md)와 첨부, 되살릴 때 쓰는 data 폴더
+ * 드롭박스와 예약 작업의 토큰은 넣지 않는다. 잠겨진 메모는 잠긴 채로 넣는다.
  */
 
 export const MIN_PASSWORD = 12;
@@ -47,10 +47,10 @@ interface Info {
   /** 받지 못해 빠진 파일의 이름 */
   missing: string[];
 }
-export interface Progress { what: '노트' | '이전 버전' | '첨부' | '업무위키' | '확인'; done: number; total: number }
+export interface Progress { what: '메모' | '이전 버전' | '첨부' | '업무위키' | '확인'; done: number; total: number }
 export interface Made { notes: number; files: number; versions: number; wiki: number; missing: string[] }
 
-/** 노트나 이전 버전에 딸린 첨부와 필기 */
+/** 메모나 이전 버전에 딸린 첨부와 필기 */
 const refsOf = (n: Pick<VersionBody, 'attachments' | 'lockedFiles'>) => [...n.attachments.flatMap(fileIdsOf), ...(n.lockedFiles ?? [])];
 
 const clean = (s: string) => s.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80);
@@ -79,13 +79,13 @@ export const backupName = (at: number) => `Journal-backup-${day(at)}.zip`;
 function noteText(n: Note, meta: Meta, attached: string[]): string {
   const at = (t: number) => new Date(t).toLocaleString('ko-KR');
   const head = [`만든 때: ${at(n.createdAt)}`, `고친 때: ${at(n.editedAt)}`, categoryOf(n, meta) && `분류: ${categoryOf(n, meta)}`, n.keywords?.length && `키워드: ${n.keywords.join(', ')}`, n.reminder && `알림: ${at(n.reminder.at)}`, n.ledger && `가계부: ${n.ledger.date} ${n.ledger.item ?? ''}`];
-  const body = n.locked ? '잠겨진 노트입니다. Journal에서 되살린 다음 잠금 비밀번호로 여세요.' : docMarkdown(n.content);
+  const body = n.locked ? '잠겨진 메모입니다. Journal에서 되살린 다음 잠금 비밀번호로 여세요.' : docMarkdown(n.content);
   return [`# ${n.title || '제목 없음'}`, head.filter(Boolean).join('\n'), body, attached.length ? `첨부\n${attached.map((p) => `- ${p}`).join('\n')}` : ''].filter(Boolean).join('\n\n').replace(/\n/g, '\r\n');
 }
 
 const README = (at: number) => `Journal 백업 (${new Date(at).toLocaleString('ko-KR')})
 
-노트      노트를 폴더별로 나눈 글 파일입니다. 메모장으로 열 수 있습니다.
+메모      메모를 폴더별로 나눈 글 파일입니다. 메모장으로 열 수 있습니다.
 첨부      사진, 도면, 문서의 원본입니다.
 업무위키  드롭박스 업무위키 폴더의 문서입니다.
 data      Journal에서 되살릴 때 쓰는 자료입니다. 고치지 마세요.
@@ -150,9 +150,9 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
     return wanted.get(id)!.path;
   };
   const wantAll = (n: Pick<Note, 'title' | 'locked' | 'attachments' | 'web' | 'lockedFiles'>, dir: string): string[] => {
-    // 잠겨진 노트의 첨부는 암호화되어 있어 원래 이름으로 두어도 열리지 않는다
+    // 잠겨진 메모의 첨부는 암호화되어 있어 원래 이름으로 두어도 열리지 않는다
     if (n.locked) {
-      for (const id of refsOf(n)) want(id, '잠겨진 노트', id);
+      for (const id of refsOf(n)) want(id, '잠겨진 메모', id);
       return [];
     }
     const out: string[] = [];
@@ -177,9 +177,9 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
       const title = clean(n.title || n.text.split('\n')[0].slice(0, 40)) || '제목 없음';
       const place = n.trashed ? 'Deleted' : n.diary ? 'Diary/일기' : n.ledger ? 'Diary/가계부' : folderPath(tree.folders, n.folderId).split('/').map(clean).filter(Boolean).join('/') || (n.archived ? 'Archive' : 'Inbox');
       const attached = wantAll(n, title);
-      const path = free(`노트/${place}`, title, '.md');
+      const path = free(`메모/${place}`, title, '.md');
       await zip.add(path, new TextReader(noteText(n, tree, attached)), { lastModDate: new Date(n.editedAt) });
-      if (++done % 20 === 0 || done === notes.length) on({ what: '노트', done, total: notes.length });
+      if (++done % 20 === 0 || done === notes.length) on({ what: '메모', done, total: notes.length });
     }
 
     // 이전 버전은 수가 많고 작아서 200개씩 한 파일에 담는다
@@ -196,10 +196,10 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
       done++;
       if (done % 20 === 0 || done === versions.length) on({ what: '이전 버전', done, total: versions.length });
       if (!body) {
-        info.missing.push(`${titles.get(v.note) ?? '지운 노트'}의 ${day(v.edited)} 버전`);
+        info.missing.push(`${titles.get(v.note) ?? '지운 메모'}의 ${day(v.edited)} 버전`);
         continue;
       }
-      wantAll({ ...body, web: undefined }, `이전 버전/${titles.get(v.note) ?? '지운 노트'}`);
+      wantAll({ ...body, web: undefined }, `이전 버전/${titles.get(v.note) ?? '지운 메모'}`);
       part.push({ note: v.note, saved: v.saved, edited: v.edited, body });
       info.versions++;
       if (part.length >= 200) await flush();
@@ -241,7 +241,7 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
 
 /* ---------- 되살리기 ---------- */
 export class WrongPassword extends Error {}
-/** 잠겨진 노트를 견주려면 먼저 잠금을 풀어야 한다 */
+/** 잠겨진 메모를 견주려면 먼저 잠금을 풀어야 한다 */
 export class NeedUnlock extends Error {}
 
 export interface Opened {
@@ -298,16 +298,16 @@ export async function openBackup(file: Blob, password: string): Promise<Opened> 
 }
 
 export interface Restored {
-  /** 없어서 되살린 노트 */
+  /** 없어서 되살린 메모 */
   added: number;
   same: number;
-  /** 지금 것이 더 새것이라 백업의 내용은 이전 버전에 둔 노트 */
+  /** 지금 것이 더 새것이라 백업의 내용은 이전 버전에 둔 메모 */
   older: number;
-  /** 백업의 것이 더 새것이라 바꾼 노트 */
+  /** 백업의 것이 더 새것이라 바꾼 메모 */
   newer: number;
   versions: number;
   files: number;
-  /** 잠금이 달라 열 수 없는 노트 */
+  /** 잠금이 달라 열 수 없는 메모 */
   skipped: number;
 }
 
@@ -315,7 +315,7 @@ const sameVault = (a: Vault, b: Vault) => a.wrapped === b.wrapped && a.salt === 
 const written = (n: Note) => JSON.stringify([n.title, n.locked ? n.enc : n.content, n.attachments.map((a) => [a.id, a.ink ?? null]), n.ledger ?? null]);
 
 /**
- * 백업을 지금 노트에 합친다. 지금 있는 것은 지우지 않는다.
+ * 백업을 지금 메모에 합친다. 지금 있는 것은 지우지 않는다.
  * @param key 잠금을 풀어 둔 열쇠
  */
 export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Progress) => void): Promise<Restored> {
@@ -328,7 +328,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   if (now.vault && theirs.vault && !sameVault(now.vault, theirs.vault)) {
     // 비밀번호를 바꿨어도 열쇠는 그대로다. 실제로 열리는지 풀어 봐야 안다.
     if (notes.some((n) => n.locked)) {
-      if (!key) throw new NeedUnlock('잠겨진 노트가 들어 있습니다. 지금 쓰는 잠금 비밀번호로 먼저 잠금을 풀어 주세요');
+      if (!key) throw new NeedUnlock('잠겨진 메모가 들어 있습니다. 지금 쓰는 잠금 비밀번호로 먼저 잠금을 풀어 주세요');
       opens = async (n) => !!n.enc && unseal(key, n.enc).then(() => true, () => false);
       const ok = await Promise.all(notes.map((n) => !n.locked || opens(n)));
       out.skipped = ok.filter((x) => !x).length;
@@ -345,7 +345,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   for (const n of notes) {
     const cur = have.get(n.id);
     if (!cur) {
-      // Deleted에 있던 노트가 오래되었다고 되살리자마자 지워지지 않게 한다
+      // Deleted에 있던 메모가 오래되었다고 되살리자마자 지워지지 않게 한다
       const back: Note = n.trashed ? { ...n, trashedAt: Date.now() } : n;
       await updateRec(n.id, (r) => r ?? { id: n.id, note: back, base: null, rev: null, dirty: true });
       if (n.folderId) folders.add(n.folderId);
@@ -369,10 +369,10 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
         out.older++;
       }
     }
-    if (++done % 20 === 0 || done === notes.length) on({ what: '노트', done, total: notes.length });
+    if (++done % 20 === 0 || done === notes.length) on({ what: '메모', done, total: notes.length });
   }
 
-  // 되살린 노트가 들어 있던 폴더와 태그는 지운 것이라도 다시 만든다
+  // 되살린 메모가 들어 있던 폴더와 태그는 지운 것이라도 다시 만든다
   await editMeta((m) => {
     const x = mergeMeta(m, theirs);
     const time = Date.now();

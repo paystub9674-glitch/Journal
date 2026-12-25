@@ -415,7 +415,7 @@ await step('휴대폰 앱', async () => {
   ok('PC에는 휴대폰이 보낸 사본이 보인다', await P.locator('.cal-item.wait', { hasText: 'PC에서 고침' }).count() === 0);
   await A.getByRole('button', { name: '메뉴', exact: true }).tap();
   await A.getByRole('button', { name: 'Setting' }).tap();
-  await A.getByRole('heading', { name: '캘린더 함께 보기' }).scrollIntoViewIfNeeded();
+  await A.getByRole('heading', { name: '캘린더 함께 보기' }).tap();
   await A.waitForTimeout(300);
   await a.shot('642-app-settings');
   await A.getByRole('button', { name: '꺼 둔 캘린더 목록에서 빼기' }).tap();

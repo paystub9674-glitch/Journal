@@ -6,7 +6,10 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.content.ContentProvider;
+import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
 import android.util.Base64;
 import androidx.appcompat.app.AppCompatActivity;
@@ -16,11 +19,14 @@ import com.getcapacitor.PluginCall;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 import java.util.zip.CRC32;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
@@ -94,6 +100,73 @@ public class SaverTest {
         // 화면은 부호 없는 수로 견준다
         assertEquals(crc.getValue(), e.got.getLong("crc"));
         assertTrue(e.got.getLong("crc") >= 0);
+    }
+
+    /** 휴대폰의 다운로드 폴더 흉내. 무엇을 시켰는지만 적는다. */
+    public static class Downloads extends ContentProvider {
+        static final List<String> log = new ArrayList<>();
+        static final Uri FILE = Uri.parse("content://media/external/downloads/7");
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Override
+        public Uri insert(Uri u, ContentValues v) {
+            log.add("insert " + v.getAsString("_display_name") + " " + v.getAsString("mime_type") + " " + v.getAsString("relative_path") + " " + v.getAsInteger("is_pending"));
+            return FILE;
+        }
+
+        @Override
+        public int update(Uri u, ContentValues v, String w, String[] a) {
+            log.add("update " + u.equals(FILE) + " " + v.getAsInteger("is_pending"));
+            return 1;
+        }
+
+        @Override
+        public int delete(Uri u, String w, String[] a) {
+            log.add("delete " + u.equals(FILE));
+            return 1;
+        }
+
+        @Override
+        public Cursor query(Uri u, String[] p, String s, String[] a, String o) {
+            return null;
+        }
+
+        @Override
+        public String getType(Uri u) {
+            return null;
+        }
+    }
+
+    private Call down(String name) {
+        Call x = new Call(new JSObject().put("name", name).put("down", true));
+        saver.start(x);
+        return x;
+    }
+
+    @Test
+    public void 여러_파일은_묻지_않고_다운로드_폴더에_쓴다() throws Exception {
+        Robolectric.buildContentProvider(Downloads.class).create("media");
+        Downloads.log.clear();
+        ByteArrayOutputStream disk = new ByteArrayOutputStream();
+        shadowOf(c.getContentResolver()).registerOutputStream(Downloads.FILE, disk);
+        shadowOf(c.getContentResolver()).registerInputStreamSupplier(Downloads.FILE, () -> new ByteArrayInputStream(disk.toByteArray()));
+        assertTrue(down("도면 1층.dwg.모름").got.getBoolean("ok"));
+        assertNull(write(new byte[] {1, 2, 3}).failed);
+        assertEquals("다 쓸 때까지 다른 앱에 보이지 않는다", 1, Downloads.log.size());
+        assertEquals("insert 도면 1층.dwg.모름 application/octet-stream Download 1", Downloads.log.get(0));
+        assertEquals(3, end().got.getInt("size"));
+        assertEquals("update true 0", Downloads.log.get(1));
+        assertArrayEquals(new byte[] {1, 2, 3}, disk.toByteArray());
+        // 받다가 그만두면 쓰던 파일을 지운다
+        assertTrue(down("나.txt").got.getBoolean("ok"));
+        Call x = new Call(new JSObject().put("cancel", true));
+        saver.end(x);
+        assertEquals("delete true", Downloads.log.get(Downloads.log.size() - 1));
+        assertEquals(0, x.got.getInt("size"));
     }
 
     @Test

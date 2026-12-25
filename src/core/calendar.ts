@@ -31,7 +31,7 @@ const at = (ms: number) => {
   const d = new Date(ms);
   return { date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 };
-export const nameOf = (n: Note) => n.title || (n.locked ? '잠겨진 노트' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
+export const nameOf = (n: Note) => n.title || (n.locked ? '잠겨진 메모' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
 
 export const daysBetween = (a: string, b: string) => Math.round((dayOf(b).getTime() - dayOf(a).getTime()) / 86_400_000);
 

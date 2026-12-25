@@ -18,7 +18,7 @@ import java.util.Date;
 import java.util.Locale;
 import org.json.JSONException;
 
-/** 위젯의 사진 단추. 카메라로 찍은 것을 새 노트에 담고 그 노트를 연다. */
+/** 위젯의 사진 단추. 카메라로 찍은 것을 새 메모에 담고 그 메모를 연다. */
 public class SnapActivity extends Activity {
     private static final int CAMERA = 1;
     private File shot;

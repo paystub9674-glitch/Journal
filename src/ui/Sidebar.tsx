@@ -1,5 +1,5 @@
 import {
-  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap, HardDrive,
+  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, GraduationCap, HardDrive,
   Clock, History, Inbox, ListChecks, ListTree, LockKeyhole, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Star, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -8,8 +8,8 @@ import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note } from '../core/mo
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
-  addFolder, addTag, canNest, getState, moveToFolder, nestFolder, orderFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
-  setTrashed, tagNotes, useStore, type SortKey
+  addTag, canNest, getState, moveToFolder, nestFolder, orderFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
+  setTrashed, tagNotes, useNotes, useStore, type SortKey
 } from '../core/store';
 import { isPending } from '../core/wiki';
 import { TABS, type WikiTab } from '../core/wikiDocs';
@@ -69,15 +69,16 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
   );
 }
 
-export function Sidebar({ section, go, away, openSettings, openPresets }: {
+export function Sidebar({ section, go, away, openSettings, openPresets, openCalSettings }: {
   section: Section;
   go: (s: Section) => void;
   /** 휴대폰에서 목록이 옆으로 들어가 보이지 않는지 */
   away: boolean;
   openSettings: () => void;
   openPresets: () => void;
+  openCalSettings: () => void;
 }) {
-  const notes = useStore((s) => s.notes);
+  const notes = useNotes();
   const meta = useStore((s) => s.meta);
   const closedGroups = useStore((s) => s.settings.closedGroups);
   const waiting = useStore((s) => s.wiki.files.filter((f) => isPending(f.path)).length);
@@ -85,11 +86,11 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
   const suggestions = useSuggestions().length + notes.reduce((k, n) => k + (n.trashed ? 0 : (n.asked?.filter((a) => a.want).length ?? 0)), 0);
   const over = useDrag((d) => d?.over ?? null);
   const dragging = useDrag((d) => d?.kind ?? null);
-  const [adding, setAdding] = useState<{ kind: 'folder'; parent: string } | { kind: 'tag' } | null>(null);
+  const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   /** 화살표를 눌러 펼친 폴더. 앱을 다시 열거나 휴대폰에서 목록을 닫으면 다시 접혀 있다. */
   const [wide, setWide] = useState<string[]>([]);
-  /** 노트나 폴더를 끌어다 대고 있어 잠깐 펼친 폴더 */
+  /** 메모나 폴더를 끌어다 대고 있어 잠깐 펼친 폴더 */
   const [peek, setPeek] = useState<string[]>([]);
   const box = useRef<HTMLElement>(null);
   useEffect(() => installTouchGuard(box.current!), []);
@@ -135,9 +136,9 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
       if (nextDue(n) !== null || n.firedAt) c.reminders++;
       if (n.fav) c.favourite++;
       if (place === 'inbox') c.inbox++;
-      // 폴더에 있는 노트도 보관한 것이다
+      // 폴더에 있는 메모도 보관한 것이다
       else if (place !== 'diary') c.archive++;
-      // 그 폴더에 바로 든 노트만 센다. 하위 폴더와 그 안의 노트는 세지 않는다.
+      // 그 폴더에 바로 든 메모만 센다. 하위 폴더와 그 안의 메모는 세지 않는다.
       if (place === 'folder') add(n.folderId!);
       for (const t of n.tags) add(t);
     }
@@ -195,10 +196,8 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
               <span className="grow">{f.name}</span>
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
-            <button type="button" className="icon small" onClick={() => { setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }} data-t="+" aria-label={`${f.name}에 새 폴더`} title="새 폴더"><FolderPlus size={17} /></button>
           </div>
-          {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
-          {on && !kids && !adding && <p className="side-empty">폴더를 만들고 노트를 끌어다 놓으세요</p>}
+          {on && !kids && <p className="side-empty">{f.name}를 누르면 폴더를 추가할 수 있습니다</p>}
         </div>
       );
     else if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
@@ -231,7 +230,6 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
             <PopButton label={`${f.name} 폴더 메뉴`} t=".." className="icon small more" icon={<MoreVertical size={16} />}>
               {(close) => (
                 <div className="menu">
-                  <button type="button" className="menu-item" onClick={() => { close(); setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }}>하위 폴더 만들기</button>
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
                   {([[-1, '한 칸 위로'], [1, '한 칸 아래로']] as const).map(([d, label]) => {
                     const to = beside(f.id, d);
@@ -242,7 +240,6 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
               )}
             </PopButton>
           </div>
-          {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="하위 폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
         </div>
       );
   }
@@ -255,12 +252,12 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
       {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar')}
-      {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openSettings} />}
+      {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openCalSettings} />}
       {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
       {tree}
 
-      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding({ kind: 'tag' }); }} data-t="+" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} data-t="+" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
       {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
@@ -282,7 +279,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
           </div>
         )
       )}
-      {adding?.kind === 'tag' && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(null); if (v) void addTag(v); }} />}
+      {adding && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(false); if (v) void addTag(v); }} />}
 
       {group('diary', 'Diary')}
       {groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined, 0, 1)}

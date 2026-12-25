@@ -17,6 +17,8 @@ export interface FileRec {
   uploaded: boolean;
   /** 브라우저 잠금으로 감싸 둔 파일의 원래 종류. 감싸지 않았으면 없다 */
   sealed?: string;
+  /** 마지막으로 연 날. 7.0까지 저장한 파일에는 없다 */
+  at?: number;
 }
 
 /** 드롭박스 업무위키 폴더에 있는 문서와 기록의 사본 */
@@ -30,7 +32,7 @@ export interface WikiFile {
   text: string | null;
 }
 
-/** 고치기 전의 제목과 본문. 잠겨진 노트는 암호화한 채로 둔다. */
+/** 고치기 전의 제목과 본문. 잠겨진 메모는 암호화한 채로 둔다. */
 export interface VersionBody {
   title: string;
   content: Note['content'];
@@ -156,12 +158,30 @@ export async function putRecs(recs: Rec[]) {
 
 export async function getFile(id: string): Promise<FileRec | undefined> {
   const f = await (await db()).get('files', id);
-  return f?.sealed === undefined ? f : { id, uploaded: f.uploaded, blob: await openBlob(f.blob, f.sealed) };
+  return f?.sealed === undefined ? f : { id, uploaded: f.uploaded, at: f.at, blob: await openBlob(f.blob, f.sealed) };
+}
+/** 오늘 열었다고 적는다 */
+export const touchFile = async (id: string) => {
+  const tx = (await db()).transaction('files', 'readwrite');
+  const f = await tx.store.get(id);
+  if (f) await tx.store.put({ ...f, at: Date.now() });
+  await tx.done;
+};
+/** 드롭박스에 올렸고 before 뒤로 열지 않은 파일. 언제 열었는지 적혀 있지 않으면 from에 연 것으로 본다. 감싸 둔 파일은 원래 크기를 모른다. */
+export async function idleFiles(before: number, from: number): Promise<{ id: string; size: number | null }[]> {
+  const out = [];
+  let c = await (await db()).transaction('files').store.openCursor();
+  while (c) {
+    const f = c.value;
+    if (f.uploaded && (f.at ?? from) < before) out.push({ id: f.id, size: f.sealed === undefined ? f.blob.size : null });
+    c = await c.continue();
+  }
+  return out;
 }
 export const hasFile = async (id: string) => (await (await db()).getKey('files', id)) !== undefined;
 export const putFile = async (f: FileRec) => {
-  const rec = shutting() ? { ...f, blob: await shutBlob(f.blob), sealed: f.blob.type } : f;
-  await (await db()).put('files', rec);
+  const rec = { at: Date.now(), ...f };
+  await (await db()).put('files', shutting() ? { ...rec, blob: await shutBlob(f.blob), sealed: f.blob.type } : rec);
 };
 export const dropFile = async (id: string) => {
   await (await db()).delete('files', id);
