@@ -149,12 +149,13 @@ await step('동기화 문제', async () => {
 const iphone = devices['Galaxy S9+'];
 const ph = await t.device({ ...iphone, viewport: { width: 384, height: 832 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const M = ph.page;
+await M.clock.setFixedTime(NOW);
+await t.connect(M);
+// 게시된 판은 로그인하면서 화면을 새로 읽으므로 그 뒤에 넣는다
 await M.evaluate(() => {
   document.documentElement.style.setProperty('--safe-area-inset-top', '32px');
   document.documentElement.style.setProperty('--safe-area-inset-bottom', '20px');
 });
-await M.clock.setFixedTime(NOW);
-await t.connect(M);
 await t.synced(M);
 
 await step('휴대폰', async () => {

@@ -57,15 +57,16 @@ const allow = (mock, ctx) => ctx.route('https://www.dropbox.com/**', (r) => {
 });
 
 /** 드롭박스에 연결한다. 앱 키가 든 게시판에서는 로그인 단추를 누른다. */
-export async function link(mock, page) {
+/** @param wait 메모를 다 받을 때까지 기다린다 */
+export async function link(mock, page, wait = true) {
   await page.evaluate(() => { window.open = (u) => ((window.__auth = u), null); });
   const login = page.getByRole('button', { name: 'Dropbox로 로그인' }).first();
   if (LIVE && await login.count()) {
     await allow(mock, page.context());
     await login.click();
-    await page.waitForURL((u) => u.href === LIVE);
+    await page.waitForURL((u) => u.href.split('#')[0] === LIVE);
     // 메모가 수백 개면 처음 받는 데 몇 초 걸린다
-    await page.locator('button.sync.idle').waitFor({ state: 'attached', timeout: 20000 });
+    if (wait) await page.locator('button.sync.idle').waitFor({ state: 'attached', timeout: 20000 });
     return null;
   }
   await page.getByRole('button', { name: '드롭박스 연결' }).first().click();
@@ -168,7 +169,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       await page.goto(url);
       return { ctx, page, shot: (n) => page.screenshot({ path: `${out}/${n}.png` }) };
     },
-    connect: (page) => link(mock, page),
+    connect: (page, wait) => link(mock, page, wait),
     async synced(page) {
       // 휴대폰에서는 메뉴를 열지 않아도 눌리게 한다
       await page.locator('button.sync').dispatchEvent('click');

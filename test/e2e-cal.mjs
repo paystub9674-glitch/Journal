@@ -155,12 +155,17 @@ await step('왼쪽 메뉴', async () => {
   const saved = JSON.parse(mock.files.get('/journal/meta.json').data).presets;
   ok('프리셋을 다른 기기와 나눈다', saved.length === 2 && saved.find((p) => p.name === '집').has.join() === 'phome,pred', JSON.stringify(saved));
   await menu.getByRole('button', { name: 'Edit' }).click();
+  // 시계를 멈춰 두면 고친 때가 모두 같아, 합칠 때 어느 것이 나중인지 가릴 수 없다
+  await P.clock.setFixedTime(new Date(+new Date(NOW) + 1000));
   await put('개인', '업무만');
+  await P.clock.setFixedTime(new Date(+new Date(NOW) + 2000));
   await put('리마인더', '업무만');
+  await P.clock.setFixedTime(new Date(+new Date(NOW) + 3000));
   await d.getByRole('button', { name: '집 지우기' }).click();
   await P.keyboard.press('Escape');
   await d.waitFor({ state: 'detached' });
-  ok('프리셋을 지워도 캘린더는 남는다', await rows() === '연간 보기,월간 보기,업무만,Edit' && (await seen()).join() === '업무,개인,휴일', await rows());
+  const kept = (await seen()).join();
+  ok('프리셋을 지워도 캘린더는 남는다', await rows() === '연간 보기,월간 보기,업무만,Edit' && kept === '업무,개인,휴일', `${await rows()} / ${kept} / ${JSON.stringify(await P.evaluate(() => new Promise((f) => { const r = indexedDB.open('journal'); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('meta'); g.onsuccess = () => f(g.result?.presets); }; })))}`);
   await menu.getByRole('button', { name: '연간 보기' }).click();
   await P.locator('.cal-mini').first().waitFor();
   await settle(P);

@@ -28,7 +28,7 @@ await step('새 기기의 첫 동기화', async () => {
   const Q = q.page;
   const at = Date.now();
   const had = downloads();
-  await connect(Q);
+  await connect(Q, false);
   await Q.locator('.pane-note[role=status]').waitFor();
   await card(Q, `메모 ${N - 1}`).first().waitFor();
   const seen = Date.now() - at;
@@ -213,13 +213,15 @@ await step('로그인하지 않은 브라우저에서 주소로 열기', async (
   await n.page.locator('.toast', { hasText: '로그인하면 이 주소의 메모를 엽니다' }).waitFor();
   mock.state.delay = 100;
   // 연결하면 찾기용 글자를 받자마자 열린다
-  await n.page.getByRole('button', { name: '드롭박스 연결' }).first().click();
-  await n.page.evaluate(() => { window.open = () => null; });
-  const key = n.page.getByLabel('App key');
-  if (await key.count()) await key.fill('testkey');
-  await n.page.getByRole('button', { name: '코드 받기' }).click();
-  await n.page.getByLabel('드롭박스 코드').fill('good-code');
-  await n.page.getByRole('button', { name: '연결', exact: true }).click();
+  if (process.env.LIVE) await connect(n.page, false);
+  else {
+    await n.page.getByRole('button', { name: '드롭박스 연결' }).first().click();
+    await n.page.evaluate(() => { window.open = () => null; });
+    await n.page.getByLabel('App key').fill('testkey');
+    await n.page.getByRole('button', { name: '코드 받기' }).click();
+    await n.page.getByLabel('드롭박스 코드').fill('good-code');
+    await n.page.getByRole('button', { name: '연결', exact: true }).click();
+  }
   await n.page.locator('.title-input').waitFor({ timeout: 10000 });
   ok('로그인한 뒤 그 메모가 열린다', await n.page.locator('.title-input').inputValue() === '메모 3');
   mock.state.delay = 0;
