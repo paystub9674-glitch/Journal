@@ -148,8 +148,25 @@ await step('단위가 이상한 도면', async () => {
 
 await step('PDF', async () => {
   await open(P, 'PDF 도면', '평면.pdf', await makePdf());
+  const was = await inkBox(P);
+  const spots = [];
+  const spot = async (what) => { await P.waitForTimeout(350); const x = await inkBox(P); spots.push([what, Math.round((x[0] - was[0]) * 10) / 10, Math.round((x[1] - was[1]) * 10) / 10]); };
   await tool(P, '재기').click();
   await P.getByLabel('축척 맞추기').waitFor();
+  await spot('재기');
+  const tallest = (await P.locator('.gauge').boundingBox()).height;
+  await P.mouse.click(was[0] + 200, was[1] + 120);
+  await spot('첫 점');
+  const shortest = (await P.locator('.gauge').boundingBox()).height;
+  await P.mouse.click(was[0] + 420, was[1] + 120);
+  await spot('둘째 점');
+  await P.getByRole('button', { name: '한 점 지우기' }).click();
+  await P.getByRole('button', { name: '한 점 지우기' }).click();
+  await spot('모두 지움');
+  await tool(P, '이동').click();
+  await spot('재기를 끝냄');
+  ok('재는 동안 아래 칸의 높이가 바뀌어도 도면은 움직이지 않는다', spots.every(([, x, y]) => Math.abs(x) < 1.5 && Math.abs(y) < 1.5) && tallest !== shortest, JSON.stringify([spots, tallest, shortest]));
+  await tool(P, '재기').click();
   await pc.shot('m6-fit');
   await P.getByRole('button', { name: '1:100' }).click();
   await P.waitForTimeout(500);
@@ -183,6 +200,37 @@ await step('PDF', async () => {
   await close(P);
   await synced(P);
   ok('모든 쪽의 축척을 저장한다', Object.keys(lastInk().scale).length === 2);
+});
+
+/** 도구를 하나씩 바꾸며 도구 줄의 높이와 도구들의 줄 수를 잰다 */
+const bars = async (page) => {
+  const seen = new Set();
+  let off = '';
+  for (const n of ['이동', '펜', '형광펜', '지우개', '올가미', '재기', '펜']) {
+    await tool(page, n).click();
+    await page.waitForTimeout(80);
+    const x = await page.locator('.sheet-bar').evaluate((b) => {
+      const t = b.querySelector('.sheet-tools'), side = b.querySelector('.sheet-side').getBoundingClientRect(), r = b.getBoundingClientRect();
+      return { h: r.height, rows: new Set([...t.children].filter((e) => e.offsetHeight).map((e) => { const q = e.getBoundingClientRect(); return Math.round((q.top + q.height / 2) / 8); })).size, in: side.right <= innerWidth + 0.5 && [...t.children].every((e) => e.offsetHeight <= t.clientHeight + 1) };
+    });
+    seen.add(Math.round(x.h));
+    if (x.rows !== 1 || !x.in) off += ` ${n}${JSON.stringify(x)}`;
+  }
+  return { h: [...seen], off };
+};
+await step('도구 줄', async () => {
+  await P.locator('article', { hasText: 'PDF 도면' }).click();
+  await P.locator('.sheet-open').click();
+  await tool(P, '재기').waitFor();
+  for (const [w, h, most] of [[1280, 900, 60], [1000, 800, 60], [823, 1271, 60], [660, 900, 60], [393, 800, 110], [320, 640, 110]]) {
+    await P.setViewportSize({ width: w, height: h });
+    await P.waitForTimeout(120);
+    const x = await bars(P);
+    ok(`폭 ${w}: 도구를 바꿔도 도구 줄의 높이가 그대로다`, x.h.length === 1 && x.h[0] <= most && !x.off, `${x.h} ${x.off}`);
+    await pc.shot(`m11-bar-${w}`);
+  }
+  await P.setViewportSize({ width: 1280, height: 820 });
+  await close(P);
 });
 
 await step('읽기 모드', async () => {

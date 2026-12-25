@@ -1,7 +1,8 @@
 import { memo, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CalItem } from '../core/calendar';
-import { addDays, WEEKDAYS, weekStart } from '../core/dates';
+import { addDays, DAY_LETTERS, weekStart } from '../core/dates';
 import { isHoliday } from '../core/phonecal';
+import { useDevice } from './device';
 import type { Calendar } from './Months';
 
 const FIRST = 1900;
@@ -17,6 +18,7 @@ export function Years({ ref, start, today, byDay, onYear, pick }: {
   onYear: (y: string) => void;
   pick: (month: string) => void;
 }) {
+  const { zoom: z } = useDevice();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [at, setAt] = useState(Number(start.slice(0, 4)));
@@ -30,11 +32,13 @@ export function Years({ ref, start, today, byDay, onYear, pick }: {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = !size ? 3 : size.w < 560 ? 3 : size.w < 1000 ? 4 : 6;
+  // 시스템 글자가 크면 한 줄에 놓는 달을 줄여 칸을 넓힌다
+  const cols = !size || size.w < 560 * z ? (size && size.w < 330 * z ? 2 : 3) : size.w < 1000 * z ? 4 : 6;
   // 넓은 화면에서는 한 해가 한 화면에 들어오게 한다
-  const cell = size ? Math.max(13, Math.min(((size.w - 24) / cols - 14) / 7, 26, (size.h - 56 - (12 / cols) * 34) / (12 / cols) / 7)) : 16;
-  const monthH = 26 + cell * 7 + 12;
-  const H = 46 + monthH * (12 / cols) + 10;
+  const fit = size ? ((size.w - 24) / cols - 14) / 7 : 16;
+  const cell = size ? Math.min(fit, Math.max(13 * z, Math.min(26 * z, (size.h - 56 * z - (12 / cols) * 34 * z) / (12 / cols) / 7))) : 16;
+  const monthH = 26 * z + cell * 7 + 12;
+  const H = 46 * z + monthH * (12 / cols) + 10;
   useLayoutEffect(() => { if (size) box.current!.scrollTop = spot.current * H; }, [size, H]);
   const scroll = () => {
     if (!size || box.current!.clientHeight !== size.h) return;
@@ -70,7 +74,7 @@ const Month = memo(function Month({ month, today, byDay, pick }: { month: string
     <button type="button" className={`cal-mini${today ? ' now' : ''}`} onClick={() => pick(month)} aria-label={`${month.slice(0, 4)}년 ${m}월`}>
       <b>{m}월</b>
       <span className="cal-mini-grid" aria-hidden="true">
-        {WEEKDAYS.map((w) => <i key={w}>{w}</i>)}
+        {DAY_LETTERS.map((w, i) => <i key={i}>{w}</i>)}
         {Array.from({ length: 42 }, (_, i) => {
           const d = addDays(from, i);
           if (d.slice(0, 7) !== month) return <span key={d} />;

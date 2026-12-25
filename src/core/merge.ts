@@ -175,6 +175,7 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     vault,
     answered: mergeList(local.answered ?? [], remote.answered ?? []),
     feeds: mergeList(local.feeds ?? [], remote.feeds ?? []),
+    ...(local.presets || remote.presets ? { presets: mergeList(local.presets ?? [], remote.presets ?? []) } : {}),
     tidy: (local.tidy?.updatedAt ?? 0) > (remote.tidy?.updatedAt ?? 0) ? local.tidy : (remote.tidy ?? null)
   };
 }
@@ -186,6 +187,7 @@ export const sameMeta = (a: Meta, b: Meta) => {
     v: m.vault,
     a: (m.answered ?? []).map((x) => x.id).sort(),
     c: [...(m.feeds ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
+    p: [...(m.presets ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     r: m.tidy ?? null
   });
   return eq(norm(a), norm(b));

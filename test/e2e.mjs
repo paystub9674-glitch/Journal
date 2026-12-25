@@ -70,8 +70,9 @@ await step('메모 작성', async () => {
 });
 
 await step('체크리스트', async () => {
-  await P.getByRole('button', { name: '새 체크리스트' }).click();
+  await P.getByRole('button', { name: '새 메모' }).click();
   await P.locator('.ProseMirror').click();
+  await P.locator('.toolbar').getByRole('button', { name: '체크리스트' }).click();
   await P.keyboard.type('우유');
   await P.keyboard.press('Enter');
   await P.keyboard.type('달걀');
@@ -144,7 +145,7 @@ await step('폴더와 태그', async () => {
   ok('폴더를 폴더 안으로 끌어 넣는다', await P.locator('.side-item', { hasText: '집안일' }).evaluate((e) => parseInt(e.style.paddingLeft)) === 14);
   ok('폴더를 누르면 그 메모만 보인다', await P.locator('article').count() === 1);
   await drag(card(P, '주간 회의'), side('집안일'));
-  ok('폴더 안의 메모를 끌어 하위 폴더로 옮긴다', await side('집안일').locator('.count').innerText() === '1' && await side('업무').locator('.count').innerText() === '1');
+  ok('폴더 안의 메모를 끌어 하위 폴더로 옮긴다', await side('집안일').locator('.count').innerText() === '1' && await side('업무').locator('.count').count() === 0);
   await drag(card(P, '주간 회의'), side('Inbox'));
   await P.getByRole('button', { name: /^Inbox/ }).click();
   ok('Inbox로 끌면 폴더에서 빠진다', await card(P, '주간 회의').count() === 1 && await side('업무').locator('.count').count() === 0);

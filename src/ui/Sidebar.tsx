@@ -69,12 +69,13 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
   );
 }
 
-export function Sidebar({ section, go, away, openSettings }: {
+export function Sidebar({ section, go, away, openSettings, openPresets }: {
   section: Section;
   go: (s: Section) => void;
   /** 휴대폰에서 목록이 옆으로 들어가 보이지 않는지 */
   away: boolean;
   openSettings: () => void;
+  openPresets: () => void;
 }) {
   const notes = useStore((s) => s.notes);
   const meta = useStore((s) => s.meta);
@@ -127,7 +128,7 @@ export function Sidebar({ section, go, away, openSettings }: {
   const count = useMemo(() => {
     const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0, favourite: 0 };
     const live = new Set(folders.map(({ f }) => f.id));
-    const add = (k: string, n = 1) => (c[k] = (c[k] ?? 0) + n);
+    const add = (k: string) => (c[k] = (c[k] ?? 0) + 1);
     for (const n of notes) {
       const place = placeOf(n, live);
       if (place === 'trash') continue;
@@ -136,11 +137,10 @@ export function Sidebar({ section, go, away, openSettings }: {
       if (place === 'inbox') c.inbox++;
       // 폴더에 있는 노트도 보관한 것이다
       else if (place !== 'diary') c.archive++;
+      // 그 폴더에 바로 든 노트만 센다. 하위 폴더와 그 안의 노트는 세지 않는다.
       if (place === 'folder') add(n.folderId!);
       for (const t of n.tags) add(t);
     }
-    // 하위 폴더의 메모까지 센다. 깊은 폴더부터 위로 더한다.
-    for (const { f } of [...folders].reverse()) if (f.parentId && c[f.id]) add(f.parentId, c[f.id]);
     return c;
   }, [notes, folders]);
 
@@ -195,7 +195,7 @@ export function Sidebar({ section, go, away, openSettings }: {
               <span className="grow">{f.name}</span>
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
-            <button type="button" className="icon small" onClick={() => { setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }} data-t="+폴더" aria-label={`${f.name}에 새 폴더`} title="새 폴더"><FolderPlus size={17} /></button>
+            <button type="button" className="icon small" onClick={() => { setFolderOpen(f.id, true); setAdding({ kind: 'folder', parent: f.id }); }} data-t="+" aria-label={`${f.name}에 새 폴더`} title="새 폴더"><FolderPlus size={17} /></button>
           </div>
           {adding?.kind === 'folder' && adding.parent === f.id && <NameInput placeholder="폴더 이름" onDone={(v) => { setAdding(null); if (v) void addFolder(v, f.id); }} />}
           {on && !kids && !adding && <p className="side-empty">폴더를 만들고 노트를 끌어다 놓으세요</p>}
@@ -255,12 +255,12 @@ export function Sidebar({ section, go, away, openSettings }: {
       {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar')}
-      {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} openSettings={openSettings} />}
+      {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openSettings} />}
       {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
       {tree}
 
-      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding({ kind: 'tag' }); }} data-t="+태그" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding({ kind: 'tag' }); }} data-t="+" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
       {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />

@@ -83,8 +83,9 @@ await step('To do와 Notes', async () => {
   }
   const t = (await P.locator('.side-scroll').innerText()).split('\n').map((x) => x.trim());
   ok('폴더가 저마다 To do와 Notes 아래에 생긴다', t.indexOf('To do') < t.indexOf('이번 주') && t.indexOf('이번 주') < t.indexOf('Notes') && t.indexOf('Notes') < t.indexOf('공사'), t.join());
-  await P.getByRole('button', { name: '새 체크리스트' }).click();
+  await P.getByRole('button', { name: '새 메모' }).first().click();
   await P.locator('.ProseMirror').click();
+  await P.locator('.toolbar').getByRole('button', { name: '체크리스트' }).click();
   await P.keyboard.type('줄자');
   await P.getByLabel('제목', { exact: true }).fill('준비물');
   await P.waitForTimeout(500);
@@ -92,7 +93,7 @@ await step('To do와 Notes', async () => {
   await P.locator('.note-menu .menu-item', { hasText: '폴더' }).click();
   await P.locator('.popover').getByRole('button', { name: '이번 주', exact: true }).click();
   await P.waitForTimeout(200);
-  ok('메모 메뉴에서 To do 폴더로 옮긴다', (await P.locator('.place').innerText()).includes('To do / 이번 주'), await P.locator('.place').innerText());
+  ok('메모 메뉴에서 To do 폴더로 옮긴다', (await P.locator('.place').innerText()).replace(/\s+/g, ' ').includes('To do / 이번 주'), await P.locator('.place').innerText());
   await close();
   await P.locator('.side-head', { hasText: 'To do' }).locator('.side-fold').click();
   await P.waitForTimeout(200);
@@ -175,7 +176,7 @@ await step('캘린더 보기', async () => {
   await d.getByRole('button', { name: '닫기' }).click();
   await link('Calendar');
   await P.locator('.cal-item.event').first().waitFor();
-  ok('월요일부터 시작한다', (await P.locator('.cal-week span').allInnerTexts()).join('') === '월화수목금토일' && (await P.locator('.cal-day').evaluateAll((l) => l.map((x) => x.dataset.day))).filter((_, i) => i % 7 === 0).every((k) => new Date(`${k}T00:00`).getDay() === 1));
+  ok('월요일부터 시작한다', (await P.locator('.cal-week span').allInnerTexts()).join('') === 'MTWTFSS' && (await P.locator('.cal-day').evaluateAll((l) => l.map((x) => x.dataset.day))).filter((_, i) => i % 7 === 0).every((k) => new Date(`${k}T00:00`).getDay() === 1));
   const day = (k) => P.locator(`.cal-day[data-day="${k}"]`);
   ok('한 날에 일정이 많아도 모두 보인다', await day('2026-12-16').locator('.cal-item').count() === 11 && await day('2026-12-16').locator('.cal-item').last().isVisible());
   const over = await P.locator('.cal-day').evaluateAll((l) => l.filter((x) => x.scrollHeight > x.clientHeight + 1).map((x) => x.dataset.day));
@@ -199,7 +200,7 @@ await step('리마인더 달력', async () => {
   await link('Inbox');
   await P.locator('article', { hasText: '넷 내용' }).click();
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
-  ok('리마인더의 달력도 월요일부터 시작한다', (await P.locator('.mini-grid span').allInnerTexts()).join('') === '월화수목금토일');
+  ok('리마인더의 달력도 월요일부터 시작한다', (await P.locator('.mini-grid span').allInnerTexts()).join('') === 'MTWTFSS');
   await pc.shot('98-reminder');
   await P.getByRole('button', { name: '2026년 12월 30일' }).click();
   await P.locator('.when').fill('0830');

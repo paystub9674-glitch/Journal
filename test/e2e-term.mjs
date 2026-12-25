@@ -82,7 +82,7 @@ if (only !== 'phone') {
 
   await step('목록과 나무', async () => {
     const tree = await P.locator('.side [data-tree]').evaluateAll((l) => l.map((e) => e.dataset.tree + e.innerText.replace(/\s+/g, ' ').trim()));
-    ok('폴더가 나무 모양이다', tree.includes('|-- Notes 1') && tree.some((x) => x.startsWith('|   |-- 공사')) && tree.some((x) => x.startsWith('|   `-- 회의')) && tree.at(-1) === '`-- Setting' && tree.includes('|   `-- 가계부'), tree.join(' ⏎ '));
+    ok('폴더가 나무 모양이다', tree.includes('|-- Notes') && tree.some((x) => x.startsWith('|   |-- 공사')) && tree.some((x) => x.startsWith('|   `-- 회의')) && tree.at(-1) === '`-- Setting' && tree.includes('|   `-- 가계부'), tree.join(' ⏎ '));
     ok('목록 위에 명령이 보인다', (await P.locator('.head h1').innerText()) === 'journal:~/Inbox$ ls');
     const row = await card('3층').innerText();
     ok('한 줄에 체크한 수와 알림이 보인다', row.includes('2/4') && row.includes('@12-28 09:00') && (await card('3층').boundingBox()).height <= 32, row);

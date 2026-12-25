@@ -176,6 +176,15 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
   };
 }
 
+/** 안드로이드에서 시스템 글자를 z배로 키운 화면을 흉내 낸다. 글자만 커지고 칸의 px은 그대로다. */
+export const bigText = (ctx, z) => ctx.route('**/*.css', async (r) => {
+  const x = await r.fetch();
+  const body = (await x.text())
+    .replace(/font-size:\s*([^;}!]+)/g, (m, v) => (/^\s*(inherit|[\d.]+(em|%))\s*$/.test(v) ? m : `font-size:calc(${z} * (${v}))`))
+    .replace(/font:\s*([\d.]+)px/g, (m, v) => `font:${v * z}px`);
+  await r.fulfill({ response: x, body });
+});
+
 /** 안드로이드 앱의 안쪽(android/app/src/main/java) 흉내. 앱보다 먼저 실행한다. */
 export function fakeAndroid() {
   window.wakes = [];

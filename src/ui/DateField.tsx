@@ -1,6 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { addDays, dayKey, dayOf, WEEKDAYS, weekStart } from '../core/dates';
+import { addDays, DAY_LETTERS, dayKey, dayOf, weekStart } from '../core/dates';
 
 /**
  * 날짜 고르기. 브라우저와 휴대폰이 띄우는 달력은 기기의 언어에 따라 일요일부터 시작하므로 직접 그린다.
@@ -48,7 +48,7 @@ export function MonthGrid({ value, onPick, max, marks, onMonth }: {
         <button type="button" className="icon small" onClick={() => move(1)} aria-label="다음 달" data-t="&gt;"><ChevronRight size={18} /></button>
       </div>
       <div className="mini-grid">
-        {WEEKDAYS.map((w) => <span key={w} aria-hidden="true">{w}</span>)}
+        {DAY_LETTERS.map((w, i) => <span key={i} aria-hidden="true">{w}</span>)}
         {days.map((d) => (
           <button type="button" key={d} disabled={!!max && d > max} onClick={() => onPick(d)} aria-pressed={d === value} aria-current={d === today ? 'date' : undefined}
             aria-label={dayOf(d).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })} className={`${d.slice(0, 7) === month ? '' : 'other'}${marks?.has(d) ? ' mark' : ''}`}>

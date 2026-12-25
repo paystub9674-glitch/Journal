@@ -16,10 +16,11 @@ import { extend, markdownDoc, rewrite } from './fromMarkdown';
 import { dropHistory, heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
 import {
   barePath, docAttachmentIds, folderOrder, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
-  type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type Todo, type WebPage
+  type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type Todo, type WebPage,
+  type Preset
 } from './model';
 import { editIcs, feedEvents, type EventEdit, type EventFields, type FeedEvent } from './ics';
-import { canEdit, liveFeeds } from './phonecal';
+import { canEdit, liveFeeds, presetsOf, shownBy } from './phonecal';
 import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned, widgetData, type Go } from './native';
 import { ranksFor } from './rank';
 import { joinNotes, whyNotJoin } from './join';
@@ -45,6 +46,10 @@ export interface Settings {
   calView: CalView;
   /** 캘린더에서 꺼 둔 것. phonecal.ts의 BELLS, OWN이나 달력의 id */
   calOff: string[];
+  /** 이 기기에서 꺼 둔 캘린더 프리셋 */
+  presetOff: string[];
+  /** 새 일정에 마지막으로 고른 캘린더와 알림 */
+  calNew?: { feed?: string; time?: number[]; day?: number[] };
   /** 휴대폰의 캘린더를 연결할지 묻는 것을 미뤘다 */
   calLater?: boolean;
   /** 캘린더 옆에 고른 날의 할 일을 보여 줄지 */
@@ -60,7 +65,7 @@ export interface Settings {
   /** 노트의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
   tools?: boolean;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', closedGroups: [], calView: 'month', calOff: [], calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
+const DEFAULTS: Settings = { view: 'cards', sort: 'edited', theme: 'system', closedGroups: [], calView: 'month', calOff: [], presetOff: [], calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -638,7 +643,8 @@ let parsed: { of: unknown[]; day: string; events: FeedEvent[] } | null = null;
 /** 홈 화면 위젯에 보일 것이 바뀌었을 때만 넘긴다. 구독한 달력은 바뀌었거나 날이 바뀌었을 때만 다시 읽는다. */
 async function pushWidget() {
   const day = dayKey(new Date());
-  const live = liveFeeds(state.meta.feeds).filter((f) => state.feeds[f.id]?.text && !state.settings.calOff.includes(f.id));
+  const shown = shownBy(state.meta, state.settings);
+  const live = liveFeeds(state.meta.feeds).filter((f) => state.feeds[f.id]?.text && shown(f.id));
   const of = live.flatMap((f) => [f.name, state.feeds[f.id].text]);
   if (parsed?.day !== day || parsed.of.length !== of.length || parsed.of.some((x, i) => x !== of[i])) {
     const all = await Promise.all(live.map((f) => feedEvents(f, state.feeds[f.id].text, day, addDays(day, 45)).catch(() => [])));
@@ -810,6 +816,20 @@ export async function tagNotes(ids: string[], tag: string, on: boolean, quiet = 
 /* ---------- 구독하는 달력, 정리 주기 ---------- */
 export const putFeed = (f: Omit<Feed, 'updatedAt'>) =>
   changeMeta((m) => ({ ...m, feeds: [...(m.feeds ?? []).filter((x) => x.id !== f.id), { ...f, updatedAt: Date.now() }] }));
+/** 캘린더 프리셋을 고친다. 처음 고칠 때는 지금 보이는 캘린더를 담은 프리셋부터 만든다. */
+export const editPresets = (fn: (list: Preset[]) => Preset[]) =>
+  changeMeta((m) => {
+    const was = presetsOf(m, state.settings.calOff);
+    const next = fn(was);
+    const at = Date.now();
+    const out = new Map((m.presets ?? []).map((p) => [p.id, p]));
+    next.forEach((p, i) => {
+      const old = out.get(p.id);
+      if (!old || old.deleted || old.name !== p.name || old.has !== p.has || old.rank !== i) out.set(p.id, { ...p, rank: i, updatedAt: at, deleted: undefined });
+    });
+    for (const p of was) if (!next.some((x) => x.id === p.id) && out.has(p.id)) out.set(p.id, { ...p, has: [], deleted: true, updatedAt: at });
+    return { ...m, presets: [...out.values()] };
+  });
 /** 구독을 끊는다. 주소도 남기지 않는다. */
 export async function removeFeed(f: Feed) {
   await putFeed({ id: f.id, name: '', url: '', color: f.color, deleted: true });
@@ -849,8 +869,8 @@ async function readNow(all: boolean) {
     onPhone.add(c.id);
     // 휴대폰의 캘린더 앱에서 꺼 둔 것은 여기에서도 꺼 둔 채로 넣는다
     if ((!f || f.deleted) && !c.shown && !state.settings.calOff.includes(c.id)) await setSettings({ calOff: [...state.settings.calOff, c.id] });
-    if (!f || f.deleted || f.name !== c.name || f.phone?.owner !== c.owner || f.phone.edit !== c.edit)
-      await putFeed({ id: c.id, name: c.name, url: '', color: f && !f.deleted ? f.color : c.color, phone: { owner: c.owner, edit: c.edit } });
+    if (!f || f.deleted || f.name !== c.name || f.phone?.owner !== c.owner || f.phone.edit !== c.edit || f.phone.account !== c.account)
+      await putFeed({ id: c.id, name: c.name, url: '', color: f && !f.deleted ? f.color : c.color, phone: { owner: c.owner, edit: c.edit, ...(c.account !== undefined ? { account: c.account } : {}) } });
     if (c.text !== undefined) await saveFeed(c.id, { text: c.text });
     marks[c.id] = c.mark;
   }

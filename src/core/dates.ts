@@ -27,6 +27,8 @@ export const addDays = (key: string, n: number) => {
 };
 /* 한 주는 언제나 월요일부터 센다 */
 export const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
+/** 달력의 맨 위에 적는 요일 */
+export const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 export const weekStart = (key: string) => addDays(key, -((dayOf(key).getDay() + 6) % 7));
 
 const WEEK = String.raw`\s*\(\s*[월화수목금토일](?:요일)?\s*\)`;

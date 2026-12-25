@@ -55,6 +55,14 @@ export async function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** 글을 다른 앱으로 보낸다. 공유 창이 없는 브라우저에서는 복사해 둔다. */
+export async function shareText(title: string, text: string) {
+  if (isNative) return void (await Share.share({ title, text }).catch(() => {}));
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) return void (await navigator.share({ title, text }).catch(() => {}));
+  await navigator.clipboard.writeText(text);
+  toast('내용을 복사했습니다');
+}
+
 export async function openAttachment(a: Attachment) {
   try {
     await saveBlob(await readAttachment(a), a.name);

@@ -267,9 +267,9 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     <div className="sheet" role="dialog" aria-label={`${a.name} 보기`}>
       <div className="sheet-bar">
         <button type="button" className="icon" onClick={() => onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current))} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
-        <b className="sheet-name">{kind === 'paper' ? (note?.title || '필기') : a.name}</b>
+        <b className="sheet-name"><span>{kind === 'paper' ? (note?.title || '필기') : a.name}</span></b>
         {ready && (!readOnly || kind !== 'paper') && (
-          <div className="sheet-tools">
+          <div className="sheet-tools" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>
             {T('hand', Hand, '이동')}
             {!readOnly && T('pen', Pen, '펜')}
             {!readOnly && T('mark', Highlighter, '형광펜')}

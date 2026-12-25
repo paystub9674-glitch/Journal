@@ -42,7 +42,7 @@ await step('준비', async () => {
 await step('글꼴', async () => {
   const font = (l) => l.first().evaluate((e) => getComputedStyle(e).fontFamily.split(',')[0].replace(/["']/g, ''));
   await card('하나').click();
-  const ui = [side('Inbox'), P.locator('.search input'), P.locator('.head h1'), editor.locator('.place')];
+  const ui = [side('Inbox'), P.locator('.search input'), P.locator('.bar-title h1'), editor.locator('.place')];
   const body = [card('둘').locator('h3'), card('둘').locator('.card-body'), editor.getByLabel('제목', { exact: true }), editor.locator('.ProseMirror')];
   const [a, b] = [await Promise.all(ui.map(font)), await Promise.all(body.map(font))];
   ok('제목과 본문을 뺀 화면은 나눔스퀘어라운드다', a.every((x) => x === 'NanumSquareRound'), a.join());

@@ -21,7 +21,7 @@ const titles = async () => (await P.locator('article').evaluateAll((l) => l.map(
 const picked = async () => (await P.locator('article.picked').evaluateAll((l) => l.map((a) => a.getAttribute('aria-label')))).sort().join();
 const inSearch = () => search.evaluate((e) => e === document.activeElement);
 const opened = async () => (await editor.count()) ? P.getByLabel('제목', { exact: true }).inputValue() : '';
-const heading = () => P.locator('.head h1').innerText();
+const heading = () => P.locator('.bar-title h1').innerText();
 const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => mock.json(k));
 const note = (t) => notes().find((n) => n.title === t);
 const settings = P.getByRole('dialog', { name: 'Setting' });

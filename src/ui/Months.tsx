@@ -1,13 +1,12 @@
 import { Bell, BookHeart, FileText, Sparkles, Square, SquareCheck } from 'lucide-react';
-import { memo, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { CalItem } from '../core/calendar';
-import { addDays, afterDate, dayOf, WEEKDAYS } from '../core/dates';
+import { addDays, afterDate, DAY_LETTERS, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import { isHoliday } from '../core/phonecal';
 import { daysOfWeek, MIN_LINES, planWeek, spread, Track, weekNumber, weekOf, WEEKS, type Placed, type WeekPlan } from '../core/weeks';
-import { EventCard } from './CalendarParts';
-import { clickSuppressed, holdStart } from './dnd';
-import { Popover } from './Popover';
+import { canvasScale, useDevice } from './device';
+import { clickSuppressed, holdStart, installTouchGuard } from './dnd';
 
 export interface Calendar {
   goTo: (day: string) => void;
@@ -29,7 +28,10 @@ export function tone(x: CalItem): { cls: string; style?: CSSProperties } {
 interface Metrics {
   gutter: number;
   col: number;
+  /** 글자 크기. 화면에는 시스템 글자 크기만큼 더 크게 그려진다. */
   size: number;
+  /** 화면에 그려지는 글자 크기 */
+  real: number;
   unit: number;
   head: number;
   rows: number;
@@ -39,15 +41,16 @@ interface Metrics {
   font: string;
 }
 const GAP = 2;
-function metrics(w: number, h: number, face: string): Metrics {
-  const gutter = w < 560 ? 18 : 30;
+function metrics(w: number, h: number, face: string, z: number): Metrics {
+  const gutter = w < 560 ? Math.round(18 * Math.min(z, 1.35)) : Math.max(30, Math.round(22 * z));
   const col = (w - gutter - (w < 560 ? 4 : 12)) / 7;
-  const size = col < 64 ? 11.5 : col < 110 ? 12 : 13;
-  const unit = Math.round(size * 1.3) + 1 + GAP;
-  const head = col < 64 ? 23 : 28;
+  const size = col < 64 * z ? 11.5 : col < 110 * z ? 12 : 13;
+  const real = size * z;
+  const unit = Math.round(real * 1.3) + 1 + GAP;
+  const head = Math.round((col < 64 * z ? 23 : 28) * z);
   // 화면이 크면 한 달이 화면을 채우게 줄을 늘린다
   const rows = Math.max(MIN_LINES, Math.floor((h / 6 - head - 5) / unit));
-  return { gutter, col, size, unit, head, rows, base: head + rows * unit + 5, wide: col >= 96, font: `${size}px ${face}` };
+  return { gutter, col, size, real, unit, head, rows, base: head + rows * unit + 5, wide: col >= 96 * z, font: `${size}px ${face}` };
 }
 
 let pen: CanvasRenderingContext2D | null | undefined;
@@ -65,8 +68,8 @@ function widthOf(text: string, font: string): number {
 }
 const linesFor = (m: Metrics) => (x: CalItem) => {
   const room = m.col - 9;
-  const extra = m.wide ? (x.time ? 38 : 0) + (x.event ? 0 : 15) : 0;
-  return Math.ceil((widthOf(words(x), m.font) + extra + 2) / (room - m.size * 0.45));
+  const extra = m.wide ? (x.time ? 38 * (m.real / m.size) : 0) + (x.event ? 0 : 15) : 0;
+  return Math.ceil((widthOf(words(x), m.font) * canvasScale() + extra + 2) / (room - m.real * 0.45));
 };
 
 export interface MonthsProps {
@@ -90,17 +93,17 @@ export interface MonthsProps {
   openNote: (id: string) => void;
   pick: (day: string) => void;
   remind: (day: string) => void;
-  edit: (e: FeedEvent) => void;
+  view: (el: HTMLElement, e: FeedEvent) => void;
   write?: (day: string) => void;
 }
 
 /** 위아래로 끝없이 이어지는 월간 보기. 보이는 주와 그 둘레만 그린다. */
 export function Months(p: MonthsProps) {
   const { byDay, span, today, day, month, over, term } = p;
+  const { zoom } = useDevice();
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [range, setRange] = useState<[number, number]>(() => [weekOf(p.start) - 2, weekOf(p.start) + 10]);
-  const [card, setCard] = useState<{ el: HTMLElement; e: FeedEvent } | null>(null);
   /** 글꼴이 늦게 오면 글의 폭을 다시 잰다 */
   const [fonts, setFonts] = useState(document.fonts.status);
   useLayoutEffect(() => void document.fonts.ready.then(() => { widths.clear(); setFonts('loaded'); }), []);
@@ -118,7 +121,9 @@ export function Months(p: MonthsProps) {
     return () => ro.disconnect();
   }, []);
 
-  const m = useMemo(() => size && metrics(size.w, size.h, getComputedStyle(box.current!).fontFamily), [size, term, fonts]);
+  // 손가락으로 일정을 들면 브라우저가 화면을 굴리려고 손가락을 가로채지 않게 한다
+  useEffect(() => installTouchGuard(box.current!), []);
+  const m = useMemo(() => size && metrics(size.w, size.h, getComputedStyle(box.current!).fontFamily, zoom), [size, term, fonts, zoom]);
   const plans = useMemo(() => {
     const out = new Map<number, WeekPlan>();
     for (const d of byDay.keys()) {
@@ -200,15 +205,14 @@ export function Months(p: MonthsProps) {
   if (m && track)
     for (let w = range[0]; w <= range[1]; w++)
       rows.push(<Week key={w} week={w} top={track.top(w)} height={track.height(w)} plan={plans.get(w) ?? EMPTY} m={m} month={month}
-        today={weekOf(today) === w ? today : ''} day={weekOf(day) === w ? day : ''} over={over && weekOf(over) === w ? over : ''} act={act} openCard={(el, e) => setCard({ el, e })} />);
+        today={weekOf(today) === w ? today : ''} day={weekOf(day) === w ? day : ''} over={over && weekOf(over) === w ? over : ''} act={act} />);
   return (
     <>
-      <div className="cal-week" style={m ? { paddingLeft: m.gutter } : undefined} aria-hidden="true">{WEEKDAYS.map((w) => <span key={w}>{w}</span>)}</div>
+      <div className="cal-week" style={m ? { paddingLeft: m.gutter } : undefined} aria-hidden="true">{DAY_LETTERS.map((w, i) => <span key={i}>{w}</span>)}</div>
       <div className="cal-grid" ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}
         style={m ? { '--gut': `${m.gutter}px`, '--fs': `${m.size}px`, '--num': `${m.head}px` } as CSSProperties : undefined}>
         <div className="cal-long" style={{ height: track?.top(WEEKS) }}>{rows}</div>
       </div>
-      {card && <Popover anchor={card.el} label={card.e.title} onClose={() => setCard(null)}><EventCard e={card.e} edit={(e) => { setCard(null); p.edit(e); }} close={() => setCard(null)} /></Popover>}
     </>
   );
 }
@@ -224,9 +228,8 @@ interface WeekProps {
   day: string;
   over: string;
   act: React.RefObject<MonthsProps>;
-  openCard: (el: HTMLElement, e: FeedEvent) => void;
 }
-const Week = memo(function Week({ week, top, height, plan, m, month, today, day, over, act, openCard }: WeekProps) {
+const Week = memo(function Week({ week, top, height, plan, m, month, today, day, over, act }: WeekProps) {
   const days = daysOfWeek(week);
   const rows = Math.max(m.rows, plan.need);
   const fits = linesFor(m);
@@ -249,7 +252,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
           e.stopPropagation();
           if (clickSuppressed()) return;
           act.current!.setDay(x.date);
-          if (x.event) openCard(e.currentTarget, x.event);
+          if (x.event) act.current!.view(e.currentTarget, x.event);
           else if (x.kind !== 'suggest') act.current!.openNote(x.note!.id);
           else act.current!.pick(x.date);
         }}>

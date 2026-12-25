@@ -150,6 +150,10 @@ export class Board {
   private future: typeof this.past = [];
   private gone = new AbortController();
   private ro: ResizeObserver;
+  /** 판의 크기를 마지막으로 잰 때의 창 크기 */
+  private win = '';
+  /** 방금 재기를 켜거나 껐다. 한눈에 보던 도면은 바뀐 높이에 다시 맞추어 가리는 곳이 없게 한다. */
+  private turned = false;
   private lastInfo = '';
   /** 재려고 찍은 점들과, 다음 점이 놓일 자리 */
   private spots: { page: number; pts: V[] } = { page: 0, pts: [] };
@@ -189,6 +193,8 @@ export class Board {
     if (was.tool === o.tool && was.area === o.area) return;
     this.top.style.cursor = this.idle;
     if (was.tool === 'lasso') this.unpick();
+    this.turned = was.tool !== o.tool && (was.tool === 'measure' || o.tool === 'measure');
+    if (this.turned) setTimeout(() => (this.turned = false), 300);
     if (was.tool !== o.tool) this.gaugeClear();
     else this.spotsChanged();
   }
@@ -247,8 +253,13 @@ export class Board {
   }
 
   private resize() {
-    // 맞춰 둔 채로 창 크기만 바뀌었으면 새 크기에 다시 맞춘다
     const first = !this.vw;
+    // 창은 그대로인데 아래 칸(잰 값 등)이 바뀌어 판의 높이만 달라졌으면, 보고 있던 것을 조금도 움직이지 않는다
+    const win = `${innerWidth} ${innerHeight}`;
+    const still = !first && win === this.win && this.root.clientWidth === this.vw && (this.flow || !this.turned);
+    this.turned = false;
+    this.win = win;
+    // 맞춰 둔 채로 창 크기만 바뀌었으면 새 크기에 다시 맞춘다
     const whole = first || (this.v.k === this.fitted.k && this.v.x === this.fitted.x && (this.paper || this.v.y === this.fitted.y));
     const mid = { x: this.v.x + this.vw / 2 / this.v.k, y: this.v.y + this.vh / 2 / this.v.k };
     this.vw = this.root.clientWidth;
@@ -259,7 +270,8 @@ export class Board {
       c.width = Math.round(this.vw * dpr);
       c.height = Math.round(this.vh * dpr);
     }
-    if (whole) this.fit(!first);
+    if (still) this.moved(true);
+    else if (whole) this.fit(!first);
     else {
       this.v.x = mid.x - this.vw / 2 / this.v.k;
       this.v.y = mid.y - this.vh / 2 / this.v.k;
@@ -339,16 +351,16 @@ export class Board {
     this.moved();
   }
 
-  /** 화면 밖으로 완전히 나가지 않게 붙들고 다시 그린다 */
-  private moved() {
+  /** 화면 밖으로 완전히 나가지 않게 붙들고 다시 그린다. @param pin 자리를 바꾸지 않고 다시 그리기만 한다 */
+  private moved(pin = false) {
     this.stretch();
     const { k } = this.v;
     const [w, h] = [this.vw / k, this.vh / k];
     const T = this.tall;
-    if (this.cad) {
+    if (this.cad && !pin) {
       this.v.x = Math.min(Math.max(this.v.x, -w * 0.8), W - w * 0.2);
       this.v.y = Math.min(Math.max(this.v.y, -h * 0.8), T - h * 0.2);
-    } else {
+    } else if (!pin) {
       this.v.x = W <= w + 0.01 ? (W - w) / 2 : Math.min(Math.max(this.v.x, -w * 0.1), W - w * 0.9);
       this.v.y = this.paper ? Math.max(this.v.y, 0) : !this.flow && T <= h ? (T - h) / 2 : Math.min(Math.max(this.v.y, -Math.min(h * 0.1, 60 / k)), Math.max(-8 / k, T - h * 0.7));
     }

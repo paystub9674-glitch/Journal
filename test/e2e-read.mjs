@@ -199,7 +199,8 @@ await step('휴대폰: 결제 알림', async () => {
 });
 
 await step('휴대폰: Claude에게 묻기', async () => {
-  await M.getByRole('button', { name: 'Claude에게 묻기' }).first().click();
+  await M.locator('.search').click();
+  await M.getByRole('button', { name: /Claude에게 묻거나/ }).click();
   await M.getByPlaceholder(/Claude/).fill('이번 주에 할 일은?');
   await M.getByRole('button', { name: 'Claude에게 보내기' }).click();
   await M.waitForFunction(() => window.calls.claude.length === 1);

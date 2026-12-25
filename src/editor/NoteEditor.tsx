@@ -4,7 +4,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/r
 import {
   Archive, ArrowLeft, Bell, Bold, BookOpenText, Brush, ChevronDown, Code, Columns2, Folder, Heading, Inbox, Highlighter, ImagePlus, Italic, Link as LinkIcon,
   List, ListChecks, ListOrdered, Lock, Minus, NotebookPen, PanelBottomClose, Paperclip, Pin, Quote, Redo2, Star, Strikethrough, Table as TableIcon,
-  Trash2, Type, Underline as UnderlineIcon, Undo2, Unlink, X
+  Trash2, Type, Underline as UnderlineIcon, Undo2, Unlink
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -365,11 +365,11 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
     <EditorContext.Provider value={ctx}>
       <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
         <div className="editor-top">
-          <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)">{inline ? <X size={20} /> : <ArrowLeft size={20} />}</button>
-          {!term && !note.trashed && <div className="place-box"><Place note={note} phone={phone} /></div>}
+          <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
+          {!term && !note.trashed && <div className="place-box"><Place note={note} /></div>}
           {onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>}
           <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
-          {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : <span className="grow" />}
+          {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
           {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
         </div>
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
@@ -428,19 +428,20 @@ function Status({ note }: { note: Note }) {
 }
 
 /** 뒤로 가기 단추 옆의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
-function Place({ note, term, phone }: { note: Note; term?: boolean; phone?: boolean }) {
+function Place({ note, term }: { note: Note; term?: boolean }) {
   const folders = useStore((s) => s.meta.folders);
   const path = folderPath(folders, note.folderId);
   if (inDiary(note)) {
     const where = note.diary ? '일기' : '가계부';
     if (term) return <span className="ps">~/{note.trashed ? 'Deleted' : `Diary/${where}`}</span>;
-    return <span className="place"><NotebookPen size={15} /><span>{phone ? where : `Diary / ${where}`}</span></span>;
+    return <span className="place"><NotebookPen size={15} /><span className="up">Diary /</span><span>{where}</span></span>;
   }
   if (term && note.trashed) return <span className="ps">~/Deleted</span>;
-  // 휴대폰에서는 자리가 좁아 마지막 폴더 이름만 보여 준다
-  const name = !path ? (note.archived ? 'Archive' : 'Inbox') : phone ? path.split('/').at(-1) : path.replaceAll('/', ' / ');
+  // 자리가 모자라면 위 폴더들의 이름(up)부터 줄이고 노트가 든 폴더의 이름은 끝까지 남긴다
+  const steps = path ? path.split('/') : [note.archived ? 'Archive' : 'Inbox'];
+  const name = steps.pop()!;
   return (
-    <PopButton label="폴더 고르기" title={`폴더 고르기 (Ctrl+M)${path ? `: ${path}` : ''}`} className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : note.archived ? <Archive size={15} /> : <Inbox size={15} />}<span>{name}</span><ChevronDown size={15} /></>}>
+    <PopButton label="폴더 고르기" title={`폴더 고르기 (Ctrl+M)${path ? `: ${path}` : ''}`} className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : note.archived ? <Archive size={15} /> : <Inbox size={15} />}{steps.length > 0 && <span className="up">{steps.join(' / ')} /</span>}<span>{name}</span><ChevronDown size={15} /></>}>
       {(close) => (
         <>
           {!term && <p className="folder-now"><span className="dim">지금 있는 곳</span> <b>{path ? path.replaceAll('/', ' / ') : name}</b></p>}

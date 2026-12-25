@@ -281,7 +281,20 @@ export interface Feed {
     owner: string;
     /** 일정을 고칠 수 있는지 */
     edit: boolean;
+    /** 이 캘린더를 동기화하는 계정. 휴대폰에만 있는 캘린더면 빈 글 */
+    account?: string;
   };
+}
+
+/** 함께 켜고 끄는 캘린더의 묶음 */
+export interface Preset {
+  id: string;
+  name: string;
+  /** 달력의 id나 phonecal.ts의 BELLS, OWN */
+  has: string[];
+  rank: number;
+  updatedAt: number;
+  deleted?: boolean;
 }
 
 /** 업무위키를 정리하는 주기 */
@@ -303,6 +316,7 @@ export interface Meta {
   /** 받아들였거나 넘긴 제안 */
   answered: { id: string; updatedAt: number }[];
   feeds: Feed[];
+  presets?: Preset[];
   tidy: Tidy | null;
 }
 

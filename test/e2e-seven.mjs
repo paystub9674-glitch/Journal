@@ -87,7 +87,7 @@ await step('노트 위쪽 줄', async () => {
   await btn('상단 고정').tap();
   await btn('읽기 모드').tap();
   await M.waitForTimeout(300);
-  ok('고정은 보라, 읽기 모드는 검정이고 음영이 없다', await fill(btn('상단 고정 해제')) === 'rgb(155, 93, 229)' && await fill(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)' && await bg(btn('상단 고정 해제')) === CLEAR && await bg(btn('읽기 모드 끄기')) === CLEAR);
+  ok('고정과 읽기 모드는 검정이고 음영이 없다', await fill(btn('상단 고정 해제')) === 'rgb(26, 26, 26)' && await fill(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)' && await bg(btn('상단 고정 해제')) === CLEAR && await bg(btn('읽기 모드 끄기')) === CLEAR);
   ok('읽기 모드의 책은 안의 줄까지 모두 검정이다', await paints(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)', await paints(btn('읽기 모드 끄기')));
   await ph.shot('701-icons');
   await btn('닫기').tap();
@@ -97,14 +97,14 @@ await step('노트 위쪽 줄', async () => {
   await M.waitForTimeout(400);
   await card('폴더 노트').tap();
   await M.waitForTimeout(300);
-  ok('보관한 노트는 파랑이다', await fill(btn('Archive에서 꺼내기')) === 'rgb(59, 139, 235)' && await bg(btn('Archive에서 꺼내기')) === CLEAR);
+  ok('보관한 노트의 상자도 안의 줄까지 모두 검정이다', await paints(btn('Archive에서 꺼내기')) === 'rgb(26, 26, 26)' && await bg(btn('Archive에서 꺼내기')) === CLEAR);
   await ph.shot('702-away');
   const line = async () => M.locator('.editor-top').evaluate((e) => {
     const all = [...e.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
     const mid = all.map((r) => r.y + r.height / 2);
     return { one: Math.max(...mid) - Math.min(...mid) < 3, inside: all.every((r) => r.left >= 0 && r.right <= innerWidth + 0.5), apart: all.every((r, i) => !i || r.left >= all[i - 1].right - 0.5), n: all.length };
   });
-  const name = editor.locator('.place span');
+  const name = editor.locator('.place span').last();
   for (const w of [600, 430, 384, 344, 300, 280]) {
     await lay(M, w, 832);
     const l = await line();

@@ -46,11 +46,11 @@ await step('하위 폴더', async () => {
   const top = await rows.last().boundingBox();
   const card = await P.locator('article', { hasText: '현장 메모' }).boundingBox();
   ok('폴더가 노트보다 위에 있다', top.y + top.height <= card.y);
-  ok('더 깊은 폴더의 노트 수까지 센다', (await rows.last().locator('.count').innerText()) === '1');
+  ok('더 깊은 폴더의 노트는 세지 않는다', await rows.last().locator('.count').count() === 0);
   ok('다른 폴더의 노트에는 폴더를 적는다', (await P.locator('article', { hasText: '깊은 메모' }).innerText()).includes('깊은 곳') && !(await P.locator('article', { hasText: '현장 메모' }).innerText()).includes('현장\n'));
   await pc.shot('300-folders');
   await rows.filter({ hasText: '나동' }).click();
-  ok('누르면 그 폴더로 들어간다', (await P.locator('.head h1').innerText()).includes('나동') && await P.locator('.folder-row').count() === 1);
+  ok('누르면 그 폴더로 들어간다', (await P.locator('.bar-title h1').innerText()).includes('나동') && await P.locator('.folder-row').count() === 1);
   await P.locator('.folder-row').click();
   await P.locator('article', { hasText: '깊은 메모' }).waitFor();
   ok('하위 폴더가 없으면 폴더 줄이 없다', await P.locator('.folder-row').count() === 0);
@@ -133,7 +133,7 @@ await step('일기', async () => {
   ok('달력에 쓴 날이 표시된다', await P.locator('.mini-grid .mark').count() === 1);
   await P.getByRole('button', { name: /오늘 일기 이어 쓰기/ }).click();
   ok('다시 누르면 같은 일기가 열린다', (await editor.innerText()).includes('눈이 왔다'));
-  ok('편집 화면에 Diary로 나온다', (await P.locator('.editor .place').innerText()).includes('Diary / 일기'));
+  ok('편집 화면에 Diary로 나온다', (await P.locator('.editor .place').innerText()).replace(/\s+/g, ' ').includes('Diary / 일기'));
   await pc.shot('301-diary');
   await P.keyboard.press('Escape');
   await folder('Inbox').click();

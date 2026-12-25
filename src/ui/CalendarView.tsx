@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
 import { addDays, dayKey, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
-import { BELLS, canEdit, OWN } from '../core/phonecal';
+import { BELLS, canEdit, OWN, shownBy } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
 import { answer, addTodo, changeEvent, connectPhone, editTodo, moveBell, readPhone, setSettings, toast, useStore } from '../core/store';
 import { openSuggestions, readSuggestions } from '../core/suggest';
@@ -12,8 +12,10 @@ import { isNative, Native } from '../core/native';
 import { live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
 import { MonthGrid } from './DateField';
+import { useDevice } from './device';
 import { pressStart, useDrag } from './dnd';
-import { DayPanel, EventEditor, MoveMenu, moved, Results, ScopeMenu, type Draft } from './CalendarParts';
+import { DayPanel, MoveMenu, Results, ScopeMenu } from './CalendarParts';
+import { EventEditor, EventView, moved, type Draft } from './EventSheet';
 import { Months, type Calendar } from './Months';
 import { Popover, PopButton } from './Popover';
 import { useTerm } from './Terminal';
@@ -57,10 +59,13 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
   const meta = useStore((s) => s.meta);
   const files = useStore((s) => s.wiki.files);
   const view = useStore((s) => s.settings.calView) === 'year' ? 'year' : 'month';
-  const off = useStore((s) => s.settings.calOff);
+  const calOff = useStore((s) => s.settings.calOff);
+  const presetOff = useStore((s) => s.settings.presetOff);
+  const last = useStore((s) => s.settings.calNew?.feed);
   const side = useStore((s) => s.settings.calSide) && !phone;
   const later = useStore((s) => s.settings.calLater);
   const term = useTerm();
+  const { rail } = useDevice();
   const grabber = useGrabber();
   const today = useToday();
   /** 고른 날 */
@@ -73,6 +78,8 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
   const cal = useRef<Calendar>(null);
   const [q, setQ] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** 내용을 보고 있는 일정과 그것을 누른 자리 */
+  const [card, setCard] = useState<{ el: HTMLElement; e: FeedEvent } | null>(null);
   const [asking, setAsking] = useState<{ el: HTMLElement; menu: (close: () => void) => React.ReactNode } | null>(null);
   /** 휴대폰의 캘린더를 아직 연결하지 않았다 */
   const [offer, setOffer] = useState(false);
@@ -86,7 +93,8 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
 
   const events = useFeedEvents(span.from, span.to);
   const suggested = useMemo(() => openSuggestions(readSuggestions(files, notes).items, notes, meta).filter((s) => s.kind === 'todo'), [files, notes, meta]);
-  const shown = useMemo(() => (x: CalItem) => (x.event ? !off.includes(x.event.feed.id) : !off.includes(x.kind === 'reminder' ? BELLS : OWN)), [off]);
+  const on = useMemo(() => shownBy(meta, { calOff, presetOff }), [meta, calOff, presetOff]);
+  const shown = useMemo(() => (x: CalItem) => on(x.event ? x.event.feed.id : x.kind === 'reminder' ? BELLS : OWN), [on]);
   const byDay = useMemo(() => {
     const m = new Map<string, CalItem[]>();
     for (const x of calendarItems(notes, suggested, span.from, span.to, events)) {
@@ -98,8 +106,8 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
     return m;
   }, [notes, suggested, events, span, shown]);
   const late = useMemo(
-    () => (off.includes(OWN) ? [] : calendarItems(notes, [], addDays(today, -365), addDays(today, -1)).filter((x) => x.done === false && (x.kind === 'todo' || (x.hit?.task && x.date >= addDays(today, -60))))),
-    [notes, today, off]
+    () => (!on(OWN) ? [] : calendarItems(notes, [], addDays(today, -365), addDays(today, -1)).filter((x) => x.done === false && (x.kind === 'todo' || (x.hit?.task && x.date >= addDays(today, -60))))),
+    [notes, today, on]
   );
   const writable = useMemo(() => live(meta.feeds).filter(canEdit), [meta.feeds]);
 
@@ -154,12 +162,17 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
     setDay(key);
     if (phone) setSheet(true);
   };
-  const write = (date: string) => writable.length > 0 && setDraft({ date, feed: writable[0].id });
-  const edit = (e: FeedEvent) => setDraft({ event: e, date: e.date, feed: e.feed.id });
+  /** 새 일정을 넣을 캘린더. 지난번에 고른 것, 없으면 보이는 것부터 */
+  const target = () => (writable.find((f) => f.id === last) ?? writable.find((f) => on(f.id)) ?? writable[0]).id;
+  const write = (date: string) => writable.length > 0 && setDraft({ date, feed: target() });
+  const edit = (e: FeedEvent) => { setCard(null); setDraft({ event: e, date: e.date, feed: e.feed.id }); };
+  const copy = (e: FeedEvent) => { setCard(null); setDraft({ from: e, date: e.date, feed: canEdit(e.feed) ? e.feed.id : target() }); };
+  const look = (el: HTMLElement, e: FeedEvent) => setCard({ el, e });
   const find = () => setQ((x) => x ?? '');
   calendarFind.current = find;
   calendarBack.current = () => {
     if (draft) setDraft(null);
+    else if (card) setCard(null);
     else if (q !== null) setQ(null);
     else if (sheet) setSheet(false);
     else return false;
@@ -173,7 +186,7 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
   const head = (
     <>
       <PopButton label="날짜로 가기" className="cal-title-btn" icon={<h1>{heading}{year && <small>{year}</small>}</h1>}>
-        {(close) => <MonthGrid value={`${month}-${month === day.slice(0, 7) ? day.slice(8) : '01'}`} onPick={(k) => { close(); goTo(k); }} />}
+        {(close) => <div className="month-pop"><MonthGrid value={`${month}-${month === day.slice(0, 7) ? day.slice(8) : '01'}`} onPick={(k) => { close(); goTo(k); }} /></div>}
       </PopButton>
       <span className="grow" />
       <button type="button" className={`icon${q !== null ? ' on' : ''}`} data-t="/찾기" onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
@@ -185,7 +198,7 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
       )}
     </>
   );
-  const panel = <DayPanel day={day} items={byDay.get(day) ?? []} late={day === today || !phone ? late : []} openNote={openNote} grab={grab} edit={edit} add={writable.length ? write : undefined} create={create} close={phone ? () => setSheet(false) : undefined} />;
+  const panel = <DayPanel day={day} items={byDay.get(day) ?? []} late={day === today || !phone ? late : []} openNote={openNote} grab={grab} view={look} add={writable.length ? write : undefined} create={create} close={phone ? () => setSheet(false) : undefined} />;
 
   return (
     <main className={`main cal${side ? '' : ' alone'}`}>
@@ -211,12 +224,14 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
         ) : view === 'year' ? (
           <Years ref={cal} start={month} today={today} byDay={byDay} onYear={(y) => setMonth((m) => `${y}-${m.slice(5)}`)} pick={(m) => { setMonth(m); void setSettings({ calView: 'month' }); setDay(m === today.slice(0, 7) ? today : `${m}-01`); }} />
         ) : (
-          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind, edit }} keys={!busy && !draft} write={writable.length ? write : undefined} setDay={setDay} />
+          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={!busy && !draft && !card} write={writable.length ? write : undefined} setDay={setDay} />
         )}
       </div>
       {side ? <section className="cal-side" aria-label="고른 날">{panel}</section> : phone && sheet && q === null && <section className="cal-side cal-sheet" aria-label="고른 날">{panel}</section>}
       {asking && <Popover anchor={asking.el} label="되풀이되는 것 옮기기" onClose={() => setAsking(null)}>{asking.menu(() => setAsking(null))}</Popover>}
-      {draft && <EventEditor draft={draft} feeds={writable} close={() => setDraft(null)} />}
+      {card && (phone || rail ? <EventView e={card.e} edit={edit} copy={writable.length ? copy : undefined} close={() => setCard(null)} page />
+        : <Popover anchor={card.el} label={card.e.title} onClose={() => setCard(null)}><EventView e={card.e} edit={edit} copy={writable.length ? copy : undefined} close={() => setCard(null)} /></Popover>)}
+      {draft && <EventEditor draft={draft} feeds={writable} close={() => setDraft(null)} page={phone || rail} />}
     </main>
   );
 }

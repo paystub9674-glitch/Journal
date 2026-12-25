@@ -78,7 +78,7 @@ await step('폴더 안의 폴더', async () => {
   }
   await pc.shot('80-tree-drag');
   await drop();
-  ok('놓으면 잠깐 펼쳤던 폴더가 다시 접힌다', await side('가벽').count() === 0 && await side('2층').count() === 0 && await side('공사').locator('.count').innerText() === '1');
+  ok('놓으면 잠깐 펼쳤던 폴더가 다시 접힌다', await side('가벽').count() === 0 && await side('2층').count() === 0 && await side('공사').locator('.count').count() === 0);
   for (const name of ['공사', '2층', '회의실']) await P.getByRole('button', { name: `${name} 펼치기` }).click();
   ok('끌어서 깊은 폴더에 넣는다', await side('가벽').locator('.count').innerText() === '1');
   await link('가벽');
@@ -283,7 +283,7 @@ await step('휴대폰', async () => {
   await M.getByRole('button', { name: '폴더 만들기' }).click();
   await M.waitForTimeout(250);
   ok('휴대폰에서 메뉴로 폴더를 고르고 하위 폴더도 만든다', (await M.locator('.place').getAttribute('title')).endsWith('공사/2층/탕비실'), await M.locator('.place').getAttribute('title'));
-  ok('좁은 화면에서는 폴더 이름 없이 ∨만 보인다', (await M.locator('.place').innerText()).trim() === '');
+  ok('좁은 화면에서는 노트가 든 폴더의 이름만 보인다', (await M.locator('.place').innerText()).trim() === '탕비실', await M.locator('.place').innerText());
   ok('좁은 화면에는 나란히 보기 버튼이 없다', await M.getByRole('button', { name: '옆에 다른 메모 열기' }).count() === 0);
   await m.shot('86-phone-editor');
   await M.getByRole('button', { name: '닫기' }).click();

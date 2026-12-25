@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,6 +65,8 @@ final class Calendars {
         long row;
         String name;
         String owner;
+        /** 동기화하는 계정. 휴대폰에만 있는 캘린더면 빈 글 */
+        String account;
         String color;
         boolean edit;
         boolean shown;
@@ -86,6 +90,7 @@ final class Calendars {
                 x.name = name.isEmpty() ? account : name;
                 // 구글 계정의 주 캘린더는 이름이 계정과 같다
                 x.owner = owner.isEmpty() ? account : owner;
+                x.account = local ? "" : account;
                 x.color = color(q.getInt(5));
                 x.edit = q.getInt(6) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR;
                 x.shown = q.getInt(7) != 0;
@@ -107,11 +112,11 @@ final class Calendars {
     };
 
     /** 캘린더 하나를 달력 파일로. 기기가 달라도 같은 일정이면 같은 글이 나오게 차례를 맞춘다. */
-    static String ics(Context c, Cal cal) {
+    static String ics(Context c, Cal cal, Map<Long, String> bells) {
         List<String> out = new ArrayList<>();
         try (Cursor q = c.getContentResolver().query(Events.CONTENT_URI, COLS, Events.CALENDAR_ID + "=? AND " + Events.DELETED + "=0", new String[] {String.valueOf(cal.row)}, null)) {
             while (q != null && q.moveToNext()) {
-                String e = event(c, q);
+                String e = event(c, q, bells.get(q.getLong(0)));
                 if (e != null) out.add(e);
             }
         }
@@ -119,7 +124,7 @@ final class Calendars {
         return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Journal//Android//KO\r\nX-WR-CALNAME:" + esc(cal.name) + "\r\n" + TextUtils.join("", out) + "END:VCALENDAR\r\n";
     }
 
-    private static String event(Context c, Cursor q) {
+    private static String event(Context c, Cursor q, String bells) {
         boolean one = !text(q, 3).isEmpty() || !text(q, 2).isEmpty();
         boolean off = !q.isNull(17) && q.getInt(17) == Events.STATUS_CANCELED;
         if (q.isNull(9) || (off && !one)) return null;
@@ -138,6 +143,7 @@ final class Calendars {
         String note = text(q, 8).trim();
         line(b, "DESCRIPTION", note.length() > NOTE_MAX ? note.substring(0, NOTE_MAX) : note);
         if (note.length() > NOTE_MAX) b.append("X-JOURNAL-CUT:1\r\n");
+        if (bells != null) b.append("X-JOURNAL-ALARM:").append(bells).append("\r\n");
         if (!q.isNull(18) && q.getInt(18) != 0) b.append("X-JOURNAL-COLOR:").append(color(q.getInt(18))).append("\r\n");
         if (!one) {
             for (String r : text(q, 14).split("\\n")) {
@@ -149,6 +155,40 @@ final class Calendars {
             dates(b, "EXDATE", text(q, 16), day);
         }
         return b.append("END:VEVENT\r\n").toString();
+    }
+
+    /** 일정마다 걸린 알림. 시작하기 몇 분 전인지를 작은 것부터 적는다. 메일로 오는 알림은 넣지 않는다. */
+    static Map<Long, String> bells(Context c) {
+        Map<Long, TreeSet<Integer>> all = new HashMap<>();
+        try (Cursor q = c.getContentResolver().query(CalendarContract.Reminders.CONTENT_URI,
+            new String[] {CalendarContract.Reminders.EVENT_ID, CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD}, null, null, null)) {
+            while (q != null && q.moveToNext()) {
+                if (!alert(q.getInt(2)) || q.getInt(1) == CalendarContract.Reminders.MINUTES_DEFAULT) continue;
+                all.computeIfAbsent(q.getLong(0), (k) -> new TreeSet<>()).add(q.getInt(1));
+            }
+        }
+        Map<Long, String> out = new HashMap<>();
+        for (Map.Entry<Long, TreeSet<Integer>> e : all.entrySet()) out.put(e.getKey(), TextUtils.join(" ", e.getValue()));
+        return out;
+    }
+
+    private static boolean alert(int method) {
+        return method == CalendarContract.Reminders.METHOD_ALERT || method == CalendarContract.Reminders.METHOD_DEFAULT;
+    }
+
+    /** 고른 알림으로 바꾼다. 지시에 알림이 없으면 걸려 있던 것을 그대로 둔다. */
+    private static boolean ring(ContentResolver r, long row, JSONObject set) throws JSONException {
+        JSONArray want = set.optJSONArray("alarms");
+        if (want == null || row <= 0) return row > 0;
+        r.delete(CalendarContract.Reminders.CONTENT_URI, CalendarContract.Reminders.EVENT_ID + "=? AND " + CalendarContract.Reminders.METHOD + " IN (" + CalendarContract.Reminders.METHOD_ALERT + "," + CalendarContract.Reminders.METHOD_DEFAULT + ")", new String[] {String.valueOf(row)});
+        for (int i = 0; i < want.length(); i++) {
+            ContentValues v = new ContentValues();
+            v.put(CalendarContract.Reminders.EVENT_ID, row);
+            v.put(CalendarContract.Reminders.MINUTES, want.getInt(i));
+            v.put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT);
+            r.insert(CalendarContract.Reminders.CONTENT_URI, v);
+        }
+        return true;
     }
 
     /** 안드로이드는 '시간대;날짜,날짜'로 적어 둔다 */
@@ -233,12 +273,13 @@ final class Calendars {
     static JSONArray read(Context c, JSONObject have, Collection<String> drop) throws JSONException {
         JSONArray out = new JSONArray();
         JSONObject marks = new JSONObject();
+        Map<Long, String> bells = bells(c);
         for (Cal x : list(c)) {
             if (drop.contains(x.id)) continue;
-            String text = ics(c, x);
+            String text = ics(c, x, bells);
             String mark = sha(text);
             marks.put(x.id, mark);
-            out.put(new JSONObject().put("id", x.id).put("name", x.name).put("owner", x.owner).put("edit", x.edit).put("color", x.color).put("shown", x.shown)
+            out.put(new JSONObject().put("id", x.id).put("name", x.name).put("owner", x.owner).put("account", x.account).put("edit", x.edit).put("color", x.color).put("shown", x.shown)
                 .put("mark", mark).put("text", mark.equals(have.optString(x.id)) ? null : text));
         }
         Reminders.prefs(c).edit().putString("calMarks", marks.toString()).commit();
@@ -259,6 +300,7 @@ final class Calendars {
             // 옮기고 나서 적어 두기 전에 꺼졌으면 같은 지시를 두 번 받는다
             long same = first(r, Events.CALENDAR_ID + "=? AND " + Events.TITLE + "=? AND " + Events.DTSTART + "=? AND " + Events.DELETED + "=0", cal.row, set.getString("title"), set.getLong("start"));
             long row = same > 0 ? same : insert(r, cal, set);
+            ring(r, row, set);
             if (row > 0) made(c, uid, row);
             return row > 0;
         }
@@ -268,7 +310,8 @@ final class Calendars {
             // 여러 번 되풀이되는 모임에 한 번만 초대받은 일정처럼 원래 일정이 없는 것
             row = first(r, Events.CALENDAR_ID + "=? AND " + Events.ORIGINAL_SYNC_ID + "=? AND " + Events.ORIGINAL_INSTANCE_TIME + "=? AND " + Events.DELETED + "=0", cal.row, uid, begin);
             if (row <= 0) return op.equals("del");
-            return op.equals("del") ? r.delete(at(row), null, null) > 0 : r.update(at(row), values(set, false), null, null) > 0;
+            if (op.equals("del")) return r.delete(at(row), null, null) > 0;
+            return r.update(at(row), values(set, false), null, null) > 0 && ring(r, row, set);
         }
         long start = 0;
         boolean day = false;
@@ -283,16 +326,17 @@ final class Calendars {
         }
         if (rule.isEmpty() || scope.equals("all") || (scope.equals("rest") && start >= begin)) {
             if (op.equals("del")) return r.delete(at(row), null, null) > 0;
-            return r.update(at(row), values(set, true), null, null) > 0;
+            return r.update(at(row), values(set, true), null, null) > 0 && ring(r, row, set);
         }
         if (scope.equals("one")) {
             long have = exception(r, row, sync, begin);
             ContentValues v = op.equals("del") ? new ContentValues() : values(set, false);
             v.put(Events.STATUS, op.equals("del") ? Events.STATUS_CANCELED : Events.STATUS_CONFIRMED);
-            if (have > 0) return r.update(at(have), v, null, null) > 0;
+            if (have > 0) return r.update(at(have), v, null, null) > 0 && (op.equals("del") || ring(r, have, set));
             if (!op.equals("del")) length(v, set);
             v.put(Events.ORIGINAL_INSTANCE_TIME, begin);
-            return r.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, row), v) != null;
+            Uri u = r.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, row), v);
+            return u != null && (op.equals("del") || ring(r, ContentUris.parseId(u), set));
         }
         // 이후 모두: 원래 일정은 그 전까지로 자르고, 고친 것은 새 일정으로 잇는다
         List<Long> later = new ArrayList<>();
@@ -321,6 +365,7 @@ final class Calendars {
                 if (next <= 0) return false;
                 remind(r, row, next);
             }
+            ring(r, next, set);
             made(c, e.getString("id"), next);
         }
         ContentValues v = new ContentValues();
@@ -491,9 +536,10 @@ final class Calendars {
         SharedPreferences p = Reminders.prefs(c);
         JSONObject marks = new JSONObject(p.getString("calMarks", "{}"));
         if (marks.length() == 0) return;
+        Map<Long, String> bells = bells(c);
         for (Cal x : list(c)) {
             if (!marks.has(x.id)) continue;
-            String text = ics(c, x);
+            String text = ics(c, x, bells);
             String mark = sha(text);
             if (mark.equals(marks.getString(x.id))) continue;
             SyncWorker.upload(token, "/Journal/calendar/" + x.id + ".ics", "overwrite", text).check();

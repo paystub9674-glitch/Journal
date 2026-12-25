@@ -82,6 +82,8 @@ export interface FeedEvent {
   wait?: boolean;
   /** 메모가 길어 끝이 잘렸다 */
   cut?: boolean;
+  /** 휴대폰의 캘린더 앱이 알리는 때. 시작하기 몇 분 전인지 */
+  alarms?: number[];
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -160,6 +162,21 @@ function readZones(ICAL: Ical, root: Comp, text: string) {
 /** 하루 종일이면 그날 0시(UTC), 아니면 그 시각 */
 const msOf = (t: IcalTime) => (t.isDate ? Date.UTC(t.year, t.month - 1, t.day) : t.toJSDate().getTime());
 
+/** 구글 캘린더의 메모에는 웹페이지 표기가 섞여 있다. '<이름@회사.com>'처럼 꺾쇠로 묶은 주소는 태그가 아니므로 남긴다. */
+export function cleanNote(v: string | null): string | undefined {
+  if (!v) return undefined;
+  return v
+    .replace(/<a\s[^<>]*?href\s*=\s*["']?([^"'\s<>]+)["']?[^<>]*>([\s\S]*?)<\/a>/gi, (_, to: string, t: string) => {
+      const [url, name] = [to.replace(/^mailto:/i, ''), t.replace(/<[^<>]*>/g, '').trim()];
+      return !name || name === url ? url : name.includes(url) || url.includes(name) ? url : `${name} ${url}`;
+    })
+    .replace(/<br\s*\/?>|<\/(?:p|div|li|tr|h\d)\s*>/gi, '\n')
+    .replace(/<li(?:\s[^<>]*)?>/gi, '- ')
+    .replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\n{3,}/g, '\n\n').trim() || undefined;
+}
+
 /** from일부터 to일까지의 일정. 되풀이되는 일정과 그 가운데 옮기거나 지운 날도 반영한다. */
 export async function feedEvents(feed: Feed, text: string, from: string, to: string): Promise<FeedEvent[]> {
   const ICAL = await loadLib();
@@ -189,15 +206,15 @@ export async function feedEvents(feed: Feed, text: string, from: string, to: str
     const lastMs = Math.max(s.getTime(), t.getTime() - 1);
     const [date, last] = [dayKeyOf(s), dayKeyOf(new Date(lastMs))];
     if (last < from || date > to) return;
-    const clean = (v: string | null) => (v ? v.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() || undefined : undefined);
     out.push({
-      key: `${feed.id}:${e.uid}:${s.getTime()}`, feed, title: clean(e.summary) ?? '(제목 없음)', date, last,
-      ...(start.isDate ? {} : { time: clock(s), until: clock(t) }), where: clean(e.location), note: clean(e.description),
+      key: `${feed.id}:${e.uid}:${s.getTime()}`, feed, title: cleanNote(e.summary) ?? '(제목 없음)', date, last,
+      ...(start.isDate ? {} : { time: clock(s), until: clock(t) }), where: cleanNote(e.location), note: cleanNote(e.description),
       uid: e.uid, start: msOf(start), end: msOf(end),
       ...(series ? { begin: msOf(series.begin), rrule: series.of.component.getFirstPropertyValue('rrule')?.toString() } : {}),
       ...(x(e, 'x-journal-color') ? { color: x(e, 'x-journal-color')! } : {}),
       ...(x(e, 'x-journal-wait') ? { wait: true } : {}),
-      ...(x(e, 'x-journal-cut') ? { cut: true } : {})
+      ...(x(e, 'x-journal-cut') ? { cut: true } : {}),
+      ...(x(e, 'x-journal-alarm') ? { alarms: String(x(e, 'x-journal-alarm')).split(/[^\d-]+/).filter(Boolean).map(Number) } : {})
     });
   };
   for (const e of masters) {
@@ -235,6 +252,8 @@ export interface EventFields {
   end: number;
   zone: string;
   rrule: string | null;
+  /** 시작하기 몇 분 전에 알릴지. 없으면 걸려 있던 알림을 그대로 둔다. */
+  alarms?: number[];
 }
 /** 일정 하나를 고치라는 지시. 휴대폰이 드롭박스에서 받아 캘린더에 옮긴다(android의 Calendars.java). */
 export interface EventEdit {
@@ -319,6 +338,8 @@ export async function editIcs(text: string, edit: EventEdit): Promise<{ text: st
       put(c, 'description', f.note);
       c.removeAllProperties('x-journal-cut');
     }
+    // 쉼표로 이으면 라이브러리가 다르게 읽을 수 있어 빈칸으로 잇는다
+    if (f.alarms) put(c, 'x-journal-alarm', f.alarms.join(' '));
     c.removeAllProperties('duration');
     zoned(c, 'dtstart', f.start, f.allDay, f.zone);
     zoned(c, 'dtend', f.end, f.allDay, f.zone);
@@ -377,7 +398,7 @@ export async function editIcs(text: string, edit: EventEdit): Promise<{ text: st
       if (allDay) p.resetType('date');
       p.setValue(time(begin, allDay));
       c.addProperty(p);
-      for (const k of ['summary', 'location', 'description', 'x-journal-color', 'x-journal-cut']) put(c, k, master.getFirstPropertyValue(k) as string | null);
+      for (const k of ['summary', 'location', 'description', 'x-journal-color', 'x-journal-cut', 'x-journal-alarm']) put(c, k, master.getFirstPropertyValue(k) as string | null);
       root.addSubcomponent(c);
     }
     if (edit.op === 'del') {
@@ -400,7 +421,7 @@ export async function editIcs(text: string, edit: EventEdit): Promise<{ text: st
   // 횟수를 정해 둔 규칙은 이미 지난 만큼 줄여야 하지만, 몇 번 남았는지 세기 어려우므로 끝나는 날로 바꾼다
   const next = { ...f, rrule: f.rrule && f.rrule === rule ? shiftRule(rule, days, localDay(f.start, f.allDay)) : f.rrule };
   if (next.rrule && next.rrule === rule && part(rule, 'COUNT')) next.rrule = `${without(rule, 'COUNT')};UNTIL=${await lastOf(ICAL, master, rule)}`;
-  for (const k of ['description', 'x-journal-color']) put(c, k, master.getFirstPropertyValue(k) as string | null);
+  for (const k of ['description', 'x-journal-color', 'x-journal-alarm']) put(c, k, master.getFirstPropertyValue(k) as string | null);
   fill(c, next, next.rrule);
   root.addSubcomponent(c);
   return done({ ...edit, set: next });

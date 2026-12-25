@@ -139,6 +139,7 @@ public class CalendarsTest {
 
         @Override
         public int delete(Uri u, String where, String[] args) {
+            if (table(u).equals("reminders")) return db.delete("reminders", where, args);
             ContentValues v = new ContentValues();
             v.put("deleted", 1);
             return db.update("events", v, "_id=" + ContentUris.parseId(u), null);
@@ -211,7 +212,7 @@ public class CalendarsTest {
     }
 
     private String ics() {
-        return Calendars.ics(c, cal(1));
+        return Calendars.ics(c, cal(1), Calendars.bells(c));
     }
 
     private JSONObject set(String title, long start, long end, boolean day, String rule) throws Exception {
@@ -238,6 +239,9 @@ public class CalendarsTest {
         assertTrue(cal(1).edit);
         assertFalse(cal(2).edit);
         assertEquals("#4a7fd4", cal(1).color);
+        assertEquals("me@example.com", cal(1).account);
+        assertEquals("me@example.com", cal(2).account);
+        assertEquals("", cal(3).account);
         // 같은 구글 캘린더는 어느 기기, 어느 계정에서 보아도 이름표가 같다
         assertEquals("p" + Calendars.sha("google|me@example.com").substring(0, 20), cal(1).id);
         assertTrue(cal(3).id.matches("p[0-9a-f]{20}"));
@@ -315,6 +319,39 @@ public class CalendarsTest {
         assertEquals("3", one("SELECT count(*) FROM events"));
         assertEquals("2", one("SELECT count(*) FROM events WHERE eventStatus=2 AND deleted=0"));
         assertEquals("FREQ=WEEKLY;BYDAY=TU;COUNT=20", one("SELECT rrule FROM events WHERE _id=1"));
+    }
+
+    private String bells(long row) {
+        return one("SELECT group_concat(minutes || ':' || method, ' ') FROM (SELECT * FROM reminders WHERE event_id=" + row + " ORDER BY minutes, method)");
+    }
+
+    @Test
+    public void 일정의_알림을_읽고_바꾼다() throws Exception {
+        long row = event("_sync_id", "a", "title", "현장 확인", "dtstart", at("2026-12-24 14:00"), "dtend", at("2026-12-24 15:00"));
+        event("_sync_id", "b", "title", "알림 없는 일정", "dtstart", at("2026-12-24 14:00"), "dtend", at("2026-12-24 15:00"));
+        for (String v : new String[] {"1440, 1", "10, 1", "10, 0", "-1, 1", "60, 2"}) db.execSQL("INSERT INTO reminders (event_id, minutes, method) VALUES (" + row + ", " + v + ")");
+        String s = ics();
+        assertTrue(s, s.contains("SUMMARY:현장 확인\r\nX-JOURNAL-ALARM:10 1440\r\n"));
+        assertEquals(1, s.split("X-JOURNAL-ALARM").length - 1);
+        // 알림을 적지 않은 지시는 걸려 있던 것을 건드리지 않는다
+        JSONObject set = set("현장 확인", at("2026-12-24 14:00"), at("2026-12-24 15:00"), false, null);
+        assertTrue(Calendars.apply(c, edit("set", "all", "a", 0, set)));
+        assertEquals("-1:1 10:0 10:1 60:2 1440:1", bells(row));
+        // 바꿀 때 메일로 오는 알림은 남긴다
+        assertTrue(Calendars.apply(c, edit("set", "all", "a", 0, set.put("alarms", new JSONArray("[30]")))));
+        assertEquals("30:1 60:2", bells(row));
+        assertTrue(Calendars.apply(c, edit("add", "all", "n", 0, set("새 일정", day("2026-12-26"), day("2026-12-27"), true, null).put("alarms", new JSONArray("[420, 900]")))));
+        assertEquals("420:1 900:1", bells(3));
+        assertTrue(Calendars.apply(c, edit("set", "all", "a", 0, set.put("alarms", new JSONArray()))));
+        assertEquals("60:2", bells(row));
+        // 되풀이되는 일정에서 이번만, 이후 모두
+        weekly();
+        JSONObject one = set("이번만", at("2026-12-15 10:00"), at("2026-12-15 11:00"), false, null).put("alarms", new JSONArray("[5]"));
+        assertTrue(Calendars.apply(c, edit("set", "one", "wk", at("2026-12-15 10:00"), one)));
+        assertEquals("5:1", one("SELECT minutes || ':' || method FROM reminders r JOIN events e ON e._id=r.event_id WHERE e.title='이번만'"));
+        JSONObject rest = set("이후", at("2026-12-22 10:00"), at("2026-12-22 11:00"), false, "FREQ=WEEKLY;BYDAY=TU").put("alarms", new JSONArray("[15]"));
+        assertTrue(Calendars.apply(c, edit("set", "rest", "wk", at("2026-12-22 10:00"), rest)));
+        assertEquals("15:1", one("SELECT minutes || ':' || method FROM reminders r JOIN events e ON e._id=r.event_id WHERE e.title='이후'"));
     }
 
     @Test

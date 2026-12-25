@@ -124,6 +124,8 @@ export interface PhoneCalendar {
   id: string;
   name: string;
   owner: string;
+  /** 동기화하는 계정. 휴대폰에만 있으면 빈 글 */
+  account?: string;
   edit: boolean;
   /** 휴대폰의 캘린더 앱에서도 켜 둔 것인지 */
   shown: boolean;
