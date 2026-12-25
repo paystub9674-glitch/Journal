@@ -74,7 +74,9 @@ indexedDB.deleteDatabase('rememo');
 localStorage.removeItem('rememo-auth');
 
 // 새 버전이 올라간 뒤 옛 화면에서 나중에 받는 파일을 찾으면 이미 없다. 새 화면으로 바꾼다.
-window.addEventListener('vite:preloadError', () => {
+// 이 이벤트는 파일을 받은 뒤 그 안에서 난 오류에도 온다. 그런 오류는 부른 쪽이 알린다.
+window.addEventListener('vite:preloadError', (e) => {
+  if (!/dynamically imported module|importing a module script|preload css/i.test(String((e as Event & { payload?: Error }).payload?.message))) return;
   if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('renewed') ?? 0) < 60_000) return;
   sessionStorage.setItem('renewed', String(Date.now()));
   location.reload();

@@ -103,6 +103,8 @@ export function unlike(a: number[][], b: number[][], limit = Infinity): number {
   if (cost.length < n * wide) [cost, from] = [new Float32Array(n * wide * 2), new Uint8Array(n * wide * 2)];
   const most = limit / ALL;
   const first = new Int32Array(n);
+  const [px, py, pu, pv] = [Float64Array.from(p.x, (x) => x * kp), p.y, p.u, p.v];
+  const [qx, qy, qu, qv] = [Float64Array.from(q.x, (x) => x * kq), q.y, q.u, q.v];
   let was = new Float64Array(m + 1).fill(Infinity);
   let now = new Float64Array(m + 1);
   was[0] = 0;
@@ -110,17 +112,23 @@ export function unlike(a: number[][], b: number[][], limit = Infinity): number {
     now.fill(Infinity);
     const c = Math.round((i * m) / n);
     const lo = (first[i - 1] = Math.max(1, c - band));
+    const hi = Math.min(m, c + band);
+    const [ax, ay, au, av] = [px[i - 1], py[i - 1], pu[i - 1], pv[i - 1]];
     let least = Infinity;
-    for (let j = lo; j <= Math.min(m, c + band); j++) {
-      const d = Math.hypot(p.x[i - 1] * kp - q.x[j - 1] * kq, p.y[i - 1] - q.y[j - 1]) / 100;
-      const turn = (1 - (p.u[i - 1] * q.u[j - 1] + p.v[i - 1] * q.v[j - 1])) / 2;
-      const e = Math.min(1, d + turn * 0.35);
-      const [x, y, z] = [was[j - 1], was[j], now[j - 1]];
+    // 글씨 하나에 수십만 번 도는 자리라 Math.hypot처럼 느린 것을 쓰지 않는다
+    for (let j = lo; j <= hi; j++) {
+      const dx = ax - qx[j - 1];
+      const dy = ay - qy[j - 1];
+      const turn = (1 - (au * qu[j - 1] + av * qv[j - 1])) / 2;
+      const e = Math.min(1, Math.sqrt(dx * dx + dy * dy) / 100 + turn * 0.35);
+      const x = was[j - 1];
+      const y = was[j];
+      const z = now[j - 1];
       const g = x <= y && x <= z ? 0 : y <= z ? 1 : 2;
       now[j] = e + (g === 0 ? x : g === 1 ? y : z);
       cost[(i - 1) * wide + j - lo] = e;
       from[(i - 1) * wide + j - lo] = g;
-      least = Math.min(least, now[j]);
+      if (now[j] < least) least = now[j];
     }
     // 앞에서부터 이미 많이 어긋났으면 끝까지 보지 않는다
     if (least > most * (i + long * 0.15)) return Infinity;

@@ -56,6 +56,49 @@ const rows = (X) => X.locator('.reads li');
 const box = (X, i) => rows(X).nth(i).getByRole('textbox');
 const openReads = async (X) => { await tool(X, '더 보기').click(); await X.getByRole('button', { name: '읽은 글 보기·고치기' }).click(); await X.locator('.reads').waitFor(); };
 
+await step('자료가 없거나 옛 파일이 없어진 때', async () => {
+  // 손글씨 인식 자료를 받지 않은 기기
+  const none = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, init: fakeAndroid });
+  const N = none.page;
+  await t.connect(N);
+  await t.synced(N);
+  await N.evaluate(() => { window.phone.ink = ''; window.stay = true; });
+  // 이 기기에서 처음 보는 필기로 만든다
+  await N.locator('.fab-row').getByRole('button', { name: '새 그림' }).tap();
+  await tool(N, '펜').waitFor();
+  await N.waitForTimeout(300);
+  const c = await none.ctx.newCDPSession(N);
+  const p = (type, x, y) => c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force: 0.5 });
+  await p('mousePressed', 300, 300);
+  for (let i = 1; i <= 10; i++) await p('mouseMoved', 300 + i * 9, 300 + (i % 3) * 14);
+  await p('mouseReleased', 390, 300);
+  await tool(N, '더 보기').tap();
+  await N.getByRole('button', { name: '읽은 글 보기·고치기' }).tap();
+  await N.getByText('손글씨 인식 자료가 없습니다').waitFor();
+  ok('인식 자료가 없으면 알리고 화면은 그대로다', await N.locator('.reads').count() === 1 && await N.evaluate(() => window.stay === true));
+  await N.getByRole('button', { name: '읽은 글 닫기' }).tap();
+  // 저장하지 않고 끝낸다. 뒤의 시험은 앞의 필기만 본다.
+  await none.ctx.close();
+  // 새 판이 올라가 옛 파일이 없어진 화면
+  const old = await t.device({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  const O = old.page;
+  await t.connect(O);
+  await t.synced(O);
+  await O.evaluate(() => { window.stay = true; });
+  // 처음 화면은 이미 받았으므로 그 뒤에 받는 파일만 없어진다
+  await O.route('**/assets/*.js', (r) => r.fulfill({ status: 404, body: '' }));
+  t.expected.push('Failed to load module script', 'dynamically imported module');
+  await O.locator('article', { hasText: '첫 필기' }).first().click();
+  await O.locator('.sheet-open').click();
+  // PDF를 만드는 부분은 누를 때 받는다
+  await tool(O, '더 보기').click();
+  const again = O.waitForEvent('framenavigated', { timeout: 4000 }).then(() => true, () => false);
+  await O.getByRole('button', { name: 'PDF로 저장' }).click();
+  const gone = await again;
+  ok('옛 파일이 없어졌으면 새 화면으로 바꾼다', gone);
+  await old.ctx.close();
+});
+
 await step('PC에서 읽은 글을 고친다', async () => {
   await P.locator('article', { hasText: '첫 필기' }).first().click();
   await P.locator('.sheet-open').click();

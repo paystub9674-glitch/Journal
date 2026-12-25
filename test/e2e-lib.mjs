@@ -64,7 +64,8 @@ export async function link(mock, page) {
     await allow(mock, page.context());
     await login.click();
     await page.waitForURL((u) => u.href === LIVE);
-    await page.locator('button.sync.idle').waitFor({ state: 'attached' });
+    // 노트가 수백 개면 처음 받는 데 몇 초 걸린다
+    await page.locator('button.sync.idle').waitFor({ state: 'attached', timeout: 20000 });
     return null;
   }
   await page.getByRole('button', { name: '드롭박스 연결' }).first().click();

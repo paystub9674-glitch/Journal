@@ -654,7 +654,7 @@ html[data-theme='dark'] .main.cal { --sat: #7fb2ec; --sun: #ff8a80; }
 .reads li { display: grid; gap: 6px; justify-items: start; }
 .reads input { width: 100%; }
 /* 쓰는 칸에서는 화면이 따라 움직이지 않게 한다 */
-.tune-pads { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.tune-pads { display: grid; align-items: end; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .tune-pad canvas { display: block; width: 100%; margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; background: #fff; touch-action: none; }
 .tune .gauge-row { justify-content: flex-end; }
 /* 글씨는 종이에 쓴 그대로 흰 바탕에 보여 준다 */
