@@ -145,7 +145,7 @@ export interface WidgetData {
 /** 큰 파일을 사용자가 고른 자리에 나눠 쓴다 */
 interface SaverPlugin {
   /** 저장할 자리를 묻는다. 고르지 않으면 ok가 false다. */
-  start(o: { name: string }): Promise<{ ok: boolean }>;
+  start(o: { name: string; mime?: string }): Promise<{ ok: boolean }>;
   write(o: { data: string }): Promise<void>;
   /** 저장된 파일을 다시 읽어 크기와 CRC-32를 돌려준다. cancel이면 쓰던 파일을 지운다. */
   end(o: { cancel?: boolean }): Promise<{ size: number; crc: number }>;

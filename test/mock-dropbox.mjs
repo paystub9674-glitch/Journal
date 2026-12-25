@@ -14,9 +14,9 @@ export async function startMock(port = 0) {
   let n = 0;
   const state = { failNext: 0, pageSize: 7, token: 'refresh-ok', revoked: 0 };
   const rev = () => (++n).toString(16).padStart(9, '0');
-  const entry = (f) => ({ '.tag': 'file', path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev, content_hash: contentHash(f.data) });
+  const entry = (f) => ({ '.tag': 'file', id: `id:${f.path.toLowerCase()}`, name: f.path.split('/').pop(), path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev, size: f.data.length, server_modified: f.at, content_hash: contentHash(f.data) });
   const put = (path, body) => {
-    const f = { path, rev: rev(), data: Buffer.isBuffer(body) ? body : Buffer.from(body) };
+    const f = { path, rev: rev(), at: new Date().toISOString().replace(/\.\d+Z/, 'Z'), data: Buffer.isBuffer(body) ? body : Buffer.from(body) };
     files.set(path.toLowerCase(), f);
     log.push(entry(f));
     return f;
@@ -48,6 +48,22 @@ export async function startMock(port = 0) {
     res.end(raw);
   };
   const folders = new Set();
+  /** 만든 폴더의 이름은 적은 대로 보인다 */
+  const names = new Map();
+  /** 폴더 바로 안에 있는 폴더와 파일 */
+  const children = (dir) => {
+    const low = `${dir.toLowerCase()}/`;
+    const dirs = new Map();
+    const out = [];
+    for (const f of files.values()) {
+      if (!f.path.toLowerCase().startsWith(low)) continue;
+      const rest = f.path.slice(low.length);
+      if (rest.includes('/')) dirs.set(rest.split('/')[0].toLowerCase(), rest.split('/')[0]);
+      else out.push(entry(f));
+    }
+    for (const k of folders) if (k.startsWith(low) && k.length > low.length) { const d = k.slice(low.length).split('/')[0]; if (!dirs.has(d)) dirs.set(d, names.get(low + d) ?? d); }
+    return [...[...dirs.values()].map((name) => ({ '.tag': 'folder', id: `id:${low}${name}`, name, path_lower: low + name.toLowerCase(), path_display: `${dir}/${name}` })), ...out];
+  };
   const commit = (path, mode, data, strict) => {
     const cur = files.get(path.toLowerCase());
     const tag = typeof mode === 'string' ? mode : mode['.tag'];
@@ -97,6 +113,13 @@ export async function startMock(port = 0) {
       return send(res, 200, null);
     }
     if (url === '/2/files/list_folder' || url === '/2/files/list_folder/continue') {
+      if (arg.recursive === false || arg.cursor?.startsWith('C|')) {
+        const [, dir, skip] = arg.cursor ? arg.cursor.split('|') : ['C', arg.path, 0];
+        if (dir && !exists(dir)) return err(res, 409, 'path/not_found/..');
+        const all = children(dir);
+        const next = Number(skip) + state.pageSize;
+        return send(res, 200, { entries: all.slice(Number(skip), next), cursor: `C|${dir}|${next}`, has_more: all.length > next });
+      }
       const [kind, dir, at, skip] = arg.cursor ? arg.cursor.split('|') : ['P', arg.path, log.length, 0];
       if (!arg.cursor && !exists(dir)) return err(res, 409, 'path/not_found/..');
       if (kind === 'P') {
@@ -114,6 +137,7 @@ export async function startMock(port = 0) {
     if (url === '/2/files/create_folder_v2') {
       if (exists(arg.path)) return err(res, 409, 'path/conflict/folder/..');
       folders.add(arg.path.toLowerCase());
+      names.set(arg.path.toLowerCase(), arg.path.split('/').pop());
       return send(res, 200, { metadata: {} });
     }
     if (url === '/2/files/move_v2') {
@@ -128,6 +152,7 @@ export async function startMock(port = 0) {
       const inside = [...files].filter(([k]) => k.startsWith(`${from.toLowerCase()}/`)).map(([, f]) => f);
       removePath(from);
       folders.add(to.toLowerCase());
+      names.set(to.toLowerCase(), to.split('/').pop());
       for (const f of inside) put(to + f.path.slice(from.length), f.data);
       return send(res, 200, { metadata: {} });
     }
@@ -140,11 +165,18 @@ export async function startMock(port = 0) {
     if (url === '/2/files/download') {
       const f = files.get(arg.path.toLowerCase());
       if (!f) return err(res, 409, 'path/not_found/..');
-      return send(res, 200, f.data, { 'Dropbox-API-Result': JSON.stringify({ rev: f.rev }), 'Content-Type': 'application/octet-stream' });
+      return send(res, 200, f.data, { 'Dropbox-API-Result': JSON.stringify({ rev: f.rev, size: f.data.length }), 'Content-Type': 'application/octet-stream' });
+    }
+    if (url === '/2/files/get_preview') {
+      const p = state.previews?.[arg.path];
+      return p ? send(res, 200, p.data, { 'Content-Type': p.type }) : err(res, 409, 'unsupported_extension/..');
     }
     if (url === '/2/files/upload') {
-      const f = commit(arg.path, arg.mode, body, arg.strict_conflict);
-      return f ? send(res, 200, { rev: f.rev }) : err(res, 409, 'path/conflict/file/..');
+      let path = arg.path;
+      // 이름이 겹치면 드롭박스처럼 뒤에 (1)을 붙인다
+      if (arg.autorename) for (let i = 1; files.has(path.toLowerCase()); i++) path = arg.path.replace(/(\.[^./]*)?$/, (x) => ` (${i})${x}`);
+      const f = commit(path, arg.mode, body, arg.strict_conflict);
+      return f ? send(res, 200, entry(f)) : err(res, 409, 'path/conflict/file/..');
     }
     if (url === '/2/files/upload_session/start') {
       const id = `s${sessions.size}`;

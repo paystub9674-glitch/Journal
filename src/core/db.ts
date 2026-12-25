@@ -55,18 +55,32 @@ export interface Version {
   body: VersionBody | null;
 }
 
+/** Drive에서 열어 보느라 이 기기에 받아 둔 파일 */
+export interface DriveFile {
+  /** 드롭박스 안의 경로를 소문자로 바꾼 것 */
+  key: string;
+  rev: string;
+  size: number;
+  /** 마지막으로 열어 본 때 */
+  at: number;
+  blob: Blob;
+  /** 브라우저 잠금으로 감싸 둔 파일의 원래 종류 */
+  sealed?: string;
+}
+
 interface Schema extends DBSchema {
   notes: { key: string; value: Rec };
   files: { key: string; value: FileRec };
   kv: { key: string; value: unknown };
   wiki: { key: string; value: WikiFile };
   versions: { key: string; value: Version };
+  drive: { key: string; value: DriveFile };
 }
 
 let dbp: Promise<IDBPDatabase<Schema>> | null = null;
 
 export function db() {
-  return (dbp ??= openDB<Schema>('journal', 2, {
+  return (dbp ??= openDB<Schema>('journal', 3, {
     upgrade(d, old) {
       if (old < 1) {
         d.createObjectStore('notes', { keyPath: 'id' });
@@ -74,7 +88,8 @@ export function db() {
         d.createObjectStore('kv');
         d.createObjectStore('wiki', { keyPath: 'key' });
       }
-      d.createObjectStore('versions', { keyPath: 'key' });
+      if (old < 2) d.createObjectStore('versions', { keyPath: 'key' });
+      d.createObjectStore('drive', { keyPath: 'key' });
     },
     // 다른 탭에 옛 화면이 열려 있어도 새 화면이 멈추지 않게 자리를 비켜 준다
     blocking(_cur, _next, e) {
@@ -198,6 +213,47 @@ export const clearWiki = async () => {
   await (await db()).clear('wiki');
 };
 
+/* ---------- Drive ---------- */
+export async function getDriveFile(key: string): Promise<DriveFile | undefined> {
+  const f = await (await db()).get('drive', key);
+  return f?.sealed === undefined ? f : { ...f, blob: await openBlob(f.blob, f.sealed) };
+}
+/** 받아 둔 파일을 더한다. 모두 합쳐 max를 넘으면 오래 열지 않은 것부터 지운다. */
+export async function putDriveFile(f: DriveFile, max: number) {
+  if (f.size > max / 2) return;
+  const rec = shutting() ? { ...f, blob: await shutBlob(f.blob), sealed: f.blob.type } : f;
+  await (await db()).put('drive', rec);
+  const all = (await driveFiles()).sort((a, b) => b.at - a.at);
+  let sum = 0;
+  for (const x of all) if ((sum += x.size) > max) await dropDriveFile(x.key);
+}
+export const touchDriveFile = async (key: string) => {
+  const tx = (await db()).transaction('drive', 'readwrite');
+  const f = await tx.store.get(key);
+  if (f) await tx.store.put({ ...f, at: Date.now() });
+  await tx.done;
+};
+export const dropDriveFile = async (key: string) => {
+  await (await db()).delete('drive', key);
+};
+/** 내용은 빼고 무엇이 있는지만 */
+export async function driveFiles(): Promise<{ key: string; rev: string; size: number; at: number }[]> {
+  const out = [];
+  let c = await (await db()).transaction('drive').store.openCursor();
+  while (c) {
+    const { key, rev, size, at } = c.value;
+    out.push({ key, rev, size, at });
+    c = await c.continue();
+  }
+  return out;
+}
+/** 받아 둔 파일과, lists면 기억해 둔 목록과 쓰다 만 것까지 지운다 */
+export async function clearDrive(lists: boolean) {
+  const d = await db();
+  await d.clear('drive');
+  if (lists) await d.delete('kv', IDBKeyRange.bound('drive:', 'drive:\uffff'));
+}
+
 /* ---------- 브라우저 잠금 ---------- */
 /** 잠금 정보는 암호를 묻기 전에 읽어야 하므로 이것만 감싸지 않는다 */
 const LOCK = 'lock';
@@ -219,19 +275,20 @@ export async function turnAll() {
       c = await c.continue();
     }
   }
-  for (const id of await d.getAllKeys('files')) {
-    const f = await d.get('files', id);
-    if (!f || (f.sealed !== undefined) === shutting()) continue;
-    const blob = shutting() ? await shutBlob(f.blob) : await openBlob(f.blob, f.sealed!);
-    const tx = d.transaction('files', 'readwrite');
-    const now = await tx.store.get(id);
-    // 그 사이 새로 적힌 것은 이미 바뀐 모양이다
-    if (now && now.sealed === f.sealed) {
-      const { sealed: _, ...rest } = now;
-      await tx.store.put(shutting() ? { ...rest, blob, sealed: f.blob.type } : { ...rest, blob });
+  for (const name of ['files', 'drive'] as const)
+    for (const id of await d.getAllKeys(name)) {
+      const f = await d.get(name, id);
+      if (!f || (f.sealed !== undefined) === shutting()) continue;
+      const blob = shutting() ? await shutBlob(f.blob) : await openBlob(f.blob, f.sealed!);
+      const tx = d.transaction(name, 'readwrite');
+      const now = await tx.store.get(id);
+      // 그 사이 새로 적힌 것은 이미 바뀐 모양이다
+      if (now && now.sealed === f.sealed) {
+        const { sealed: _, ...rest } = now;
+        await tx.store.put((shutting() ? { ...rest, blob, sealed: f.blob.type } : { ...rest, blob }) as never);
+      }
+      await tx.done;
     }
-    await tx.done;
-  }
 }
 
 /** 이 브라우저에 둔 것을 모두 지운다 */

@@ -16,6 +16,17 @@ export interface Entry {
   rev?: string;
   /** 내용이 같은지 견주는 값 */
   content_hash?: string;
+  id?: string;
+  name?: string;
+  size?: number;
+  /** 드롭박스에 마지막으로 올라온 때 */
+  server_modified?: string;
+}
+/** 받거나 올리는 동안 알릴 것 */
+export interface Watch {
+  signal?: AbortSignal;
+  /** 지금까지 받은 양. all은 모르면 0 */
+  on?: (done: number, all: number) => void;
 }
 
 /** 설정하면서 흔히 하는 실수는 무엇을 고치면 되는지 알려준다 */
@@ -121,13 +132,14 @@ export class Dropbox {
     })());
   }
 
-  private async send(url: string, init: { headers: Record<string, string>; body?: BodyInit }): Promise<Response> {
+  private async send(url: string, init: { headers: Record<string, string>; body?: BodyInit; signal?: AbortSignal }): Promise<Response> {
     for (let i = 0; ; i++) {
       const token = await this.access();
       const r = await fetch(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, ...init.headers },
-        body: init.body
+        body: init.body,
+        signal: init.signal
       });
       if (r.ok) return r;
       const text = await r.text();
@@ -177,22 +189,46 @@ export class Dropbox {
     return { entries, cursor: page.cursor };
   }
 
-  async download(path: string): Promise<{ blob: Blob; rev: string }> {
-    const r = await this.send(`${CONTENT}/2/files/download`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) } });
+  /** 폴더 바로 안에 있는 것만. 맨 위 폴더는 빈 글이다. */
+  async children(path: string): Promise<Entry[]> {
+    type Page = { entries: Entry[]; cursor: string; has_more: boolean };
+    let page = await this.rpc<Page>('files/list_folder', { path, recursive: false, include_deleted: false, limit: 2000 });
+    const out = [...page.entries];
+    while (page.has_more) {
+      page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
+      out.push(...page.entries);
+    }
+    return out;
+  }
+
+  async download(path: string, w: Watch = {}): Promise<{ blob: Blob; rev: string }> {
+    const r = await this.send(`${CONTENT}/2/files/download`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal });
     const meta = JSON.parse(r.headers.get('dropbox-api-result') ?? '{}');
-    return { blob: await r.blob(), rev: meta.rev };
+    return { blob: await drain(r, w, meta.size ?? 0), rev: meta.rev };
+  }
+
+  /** 드롭박스가 만들어 주는 미리보기. 문서는 PDF, 표는 HTML로 온다. */
+  async preview(path: string, w: Watch = {}): Promise<Blob> {
+    const r = await this.send(`${CONTENT}/2/files/get_preview`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal });
+    const type = (r.headers.get('content-type') ?? '').split(';')[0];
+    return new Blob([await drain(r, w, 0)], { type });
   }
 
   /** strict: 원본이 옮겨졌거나 지워졌으면 새로 만들지 않고 충돌로 알린다 */
   async upload(path: string, body: Blob | string, mode: WriteMode, strict = false): Promise<string> {
+    return (await this.put(path, body, { mode, strict })).rev!;
+  }
+
+  /** @param o.rename 같은 이름이 있으면 덮어쓰지 않고 이름 뒤에 (1)을 붙인다 */
+  async put(path: string, body: Blob | string, o: { mode: WriteMode; strict?: boolean; rename?: boolean }): Promise<Entry> {
     const r = await this.send(`${CONTENT}/2/files/upload`, {
       headers: {
         'Content-Type': 'application/octet-stream',
-        'Dropbox-API-Arg': headerJson({ path, mode, autorename: false, mute: true, strict_conflict: strict })
+        'Dropbox-API-Arg': headerJson({ path, mode: o.mode, autorename: !!o.rename, mute: true, strict_conflict: !!o.strict })
       },
       body: typeof body === 'string' ? new Blob([body]) : body
     });
-    return (await r.json()).rev;
+    return (await r.json()) as Entry;
   }
 
   /** 화면이 닫히는 중에 답을 기다리지 않고 작은 파일 하나를 올린다. 브라우저가 창을 닫은 뒤에도 마저 보낸다. */
@@ -226,11 +262,14 @@ export class Dropbox {
     return res.entries.map((e) => (e['.tag'] === 'success' ? e.rev : new DbxError(409, JSON.stringify(e.failure))));
   }
 
-  async createFolder(path: string): Promise<void> {
+  /** @returns 이미 있었으면 false */
+  async createFolder(path: string): Promise<boolean> {
     try {
       await this.rpc('files/create_folder_v2', { path, autorename: false });
+      return true;
     } catch (e) {
       if (!(e instanceof DbxError && e.conflict)) throw e;
+      return false;
     }
   }
 
@@ -260,6 +299,20 @@ export class Dropbox {
       return false;
     }
   }
+}
+
+/** 받은 만큼 알리면서 끝까지 받는다 */
+async function drain(r: Response, w: Watch, all: number): Promise<Blob> {
+  if (!w.on || !r.body) return r.blob();
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let n = 0;
+  for (const reader = r.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    w.on((n += value.length), all);
+  }
+  return new Blob(parts);
 }
 
 /** 동시에 n개씩 처리하고 결과는 원래 순서로 돌려준다 */

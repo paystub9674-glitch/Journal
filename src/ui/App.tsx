@@ -24,6 +24,8 @@ import { AskPanel, askClaude } from './Ask';
 import { calendarBack, calendarFind, CalendarView } from './CalendarView';
 import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
+import { parentOf } from '../core/drive';
+import { DriveView } from './DriveView';
 import { clickSuppressed, installTouchGuard, marqueeStart, pressStart, slideStart, useDrag } from './dnd';
 import { EditorSlot, hosted } from './EditorHost';
 import { Finder, FilterChips } from './Finder';
@@ -51,7 +53,7 @@ interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boole
 /** 화면 테마마다 상태 표시줄에 쓰는 색 */
 const BARS = { light: '#f4f4f4', dark: '#181818', terminal: '#000000' };
 /** 목록 말고 따로 만든 화면 */
-const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger'];
+const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger', 'drive'];
 const SORTS: Record<SortKey, string> = { edited: '최근 수정순', created: '최근 작성순', title: '제목순', manual: '사용자 지정' };
 
 /** Recent에 보여 줄 메모 수 */
@@ -242,7 +244,7 @@ export function App() {
   const back = useRef<(esc: boolean) => boolean>(() => false);
   back.current = (esc) => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    else if (document.querySelector('.sheet .reads')) document.querySelector<HTMLElement>('.sheet .reads [data-close]')!.click();
+    else if (document.querySelector('[data-close]')) document.querySelector<HTMLElement>('[data-close]')!.click();
     else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon')!.click();
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();
@@ -260,6 +262,7 @@ export function App() {
     else if (filters.length) setFilters([]);
     else if (within) setWithin(null);
     else if (wiki?.doc && phone) setSection({ k: 'wiki', id: wiki.id });
+    else if (!esc && own && section.k === 'drive' && section.path) setSection({ k: 'drive', path: parentOf(section.path) });
     else if (pair && !dual && !esc) setBrowse(false);
     else return false;
     return true;
@@ -730,7 +733,7 @@ export function App() {
       ...meta.tags.filter((t) => !t.deleted).map((t) => place(`#${t.name}`, { k: 'tag', id: t.id })),
       place('Diary/일기', { k: 'diary' }, 'Alt+6'), { ...place('Diary/가계부', { k: 'ledger' }, 'Alt+7'), en: 'ledger' },
       ...TABS.map((t) => place(`Wiki/${t.name}`, { k: 'wiki', id: t.id })),
-      place('Archive', { k: 'archive' }), { ...place('Deleted', { k: 'trash' }), en: 'trash' },
+      { ...place('Drive', { k: 'drive' }), en: '드롭박스' }, place('Archive', { k: 'archive' }), { ...place('Deleted', { k: 'trash' }), en: 'trash' },
       ...(Object.keys(SORTS) as SortKey[]).map((k): Command => ({ name: `정렬 ${SORTS[k]}`, en: `sort ${k}`, run: () => void setSettings({ sort: k }) })),
       { name: '왼쪽 목록', en: 'tree', run: () => (slides ? setDrawer(true) : setShowSide(!showSide)) },
       { name: '단축키', en: 'keys', hint: 'Ctrl+/', run: () => setShowSettings('keys') },
@@ -775,14 +778,14 @@ export function App() {
     : filters.length ? '찾은 메모'
     : section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? '폴더')
     : section.k === 'tag' ? `#${meta.tags.find((t) => t.id === section.id)?.name ?? ''}`
-    : { inbox: 'Inbox', reminders: 'Reminders', favourite: 'Favourite', recent: 'Recent', calendar: 'Calendar', suggest: 'Proposal', diary: '일기', ledger: '가계부', archive: 'Archive', trash: 'Deleted', wiki: 'Wiki' }[section.k];
+    : { inbox: 'Inbox', reminders: 'Reminders', favourite: 'Favourite', recent: 'Recent', calendar: 'Calendar', suggest: 'Proposal', diary: '일기', ledger: '가계부', archive: 'Archive', trash: 'Deleted', wiki: 'Wiki', drive: 'Drive' }[section.k];
 
   /** 터미널 화면의 목록 위에 적는 명령 */
   const prompt =
     within ? <Prompt>grep &quot;{needle}&quot; <span className="ps">(고른 노트 {within.length}개)</span></Prompt>
     : needle ? <Prompt>grep &quot;{needle}&quot;</Prompt>
     : filters.length ? <Prompt>find</Prompt>
-    : <Prompt at={section.k === 'folder' ? pathIn(meta.folders, section.id) : `/${section.k === 'diary' || section.k === 'ledger' ? `Diary/${heading}` : heading}`}>ls</Prompt>;
+    : <Prompt at={section.k === 'folder' ? pathIn(meta.folders, section.id) : `/${section.k === 'diary' || section.k === 'ledger' ? `Diary/${heading}` : section.k === 'drive' ? `Drive${section.path ?? ''}` : heading}`}>ls</Prompt>;
 
   const trash = section.k === 'trash';
   const canCreate = !trash && section.k !== 'archive' && section.k !== 'favourite' && !own;
@@ -826,6 +829,8 @@ export function App() {
   const seekFull = (phone || rail) && !term && !calHead && (ask || (finding && !q && !within));
   /** 목록의 제목을 맨 위 줄에 놓는다. 눕힌 휴대폰은 그 줄이 세로라 목록 위에 그대로 두고, 터미널은 명령처럼 보이게 목록 위에 적는다. */
   const topTitle = !term && !rail && !own && !wiki && !dual;
+  /** Drive도 지금 폴더와 단추를 맨 위 줄에 놓는다 */
+  const driveHead = !term && !rail && own && section.k === 'drive' && !dual;
   /** 노트를 고르면 맨 위 줄이 고른 노트에 할 일로 바뀐다 */
   const selecting = topTitle && picked.size > 0;
   const selection = <SelectionBar ids={[...picked]} trash={trash} merge={() => void merge()} clear={() => setPicked(new Set())} />;
@@ -851,11 +856,12 @@ export function App() {
 
   return (
     <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`}>
-      <header className={`topbar${selecting ? ' picking' : ''}${topTitle && (finding || ask || searching) ? ' typing' : ''}`}>
+      <header className={`topbar${selecting ? ' picking' : ''}${(topTitle || driveHead) && (finding || ask || searching) ? ' typing' : ''}`}>
         {selecting ? <>{!phone && burger}{selection}{!phone && viewSwitch}</> : <>
         {burger}
         {rail && !term && !calHead && <button type="button" className={`icon seek${seeking ? ' on' : ''}`} onPointerDown={(e) => e.preventDefault()} onClick={() => { if (seeking) { stopSearch(); (document.activeElement as HTMLElement | null)?.blur(); } else { setFinding(true); focusSearch(); } }} aria-pressed={seeking} aria-label="찾기" title="찾기"><Search size={20} /></button>}
         {calHead && <div className="cal-bar" ref={setCalBar} />}
+        {driveHead && <div className="bar-title drive-bar" ref={setCalBar} />}
         {topTitle && <div className="bar-title"><h1>{heading}</h1><span className="count">{total}</span></div>}
         {!calHead && <div className={`search-box${seekFull ? ' full' : ''}${tight && !seekFull && !rail && !term ? ' tight' : ''}`} ref={searchBox}>
           {seekFull && <button type="button" className="icon seek-back" onClick={() => { if (ask) { setAsk(false); setQ(''); } setFinding(false); (document.activeElement as HTMLElement | null)?.blur(); }} aria-label="찾기 닫기" title="찾기 닫기"><ArrowLeft size={20} /></button>}
@@ -933,6 +939,8 @@ export function App() {
         <DiaryView openNote={openNote} write={(d) => void writeDiary(d)} heading={term ? prompt : heading} />
       ) : own && section.k === 'ledger' ? (
         <LedgerView openNote={openNote} heading={term ? prompt : heading} />
+      ) : own && section.k === 'drive' ? (
+        <DriveView path={section.path ?? ''} go={(path) => setSection(path ? { k: 'drive', path } : { k: 'drive' })} bar={driveHead ? calBar : null} heading={term ? <h1>{prompt}</h1> : null} openSettings={() => setShowSettings(true)} />
       ) : wiki ? (
         <main className={`main wiki${phone || wiki.id === 'records' ? '' : ' split'}`}>
           <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={openNote} openSettings={() => setShowSettings(true)} />

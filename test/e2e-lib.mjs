@@ -249,7 +249,7 @@ export function fakeAndroid() {
     // 휴대폰은 기기의 파일을 이 주소로 내준다
     convertFileSrc: (p) => p,
     nativePromise: (p, m, o) => plugins[p][m](o ?? {}),
-    nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); if (o?.eventName === 'calendar') (window.calWakes ??= []).push(cb); return 'listener'; }
+    nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); if (o?.eventName === 'calendar') (window.calWakes ??= []).push(cb); if (o?.eventName === 'backButton') window.goBack = () => cb({ canGoBack: false }); return 'listener'; }
   };
 }
 

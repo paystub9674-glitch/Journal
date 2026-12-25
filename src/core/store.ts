@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { file as fileAlert, sendAlert } from './alerts';
 import { markOrder, type Order, type OrderFile } from './claude';
 import {
-  allFeeds, allRecs, allWiki, dropFeed, dropFile, editFeed, editVersions, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, versionsOf,
+  allFeeds, allRecs, allWiki, clearDrive, dropFeed, dropFile, editFeed, editVersions, getFile, kvGet, kvSet, markFilesPending, putFile, putRecs, updateRec, versionsOf,
   type FeedRec, type Rec, type Version, type VersionBody, type WikiFile
 } from './db';
 import { addDays, dayKey } from './dates';
@@ -1499,6 +1499,7 @@ export async function disconnect() {
     new Promise<boolean>((r) => setTimeout(r, 8000, false))
   ]);
   await forgetRemote();
+  await clearDrive(true);
   await markFilesPending();
   if (isNative) await nativeAuth(null);
   await loadWiki();
@@ -1602,7 +1603,7 @@ export async function applyBackup(b: Opened, on: (p: Progress) => void): Promise
 }
 
 /* ---------- 업무위키 ---------- */
-const online = () => {
+export const online = () => {
   if (!dbx) throw new Error('드롭박스에 연결되어 있어야 합니다');
   return dbx;
 };

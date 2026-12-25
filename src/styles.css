@@ -664,6 +664,25 @@ html[data-theme='dark'] .main.cal { --sat: #7fb2ec; --sun: #ff8a80; }
   .cal-grid.tall .cal-item time { display: block; }
 }
 
+/* Drive */
+.drive-bar { flex: 1 1 auto; align-items: center; gap: 2px; } .drive-bar + .search-box { flex: 0 10000 260px; margin: 0; }
+.crumbs { min-width: 0; } .crumbs h1 { display: flex; align-items: center; gap: 2px; }
+.crumbs h1 > * { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crumbs h1 > svg { flex: none; color: var(--dim); } .crumbs h1 > span { flex-shrink: 1; }
+.crumbs button { color: var(--dim); font: inherit; } .crumbs button:hover { color: var(--text); }
+.main.drive.over { box-shadow: inset 0 0 0 3px var(--accent); }
+.drive-list { padding-top: 10px; } .drive-list .pane-note { padding-inline: 4px; }
+.drive-row { padding: 0 6px 0 0; } .drive-row > .icon { flex: none; }
+.drive-open, .drive-up { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; min-height: 54px; padding: 8px 8px 8px 16px; text-align: left; } .drive-open > svg, .drive-up > svg { flex: none; color: var(--dim); }
+.drive-open b { display: block; overflow-wrap: anywhere; font-weight: 600; font-size: 15px; line-height: 1.4; } .drive-open .dim { display: block; margin-top: 1px; font-size: 12.5px; }
+.drive-up { width: 100%; min-height: 46px; margin-bottom: 8px; padding-right: 16px; border: 1px solid var(--line); background: var(--surface); } .drive-up .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drive-work { position: fixed; z-index: 56; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(520px, calc(100vw - 32px)); min-height: 46px; padding: 4px 8px 4px 18px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lg); } .drive-work .grow { overflow-wrap: anywhere; }
+.ask-save { display: grid; gap: 10px; width: min(380px, 100%); max-height: 100%; overflow-y: auto; padding: 22px 20px 16px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-lg); } .ask-save h2 { font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; } .ask-save p { font-size: 14.5px; overflow-wrap: anywhere; } .ask-save .btn { width: 100%; min-height: 44px; white-space: normal; } .ask-save .btn.ghost { border: 1px solid var(--line); }
+.modal:has(> .ask-save) { padding: 20px !important; }
+.drive-move { grid-template-rows: auto auto minmax(0, 1fr); } .drive-at { display: flex; align-items: center; gap: 6px; min-width: 0; } .drive-at b { min-width: 0; overflow-wrap: anywhere; } .drive-dirs { height: min(320px, 40dvh); overflow-y: auto; border-block: 1px solid var(--line); } .drive-dirs p { padding: 14px 10px; } .drive-dirs .grow { min-width: 0; overflow-wrap: anywhere; }
+.drive-text { user-select: auto; -webkit-user-select: auto; background: var(--surface); } .drive-text textarea { flex: 1; min-height: 0; resize: none; padding: 16px max(18px, (100% - 960px) / 2) calc(24px + var(--safe-b)); border: 0; border-radius: 0; outline: none; background: none; font: 15px/1.7 'NanumGothicCoding', Consolas, monospace; } .drive-text .doc-scroll { padding-inline: max(18px, (100% - 860px) / 2); }
+.drive-text .sheet-side, .drive-play .sheet-side { flex: none; gap: 6px; }
+.drive-play { background: #000; } .drive-play > video { flex: 1; min-height: 0; width: 100%; } .drive-play > audio { width: min(560px, calc(100% - 32px)); margin: auto; }
+
 /* 도면과 필기 */
 .sheet { position: fixed; z-index: 55; inset: 0; display: flex; flex-direction: column; background: var(--bg); padding-top: var(--safe-t); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 /* 도구를 바꿔도 줄 수와 높이가 바뀌지 않는다. 자리가 모자라면 이름부터 사라지고, 도구는 옆으로 굴린다. */
@@ -924,6 +943,7 @@ textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); borde
   .head { padding: 4px 14px; min-height: 48px; }
   .head h1 { font-size: 18px; }
   .notes { padding: 0 10px calc(96px + var(--safe-b)); }
+  .crumbs h1 > :not(:last-child) { display: none; } .drive-list { padding-top: 10px; }
   .masonry, .col { gap: 8px; }
   .modal { padding: 0; }
   .editor, .settings, .versions { width: 100%; height: 100%; max-height: none; border-radius: 0; padding: var(--safe-t) 0 var(--safe-b); }

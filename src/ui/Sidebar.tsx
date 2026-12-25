@@ -1,5 +1,5 @@
 import {
-  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap,
+  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, FolderPlus, GraduationCap, HardDrive,
   Clock, History, Inbox, ListChecks, ListTree, LockKeyhole, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Star, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -24,7 +24,7 @@ import { Prompt, useTerm, useTree } from './Terminal';
 export type Section =
   | { k: 'inbox' } | { k: 'reminders' } | { k: 'favourite' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
   | { k: 'folder'; id: string } | { k: 'tag'; id: string } | { k: 'diary' } | { k: 'ledger' }
-  | { k: 'wiki'; id: WikiTab; doc?: string };
+  | { k: 'wiki'; id: WikiTab; doc?: string } | { k: 'drive'; path?: string };
 const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
 
 export const sameSection = (a: Section, b: Section) => a.k === b.k && ('id' in a ? a.id : '') === ('id' in b ? b.id : '');
@@ -295,6 +295,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets }: {
       })}
 
       <hr />
+      {item({ k: 'drive' }, <HardDrive size={19} />, 'Drive')}
       {item({ k: 'archive' }, <Archive size={19} />, 'Archive', 'archive', count.archive)}
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
       <SyncItem openSettings={openSettings} />

@@ -26,17 +26,11 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
     const [w, h] = [x1 - x0, y1 - y0];
     let page;
     /** 쪽 좌표(위가 0)를 PDF 좌표로 */
-    let map: (x: number, y: number) => [number, number];
+    let map: Spot;
     if (keep) {
       page = doc.getPage(i);
       if (!list.length) continue;
-      const b = page.getCropBox();
-      const turn = ((page.getRotation().angle % 360) + 360) % 360;
-      map =
-        turn === 90 ? (x, y) => [b.x + y, b.y + x]
-        : turn === 180 ? (x, y) => [b.x + b.width - x, b.y + y]
-        : turn === 270 ? (x, y) => [b.x + b.width - y, b.y + b.height - x]
-        : (x, y) => [b.x + x, b.y + b.height - y];
+      map = spotOf(page);
     } else {
       // 도면은 A3에 맞춘다. 종이는 96dpi 기준 크기이므로 pt로 바꾼다.
       const long = src.kind === 'pdf' ? Math.max(w, h) : src.kind === 'paper' ? Math.max(w, h) * 0.75 : 1190.55;
@@ -55,13 +49,26 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
       c.width = c.height = 0;
       map = (x, y) => [(x - x0) * f, (y1 - y) * f];
     }
-    await stamp(lib, doc, page, list.filter(asPicture), map);
-    draw(lib, page, list.filter((s) => !asPicture(s)), map, font);
+    await lay(lib, doc, page, list, map, font);
   }
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 }
 
-const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+/** 쪽 좌표(위가 0)를 그 쪽의 PDF 좌표로 */
+export function spotOf(page: Page): Spot {
+  const b = page.getCropBox();
+  const turn = ((page.getRotation().angle % 360) + 360) % 360;
+  return turn === 90 ? (x, y) => [b.x + y, b.y + x]
+    : turn === 180 ? (x, y) => [b.x + b.width - x, b.y + y]
+    : turn === 270 ? (x, y) => [b.x + b.width - y, b.y + b.height - x]
+    : (x, y) => [b.x + x, b.y + b.height - y];
+}
+export async function lay(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: Spot, font: Font | null) {
+  await stamp(lib, doc, page, list.filter(asPicture), map);
+  draw(lib, page, list.filter((s) => !asPicture(s)), map, font);
+}
+
+export const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
 /** 연필의 결과 한글은 PDF의 선으로 옮길 수 없어 그림으로 얹는다 */
 const asPicture = (s: Stroke) => !!s.x || s.b === 'pencil';
@@ -87,8 +94,9 @@ async function stamp(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: (x: nu
   page.pushOperators(lib.pushGraphicsState(), lib.concatTransformationMatrix(a[0] - o[0], a[1] - o[1], b[0] - o[0], b[1] - o[1], o[0], o[1]), lib.drawObject(key), lib.popGraphicsState());
 }
 
-type Lib = typeof import('pdf-lib');
-type Doc = Awaited<ReturnType<Lib['PDFDocument']['create']>>;
+type Spot = (x: number, y: number) => [number, number];
+export type Lib = typeof import('pdf-lib');
+export type Doc = Awaited<ReturnType<Lib['PDFDocument']['create']>>;
 type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPage']>;
 type Font = Awaited<ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['embedFont']>>;
 

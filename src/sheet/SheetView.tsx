@@ -2,10 +2,12 @@ import {
   ArrowLeft, CaseSensitive, ClipboardPaste, Copy, Download, Eraser, FileDown, Hand, Highlighter, Lasso, Maximize, MoreHorizontal, Pen, Redo2, Ruler, SpellCheck, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { kvGet, kvSet } from '../core/db';
+import { kvDrop, kvGet, kvSet } from '../core/db';
+import type { Attachment } from '../core/model';
 import { putNow } from '../core/draft';
 import { isNative } from '../core/native';
 import { getState, readAttachment, saveInk, toast, useStore } from '../core/store';
+import { AskSave } from '../ui/AskSave';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
 import { Board, PEN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenSettings, type PickInfo, type Tool } from './board';
@@ -44,12 +46,31 @@ function join(cur: InkDoc, draft: InkDoc): InkDoc {
   return { ...draft, ...cur, pages };
 }
 
+/** 노트에 붙은 것이 아니라 드롭박스에 있는 파일 */
+export interface LooseFile {
+  /** 기기에 적어 두는 초안의 이름 */
+  key: string;
+  name: string;
+  mime: string;
+  rev: string;
+  /** 필기를 뺀 원본 */
+  blob: Blob;
+  ink: InkDoc;
+  /** 필기를 넣어 저장한다. 없으면 보기만 한다. beside는 원본을 두고 따로 저장하는 것. @returns 그 다음 필기의 바탕이 되는 판 */
+  save?: (ink: InkDoc, pages: number, beside: boolean) => Promise<string>;
+  /** 원본을 그대로 두고 따로 저장하는 것만 되는 까닭 */
+  onlyBeside?: string;
+  /** 원래 파일을 기기에 저장한다 */
+  download: () => void;
+}
+const loose = (f: LooseFile): Attachment => ({ id: f.key, name: f.name, mime: f.mime, size: f.blob.size }) as Attachment;
+
 /** 도면·PDF·사진·종이를 전체 화면으로 보고 그 위에 쓴다 */
-export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: string; onClose: (blank: boolean) => void }) {
+export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: string; attId: string; file?: LooseFile; onClose: (blank: boolean) => void }) {
   const note = useStore((s) => s.notes.find((n) => n.id === noteId));
-  const a = note?.attachments.find((x) => x.id === attId);
+  const a = file ? loose(file) : note?.attachments.find((x) => x.id === attId);
   const kind = a ? sheetKind(a) : null;
-  const readOnly = !!note && (note.trashed || !!note.readOnly);
+  const readOnly = file ? !file.save : !!note && (note.trashed || !!note.readOnly);
   const host = useRef<HTMLDivElement>(null);
   const board = useRef<Board | null>(null);
   const source = useRef<PageSource | null>(null);
@@ -74,7 +95,11 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   useEffect(() => { if (board.current) board.current.tune = tune; }, [tune, state]);
   const fitting = refit || gauge.scale === null;
   const [, bump] = useState(0);
-  const draftKey = `draft:${attId}`;
+  const draftKey = file ? file.key : `draft:${attId}`;
+  /** 드롭박스의 파일에서 마지막으로 저장한 필기 */
+  const saved = useRef({ rev: file?.rev ?? '', ink: '' });
+  /** 저장할지 묻는 중. busy는 저장하는 중 */
+  const [asking, setAsking] = useState<false | 'ask' | 'busy'>(false);
 
   const latest = useRef(o);
   const set = useCallback((p: Partial<PenSettings>) => {
@@ -89,7 +114,8 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
 
   const save = useCallback(async () => {
     const d = doc.current;
-    if (!d || !dirty.current) return;
+    // 드롭박스의 파일은 물어보고 저장한다. 그때까지는 이 기기의 초안에 있다.
+    if (!d || !dirty.current || file) return;
     dirty.current = false;
     const paper = !!d.size;
     const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : d;
@@ -102,6 +128,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
       dirty.current = true;
       toast(e instanceof Error ? e.message : '필기를 저장하지 못했습니다');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId, attId, draftKey]);
 
   useEffect(() => {
@@ -110,11 +137,13 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     void (async () => {
       try {
         const [pen, tuned, ink, draft, blob] = await Promise.all([
-          kvGet<PenSettings>('pen'), kvGet<Tune | null>('tune'), loadInk(a), kvGet<Draft | null>(draftKey), kind === 'paper' ? null : readAttachment(a)
+          kvGet<PenSettings>('pen'), kvGet<Tune | null>('tune'), file ? structuredClone(file.ink) : loadInk(a), kvGet<Draft | null>(draftKey), file ? file.blob : kind === 'paper' ? null : readAttachment(a)
         ]);
-        if (draft && !a.enc) {
-          Object.assign(ink, draft.of === (a.ink ?? null) ? draft.doc : join(ink, draft.doc));
+        if (file) saved.current.ink = JSON.stringify(ink.pages);
+        if (draft && !a.enc && !readOnly) {
+          Object.assign(ink, draft.of === (file ? file.rev : (a.ink ?? null)) ? draft.doc : join(ink, draft.doc));
           dirty.current = true;
+          if (file) toast('저장하지 않고 닫힌 필기를 되살렸습니다');
         }
         if (kind === 'paper') ink.n = lastUsed(ink) + 2;
         const src = await openSource(kind, blob, ink);
@@ -150,7 +179,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
       if (drafting.current !== 'idle') return void (drafting.current = 'again');
       do {
         drafting.current = 'busy';
-        await putNow(draftKey, { of: getInk() ?? null, doc: doc.current } satisfies { of: string | null; doc: InkDoc | null });
+        await putNow(draftKey, { of: file ? saved.current.rev : (getInk() ?? null), doc: doc.current } satisfies { of: string | null; doc: InkDoc | null });
       } while ((drafting.current as string) === 'again' && dirty.current);
       drafting.current = 'idle';
     };
@@ -171,7 +200,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     const key = (e: KeyboardEvent) => {
       const b = board.current;
       // 위에 뜬 창에서 누른 글쇠는 그 창의 것이다
-      if (document.querySelector('.sheet .reads')) return;
+      if (document.querySelector('.sheet .reads, .sheet .ask-save')) return;
       if (b && latest.current.tool === 'measure' && b.points && !(e.target as Element).closest?.('input, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // 단추에 초점이 있을 때의 Enter는 그 단추의 것이다
         const act = e.key === 'Escape' ? () => b.gaugeClear() : e.key === 'Backspace' ? () => b.gaugeBack() : e.key === 'Enter' && !(e.target as Element).closest?.('button') ? () => b.gaugeKeep() : null;
@@ -211,11 +240,32 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   if (!a || !kind) return null;
   const ready = state === 'ready';
 
+  /** 닫기. 드롭박스의 파일에 쓴 것이 있으면 저장할지 묻는다. */
+  const leave = () => {
+    if (file?.save && ready && JSON.stringify(doc.current!.pages) !== saved.current.ink) return setAsking('ask');
+    if (file) void kvDrop(draftKey);
+    onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current));
+  };
+  const saveFile = async (beside: boolean) => {
+    setAsking('busy');
+    try {
+      saved.current = { rev: await file!.save!(doc.current!, info.pages, beside), ink: JSON.stringify(doc.current!.pages) };
+      dirty.current = false;
+      await kvDrop(draftKey);
+      onClose(false);
+    } catch (e) {
+      setAsking('ask');
+      toast(e instanceof TypeError ? '인터넷에 연결되어 있어야 저장할 수 있습니다. 쓴 것은 이 기기에 남아 있습니다' : e instanceof Error ? e.message : '필기를 저장하지 못했습니다');
+    }
+  };
+  const readRaw = () => (file ? Promise.resolve(file.blob) : readAttachment(a));
+  const download = () => (file ? file.download() : void openAttachment(a));
+
   const exportIt = async () => {
     setExporting(true);
     try {
       const { exportPdf } = await import('./export');
-      const blob = await exportPdf(source.current!, kind === 'pdf' ? await readAttachment(a) : null, doc.current!);
+      const blob = await exportPdf(source.current!, kind === 'pdf' ? await readRaw() : null, doc.current!);
       await saveBlob(blob, `${(kind === 'paper' ? note?.title : a.name.replace(/\.[^.]+$/, '')) || '필기'}${kind === 'paper' ? '' : '_필기'}.pdf`);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'PDF로 만들지 못했습니다');
@@ -266,7 +316,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   return (
     <div className="sheet" role="dialog" aria-label={`${a.name} 보기`}>
       <div className="sheet-bar">
-        <button type="button" className="icon" onClick={() => onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current))} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
+        <button type="button" className="icon" onClick={leave} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
         <b className="sheet-name"><span>{kind === 'paper' ? (note?.title || '필기') : a.name}</span></b>
         {ready && (!readOnly || kind !== 'paper') && (
           <div className="sheet-tools" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>
@@ -339,8 +389,8 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" disabled={exporting} onClick={() => { close(); void exportIt(); }}><FileDown size={17} /> {kind === 'paper' ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
-                  {kind !== 'paper' && <button type="button" className="menu-item" onClick={() => { close(); void openAttachment(a); }}><Download size={17} /> 원본 파일 저장</button>}
-                  {!note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
+                  {kind !== 'paper' && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
+                  {!file && !note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
                   {!readOnly && (
                     <>
                       <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(info.page); }}><Trash2 size={17} /> {kind === 'paper' ? '필기 모두 지우기' : '이 쪽의 필기 모두 지우기'}</button>
@@ -365,10 +415,12 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
       </div>
       <div className="board" ref={host}>
         {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
-        {!ready && state !== 'loading' && kind !== 'paper' && <button type="button" className="btn board-save" onClick={() => void openAttachment(a)}>원본 파일 저장</button>}
+        {!ready && state !== 'loading' && kind !== 'paper' && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
         {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
         {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
       </div>
+      {asking && <AskSave name={a.name} busy={asking === 'busy'} only={file?.onlyBeside} save={(beside) => void saveFile(beside)} close={() => setAsking(false)}
+        drop={() => { void kvDrop(draftKey); onClose(false); }} />}
       {tuning && <PenTune nib={o.nib ?? 'fountain'} now={tune} close={() => setTuning(false)} save={(t) => { setTune(t); void kvSet('tune', t); toast(t ? '필압과 손떨림을 맞췄습니다' : '필압과 손떨림을 기본값으로 되돌렸습니다'); }} />}
       {reads && <Reads noteId={noteId} attId={attId} doc={reads} close={() => setReads(null)} />}
       {ready && words && (

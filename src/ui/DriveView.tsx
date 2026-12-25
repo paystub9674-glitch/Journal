@@ -1,0 +1,377 @@
+import {
+  ArrowLeft, ArrowUpDown, ChevronRight, CornerLeftUp, Download, File as FileIcon, FileImage, FileSpreadsheet, FileText, Film, Folder, FolderInput, FolderPlus, HardDriveDownload, MoreVertical, Music, Pencil, Plus, Share2, Trash2, Upload, X
+} from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { readText } from '../core/charset';
+import { kvGet, kvSet } from '../core/db';
+import {
+  addDriveFolder, clearDrive, driveFiles, driveKey, dropKept, fetchDrive, isFixed, isOurs, keptList, listDrive, mimeOf, moveDrive, nameOf, parentOf, previewDrive, removeDrive, renameDrive, saveBeside, saveDrive, sizeText,
+  sortDrive, uploadDrive, wayOf, why, type DriveItem, type DriveSort
+} from '../core/drive';
+import { josa } from '../core/josa';
+import { isNative } from '../core/native';
+import { toast, useStore } from '../core/store';
+import { sheetKind } from '../sheet/kind';
+import { SheetView, type LooseFile } from '../sheet/SheetView';
+import { DriveText } from './DriveText';
+import { pickFiles, saveBlob } from './files';
+import { Backdrop } from './Modal';
+import { PopButton } from './Popover';
+import { saveAs } from './saveStream';
+
+const SORTS: Record<DriveSort, string> = { name: '이름순', new: '최근 수정순', big: '크기순' };
+/** 이보다 긴 글은 화면에서 고치기에 너무 느리다 */
+const TEXT_MAX = 3 * 1024 * 1024;
+
+type View =
+  | { k: 'sheet'; file: LooseFile }
+  | { k: 'text'; item: DriveItem; blob: Blob; rev: string }
+  | { k: 'page' | 'video' | 'audio'; item: DriveItem; url: string }
+  | { k: 'other'; item: DriveItem; text: string };
+interface Work { label: string; done: number; all: number; stop?: () => void }
+
+const day = (t: number) => {
+  const d = new Date(t);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+function iconOf(x: DriveItem) {
+  if (x.folder) return Folder;
+  const m = mimeOf(x.name);
+  const way = wayOf(x.name);
+  return m.startsWith('image/') ? FileImage : m.startsWith('video/') ? Film : m.startsWith('audio/') ? Music : way === 'page' || /\.csv$/i.test(x.name) ? FileSpreadsheet : way === 'other' ? FileIcon : FileText;
+}
+
+/** 드롭박스의 폴더와 파일. 파일은 누를 때 이 기기로 받는다. */
+export function DriveView({ path, go, bar, heading, openSettings }: {
+  /** 맨 위 폴더는 빈 글 */
+  path: string;
+  go: (path: string) => void;
+  /** 맨 위 줄에서 제목과 단추를 놓을 자리. 없으면 목록 위에 놓는다. */
+  bar: HTMLElement | null;
+  heading: ReactNode;
+  openSettings: () => void;
+}) {
+  const auth = useStore((s) => s.auth);
+  const synced = useStore((s) => s.sync.at);
+  const [list, setList] = useState<{ path: string; items: DriveItem[]; old: boolean } | null>(null);
+  const [err, setErr] = useState('');
+  const [sort, setSort] = useState<DriveSort>('name');
+  /** 받아 둔 파일. 이름마다 판 */
+  const [kept, setKept] = useState<Map<string, { rev: string; size: number }>>(new Map());
+  const [work, setWork] = useState<Work | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [naming, setNaming] = useState<DriveItem | 'folder' | null>(null);
+  const [moving, setMoving] = useState<DriveItem | null>(null);
+  const [over, setOver] = useState(false);
+  const now = useRef(path);
+  now.current = path;
+
+  const reload = useCallback(async () => {
+    const at = now.current;
+    try {
+      const items = await listDrive(at);
+      if (now.current === at) { setList({ path: at, items, old: false }); setErr(''); }
+    } catch (e) {
+      if (now.current === at) setErr(why(e));
+    }
+    setKept(new Map((await driveFiles()).map((f) => [f.key, f])));
+  }, []);
+  useEffect(() => void kvGet<DriveSort>('driveSort').then((x) => x && setSort(x)), []);
+  useEffect(() => {
+    if (!auth) return;
+    setErr('');
+    // 전에 본 목록을 먼저 보여 주고 새로 받아 바꾼다
+    void keptList(path).then((items) => items && now.current === path && setList((l) => (l?.path === path ? l : { path, items, old: true })));
+    void reload();
+  }, [auth, path, synced, reload]);
+  useEffect(() => () => { if (view && 'url' in view) URL.revokeObjectURL(view.url); }, [view]);
+
+  const items = useMemo(() => (list?.path === path ? sortDrive(list.items, sort) : null), [list, path, sort]);
+  const ours = isOurs(path);
+
+  /** 오래 걸리는 일. 하는 동안 무엇을 하는지 보이고 그만둘 수 있다. */
+  const run = async (label: string, f: (signal: AbortSignal, on: (done: number, all: number) => void) => Promise<void>, stoppable = true) => {
+    const c = new AbortController();
+    setWork({ label, done: 0, all: 0, ...(stoppable && { stop: () => c.abort() }) });
+    try {
+      await f(c.signal, (done, all) => setWork((w) => w && { ...w, done, all }));
+    } catch (e) {
+      if (!c.signal.aborted) toast(why(e));
+    } finally {
+      setWork(null);
+    }
+  };
+  /** 드롭박스에 있는 것을 바꾸고 목록을 새로 받는다 */
+  const change = (label: string, f: () => Promise<string | void>) => run(label, async () => {
+    const said = await f();
+    if (said) toast(said);
+  }, false).then(reload);
+
+  const download = (x: DriveItem) => {
+    // 저장할 자리는 단추를 누른 바로 그때 물어야 한다
+    void run(`‘${x.name}’${josa(x.name, '을')} 받는 중`, async (signal, on) => {
+      const where = await saveAs(x.name, mimeOf(x.name));
+      if (!where) return;
+      await where(async () => (await fetchDrive(x, { signal, on: (d, a) => on(d, a || x.size) })).blob);
+      toast(`‘${x.name}’${josa(x.name, '을')} 저장했습니다`);
+      await reload();
+    });
+  };
+  const share = (x: DriveItem) => void run(`‘${x.name}’${josa(x.name, '을')} 받는 중`, async (signal, on) => {
+    const { blob } = await fetchDrive(x, { signal, on: (d, a) => on(d, a || x.size) });
+    await saveBlob(new Blob([blob], { type: mimeOf(x.name) }), x.name);
+  });
+
+  const open = (x: DriveItem) => {
+    if (x.folder) return go(x.path);
+    if (x.web) return setView({ k: 'other', item: x, text: '드롭박스 홈페이지에서만 열 수 있는 문서입니다' });
+    const way = wayOf(x.name);
+    if (way === 'other') return setView({ k: 'other', item: x, text: '앱에서 볼 수 없는 종류의 파일입니다' });
+    if (way === 'text' && x.size > TEXT_MAX) return setView({ k: 'other', item: x, text: '글이 너무 길어 앱에서 열 수 없습니다' });
+    void run(`‘${x.name}’${josa(x.name, '을')} 여는 중`, async (signal, on) => {
+      const watch = { signal, on: (d: number, a: number) => on(d, a || (way === 'pdf' || way === 'page' ? 0 : x.size)) };
+      if (way === 'pdf' || way === 'page') {
+        const blob = await previewDrive(x, watch);
+        if (blob.type === 'text/html') return setView({ k: 'page', item: x, url: URL.createObjectURL(blob) });
+        return setView({ k: 'sheet', file: await sheetOf({ ...x, name: x.name }, blob, x.rev, true) });
+      }
+      const { blob, rev } = await fetchDrive(x, watch);
+      if (signal.aborted) return;
+      if (way === 'sheet') setView({ k: 'sheet', file: await sheetOf(x, blob, rev, false) });
+      else if (way === 'media') setView({ k: mimeOf(x.name).startsWith('video/') ? 'video' : 'audio', item: x, url: URL.createObjectURL(new Blob([blob], { type: mimeOf(x.name) })) });
+      else if (!readText(new Uint8Array(await blob.arrayBuffer()))) setView({ k: 'other', item: x, text: '글 파일이 아닙니다' });
+      else setView({ k: 'text', item: x, blob, rev });
+      setKept(new Map((await driveFiles()).map((f) => [f.key, f])));
+    });
+  };
+
+  /** 필기장에서 열 파일. PDF에는 필기를 넣어 저장할 수 있다. seen은 드롭박스가 만들어 준 미리보기 */
+  const sheetOf = async (x: DriveItem, blob: Blob, rev: string, seen: boolean): Promise<LooseFile> => {
+    const base = { key: `drive:ink:${driveKey(x.path)}`, name: x.name, mime: seen ? 'application/pdf' : mimeOf(x.name), rev, blob, ink: { v: 1 as const, pages: {} }, download: () => download(x) };
+    if (seen) return { ...base, name: `${x.name}.pdf` };
+    if (sheetKind({ name: x.name, mime: '' }) !== 'pdf') return base;
+    const { layInk, peelInk } = await import('../sheet/inkpdf');
+    const got = await peelInk(blob);
+    if (got.shut && !isOurs(x.path)) toast('보호된 PDF라 필기를 저장할 수 없어 보기만 합니다');
+    if (got.shut || isOurs(x.path)) return { ...base, blob: got.blob };
+    return {
+      ...base, blob: got.blob, ink: got.ink,
+      ...(got.signed && { onlyBeside: '전자서명이 든 PDF입니다. 고쳐 저장하면 서명이 깨지므로 원본은 두고 따로 저장합니다.' }),
+      save: async (ink, pages, beside) => {
+        const out = await layInk(got.blob, ink, pages);
+        // 원본을 덮기 전에, 만든 파일이 제대로 열리는지 본다
+        const test = await (await import('../sheet/pdf')).openPdf(out);
+        const same = test.pages.length === pages;
+        test.close();
+        if (!same) throw new Error('필기를 넣은 PDF가 제대로 만들어지지 않아 저장하지 않았습니다');
+        const r = beside ? { item: await saveBeside(x.path, out, '_필기'), beside: false } : await saveDrive(x.path, out, rev);
+        toast(beside ? `‘${r.item.name}’${josa(r.item.name, '로')} 따로 저장했습니다` : r.beside ? `그 사이 다른 곳에서 파일이 바뀌어 ‘${r.item.name}’${josa(r.item.name, '로')} 따로 저장했습니다` : '필기를 PDF에 저장했습니다');
+        void reload();
+        return r.item.rev;
+      }
+    };
+  };
+
+  const upload = (files: File[]) => {
+    if (!files.length) return;
+    void run('올리는 중', async (signal, on) => {
+      const bad: string[] = [];
+      const other: string[] = [];
+      for (const [i, f] of files.entries()) {
+        if (signal.aborted) break;
+        setWork((w) => w && { ...w, label: files.length > 1 ? `올리는 중 ${i + 1}/${files.length}: ${f.name}` : `‘${f.name}’${josa(f.name, '을')} 올리는 중` });
+        on(0, 0);
+        await uploadDrive(path, f).then((x) => x.name !== f.name && other.push(x.name), (e) => bad.push(why(e)));
+      }
+      toast(bad.length ? bad[0] : other.length ? `같은 이름이 있어 ‘${other[0]}’${other.length > 1 ? ` 등 ${other.length}개로` : josa(other[0], '로')} 올렸습니다` : `${files.length}개를 올렸습니다`);
+    }).then(reload);
+  };
+  const remove = (x: DriveItem) => {
+    if (!window.confirm(`드롭박스에서 ‘${x.name}’${x.folder ? ' 폴더와 그 안의 모든 것을' : josa(x.name, '을')} 지울까요? 모든 기기에서 없어집니다. 실수로 지웠으면 드롭박스 홈페이지의 ‘삭제된 파일’에서 되살릴 수 있습니다.`)) return;
+    void change('지우는 중', () => removeDrive(x));
+  };
+
+  const parts = path.split('/').slice(1);
+  const crumbs = (
+    <nav className="crumbs" aria-label="지금 폴더">
+      <h1>
+        {['Drive', ...parts].map((name, i, all) => (
+          <Fragment key={i}>
+            {i > 0 && <ChevronRight size={15} />}
+            {i < all.length - 1 ? <button type="button" onClick={() => go(parts.slice(0, i).map((p) => `/${p}`).join(''))}>{name}</button> : <span>{name}</span>}
+          </Fragment>
+        ))}
+      </h1>
+    </nav>
+  );
+  const keptSize = [...kept.values()].reduce((n, f) => n + f.size, 0);
+  const tools = auth && (
+    <>
+      {!ours && (
+        <PopButton label="Drive에 더하기" t="/더하기" icon={<Plus size={22} />}>
+          {(close) => (
+            <div className="menu">
+              <button type="button" className="menu-item" onClick={() => { close(); void pickFiles('').then(upload); }}><Upload size={17} /> 파일 올리기</button>
+              <button type="button" className="menu-item" onClick={() => { close(); setNaming('folder'); }}><FolderPlus size={17} /> 새 폴더</button>
+            </div>
+          )}
+        </PopButton>
+      )}
+      <PopButton label="Drive 정렬" t="/정렬" icon={<ArrowUpDown size={19} />}>
+        {(close) => (
+          <div className="menu">
+            {(Object.keys(SORTS) as DriveSort[]).map((k) => <button type="button" key={k} className={`menu-item${sort === k ? ' on' : ''}`} onClick={() => { close(); setSort(k); void kvSet('driveSort', k); }}>{SORTS[k]}</button>)}
+            {kept.size > 0 && (
+              <>
+                <hr />
+                <button type="button" className="menu-item" onClick={() => { close(); void clearDrive(false).then(reload).then(() => toast('이 기기에 받아 둔 파일을 비웠습니다. 드롭박스의 파일은 그대로입니다')); }}><HardDriveDownload size={17} /> 받아 둔 파일 비우기 ({kept.size}개, {sizeText(keptSize)})</button>
+              </>
+            )}
+          </div>
+        )}
+      </PopButton>
+    </>
+  );
+  const head = <>{heading ?? crumbs}<span className="grow" />{tools}</>;
+
+  return (
+    <main className={`main drive${over ? ' over' : ''}`}
+      onDragOver={(e) => { if (auth && !ours && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); if (auth && !ours) upload([...e.dataTransfer.files]); }}>
+      <div className="list-pane">
+        {bar ? createPortal(head, bar) : <div className="head">{head}</div>}
+        {!auth ? (
+          <div className="empty"><p>드롭박스에 연결하면 모든 폴더와 파일을 여기에서 볼 수 있습니다</p><button type="button" className="btn" onClick={openSettings}>드롭박스 연결</button></div>
+        ) : (
+          <div className="notes list drive-list">
+            {ours && <p className="dim pane-note">Journal이 노트를 두는 폴더라 보기만 할 수 있습니다</p>}
+            {err && <p className="dim pane-note" role="alert">{err}{items ? '. 전에 본 목록입니다' : ''}</p>}
+            {path && <button type="button" className="drive-up" onClick={() => go(parentOf(path))} data-t="cd .."><CornerLeftUp size={19} /><span className="grow">위 폴더로</span><span className="dim">{nameOf(parentOf(path)) || 'Drive'}</span></button>}
+            {!items ? !err && <p className="empty">목록을 받는 중…</p> : !items.length ? <p className="empty">비어 있는 폴더입니다</p> : (
+              <div className="rows">
+                {items.map((x) => {
+                  const I = iconOf(x);
+                  const have = !x.folder && kept.get(driveKey(x.path))?.rev === x.rev;
+                  return (
+                    <div className="row drive-row" key={x.path}>
+                      <button type="button" className="drive-open" onClick={() => open(x)}>
+                        <I size={21} />
+                        <span className="row-main">
+                          <b>{x.name}</b>
+                          {!x.folder && <span className="dim">{[x.at ? day(x.at) : '', sizeText(x.size), have ? '이 기기에 있음' : ''].filter(Boolean).join(' · ')}</span>}
+                        </span>
+                      </button>
+                      {(!x.folder || !isFixed(x.path)) && (
+                        <PopButton label={`${x.name} 메뉴`} t=".." icon={<MoreVertical size={18} />}>
+                          {(close) => {
+                            const item = (I: typeof Folder, label: string, f: () => void, danger = false) => <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={() => { close(); f(); }}><I size={17} /> {label}</button>;
+                            return (
+                              <div className="menu">
+                                {!x.folder && !x.web && item(Download, '다운로드', () => download(x))}
+                                {!x.folder && !x.web && isNative && item(Share2, '다른 앱으로 보내기', () => share(x))}
+                                {!isFixed(x.path) && item(Pencil, '이름 바꾸기', () => setNaming(x))}
+                                {!isFixed(x.path) && item(FolderInput, '다른 폴더로 옮기기', () => setMoving(x))}
+                                {have && item(HardDriveDownload, '이 기기에서만 비우기', () => void dropKept(x.path).then(reload))}
+                                {!isFixed(x.path) && item(Trash2, '삭제', () => remove(x), true)}
+                              </div>
+                            );
+                          }}
+                        </PopButton>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {work && (
+        <div className="drive-work" role="status">
+          <span className="grow">{work.label}{work.done > 0 && ` ${work.all ? `${Math.min(99, Math.floor((work.done / work.all) * 100))}%` : sizeText(work.done)}`}</span>
+          {work.stop && <button type="button" className="icon small" data-t="x" onClick={work.stop} aria-label="그만두기" title="그만두기"><X size={17} /></button>}
+        </div>
+      )}
+      {naming && (
+        <NameBox title={naming === 'folder' ? '새 폴더' : '이름 바꾸기'} initial={naming === 'folder' ? '' : naming.name} close={() => setNaming(null)}
+          done={(v) => { const x = naming; setNaming(null); void change(x === 'folder' ? '폴더를 만드는 중' : '이름을 바꾸는 중', () => (x === 'folder' ? addDriveFolder(path, v) : renameDrive(x, v))); }} />
+      )}
+      {moving && <MoveBox item={moving} close={() => setMoving(null)} done={(dir) => { const x = moving; setMoving(null); void change('옮기는 중', async () => { await moveDrive(x, dir); return `‘${x.name}’${josa(x.name, '을')} ‘${nameOf(dir) || 'Drive'}’${josa(nameOf(dir) || 'Drive', '로')} 옮겼습니다`; }); }} />}
+      {view?.k === 'sheet' && createPortal(<SheetView key={view.file.key} attId={view.file.key} file={view.file} onClose={() => setView(null)} />, document.body)}
+      {view?.k === 'text' && createPortal(<DriveText item={view.item} blob={view.blob} rev={view.rev} fixed={isOurs(view.item.path)} close={() => { setView(null); void reload(); }} download={() => download(view.item)} />, document.body)}
+      {view && 'url' in view && createPortal(
+        <div className={`sheet ${view.k === 'page' ? 'pageview' : 'drive-play'}`} role="dialog" aria-label={`${view.item.name} 보기`}>
+          <div className="sheet-bar">
+            <button type="button" className="icon" onClick={() => setView(null)} aria-label="닫기" title="닫기"><ArrowLeft size={20} /></button>
+            <b className="sheet-name"><span>{view.item.name}</span></b>
+            <div className="sheet-side"><button type="button" className="icon" onClick={() => download(view.item)} aria-label="다운로드" title="다운로드"><Download size={19} /></button></div>
+          </div>
+          {view.k === 'page' ? <iframe src={view.url} sandbox="" referrerPolicy="no-referrer" title={view.item.name} /> : view.k === 'video' ? <video src={view.url} controls autoPlay playsInline /> : <audio src={view.url} controls autoPlay />}
+        </div>, document.body)}
+      {view?.k === 'other' && (
+        <Backdrop close={() => setView(null)}>
+          <div className="ask-save" role="dialog" aria-label={view.item.name}>
+            <h2>{view.item.name}</h2>
+            <p className="dim">{view.text}{!view.item.web && `. ${isNative ? '기기에 저장하거나 다른 앱으로 보내' : '다운로드해서'} 여세요`}</p>
+            {!view.item.web && <button type="button" className="btn" onClick={() => { const x = view.item; setView(null); download(x); }}>다운로드 ({sizeText(view.item.size)})</button>}
+            {!view.item.web && isNative && <button type="button" className="btn ghost" onClick={() => { const x = view.item; setView(null); share(x); }}>다른 앱으로 보내기</button>}
+            <button type="button" className="btn ghost" data-close onClick={() => setView(null)}>닫기</button>
+          </div>
+        </Backdrop>
+      )}
+    </main>
+  );
+}
+
+function NameBox({ title, initial, done, close }: { title: string; initial: string; done: (v: string) => void; close: () => void }) {
+  const [v, setV] = useState(initial);
+  return (
+    <Backdrop close={close}>
+      <form className="ask-save" role="dialog" aria-label={title} onSubmit={(e) => { e.preventDefault(); if (v.trim() && v.trim() !== initial) done(v); else close(); }}>
+        <h2>{title}</h2>
+        {/* 이름을 바꿀 때는 확장자를 빼고 고른다 */}
+        <input value={v} onChange={(e) => setV(e.target.value)} autoFocus aria-label="이름" placeholder="이름" maxLength={200} autoComplete="off" spellCheck={false}
+          onFocus={(e) => { const i = initial.lastIndexOf('.'); e.target.setSelectionRange(0, i > 0 ? i : initial.length); }} />
+        <button type="submit" className="btn" disabled={!v.trim()}>{initial ? '바꾸기' : '만들기'}</button>
+        <button type="button" className="btn ghost" data-close onClick={close}>취소</button>
+      </form>
+    </Backdrop>
+  );
+}
+
+/** 옮길 폴더를 고른다. 폴더를 눌러 안으로 들어간다. */
+function MoveBox({ item, done, close }: { item: DriveItem; done: (dir: string) => void; close: () => void }) {
+  const from = parentOf(item.path);
+  const [at, setAt] = useState(from);
+  const [list, setList] = useState<DriveItem[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    setList(null);
+    setErr('');
+    listDrive(at).then((l) => live && setList(sortDrive(l.filter((x) => x.folder && !isOurs(x.path) && driveKey(x.path) !== driveKey(item.path)), 'name')), (e) => live && setErr(why(e)));
+    return () => { live = false; };
+  }, [at, item.path]);
+  return (
+    <Backdrop close={close}>
+      <div className="ask-save drive-move" role="dialog" aria-label="옮길 폴더 고르기">
+        <h2>‘{item.name}’{josa(item.name, '을')} 옮길 폴더</h2>
+        <div className="drive-at">
+          <button type="button" className="icon" disabled={!at} onClick={() => setAt(parentOf(at))} aria-label="위 폴더로" title="위 폴더로" data-t="cd .."><ArrowLeft size={19} /></button>
+          <b>{at ? at.slice(1).replaceAll('/', ' / ') : 'Drive'}</b>
+        </div>
+        <div className="drive-dirs">
+          {err ? <p className="dim">{err}</p> : !list ? <p className="dim">목록을 받는 중…</p> : !list.length ? <p className="dim">안에 다른 폴더가 없습니다</p> : list.map((x) => (
+            <button type="button" className="menu-item" key={x.path} onClick={() => setAt(x.path)}><Folder size={18} /><span className="grow">{x.name}</span><ChevronRight size={16} /></button>
+          ))}
+        </div>
+        <button type="button" className="btn" disabled={at === from || !!err} onClick={() => done(at)}>{at === from ? '지금 있는 폴더입니다' : `‘${nameOf(at) || 'Drive'}’${josa(nameOf(at) || 'Drive', '로')} 옮기기`}</button>
+        <button type="button" className="btn ghost" data-close onClick={close}>취소</button>
+      </div>
+    </Backdrop>
+  );
+}
