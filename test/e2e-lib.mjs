@@ -123,7 +123,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       try {
         await f();
       } catch (e) {
-        ok(what, false, e.message.split('\n').slice(0, 14).join(' | '));
+        ok(what, false, e.message.split('\n').slice(0, 4).join(' | '));
       }
     },
     /** @param ext PC 확장 프로그램을 설치한 브라우저를 따로 띄운다 */

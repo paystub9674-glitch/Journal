@@ -52,6 +52,7 @@ await step('연결', async () => {
 
 await step('메모 작성', async () => {
   await P.getByRole('button', { name: '새 메모' }).click();
+  await P.locator('.ProseMirror-focused').waitFor();
   await P.getByLabel('제목', { exact: true }).fill('주간 회의');
   await P.locator('.ProseMirror').click();
   await P.keyboard.type('도면 검토 일정 잡기');
@@ -88,7 +89,7 @@ await step('체크리스트', async () => {
 
 await step('저장 중에 계속 입력', async () => {
   await P.getByRole('button', { name: '새 메모' }).click();
-  await P.waitForTimeout(150);
+  await P.locator('.ProseMirror-focused').waitFor();
   // 동기화가 쉬지 않고 일어나는 상황을 만든다
   await P.evaluate(() => { window.__t = setInterval(() => window.dispatchEvent(new Event('online')), 40); });
   const typed = Array.from({ length: 24 }, (_, i) => `${i}번째`).join(' ');

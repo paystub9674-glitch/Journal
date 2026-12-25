@@ -22,6 +22,7 @@ const dxf = readFileSync(new URL('./fixtures/plan.dxf', import.meta.url));
 /** 첫 메모를 만들어 파일을 붙이고 열어 본다. 그려진 점의 수를 돌려준다. */
 async function openFile(page, title, name, mimeType, buffer) {
   await page.getByRole('button', { name: '새 메모' }).first().click();
+  await page.locator('.ProseMirror-focused').waitFor();
   await page.getByLabel('제목', { exact: true }).fill(title);
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /파일 첨부/ }).click()]);
   await fc.setFiles({ name, mimeType, buffer });
@@ -108,6 +109,7 @@ try {
   await page.goto('http://localhost:8807/rememo/');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.getByRole('button', { name: '새 메모' }).first().click();
+  await page.locator('.ProseMirror-focused').waitFor();
   await page.getByLabel('제목', { exact: true }).fill('옛 주소에서 쓴 메모');
   await page.waitForTimeout(500);
   await page.goto('http://localhost:8807/Journal/');

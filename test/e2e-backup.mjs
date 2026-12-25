@@ -38,6 +38,7 @@ await step('백업 만들기', async () => {
   await connect(P);
   for (const [t, b] of [['현장 회의', '3층 배관 옮기기'], ['장보기', '우유']]) {
     await P.getByRole('button', { name: '새 메모' }).first().click();
+    await P.locator('.ProseMirror-focused').waitFor();
     await P.getByLabel('제목', { exact: true }).fill(t);
     await P.locator('.ProseMirror').click();
     await P.keyboard.type(b);

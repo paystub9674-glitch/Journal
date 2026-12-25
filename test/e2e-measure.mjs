@@ -31,6 +31,7 @@ const attach = async (page, name, mimeType, buffer) => {
 };
 const open = async (page, title, name, buffer) => {
   await page.getByRole('button', { name: '새 메모' }).first().click();
+  await page.locator('.ProseMirror-focused').waitFor();
   await page.getByLabel('제목', { exact: true }).fill(title);
   await attach(page, name, '', buffer);
   await page.locator('.sheet-open img').waitFor({ timeout: 60000 });

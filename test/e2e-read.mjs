@@ -76,6 +76,7 @@ await step('PC에서 준비', async () => {
   await P.keyboard.press('Escape');
 
   await P.getByRole('button', { name: '새 메모' }).first().click();
+  await P.locator('.ProseMirror-focused').waitFor();
   await P.getByLabel('제목', { exact: true }).fill('현장 사진');
   const [fc] = await Promise.all([P.waitForEvent('filechooser'), P.getByRole('button', { name: /^사진/ }).first().click()]);
   await fc.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });

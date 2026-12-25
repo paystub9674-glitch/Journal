@@ -83,6 +83,8 @@ await step('새 노트와 화면 전환', async () => {
   await watch(p);
   await p.locator('.fab').last().tap();
   await p.locator('.ProseMirror').waitFor();
+  // 움직임은 화면이 바뀐 다음 장면에서 시작한다
+  for (let i = 0; i < 40 && !(await seen(p)).some((x) => x.includes('note-up')); i++) await p.waitForTimeout(25);
   ok('새 노트는 아래에서 올라온다', (await seen(p)).some((x) => x.includes('note-up')), (await seen(p)).join(' '));
   await p.locator('.ProseMirror').fill('빨리 적은 글');
   await p.locator('.editor-top .icon').first().tap();

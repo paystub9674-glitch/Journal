@@ -36,6 +36,7 @@ const attach = async (page, name, mimeType, buffer) => {
 };
 const newNote = async (page, title) => {
   await page.getByRole('button', { name: '새 메모' }).first().click();
+  await page.locator('.ProseMirror-focused').waitFor();
   await page.getByLabel('제목', { exact: true }).fill(title);
 };
 const closeNote = (page) => page.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
