@@ -20,8 +20,10 @@ describe('글자 인식에 넘길 것', () => {
     const pdf: Attachment = { id: 'b.pdf', name: 'b.pdf', mime: 'application/pdf', size: 1, ink: 'b2.ink' };
     expect(waiting([newNote({ attachments: [img, pdf] })])).toEqual({ ink: 1, text: 1 });
     expect(waiting([newNote({ attachments: [img, pdf], locked: true }), newNote({ attachments: [img], trashed: true })])).toEqual({ ink: 0, text: 0 });
-    const derived = { 'a.png': { text: '', at: 1 }, 'b.pdf': { scan: true, inkText: '글', inkOf: 'b2.ink', at: 1 } };
+    const derived = { 'a.png': { text: '', at: 1 }, 'b.pdf': { scan: true, inkText: '글', inkLines: [{ k: '1', t: '글' }], inkOf: 'b2.ink', at: 1 } };
     expect(waiting([newNote({ attachments: [img, pdf], derived })])).toEqual({ ink: 0, text: 1 });
     expect(waiting([newNote({ attachments: [{ ...pdf, ink: 'b3.ink' }], derived })])).toEqual({ ink: 1, text: 1 });
+    // 줄을 나누어 적지 않던 때에 읽은 것은 한 번 다시 읽는다
+    expect(waiting([newNote({ attachments: [pdf], derived: { 'b.pdf': { ...derived['b.pdf'], inkLines: undefined } } })])).toEqual({ ink: 1, text: 1 });
   });
 });

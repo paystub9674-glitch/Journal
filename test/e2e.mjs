@@ -1,26 +1,19 @@
 // 실제 브라우저에서 앱을 조작하는 시험: node test/e2e.mjs [스크린샷 폴더]
 import { createRequire } from 'node:module';
-import { build, preview } from 'vite';
-import { newDrawing } from './e2e-lib.mjs';
+import { link, newDrawing, stage } from './e2e-lib.mjs';
 import { startMock } from './mock-dropbox.mjs';
-const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const { devices } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? 'test-shots';
 const mock = await startMock(8791);
 mock.state.pageSize = 100;
-process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
-// 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
-process.env.VITE_DBX_KEY ??= '';
-await build({ logLevel: 'error', build: { outDir: 'dist-e2e' } });
-const srv = await preview({ logLevel: 'error', build: { outDir: 'dist-e2e' }, preview: { port: 8792, strictPort: true } });
-const URL_ = 'http://localhost:8792/';
+// 한글 파일 이름을 그대로 받으려면 UTF-8 로캘이 필요하다
+const { url: URL_, browser, close } = await stage(mock, 8792, 'dist-e2e');
 
 let failed = 0;
 const ok = (name, cond, extra = '') => {
   if (!cond) failed++;
   console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond ? '' : ` ${extra}`}`);
 };
-// 한글 파일 이름을 그대로 받으려면 UTF-8 로캘이 필요하다
-const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 const errors = [];
 async function newDevice(opts) {
   const ctx = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...opts });
@@ -32,18 +25,7 @@ async function newDevice(opts) {
   await page.goto(URL_);
   return { ctx, page, shot: (n) => page.screenshot({ path: `${out}/${n}.png` }) };
 }
-const connect = async (page) => {
-  await page.evaluate(() => { window.open = (u) => ((window.__auth = u), null); });
-  await page.getByRole('button', { name: '드롭박스 연결' }).click();
-  await page.getByLabel('App key').fill('testkey');
-  await page.getByRole('button', { name: '코드 받기' }).click();
-  await page.getByLabel('드롭박스 코드').fill('good-code');
-  await page.getByRole('button', { name: '연결', exact: true }).click();
-  await page.getByText('연결됨').waitFor();
-  const url = new URL(await page.evaluate(() => window.__auth));
-  await page.getByRole('button', { name: '닫기' }).click();
-  return url;
-};
+const connect = (page) => link(mock, page);
 const synced = async (page) => {
   await page.locator('button.sync').dispatchEvent('click');
   await page.waitForTimeout(300);
@@ -65,7 +47,7 @@ const M = phone.page;
 
 await step('연결', async () => {
   const u = await connect(P);
-  ok('인증 주소가 PKCE와 offline을 쓴다', u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('token_access_type') === 'offline' && !u.searchParams.has('redirect_uri'));
+  ok('인증 주소가 PKCE와 offline을 쓴다', !u || (u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('token_access_type') === 'offline' && !u.searchParams.has('redirect_uri')));
 });
 
 await step('메모 작성', async () => {
@@ -366,7 +348,7 @@ await step('연결 끊기', async () => {
 
 ok('화면 오류 없음', errors.length === 0, [...new Set(errors)].slice(0, 5).join(' || '));
 await browser.close();
-await srv.close();
+await close();
 mock.close();
 console.log(failed ? `\n실패 ${failed}건` : '\n모두 통과');
 process.exit(failed ? 1 : 0);

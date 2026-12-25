@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { boxOf, enclosed, erase, inkLines, inkOn, lastUsed, penOutline, place, spanOf, type InkDoc, type Stroke } from '../src/sheet/ink';
 import { Feeler, type Nib } from '../src/sheet/nibs';
-import { inkSheets } from '../src/sheet/read';
+import { inkSheets } from '../src/sheet/learn';
 
 /** 0.2초 동안 speed(px/ms)로 그은 획의 굵기들 */
 const run = (nib: Nib, { force = 0.4, speed = 0.5, step = 4, real = true } = {}) => {

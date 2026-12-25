@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, Download, Eraser, FileDown, Hand, Highlighter, Lasso, Maximize, MoreHorizontal, Pen, Redo2, Ruler, Trash2, Undo2
+  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, Download, Eraser, FileDown, Hand, Highlighter, Lasso, Maximize, MoreHorizontal, Pen, Redo2, Ruler, SpellCheck, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { kvGet, kvSet } from '../core/db';
@@ -16,7 +16,11 @@ import { inkCount, lastUsed, type InkDoc, type Pattern } from './ink';
 import { sheetKind } from './kind';
 import { PT } from './measure';
 import { PenTray } from './PenTray';
+import { PenTune } from './PenTune';
+import type { readNow } from './read';
+import { Reads } from './Reads';
 import { openSource, type PageSource } from './source';
+import type { Tune } from './tune';
 
 const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
 const MARKS = ['#ffd400', '#7bd15a', '#5cc7f2', '#ff8fb5', '#ffa64d'];
@@ -62,7 +66,12 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   const [refit, setRefit] = useState(false);
   const [picked, setPicked] = useState<PickInfo>({ count: 0, words: false });
   /** 올가미로 고른 글씨를 읽은 글. null이면 읽는 중 */
-  const [words, setWords] = useState<{ text: string | null } | undefined>(undefined);
+  const [words, setWords] = useState<{ text: string | null; from?: Awaited<ReturnType<typeof readNow>> } | undefined>(undefined);
+  /** 읽은 글을 고치는 창에 보일 필기 */
+  const [reads, setReads] = useState<InkDoc | null>(null);
+  const [tuning, setTuning] = useState(false);
+  const [tune, setTune] = useState<Tune | null>(null);
+  useEffect(() => { if (board.current) board.current.tune = tune; }, [tune, state]);
   const fitting = refit || gauge.scale === null;
   const [, bump] = useState(0);
   const draftKey = `draft:${attId}`;
@@ -100,8 +109,8 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     let live = true;
     void (async () => {
       try {
-        const [pen, ink, draft, blob] = await Promise.all([
-          kvGet<PenSettings>('pen'), loadInk(a), kvGet<Draft | null>(draftKey), kind === 'paper' ? null : readAttachment(a)
+        const [pen, tuned, ink, draft, blob] = await Promise.all([
+          kvGet<PenSettings>('pen'), kvGet<Tune | null>('tune'), loadInk(a), kvGet<Draft | null>(draftKey), kind === 'paper' ? null : readAttachment(a)
         ]);
         if (draft && !a.enc) {
           Object.assign(ink, draft.of === (a.ink ?? null) ? draft.doc : join(ink, draft.doc));
@@ -115,6 +124,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
         settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
         source.current = src;
+        setTune(tuned ?? null);
         doc.current = ink;
         latest.current = settings;
         setO(settings);
@@ -160,6 +170,8 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const b = board.current;
+      // 위에 뜬 창에서 누른 글쇠는 그 창의 것이다
+      if (document.querySelector('.sheet .reads')) return;
       if (b && latest.current.tool === 'measure' && b.points && !(e.target as Element).closest?.('input, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // 단추에 초점이 있을 때의 Enter는 그 단추의 것이다
         const act = e.key === 'Escape' ? () => b.gaugeClear() : e.key === 'Backspace' ? () => b.gaugeBack() : e.key === 'Enter' && !(e.target as Element).closest?.('button') ? () => b.gaugeKeep() : null;
@@ -183,7 +195,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
           return;
         }
       }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target as Element).closest?.('input, textarea')) return;
       const k = e.key.toLowerCase();
       if (k === 'z' || k === 'y') {
         e.preventDefault();
@@ -216,12 +228,22 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
     setWords({ text: null });
     try {
       const { readNow } = await import('./read');
-      const text = await readNow(board.current!.strokes);
-      setWords((w) => w && { text });
+      const from = await readNow(board.current!.strokes);
+      setWords((w) => w && { text: from.map((l) => l.t).join('\n'), from });
     } catch (e) {
       setWords(undefined);
       toast(e instanceof Error ? e.message : '글씨를 읽지 못했습니다');
     }
+  };
+
+  const learnWords = () => {
+    const w = words;
+    if (w?.from && w.text && !note?.locked) void import('./learn').then((m) => m.learnFrom(w.from!, w.text!)).catch((e) => console.warn(e));
+  };
+  /** 쓰던 필기를 먼저 저장해야 읽은 글이 어느 필기의 것인지 맞는다 */
+  const showReads = async () => {
+    await save();
+    setReads(structuredClone(doc.current!));
   };
 
   const T = (t: Tool, I: typeof Pen, label: string) => (
@@ -296,7 +318,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
               </>
             ) : o.tool !== 'hand' && (
               <>
-                {!mark && <PenTray o={o} set={set} />}
+                {!mark && <PenTray o={o} set={set} tune={() => setTuning(true)} />}
                 {(mark ? MARKS : INKS).map((c) => (
                   <button type="button" key={c} className={`ink${(mark ? o.markInk : o.ink) === c ? ' on' : ''}`} style={{ background: c }} onClick={() => set(mark ? { markInk: c } : { ink: c })} aria-label={`색 ${c}`} />
                 ))}
@@ -318,6 +340,7 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
                 <div className="menu">
                   <button type="button" className="menu-item" disabled={exporting} onClick={() => { close(); void exportIt(); }}><FileDown size={17} /> {kind === 'paper' ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
                   {kind !== 'paper' && <button type="button" className="menu-item" onClick={() => { close(); void openAttachment(a); }}><Download size={17} /> 원본 파일 저장</button>}
+                  {!note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
                   {!readOnly && (
                     <>
                       <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(info.page); }}><Trash2 size={17} /> {kind === 'paper' ? '필기 모두 지우기' : '이 쪽의 필기 모두 지우기'}</button>
@@ -346,14 +369,16 @@ export function SheetView({ noteId, attId, onClose }: { noteId: string; attId: s
         {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
         {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
       </div>
+      {tuning && <PenTune nib={o.nib ?? 'fountain'} now={tune} close={() => setTuning(false)} save={(t) => { setTune(t); void kvSet('tune', t); toast(t ? '필압과 손떨림을 맞췄습니다' : '필압과 손떨림을 기본값으로 되돌렸습니다'); }} />}
+      {reads && <Reads noteId={noteId} attId={attId} doc={reads} close={() => setReads(null)} />}
       {ready && words && (
         <div className="gauge words">
           {words.text === null ? <p>글씨를 읽는 중…</p> : (
-            <form onSubmit={(e) => { e.preventDefault(); board.current?.pickText(words.text!); }}>
-              <textarea aria-label="읽은 글" value={words.text} rows={Math.min(5, words.text.split('\n').length + 1)} onChange={(e) => setWords({ text: e.target.value })} />
+            <form onSubmit={(e) => { e.preventDefault(); learnWords(); board.current?.pickText(words.text!); }}>
+              <textarea aria-label="읽은 글" value={words.text} rows={Math.min(5, words.text.split('\n').length + 1)} onChange={(e) => setWords({ ...words, text: e.target.value })} />
               <div className="gauge-row">
                 <button type="button" className="btn ghost" onClick={() => setWords(undefined)}>취소</button>
-                <button type="button" className="btn ghost" disabled={!words.text.trim()} onClick={() => void navigator.clipboard.writeText(words.text!).then(() => toast('글을 복사했습니다'))}>글 복사</button>
+                <button type="button" className="btn ghost" disabled={!words.text.trim()} onClick={() => { learnWords(); void navigator.clipboard.writeText(words.text!).then(() => toast('글을 복사했습니다')); }}>글 복사</button>
                 <button type="submit" className="btn" disabled={!words.text.trim()}>글자로 바꾸기</button>
               </div>
             </form>

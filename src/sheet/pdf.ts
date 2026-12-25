@@ -3,7 +3,8 @@ import pdfParts from 'heavy:pdf';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import PdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&inline';
 import { loadBin } from './bin';
-import { stopped, TEXT_LIMIT, type PageSource } from './source';
+import { TEXT_LIMIT } from '../core/model';
+import { stopped, type PageSource } from './source';
 
 let parts: Promise<Record<string, Uint8Array>> | null = null;
 /** 한글 코드표, 기본 글꼴, 스캔 문서에 쓰는 압축 해제기 */

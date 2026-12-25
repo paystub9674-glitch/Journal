@@ -237,6 +237,7 @@ export function App() {
   const back = useRef<(esc: boolean) => boolean>(() => false);
   back.current = (esc) => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    else if (document.querySelector('.sheet .reads')) document.querySelector<HTMLElement>('.sheet .reads [data-close]')!.click();
     else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon')!.click();
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();

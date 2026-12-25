@@ -331,43 +331,87 @@ export function tidy(p: number[], unit: number): number[] {
   return out;
 }
 
-/** 글자 인식에 넘길 줄 단위로 획을 묶는다. 세로로 겹치는 정도를 보고 위에서 아래로 정렬한다. */
+interface Mark { s: Stroke; x0: number; y0: number; x1: number; y1: number }
+type Run = Mark[];
+const least = (l: readonly Mark[], k: 'x0' | 'y0') => l.reduce((n, q) => Math.min(n, q[k]), Infinity);
+const most = (l: readonly Mark[], k: 'x1' | 'y1') => l.reduce((n, q) => Math.max(n, q[k]), -Infinity);
+const middle = (l: number[], at = 0.5) => [...l].sort((a, b) => a - b)[Math.floor((l.length - 1) * at)];
+
+/**
+ * 쓴 순서대로 이어 가다가 줄이 바뀐 데서 끊는다. 받침은 줄 아래쪽에 있지만 바로 앞에 쓴 글자 밑이므로 끊지 않는다.
+ * @param unit 흔한 획의 크기
+ * @param high 글자의 높이. 모르면 0
+ */
+function runsOf(ink: readonly Mark[], unit: number, high: number): Run[] {
+  const runs: Run[] = [];
+  for (const q of ink) {
+    const run = runs[runs.length - 1];
+    if (run) {
+      const reach = Math.max(high, unit * 2);
+      // 기울여 쓴 줄도 있으므로 가까이 있는 획들과 견준다
+      const near = run.filter((m) => m.x0 < q.x1 + reach && m.x1 > q.x0 - reach);
+      const by = near.length ? near : run.slice(-6);
+      const [top, end] = [least(by, 'y0'), most(by, 'y1')];
+      const mid = (q.y0 + q.y1) / 2;
+      const last = run[run.length - 1];
+      const back = last.x1 - q.x1 > Math.max(high * 1.3, unit * 3);
+      const tall = Math.max(high, unit * 1.2);
+      const under = high ? q.y0 > top + tall * 1.05 || mid > top + tall * 1.25 : q.y0 > end + unit * 0.4;
+      const over = q.y1 < end - tall * 1.05 || mid < end - tall * 1.25;
+      const away = q.x0 - most(run, 'x1') > unit * 7 || least(run, 'x0') - q.x1 > unit * 7;
+      if (!away && !under && !over && !(back && mid > (top + end) / 2 + tall * 0.35 && q.y0 > top + tall * 0.55)) {
+        run.push(q);
+        continue;
+      }
+    }
+    runs.push([q]);
+  }
+  return runs;
+}
+
+/** 글자 인식에 넘길 줄 단위로 획을 묶는다. 위에서 아래로 정렬한다. */
 export function inkLines(list: readonly Stroke[]): Stroke[][] {
-  const ink = list.filter((s) => s.t === 'pen' && !s.g && !s.x && s.p.length >= 3).map((s) => {
+  const all: Mark[] = list.filter((s) => s.t === 'pen' && !s.g && !s.x && s.p.length >= 3).map((s) => {
     const b = boxOf(s);
     const r = s.w * 3;
     return { s, x0: b[0] + r, y0: b[1] + r, x1: b[2] - r, y1: b[3] - r };
   });
+  if (!all.length) return [];
+  const size = (q: Mark) => Math.max(q.y1 - q.y0, q.x1 - q.x0);
+  const sizes = all.map(size).filter((n) => n > 0);
+  const unit = sizes.length ? middle(sizes, 0.6) : 1;
+  // 흔한 획보다 훨씬 큰 획은 그림이나 도형으로 본다
+  const ink = all.filter((q) => size(q) < unit * 7).sort((a, b) => a.s.at - b.s.at);
   if (!ink.length) return [];
-  const tall = ink.map((q) => Math.max(q.y1 - q.y0, q.x1 - q.x0)).filter((n) => n > 0).sort((a, b) => a - b);
-  // 글자 한 획의 흔한 크기. 이보다 훨씬 큰 획은 그림이나 도형으로 본다.
-  const mid = tall[Math.floor(tall.length * 0.6)] ?? 1;
-  const text = ink.filter((q) => Math.max(q.y1 - q.y0, q.x1 - q.x0) < mid * 7);
-  interface L { items: typeof text; y0: number; y1: number }
-  const lines: L[] = [];
-  for (const q of [...text].sort((a, b) => a.s.at - b.s.at)) {
-    const cy = (q.y0 + q.y1) / 2;
-    let best: L | null = null;
-    let gain = 0;
+  // 대강 끊어 글자의 높이를 어림한 다음 그 높이로 다시 끊는다. 획마다 위아래로 나란한 획들의 높이를 재면 한 글자의 높이가 된다.
+  const tall = runsOf(ink, unit, 0).flatMap((r) => r.map((q) => {
+    const col = r.filter((m) => m.x0 < q.x1 + unit * 0.2 && m.x1 > q.x0 - unit * 0.2);
+    return most(col, 'y1') - least(col, 'y0');
+  }));
+  const high = Math.min(unit * 3, Math.max(unit, middle(tall)));
+  const lines: Run[] = [];
+  for (const run of runsOf(ink, unit, high).sort((a, b) => b.length - a.length)) {
+    // 나중에 덧쓴 것은 나란히 있는 줄에 넣는다
+    const [x0, x1, y0, y1] = [least(run, 'x0'), most(run, 'x1'), least(run, 'y0'), most(run, 'y1')];
+    let best: Run | null = null;
+    let gain = 0.45;
     for (const l of lines) {
-      const h = Math.max(l.y1 - l.y0, mid);
-      const over = Math.min(q.y1, l.y1) - Math.max(q.y0, l.y0);
-      const c = (l.y0 + l.y1) / 2;
-      const close = 1 - Math.abs(cy - c) / (h * 0.75);
-      // 가로로 아주 멀면(옆 칸 메모 등) 다른 줄로 본다
-      const gap = Math.max(q.x0 - Math.max(...l.items.map((i) => i.x1)), Math.min(...l.items.map((i) => i.x0)) - q.x1);
-      if ((over > 0 || close > 0) && close > gain && gap < mid * 7) [best, gain] = [l, close];
+      if (x0 - most(l, 'x1') > unit * 7 || least(l, 'x0') - x1 > unit * 7) continue;
+      const by = l.filter((m) => m.x0 < x1 + high * 1.5 && m.x1 > x0 - high * 1.5);
+      const near = by.length ? by : l;
+      const [t, e] = [least(near, 'y0'), most(near, 'y1')];
+      const share = (Math.min(y1, e) - Math.max(y0, t)) / Math.max(1e-6, Math.min(y1 - y0, e - t));
+      // 납작한 획은 겹치는 길이로 견줄 수 없다
+      const inside = y1 - y0 < high * 0.25 ? (y0 + y1) / 2 > t - high * 0.15 && (y0 + y1) / 2 < Math.max(e, t + high) + high * 0.1 : share > gain;
+      if (inside) [best, gain] = [l, Math.max(gain, Math.min(1, share))];
     }
-    if (best) {
-      best.items.push(q);
-      // 글자가 쌓이며 줄이 끝없이 두꺼워지지 않게 한다
-      best.y0 = Math.max(Math.min(best.y0, q.y0), best.y1 - mid * 3.2);
-      best.y1 = Math.min(Math.max(best.y1, q.y1), best.y0 + mid * 3.2);
-    } else lines.push({ items: [q], y0: q.y0, y1: q.y1 });
+    if (best) best.push(...run);
+    else lines.push([...run]);
   }
   return lines
-    .sort((a, b) => a.y0 - b.y0 || Math.min(...a.items.map((i) => i.x0)) - Math.min(...b.items.map((i) => i.x0)))
-    .map((l) => l.items.sort((a, b) => a.s.at - b.s.at).map((q) => q.s));
+    .map((l) => ({ l, y: middle(l.map((q) => (q.y0 + q.y1) / 2)), x: least(l, 'x0') }))
+    .sort((a, b) => (Math.abs(a.y - b.y) < high * 0.4 ? a.x - b.x : a.y - b.y))
+    .map(({ l }) => l.sort((a, b) => a.s.at - b.s.at).map((q) => q.s));
 }
 
 /* ---------- 이어진 종이 ---------- */

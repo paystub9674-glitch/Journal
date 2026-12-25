@@ -27,4 +27,10 @@ public class ReaderTest {
         assertEquals(Long.valueOf(20), p.getTimestamp());
         assertEquals(1, points(ink, 1).size());
     }
+
+    @Test
+    public void 첫_후보는_답으로_나머지는_따로_돌려준다() throws Exception {
+        assertEquals("{\"text\":\"회의심\",\"more\":[\"회의실\",\"희의실\"]}", ReaderPlugin.answer(List.of("회의심", "회의실", "희의실")).toString());
+        assertEquals("{\"text\":\"\",\"more\":[]}", ReaderPlugin.answer(List.of()).toString());
+    }
 }

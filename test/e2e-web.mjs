@@ -144,7 +144,7 @@ await step('다른 기기와 잠금', async () => {
   await B.getByRole('button', { name: '페이지 닫기' }).click();
   await B.keyboard.press('Escape');
   await B.getByRole('button', { name: 'Setting' }).click();
-  ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get('http://localhost:8812/journal-extension.zip')).ok());
+  ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get(new URL('journal-extension.zip', B.url()).href)).ok());
   await B.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 
   await P.locator('article', { hasText: '참고 자료' }).first().click();

@@ -42,6 +42,8 @@ const card = (s) => M.locator('article', { hasText: s });
 const editor = M.locator('.editor');
 const btn = (name) => editor.getByRole('button', { name, exact: true });
 const fill = (l) => l.locator('svg').first().evaluate((e) => getComputedStyle(e).fill);
+/** 아이콘의 모든 선과 면에 쓰인 색 */
+const paints = (l) => l.locator('svg').first().evaluate((e) => [...new Set([...e.querySelectorAll('*')].flatMap((x) => { const c = getComputedStyle(x); return [c.fill, c.stroke]; }))].join(' '));
 const bg = (l) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const CLEAR = 'rgba(0, 0, 0, 0)';
 
@@ -86,6 +88,7 @@ await step('노트 위쪽 줄', async () => {
   await btn('읽기 모드').tap();
   await M.waitForTimeout(300);
   ok('고정은 보라, 읽기 모드는 검정이고 음영이 없다', await fill(btn('상단 고정 해제')) === 'rgb(155, 93, 229)' && await fill(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)' && await bg(btn('상단 고정 해제')) === CLEAR && await bg(btn('읽기 모드 끄기')) === CLEAR);
+  ok('읽기 모드의 책은 안의 줄까지 모두 검정이다', await paints(btn('읽기 모드 끄기')) === 'rgb(26, 26, 26)', await paints(btn('읽기 모드 끄기')));
   await ph.shot('701-icons');
   await btn('닫기').tap();
   await M.getByRole('button', { name: '메뉴', exact: true }).tap();

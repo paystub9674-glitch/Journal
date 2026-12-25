@@ -3,6 +3,7 @@ import { AREA_ALPHA, boxOf, enclosed, erase, lastUsed, paintInk, paintLabel, pai
 import { areaOf, BLUE, crossed, labels, lengthOf, stroke, type V } from './measure';
 import { Feeler, type Nib } from './nibs';
 import { drag, outline, recognize, type Geo } from './shapes';
+import { Steady, type Tune } from './tune';
 import type { Catch, PageSource, Spot } from './source';
 
 export type Tool = 'hand' | 'pen' | 'mark' | 'erase' | 'lasso' | 'measure';
@@ -97,6 +98,8 @@ interface Live {
   rub: Map<number, readonly Stroke[]> | null;
   /** 새 펜의 굵기를 정한다 */
   feel: Feeler | null;
+  /** 떨림 거르개. 손떨림을 맞춘 새 펜에만 있다. */
+  calm: Steady | null;
   start: number;
   still: { x: number; y: number };
   timer?: ReturnType<typeof setTimeout>;
@@ -118,6 +121,8 @@ let clip: { list: Stroke[]; box: Box; wide: number } | null = null;
 export class Board {
   private base = document.createElement('canvas');
   private top = document.createElement('canvas');
+  /** 이 기기에서 맞춘 필압과 손떨림 */
+  tune: Tune | null = null;
   private slots: Slot[] = [];
   private v = { k: 1, x: 0, y: 0 };
   private fitted = { k: 0, x: 0, y: 0 };
@@ -293,8 +298,32 @@ export class Board {
   /** 좌우 여백 없이 화면에 가득 채운다. 한 장뿐인 문서와 사진은 다시 누르면 전체가 보인다. 캐드 도면은 늘 전체를 보인다. */
   fill() {
     const full = this.wide && this.v.k === this.fitted.k;
+    const still = this.v.k === this.fitted.k;
     this.wide = !this.cad && (this.flow || !full);
     this.fit(true);
+    if (this.paper) this.seek(still);
+  }
+  /**
+   * 필기가 하나도 보이지 않는 곳이면 가장 가까운 필기가 있는 자리로 옮긴다.
+   * 필기 바로 아래의 빈자리에 쓰려던 것일 수 있으므로, 이미 맞춰져 있을 때(close)가 아니면 한 화면 넘게 떨어졌을 때만 옮긴다.
+   */
+  private seek(close: boolean) {
+    const h = this.vh / this.v.k;
+    const [top, end] = [this.v.y, this.v.y + h];
+    let near: [number, number] | null = null;
+    let least = Infinity;
+    for (const [i, { y, s: k }] of this.slots.entries())
+      for (const s of this.doc.pages[i] ?? []) {
+        const b = boxOf(s);
+        const [y0, y1] = [b[1] * k + y, b[3] * k + y];
+        const d = Math.max(0, y0 - end, top - y1);
+        if (d < least) [least, near] = [d, [y0, y1]];
+      }
+    if (!near || !least || (!close && least < h)) return;
+    // 가장 가까운 줄이 화면 가운데에 오게 한다
+    this.v.y = Math.max(0, (near[0] + near[1]) / 2 - h / 2);
+    this.moved();
+    this.fitted = { ...this.v };
   }
   zoomBy(f: number, cx = this.vw / 2, cy = this.vh / 2) {
     const fit = this.fitK();
@@ -578,10 +607,12 @@ export class Board {
     const w = (mark ? this.o.markSize : this.o.size) * (this.cad ? unit : this.slots[page].pw / 800);
     const rub = tool === 'erase' || wipe;
     const nib = tool === 'pen' ? this.o.nib : null;
-    const feel = nib && !rub ? new Feeler(nib, pen) : null;
+    const feel = nib && !rub ? new Feeler(nib, pen, this.tune) : null;
+    const calm = feel && pen ? Steady.of(this.tune) : null;
+    calm?.next(p.x, p.y, e.timeStamp);
     this.live = {
       pointer: e.pointerId, pen, page, last: xy, ahead: [],
-      rub: rub ? new Map() : null, feel,
+      rub: rub ? new Map() : null, feel, calm,
       start: e.timeStamp, still: p,
       s: { id: uid(), t: mark ? 'mark' : 'pen', c: mark ? this.o.markInk : this.o.ink, w, p: [...xy, this.press(feel, e)], ...(nib ? { b: nib } : {}), at: Date.now(), ms: 0 }
     };
@@ -613,10 +644,15 @@ export class Board {
         l.last = this.toPage(l.page, p);
         this.shape(l, drag(l.geo.base, l.geo.from, l.last));
       } else {
-        for (const x of list) l.s.p.push(...this.toPage(l.page, this.at(x)), this.press(l.feel, x));
+        for (const x of list) {
+          const q = this.at(x);
+          l.s.p.push(...this.toPage(l.page, l.calm?.next(q.x, q.y, x.timeStamp) ?? q), this.press(l.feel, x));
+        }
         l.s = { ...l.s };
         l.last = this.toPage(l.page, p);
         l.ahead = (l.pen ? (e.getPredictedEvents?.() ?? []) : []).slice(0, 2).flatMap((x) => [...this.toPage(l.page, this.at(x)), l.feel ? l.feel.now : this.force(x) || 0.3]);
+        // 거르느라 조금 뒤처진 선을 펜 끝까지 이어 보인다
+        if (l.calm) l.ahead.unshift(...l.last, l.feel!.now);
         if (Math.hypot(p.x - l.still.x, p.y - l.still.y) > HOLD_PX) {
           l.still = p;
           this.armHold();
@@ -648,6 +684,7 @@ export class Board {
       if (l.rub) {
         if (l.rub.size) this.commit([...l.rub].map(([page, before]) => ({ page, before, after: this.doc.pages[page] ?? [] })));
       } else {
+        if (l.calm && !l.geo) l.s.p.push(...l.last, l.feel!.now);
         const unit = 1 / (this.v.k * this.slots[l.page].s);
         const before = this.doc.pages[l.page] ?? [];
         const s: Stroke = { ...l.s, ms: Math.round(e.timeStamp - l.start), p: tidy(l.s.p, unit * 0.5) };

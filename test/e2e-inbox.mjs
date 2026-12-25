@@ -1,5 +1,5 @@
 // Recent, 고정, 읽기 모드, 단축키, 다중 선택, 이전 버전, 프로그램 알림, 캘린더 접기 시험: node test/e2e-inbox.mjs [스크린샷 폴더]
-import { devices, start } from './e2e-lib.mjs';
+import { devices, LIVE, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('inbox', 8823);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
 
@@ -248,7 +248,7 @@ await step('프로그램 알림', async () => {
   await P.getByText('시험 알림이 왔는지').waitFor();
   await s.getByRole('button', { name: '앱 키 복사' }).click();
   await P.waitForTimeout(100);
-  ok('앱 키를 복사한다', await P.evaluate(() => navigator.clipboard.readText()) === 'testkey');
+  ok('앱 키를 복사한다', await P.evaluate(() => navigator.clipboard.readText()) === 'testkey' || (LIVE && /^[a-z0-9]{15}$/.test(await P.evaluate(() => navigator.clipboard.readText()))));
   const zip = await P.request.get(new URL('journal-alert.zip', P.url()).href);
   ok('보내는 스크립트를 내려받을 수 있다', zip.ok() && (await zip.body()).subarray(0, 2).toString() === 'PK');
   await key('Escape');

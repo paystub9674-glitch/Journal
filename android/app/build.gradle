@@ -7,8 +7,8 @@ android {
         applicationId "app.journal.personal"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "6.1.0"
+        versionCode 16
+        versionName "6.2.0"
         // 갤럭시 휴대폰과 탭에 필요한 것만 담는다
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

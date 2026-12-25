@@ -11,7 +11,7 @@ mock.put('/Journal/meta.json', JSON.stringify({
 }));
 seed(mock, [
   { title: '[백업] 백업 실패', body: '디스크가 가득 찼습니다', at: '2026-12-24T09:12:00+09:00', pinned: true, alert: { at: day(24, '09:12'), count: 2 } },
-  { title: '3층 회의실 가구 배치', at: '2026-12-24T09:40:00+09:00', tags: ['t1'], keywords: ['가구'], reminder: { at: day(28, '09:00'), repeat: 'none' },
+  { title: '3층 회의실 가구 배치', at: '2026-12-24T09:40:00+09:00', tags: ['t1'], keywords: ['가구'], reminder: { start: day(28, '09:00'), at: day(28, '09:00'), repeat: 'none' },
     body: '탁자 2400 x 1200 한 개, 의자 여덟 개로 정함.\n[x] 벽 치수 다시 재기\n[x] 콘센트 위치 표시\n[ ] 의자 사이 간격 600 확인\n[ ] 도면에 반영\n\n# 남은 일\n문이 안쪽으로 열리므로 입구 쪽 의자는 한 칸 비움.' },
   { title: '주간 회의 메모', body: '의자 이야기', at: '2026-12-24T07:40:00+09:00', color: 'yellow' },
   { title: '', body: '조명 단가 비교\n매입등 12,000원', at: '2026-12-24T04:40:00+09:00' },

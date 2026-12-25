@@ -1,4 +1,4 @@
-import { isBlank, type Derived, type Meta, type Note, type WebPage } from './model';
+import { isBlank, lineText, type Derived, type InkLine, type Meta, type Note, type WebPage } from './model';
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -36,6 +36,12 @@ export interface MergeResult {
   loser: Note | null;
 }
 
+/** other에서 사용자가 고친 줄을 lines에 옮긴다 */
+export function keepFixed(lines: readonly InkLine[], other: readonly InkLine[] | undefined): InkLine[] {
+  const fixed = new Map(other?.filter((l) => l.fixed).map((l) => [l.k, l]));
+  return lines.map((l) => (!l.fixed && fixed.has(l.k) ? { ...l, ...fixed.get(l.k)!, ...(l.r ? { r: l.r } : {}) } : l));
+}
+
 /** 항목마다 바뀐 쪽을 고르고, 둘 다 바뀌었으면 나중에 만든 것을 쓴다 */
 function mergeDerived(base: Note | null, local: Note, remote: Note, keep: Set<string>): Note['derived'] {
   const out: Record<string, Derived> = {};
@@ -51,6 +57,16 @@ function mergeDerived(base: Note | null, local: Note, remote: Note, keep: Set<st
       const lc = !eq(l[k], b?.[k]);
       const rc = !eq(r[k], b?.[k]);
       if (lc && (!rc || l.at > r.at)) x[k] = l[k];
+    }
+    // 읽은 글은 줄과 함께 움직이고, 어느 쪽에서든 고친 줄은 남긴다
+    const inks = (d: Derived | undefined) => [d?.inkOf, d?.inkText, d?.inkLines];
+    if (!eq(inks(l), inks(b)) && !eq(inks(r), inks(b)) && !eq(inks(l), inks(r))) {
+      const [late, early] = l.at > r.at ? [l, r] : [r, l];
+      Object.assign(x, { inkOf: late.inkOf, inkText: late.inkText, inkLines: late.inkLines });
+      if (late.inkLines && early.inkLines?.some((q) => q.fixed)) {
+        const lines = keepFixed(late.inkLines, early.inkLines);
+        Object.assign(x, { inkLines: lines, inkText: lineText(lines) });
+      }
     }
     x.at = Math.max(l.at, r.at);
     for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k];

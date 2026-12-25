@@ -1,12 +1,83 @@
 // 새 화면 시험들이 함께 쓰는 준비 과정
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
 import { startMock } from './mock-dropbox.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 export { devices };
+
+/** 시험할 곳. LIVE에 게시된 주소를 넣으면 따로 빌드하지 않고 그 주소를 연다. */
+export const LIVE = process.env.LIVE ?? '';
+const LANG = { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
+
+/**
+ * 앱을 띄울 브라우저와 주소를 마련한다.
+ * 게시된 앱은 진짜 드롭박스 주소로 나가므로, 이 브라우저에서만 그 이름을 모의 드롭박스로 돌린다. 실제 드롭박스에는 닿지 않는다.
+ */
+export async function stage(mock, port, outDir) {
+  if (!LIVE) {
+    process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
+    // 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
+    process.env.VITE_DBX_KEY ??= '';
+    await build({ logLevel: 'error', build: { outDir } });
+    const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port, strictPort: true } });
+    return { url: `http://localhost:${port}/`, browser: await chromium.launch({ env: LANG }), ext: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] }, close: () => srv.close() };
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'journal-live-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=mock', '-addext', 'subjectAltName=DNS:api.dropboxapi.com,DNS:content.dropboxapi.com', '-keyout', `${dir}/key.pem`, '-out', `${dir}/cert.pem`], { stdio: 'ignore' });
+  const cert = readFileSync(`${dir}/cert.pem`);
+  const to = new URL(mock.url);
+  const srv = createServer({ key: readFileSync(`${dir}/key.pem`), cert }, (q, s) => {
+    const up = request({ host: to.hostname, port: to.port, path: q.url, method: q.method, headers: q.headers }, (r) => { s.writeHead(r.statusCode, r.headers); r.pipe(s); });
+    up.on('error', () => s.destroy());
+    q.pipe(up);
+  });
+  await new Promise((r) => srv.listen(port, '127.0.0.1', r));
+  // 방금 만든 이 인증서 하나만 믿게 한다. 다른 주소의 인증서는 그대로 확인한다.
+  const spki = createHash('sha256').update(new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+  const hosts = ['api.dropboxapi.com', 'content.dropboxapi.com'];
+  const net = {
+    ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: [...hosts, '*.test'].join(',') } } : {}),
+    args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h}:443 127.0.0.1:${port}`).join(',')},MAP *.test 127.0.0.1`, `--ignore-certificate-errors-spki-list=${spki}`]
+  };
+  return { url: LIVE, browser: await chromium.launch({ env: LANG, ...net }), ext: net, close: () => srv.close() };
+}
+
+/** 드롭박스의 허용 화면. 바로 허용한 것으로 하고 돌려보낸다. */
+const allow = (mock, ctx) => ctx.route('https://www.dropbox.com/**', (r) => {
+  const q = Object.fromEntries(new URL(r.request().url()).searchParams);
+  mock.state.asked = q;
+  return r.fulfill({ status: 302, headers: { location: `${q.redirect_uri}?${new URLSearchParams({ state: q.state, code: 'login-code' })}` } });
+});
+
+/** 드롭박스에 연결한다. 앱 키가 든 게시판에서는 로그인 단추를 누른다. */
+export async function link(mock, page) {
+  await page.evaluate(() => { window.open = (u) => ((window.__auth = u), null); });
+  const login = page.getByRole('button', { name: 'Dropbox로 로그인' }).first();
+  if (LIVE && await login.count()) {
+    await allow(mock, page.context());
+    await login.click();
+    await page.waitForURL((u) => u.href === LIVE);
+    await page.locator('button.sync.idle').waitFor({ state: 'attached' });
+    return null;
+  }
+  await page.getByRole('button', { name: '드롭박스 연결' }).first().click();
+  // 게시된 판에는 앱 키가 들어 있어 적는 칸이 없다
+  if (!LIVE) await page.getByLabel('App key').fill('testkey');
+  await page.getByRole('button', { name: '코드 받기' }).click();
+  await page.getByLabel('드롭박스 코드').fill('good-code');
+  await page.getByRole('button', { name: '연결', exact: true }).click();
+  await page.getByText('연결됨').waitFor();
+  const url = await page.evaluate(() => window.__auth);
+  await page.getByRole('button', { name: '닫기' }).click();
+  return new URL(url);
+}
 
 const para = (t) => ({ type: 'paragraph', ...(t ? { content: [{ type: 'text', text: t }] } : {}) });
 /** 드롭박스에 노트를 미리 넣어 둔다. body의 줄이 '[ ] '나 '[x] '로 시작하면 체크리스트, '# '이면 제목이 된다. */
@@ -35,13 +106,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
   mkdirSync(out, { recursive: true });
   const mock = await startMock(port);
   mock.state.pageSize = 100;
-  process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
-  // 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
-  process.env.VITE_DBX_KEY ??= '';
-  const outDir = `dist-e2e-${name}`;
-  await build({ logLevel: 'error', build: { outDir } });
-  const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port: port + 1, strictPort: true } });
-  const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+  const { url, browser, ext: net, close } = await stage(mock, port + 1, `dist-e2e-${name}`);
   const errors = [];
   const extra = [];
   /** 일부러 일으켜서 화면에 남는 오류 */
@@ -69,11 +134,11 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
         cpSync('extension', join(dir, 'ext'), { recursive: true });
         cpSync('public/icon-192.png', join(dir, 'ext/icon.png'));
         const m = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
-        m.content_scripts[0].matches = [`http://localhost:${port + 1}/*`];
+        if (!LIVE) m.content_scripts[0].matches = [`${url}*`];
         writeFileSync(join(dir, 'ext/manifest.json'), JSON.stringify(m));
         ctx = await chromium.launchPersistentContext(join(dir, 'profile'), {
-          ...base, channel: 'chromium', headless: true, env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' },
-          args: [`--disable-extensions-except=${dir}/ext`, `--load-extension=${dir}/ext`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1']
+          ...base, ...net, channel: 'chromium', headless: true, env: LANG,
+          args: [`--disable-extensions-except=${dir}/ext`, `--load-extension=${dir}/ext`, ...net.args]
         });
         extra.push(ctx);
       } else ctx = await browser.newContext(base);
@@ -87,19 +152,10 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       page.on('console', (m) => m.type() === 'warning' && m.text().includes('Content Security Policy') && errors.push(m.text()));
       page.on('console', (m) => m.type() === 'warning' && process.env.WARN && console.log(`     ${m.text()}`));
       page.on('dialog', (d) => d.accept());
-      await page.goto(`http://localhost:${port + 1}/`);
+      await page.goto(url);
       return { ctx, page, shot: (n) => page.screenshot({ path: `${out}/${n}.png` }) };
     },
-    async connect(page) {
-      await page.evaluate(() => { window.open = () => null; });
-      await page.getByRole('button', { name: '드롭박스 연결' }).first().click();
-      await page.getByLabel('App key').fill('testkey');
-      await page.getByRole('button', { name: '코드 받기' }).click();
-      await page.getByLabel('드롭박스 코드').fill('good-code');
-      await page.getByRole('button', { name: '연결', exact: true }).click();
-      await page.getByText('연결됨').waitFor();
-      await page.getByRole('button', { name: '닫기' }).click();
-    },
+    connect: (page) => link(mock, page),
     async synced(page) {
       // 휴대폰에서는 메뉴를 열지 않아도 눌리게 한다
       await page.locator('button.sync').dispatchEvent('click');
@@ -111,7 +167,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       ok('화면 오류 없음', bad.length === 0, [...new Set(bad)].slice(0, 5).join(' || '));
       for (const c of extra) await c.close();
       await browser.close();
-      await srv.close();
+      await close();
       mock.close();
       console.log(failed ? `\n실패 ${failed}건` : '\n모두 통과');
       process.exit(failed ? 1 : 0);
@@ -129,7 +185,7 @@ export function fakeAndroid() {
   const lock = () => ({ finger: P.finger, screen: true, app: P.app, vault: !!P.key });
   const parts = [];
   const plugins = {
-    Reader: { status: async () => ({ ink: !!P.ink, metered: true }), ink: async (o) => { (C.ink ??= []).push(o); return { text: P.ink }; } },
+    Reader: { status: async () => ({ ink: !!P.ink, metered: true }), ink: async (o) => { (C.ink ??= []).push(o); return P.inks?.shift() ?? { text: P.ink }; } },
     Reminders: {
       tidyState: async () => ({ done: 0, error: '' }), setTidy: async () => {}, clearTidy: async () => {},
       heardState: async () => ({ on: false, access: false, ask: true, last: 0, lastApp: '', apps: [] }), setLearned: async () => {},

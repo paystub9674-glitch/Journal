@@ -212,6 +212,41 @@ describe('여러 기기 동기화', () => {
     }
   });
 
+  it('각 기기에서 배운 글씨가 합쳐지고, 지우면 모든 기기에서 없어진다', async () => {
+    const one = (id: string, at: number) => ({ id, at, text: id, read: '', shape: [[0, 0, 50, 100]] });
+    const learn = async (d: Awaited<ReturnType<typeof device>>, id: string, at: number) => (await import('../src/core/hand')).editHand((h) => ({ ...h, samples: [one(id, at), ...h.samples] }));
+    const a = await device();
+    await a.add(newNote({ id: 'n' }));
+    await learn(a, '회의실', 10);
+    await a.run();
+    const hand = () => JSON.parse(mock.files.get('/journal/hand.json')!.data.toString());
+    expect(hand().samples.map((s: { id: string }) => s.id)).toEqual(['회의실']);
+    // 두 번째 기기는 받기 전에 따로 배웠다
+    const b = await device();
+    const h = await import('../src/core/hand');
+    await learn(b, '견적', 20);
+    await b.run();
+    expect(hand().samples.map((s: { id: string }) => s.id)).toEqual(['견적', '회의실']);
+    expect((await h.loadHand()).dirty).toBe(false);
+    const rev = mock.files.get('/journal/hand.json')!.rev;
+    await b.run();
+    expect(mock.files.get('/journal/hand.json')!.rev).toBe(rev);
+    await h.editHand(() => ({ samples: [], cleared: 30 }));
+    await b.run();
+    const c = await device();
+    const late = await import('../src/core/hand');
+    await learn(c, '예전 것', 25);
+    await c.run();
+    expect(hand()).toEqual({ samples: [], cleared: 30 });
+    expect((await late.loadHand()).hand.samples).toEqual([]);
+    // 드롭박스에서 파일만 지워져도 이 기기의 것을 다시 올린다
+    await learn(c, '새것', 40);
+    await c.run();
+    mock.files.delete('/journal/hand.json');
+    await learn(c, '더 새것', 50);
+    await c.run();
+    expect(hand().samples.map((s: { id: string }) => s.id)).toEqual(['더 새것', '새것']);
+  });
   it('첨부 파일을 올린다', async () => {
     const pc = await device();
     await pc.db.putFile({ id: 'a.png', blob: new Blob(['그림']), uploaded: false });

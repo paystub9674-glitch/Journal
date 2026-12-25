@@ -166,6 +166,16 @@ describe('되살리기', () => {
     expect(await b.load(file)).toMatchObject({ added: 0, same: 2, files: 0, versions: 0 });
   });
 
+  it('배운 글씨도 담고, 배운 것을 지운 뒤라도 되살린다', async () => {
+    const d = await device();
+    await filled(d);
+    const hand = await import('../src/core/hand');
+    await hand.editHand((h) => ({ ...h, samples: [{ id: '1', text: '회의실', read: '회의심', shape: [[0, 0, 9, 100]], at: 5 }] }));
+    const { file } = await d.save();
+    await hand.editHand(() => ({ samples: [], cleared: 100 }));
+    await d.backup.restoreBackup(await d.backup.openBackup(file, PW), null, () => {});
+    expect((await hand.loadHand()).hand).toMatchObject({ samples: [{ text: '회의실', at: 101 }], cleared: 100 });
+  });
   it('되살린 노트와 첨부는 드롭박스에도 다시 올라간다', async () => {
     const a = await device();
     const ids = await filled(a);

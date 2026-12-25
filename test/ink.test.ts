@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { erase, inkLines, tidy, type Stroke } from '../src/sheet/ink';
+import { random, writer } from './hangul.mjs';
 import { drag, outline, recognize, type Geo } from '../src/sheet/shapes';
 
 /** 손떨림을 흉내 낸다. 같은 시험은 늘 같은 값이 나온다. */
@@ -131,5 +132,25 @@ describe('필기', () => {
     expect(got).toHaveLength(2);
     expect(got[0]).toEqual([...a, late]);
     expect(got[1]).toEqual(b);
+  });
+  it('또박또박 쓴 글의 받침을 다른 줄로 떼지 않는다', () => {
+    const T = ['회의실 예약', '현장 확인', '스프링클러 배관 확인', '벽', '끝', '네', '석고보드 두 겹'];
+    const count = (gap: number, lean: number, late: boolean) => {
+      let bad = 0;
+      for (let s = 1; s <= 6; s++) {
+        const r = random(s);
+        const me = writer(s);
+        const parts = Array.from({ length: 5 }, (_, i) => {
+          const t = T[Math.floor(r.u() * T.length)];
+          const at = { x: r.u() * 20, y: i * 60 * gap, at: i * 50_000 };
+          const l = [...me(t, { ...at, seed: i, id: `${i}-` }), ...(late && i === 1 ? me('추가', { ...at, x: 60 * (t.length + 1), at: 9e6, id: `${i}-l` }) : [])] as Stroke[];
+          return l.map((q) => ({ ...q, p: q.p.map((v, j) => (j % 3 === 1 ? v - q.p[j - 1] * lean : v)) }));
+        });
+        const got = inkLines(parts.flat()).map((l) => l.map((q) => q.id).sort().join());
+        if (got.join('|') !== parts.map((l) => l.map((q) => q.id).sort().join()).join('|')) bad++;
+      }
+      return bad;
+    };
+    expect([count(1.5, 0, false), count(1.35, 0, false), count(1.6, 0.08, false), count(1.5, 0, true)]).toEqual([0, 0, 0, 0]);
   });
 });

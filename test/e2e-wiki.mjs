@@ -1,6 +1,6 @@
 // 업무위키 화면 시험: node test/e2e-wiki.mjs [스크린샷 폴더]
 import { readFileSync } from 'node:fs';
-import { devices, start } from './e2e-lib.mjs';
+import { devices, LIVE, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('wiki', 8795);
 
 const W = '/업무위키/';
@@ -22,6 +22,8 @@ await step('연결 전 안내', async () => {
   await side(P, '위키');
   ok('연결 전에는 연결을 안내한다', await P.getByText('드롭박스에 연결하면 쓸 수 있습니다').count() === 1);
   await connect(P);
+  // 로그인 화면에 다녀오면 첫 화면으로 돌아온다
+  if (LIVE) await side(P, '위키');
   await P.locator('.doc-row').first().waitFor();
 });
 

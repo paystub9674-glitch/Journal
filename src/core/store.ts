@@ -24,6 +24,7 @@ import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeIte
 import { ranksFor } from './rank';
 import { joinNotes, whyNotJoin } from './join';
 import { formatWhen, makeReminder, moveOnce, moveRest, nextDue, settle } from './reminders';
+import { editHand, type Sample } from './hand';
 import { editMeta, feedPath, filePath, forgetRemote, loadMeta, notePath, onEdits, queueDelete, queueEdit, syncOnce } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { urlsOf } from './urls';
@@ -964,10 +965,25 @@ export async function readInk(a: Attachment): Promise<string | null> {
 }
 
 /** 첨부에서 읽어낸 것을 적는다. 사용자가 고친 것이 아니므로 고친 시각은 바꾸지 않는다. */
-export async function setDerived(noteId: string, attId: string, p: Partial<Derived>) {
+export async function setDerived(noteId: string, attId: string, more: Partial<Derived> | ((d: Derived | undefined) => Partial<Derived>)) {
   const n = findNote(noteId);
   if (!n || n.locked || !n.attachments.some((a) => a.id === attId)) return;
-  await mutate(noteId, (x) => (x.locked ? x : { ...x, derived: { ...x.derived, [attId]: { ...x.derived?.[attId], ...p, at: Date.now() } } }), false);
+  await mutate(noteId, (x) => {
+    if (x.locked) return x;
+    const d = x.derived?.[attId];
+    return { ...x, derived: { ...x.derived, [attId]: { ...d, ...(typeof more === 'function' ? more(d) : more), at: Date.now() } } };
+  }, false);
+}
+
+/** 고쳐 준 필기에서 배운다 */
+export async function learnHand(samples: Sample[]) {
+  if (!samples.length) return;
+  await editHand((h) => ({ ...h, samples: [...samples, ...h.samples] }));
+  syncSoon();
+}
+export async function clearHand() {
+  await editHand(() => ({ samples: [], cleared: Date.now() }));
+  syncSoon();
 }
 
 /* ---------- 웹페이지 ---------- */

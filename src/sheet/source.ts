@@ -30,7 +30,6 @@ export interface PageSource {
   close(): void;
 }
 
-export const TEXT_LIMIT = 60_000;
 export const stopped = () => new DOMException('stopped', 'AbortError');
 
 export async function openSource(kind: SheetKind, blob: Blob | null, ink: InkDoc): Promise<PageSource> {

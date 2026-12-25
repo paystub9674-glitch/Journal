@@ -82,6 +82,14 @@ await step('화면에 맞추기', async () => {
   await tool('화면에 맞추기').tap();
   await P.waitForTimeout(200);
   ok('화면에 맞추기를 누르면 좌우 여백 없이 가득 찬다', await edges() === WHITE, await edges());
+  // 여기까지 한참 아래에 있었으므로 필기가 보이는지 다시 본다
+  await wheel(-9000);
+  for (let i = 0; i < 7; i++) await wheel(3000);
+  ok('한참 아래에는 필기가 없다', await inked(0, b.y, b.width, b.height) === 0);
+  await tool('화면에 맞추기').tap();
+  await P.waitForTimeout(250);
+  ok('필기가 없는 먼 곳에서 누르면 가까운 필기로 간다', await inked(0, b.y, b.width, b.height) > 50 && await edges() === WHITE);
+  await tb.shot('727-back');
   await wheel(-9000);
   await tool('더 보기').tap();
   await P.getByRole('button', { name: '필기 모두 지우기' }).tap();
@@ -105,7 +113,7 @@ await step('새 펜', async () => {
   await tool('펜 종류').tap();
   await P.waitForTimeout(150);
   await tb.shot('721-nibs');
-  ok('펜 다섯 가지를 모양과 함께 고른다', (await P.locator('.pen-menu .menu-item').allInnerTexts()).map((x) => x.trim()).join() === NIBS.join() && await P.locator('.pen-menu canvas').count() === 5);
+  ok('펜 다섯 가지를 모양과 함께 고른다', (await P.locator('.pen-menu .menu-item[aria-pressed]').allInnerTexts()).map((x) => x.trim()).join() === NIBS.join() && await P.locator('.pen-menu canvas').count() === 5);
   await P.keyboard.press('Escape');
   await shut();
   const l = all();

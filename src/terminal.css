@@ -91,7 +91,7 @@
   .menu-back::before { content: '<'; }
   .menu-item > .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .reminder-menu { width: min(350px, 100%); }
-  .popover, .settings, .versions, .modal .editor { border: 1px solid var(--dim); }
+  .popover, .settings, .versions, .reads, .modal .editor { border: 1px solid var(--dim); }
   .modal { background: rgb(0 0 0 / 0.72); }
   .swatch { display: grid; }
   .swatch:has(> .lucide-check)::before { content: 'x'; color: #fff; }

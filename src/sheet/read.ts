@@ -1,17 +1,18 @@
 import { registerPlugin } from '@capacitor/core';
-import type { Attachment, Derived, Note } from '../core/model';
+import { TEXT_LIMIT, type Attachment, type Derived, type Note } from '../core/model';
 import { isNative } from '../core/native';
 import { getState, hasFile, readAttachment, setDerived } from '../core/store';
 import { deriveAll, loadInk, setAfterDerive } from './derive';
-import { inkLines, place, type InkDoc, type Stroke } from './ink';
+import type { Stroke } from './ink';
 import { sheetKind } from './kind';
-import { openSource, TEXT_LIMIT } from './source';
+import { inkSheets, known, loadTeacher, readRows, rowsOf, writeLines } from './learn';
+import { openSource } from './source';
 
 /** 글자 인식은 안드로이드 앱에서만 한다. 읽은 글자는 메모와 함께 동기화되어 PC에서도 찾을 수 있다. */
 interface ReaderPlugin {
   status(): Promise<ReaderStatus>;
   prepare(): Promise<void>;
-  ink(o: { strokes: number[][]; w: number; h: number; before: string }): Promise<{ text: string }>;
+  ink(o: { strokes: number[][]; w: number; h: number; before: string }): Promise<{ text: string; more?: string[] }>;
   image(o: { data: string }): Promise<{ text: string }>;
 }
 export interface ReaderStatus {
@@ -25,7 +26,8 @@ export const Reader = registerPlugin<ReaderPlugin>('Reader');
 /** 스캔본에서 글자를 읽을 쪽 수의 한도 */
 const PAGES = 100;
 
-const inkWaits = (a: Attachment, d?: Derived) => !!a.ink && d?.inkOf !== a.ink;
+/** 줄을 나누어 적지 않던 6.1까지의 글은 한 번 다시 읽는다 */
+const inkWaits = (a: Attachment, d?: Derived) => !!a.ink && (d?.inkOf !== a.ink || !d.inkLines);
 const textWaits = (a: Attachment, d?: Derived) => (sheetKind(a) === 'image' ? d?.text === undefined : !!d?.scan);
 
 export function waiting(notes: readonly Note[]): { ink: number; text: number } {
@@ -62,40 +64,35 @@ export function lineInput(line: readonly Stroke[]) {
   return { strokes, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
 }
 
-/** 줄마다 읽어 이어 붙인다. 이미 글자로 바꾼 것은 그대로 넣는다. */
-async function readStrokes(list: readonly Stroke[]): Promise<string> {
-  const out: string[] = [];
-  for (const line of inkLines(list)) {
-    const { text } = await Reader.ink({ ...lineInput(line), before: (out[out.length - 1] ?? '').slice(-20) });
-    if (text.trim()) out.push(text.trim());
-  }
-  return [...out, ...list.flatMap((s) => (s.x ? [s.x.s] : []))].join('\n');
+async function ask(line: Stroke[], before: string): Promise<string[]> {
+  const { text, more } = await Reader.ink({ ...lineInput(line), before });
+  return [...new Set([text, ...(more ?? [])].map((t) => t.trim()))].slice(0, 5);
 }
 
-/** 함께 읽을 획의 묶음. 종이는 쪽이 이어져 있어 경계에 걸친 줄이 나뉘지 않게 한 장으로 본다. */
-export function inkSheets(doc: InkDoc): Stroke[][] {
-  const pages = Object.keys(doc.pages).map(Number).sort((x, y) => x - y);
-  if (!doc.size) return pages.map((i) => doc.pages[i]);
-  return [pages.flatMap((i) => (i ? doc.pages[i].map((s) => place(s, 1, 0, i * doc.size![1])) : doc.pages[i]))];
+/** 필기를 읽어 적는다. 전에 읽은 줄은 다시 읽지 않는다. */
+async function readInk(noteId: string, a: Attachment) {
+  const rows = rowsOf(inkSheets(await loadInk(a)));
+  const was = known(getState().notes.find((n) => n.id === noteId)?.derived?.[a.id]);
+  await writeLines(noteId, a, await readRows(rows, was, await loadTeacher(), ask), true);
 }
 
-async function readInk(a: Attachment): Promise<string> {
-  const pages: string[] = [];
-  for (const list of inkSheets(await loadInk(a))) {
-    const text = await readStrokes(list);
-    if (text) pages.push(text);
-  }
-  return pages.join('\n').slice(0, TEXT_LIMIT);
-}
-
-/** 올가미로 고른 필기를 지금 읽는다. 인식 자료가 없으면 먼저 받는다. */
-export async function readNow(list: readonly Stroke[]): Promise<string> {
+async function ready() {
   const st = await Reader.status();
-  if (!st.ink) {
-    if (st.metered) throw new Error('손글씨 인식 자료가 없습니다. 와이파이에서 다시 하거나 설정에서 받아 주세요');
-    await Reader.prepare();
-  }
-  return readStrokes(list);
+  if (st.ink) return;
+  if (st.metered) throw new Error('손글씨 인식 자료가 없습니다. 와이파이에서 다시 하거나 설정에서 받아 주세요');
+  await Reader.prepare();
+}
+/** 올가미로 고른 필기를 지금 읽는다. 인식 자료가 없으면 먼저 받는다. */
+export async function readNow(list: readonly Stroke[]) {
+  await ready();
+  const rows = rowsOf([list]);
+  const lines = await readRows(rows, new Map(), await loadTeacher(), ask);
+  return lines.map((l, i) => ({ strokes: rows[i].strokes, r: l.r ?? [], t: l.t })).filter((l) => l.t);
+}
+/** 저장한 필기를 지금 읽는다 */
+export async function readSaved(noteId: string, a: Attachment) {
+  await ready();
+  await readInk(noteId, a);
 }
 
 async function readPages(a: Attachment): Promise<string> {
@@ -131,7 +128,7 @@ export async function readAll(): Promise<void> {
       const n = now();
       if (!n || n.locked || n.trashed) break;
       const d = n.derived?.[a.id];
-      if (st.ink && inkWaits(a, d)) await attempt(a, async () => setDerived(id, a.id, { inkText: await readInk(a), inkOf: a.ink }));
+      if (st.ink && inkWaits(a, d)) await attempt(a, () => readInk(id, a));
       // 이 기기에 없는 큰 파일은 요금이 들지 않는 연결에서만 받는다
       if (textWaits(a, d) && (!st.metered || (await hasFile(a.id))))
         await attempt(

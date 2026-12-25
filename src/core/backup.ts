@@ -1,5 +1,6 @@
 import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter, type Entry, type FileEntry } from '@zip.js/zip.js/lib/zip-core-native.js';
 import { allFeeds, allRecs, allWiki, editFeed, editVersions, getFile, kvGet, kvUpdate, putFile, updateRec, versionsOf, type Version, type VersionBody } from './db';
+import { editHand, loadHand, mergeHand, type Hand } from './hand';
 import { AuthLostError, DbxError, type Dropbox } from './dropbox';
 import { bodyOf, snapshot } from './history';
 import { docMarkdown } from './markdown';
@@ -125,7 +126,7 @@ async function* ahead<T, R>(items: T[], n: number, get: (t: T) => Promise<R>): A
 /** sink에 백업을 쓴다. 끝나면 sink도 닫는다. */
 export async function makeBackup(o: { password: string; sink: WritableStream<Uint8Array>; dbx: Dropbox | null; history: boolean; on: (p: Progress) => void; signal: AbortSignal; at?: number }): Promise<Made> {
   const { dbx, on, signal, at = Date.now() } = o;
-  const [recs, { meta }, feeds, versions, wiki, settings] = await Promise.all([allRecs(), loadMeta(), allFeeds(), o.history ? versionsOf() : [], allWiki(), kvGet('settings')]);
+  const [{ hand }, recs, { meta }, feeds, versions, wiki, settings] = await Promise.all([loadHand(), allRecs(), loadMeta(), allFeeds(), o.history ? versionsOf() : [], allWiki(), kvGet('settings')]);
   const notes = recs.map((r) => r.note);
   const tree: Meta = { ...meta, folders: folderTree(meta.folders) };
 
@@ -168,6 +169,7 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
     await json('data/notes.json', notes);
     await json('data/meta.json', meta);
     await json('data/settings.json', settings ?? {});
+    if (hand.samples.length) await json('data/hand.json', hand);
     for (const f of feeds) if (f.text) await text(`data/calendar/${f.id}.ics`, f.text);
     let done = 0;
     for (const n of notes) {
@@ -385,6 +387,12 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
       const s = await text.text();
       await editFeed(f.id, (r) => (r.text ? r : { ...r, text: s, dirty: !f.phone }));
     }
+  }
+  const hand = await b.read('data/hand.json');
+  // 배운 것을 지운 뒤라도 백업을 되살리면 다시 배운 것으로 한다
+  if (hand) {
+    const { samples } = JSON.parse(await hand.text()) as Hand;
+    await editHand((h) => mergeHand(h, { samples: samples.map((s) => (s.at > h.cleared ? s : { ...s, at: h.cleared + 1 })), cleared: 0 }));
   }
   if (!have.size) await kvUpdate<object>('settings', {}, (s) => ({ ...s, ...b.settings }));
 

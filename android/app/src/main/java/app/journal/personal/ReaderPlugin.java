@@ -24,6 +24,8 @@ import com.google.mlkit.vision.digitalink.recognition.WritingArea;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONException;
 
@@ -31,6 +33,8 @@ import org.json.JSONException;
 @CapacitorPlugin(name = "Reader")
 public class ReaderPlugin extends Plugin {
     private final DigitalInkRecognitionModel model = DigitalInkRecognitionModel.builder(DigitalInkRecognitionModelIdentifier.KO).build();
+    /** 돌려줄 후보의 수. 고쳐 준 낱말이 두 번째 후보에 있을 때가 많다. */
+    private static final int MOST = 5;
     private DigitalInkRecognizer hand;
     private TextRecognizer print;
 
@@ -65,17 +69,24 @@ public class ReaderPlugin extends Plugin {
         return ink.build();
     }
 
+    /** text: 가장 그럴듯한 글, more: 나머지 후보들 */
+    static JSObject answer(List<String> all) {
+        return new JSObject()
+            .put("text", all.isEmpty() ? "" : all.get(0))
+            .put("more", new JSArray(all.subList(Math.min(1, all.size()), all.size())));
+    }
+
     @PluginMethod
     public void ink(PluginCall call) {
         try {
             JSArray strokes = call.getArray("strokes");
-            if (hand == null) hand = DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).setMaxResultCount(1).build());
+            if (hand == null) hand = DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).setMaxResultCount(MOST).build());
             RecognitionContext about = RecognitionContext.builder()
                 .setPreContext(call.getString("before", ""))
                 .setWritingArea(new WritingArea(call.getFloat("w"), call.getFloat("h")))
                 .build();
             hand.recognize(inkOf(strokes), about)
-                .addOnSuccessListener(r -> call.resolve(new JSObject().put("text", r.getCandidates().isEmpty() ? "" : r.getCandidates().get(0).getText())))
+                .addOnSuccessListener(r -> call.resolve(answer(r.getCandidates().stream().map(c -> c.getText()).collect(Collectors.toList()))))
                 .addOnFailureListener(e -> call.reject("손글씨를 읽지 못했습니다", e));
         } catch (JSONException e) {
             call.reject("필기를 읽지 못했습니다", e);

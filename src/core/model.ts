@@ -46,6 +46,22 @@ export interface Attachment {
 /** 파일 없이 필기만 있는 종이 */
 export const PAPER = 'application/x-journal-paper';
 
+/** 필기에서 읽은 한 줄 */
+export interface InkLine {
+  /** 이 줄을 이루는 획들의 해시. 획이 그대로면 다시 읽지 않는다. 글자로 바꾼 것은 '='로 시작한다. */
+  k: string;
+  t: string;
+  /** 인식기가 내놓은 후보들. 첫 번째가 인식기의 답이다. */
+  r?: string[];
+  /** 사용자가 고친 줄. 다시 읽어도 바꾸지 않는다. */
+  fixed?: true;
+}
+
+/** 첨부 하나에서 읽어 둘 글의 길이 */
+export const TEXT_LIMIT = 60_000;
+/** 읽은 줄들을 이어 붙인 글 */
+export const lineText = (lines: readonly InkLine[]) => lines.map((l) => l.t).filter(Boolean).join('\n').slice(0, TEXT_LIMIT);
+
 /** 첨부에서 뽑아낸 것. 언제든 다시 만들 수 있으므로 두 기기의 값이 달라도 사본을 만들지 않는다. */
 export interface Derived {
   /** 첫 쪽 미리보기(data URL) */
@@ -61,6 +77,8 @@ export interface Derived {
   inkText?: string;
   /** inkText를 읽어낸 필기 파일. Attachment.ink와 다르면 다시 읽어야 한다. */
   inkOf?: string;
+  /** inkText를 줄마다 나눈 것 */
+  inkLines?: InkLine[];
   at: number;
 }
 

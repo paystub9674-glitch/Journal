@@ -2,6 +2,7 @@ import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, getFeed, ge
 import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
+import { loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
 import { forgetVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { editIcs, type EventEdit } from './ics';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
@@ -13,6 +14,7 @@ import { exportRecords, syncWiki } from './wiki';
  * 드롭박스 폴더 구조
  *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
+ *   /Journal/hand.json             고쳐 준 필기에서 배운 것. hand.ts에서 다룬다
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
  *   /Journal/calendar/{id}.ics   구독하는 달력에서 받은 일정과 휴대폰의 캘린더
  *   /Journal/calendar/edits/{id}.json   휴대폰의 캘린더에 옮길 고친 일정. 맡은 휴대폰이 지운다
@@ -30,6 +32,7 @@ const OLD = '/리메모';
 const NOTES = `${ROOT}/notes/`;
 export const notePath = (id: string) => `${NOTES}${id}.json`;
 const META = `${ROOT}/meta.json`;
+const HAND = `${ROOT}/hand.json`;
 export const filePath = (id: string) => `${ROOT}/files/${id}`;
 export const feedPath = (id: string) => `${ROOT}/calendar/${id}.ics`;
 const EDITS = `${ROOT}/calendar/edits/`;
@@ -102,6 +105,12 @@ async function absorbMeta(remote: Meta, rev: string) {
     return { meta, rev, dirty: !sameMeta(meta, remote) };
   });
 }
+
+const absorbHand = (remote: Hand, rev: string) =>
+  updateHand((r) => {
+    const hand = mergeHand(r.hand, remote);
+    return { hand, rev, dirty: !sameHand(hand, remote) };
+  });
 
 /** 옛 이름의 폴더를 새 이름으로 바꾸고, 이 기기의 동기화 기록도 새 폴더에 맞춘다. 연결할 때마다 한 번만 한다. */
 async function moveHome(dbx: Dropbox) {
@@ -218,6 +227,14 @@ async function pull(dbx: Dropbox): Promise<{ alerted: string[]; orders: OrderFil
       const d = await dbx.download(META);
       return absorbMeta(await parse(d.blob), d.rev);
     }
+    if (e.path_lower === HAND) {
+      if (e['.tag'] !== 'file') await updateHand((r) => ({ ...r, rev: null, dirty: r.hand.samples.length > 0 }));
+      else if ((await loadHand()).rev !== e.rev) {
+        const d = await dbx.download(HAND);
+        await absorbHand(await parse(d.blob), d.rev);
+      }
+      return;
+    }
     const feed = feedIdOf(e.path_lower);
     if (feed && e['.tag'] === 'file') {
       const have = await getFeed(feed);
@@ -324,6 +341,27 @@ async function pushMeta(dbx: Dropbox) {
   }
 }
 
+async function pushHand(dbx: Dropbox) {
+  for (let i = 0; i < 4; i++) {
+    const r = await loadHand();
+    if (!r.dirty) return;
+    try {
+      const rev = await dbx.upload(HAND, JSON.stringify(r.hand), modeFor(r.rev));
+      await updateHand((c) => ({ ...c, rev, dirty: !sameHand(c.hand, r.hand) }));
+      return;
+    } catch (e) {
+      if (!(e instanceof DbxError && e.conflict)) throw e;
+      try {
+        const d = await dbx.download(HAND);
+        await absorbHand(await parse(d.blob), d.rev);
+      } catch (err) {
+        if (!(err instanceof DbxError && err.notFound)) throw err;
+        await updateHand((c) => ({ ...c, rev: null }));
+      }
+    }
+  }
+}
+
 async function pushFiles(dbx: Dropbox) {
   for (const id of await pendingFileIds()) {
     const f = await getFile(id);
@@ -362,6 +400,7 @@ export async function syncOnce(dbx: Dropbox, now = false): Promise<{ wiki: boole
   await moveHome(dbx);
   const { alerted, orders } = await pull(dbx);
   await pushMeta(dbx);
+  await pushHand(dbx);
   await pushFeeds(dbx);
   await pushEdits(dbx);
   await pushFiles(dbx);
@@ -389,6 +428,7 @@ export async function forgetRemote() {
   await kvSet('claudeAt', null);
   await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
+  await updateHand((r) => ({ ...r, rev: null, dirty: r.hand.samples.length > 0 || r.hand.cleared > 0 }));
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));
   for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, base: null, rev: null, dirty: true });
 }

@@ -1,4 +1,4 @@
-import { ChevronDown, Star } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal, Star } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { PopButton } from '../ui/Popover';
 import type { FavPen, PenSettings } from './board';
@@ -40,7 +40,7 @@ function Sample({ pen, w, h }: { pen: FavPen; w: number; h: number }) {
 }
 
 /** 펜 종류와 즐겨찾기 */
-export function PenTray({ o, set }: { o: PenSettings; set: (p: Partial<PenSettings>) => void }) {
+export function PenTray({ o, set, tune }: { o: PenSettings; set: (p: Partial<PenSettings>) => void; tune: () => void }) {
   const now: FavPen = { nib: o.nib, ink: o.ink, size: o.size };
   const fav = o.favs.some((f) => same(f, now));
   return (
@@ -53,6 +53,8 @@ export function PenTray({ o, set }: { o: PenSettings; set: (p: Partial<PenSettin
                 <Sample pen={{ ...now, nib }} w={104} h={34} /> <span className="grow">{nibName(nib)}</span>
               </button>
             ))}
+            <hr />
+            <button type="button" className="menu-item" onClick={() => { close(); tune(); }}><SlidersHorizontal size={17} /> 필압과 손떨림 맞추기</button>
           </div>
         )}
       </PopButton>

@@ -1,3 +1,5 @@
+import { forceOf, type Tune } from './tune';
+
 /** 새 펜들. 힘과 빠르기에 따라 굵기가 달라진다. 예전부터 있던 펜은 여기 없고, 그리는 방법도 그대로다. */
 export type Nib = 'fountain' | 'ball' | 'pencil' | 'brush';
 
@@ -41,7 +43,7 @@ export class Feeler {
   private feel: Feel;
 
   /** @param real 누르는 힘을 재는 펜인지. 마우스와 손가락은 빠르기로만 굵기를 바꾼다. */
-  constructor(nib: Nib, private real: boolean) {
+  constructor(nib: Nib, private real: boolean, private tune: Tune | null = null) {
     this.feel = NIBS[nib];
     this.f = this.feel.start;
   }
@@ -53,6 +55,7 @@ export class Feeler {
   }
   next(x: number, y: number, t: number, force: number): number {
     const { lo, hi, curve, speed, lag, start } = this.feel;
+    if (this.real) force = forceOf(this.tune, force);
     const was = this.at;
     const dt = was ? Math.max(0, t - was.t) : 0;
     if (was && dt > 0) {
