@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
 import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
@@ -20,6 +20,7 @@ interface Props {
   leave: (f: () => Promise<unknown>) => Promise<void>;
   flush: () => Promise<void>;
   find: () => void;
+  print: () => void;
   /** 이전 버전을 연다 */
   past: () => void;
   openNote: (id: string) => void;
@@ -29,7 +30,7 @@ export const NoteMenu = (p: Props) => (
   <PopButton label="메뉴" t="/메뉴" icon={<MoreVertical size={20} />}>{(close) => <Items {...p} close={close} />}</PopButton>
 );
 
-function Items({ note, leave, flush, find, past, openNote, close }: Props & { close: () => void }) {
+function Items({ note, leave, flush, find, print, past, openNote, close }: Props & { close: () => void }) {
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
   const [page, setPage] = useState<Page | null>(null);
@@ -70,6 +71,7 @@ function Items({ note, leave, flush, find, past, openNote, close }: Props & { cl
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
       {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
+      {item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); print(); })}
       {item(<Search size={18} />, '메모에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
       {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}

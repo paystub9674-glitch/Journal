@@ -1,3 +1,4 @@
+import { morningOf } from './bells';
 import { kvGet, kvSet, kvUpdate } from './db';
 import { filler, isLedger, LEDGER_KIND, money, monthLedger, totals } from './diary';
 import { claim } from './alerts';
@@ -46,7 +47,6 @@ const GUIDE_TEXT = `# Journal 노트를 읽고 다루는 법
   {"일": "태그", "노트": "노트 id", "더하기": ["거래처"], "빼기": []},
   {"일": "폴더", "노트": ["노트 id", "노트 id"], "폴더": "To do/2층 공사"},
   {"일": "알림", "노트": "노트 id", "시각": "2026-02-03 09:00", "반복": "매주"},
-  {"일": "할 일", "노트": "노트 id", "날짜": "2026-02-03", "시각": "10:00", "내용": "견적 제출"},
   {"일": "보관", "노트": "노트 id"},
   {"일": "가계부", "날짜": "2026-02-03", "시각": "12:10", "구분": "지출", "금액": 12000, "거래처": "가게 이름", "물품": "산 것", "분류": "식비", "수단": "현금", "메모": ""},
   {"일": "덧붙이기", "노트": "노트 id", "본문": "뒤에 붙일 글", "까닭": "왜 붙이는지"},
@@ -56,7 +56,7 @@ const GUIDE_TEXT = `# Journal 노트를 읽고 다루는 법
 \`\`\`
 
 - 필요한 것만 적는다. '노트'에는 목록에 있는 id를 그대로 쓴다. 본문은 마크다운이다.
-- '알림'의 시각을 빈 글로 두면 알림을 끈다. '반복'은 없음, 매일, 매주, 매월, 매년 가운데 하나이거나, '매주 월·수·금', '매월 셋째 화요일', '매월 마지막 금요일', '매월 마지막 날', '2주마다 월요일'처럼 적는다. 뒤에 ' · 주말이면 금요일', ' · 2026-12-31까지', ' · 5번'을 붙일 수 있다.
+- 알림은 노트마다 하나다. '알림'의 시각을 빈 글로 두면 알림을 끈다. '반복'은 없음, 매일, 매주, 매월, 매년 가운데 하나이거나, '매주 월·수·금', '매월 셋째 화요일', '매월 마지막 금요일', '매월 마지막 날', '2주마다 월요일'처럼 적는다. 뒤에 ' · 주말이면 금요일', ' · 2026-12-31까지', ' · 5번'을 붙일 수 있다.
 - '고치기'의 본문은 바뀐 부분만이 아니라 본문 전체다. [사진], [첨부: 이름], [필기]는 있던 자리에 그대로 둔다. 제목만 바꾸려면 본문을 뺀다.
 - 덧붙이기, 고치기, 지우기는 앱의 Proposal 화면에서 사용자가 확인해야 실제로 바뀐다. 나머지는 앱이 바로 한다.
 - 파일을 만든 다음에는 앱을 열면 반영된다고 알린다. 직접 바뀌었다고 말하지 않는다.
@@ -77,7 +77,6 @@ function noteText(n: Note, meta: Meta): string {
     ...(n.keywords?.length || n.autoKeywords?.length ? [`키워드: ${[...new Set([...(n.keywords ?? []), ...(n.autoKeywords ?? [])])].join(', ')}`] : []),
     `만든 때: ${when(n.createdAt)}, 고친 때: ${when(n.editedAt)}${n.archived && !n.folderId ? ', 보관함' : ''}`,
     ...(n.reminder ? [`알림: ${when(n.reminder.at)}${n.reminder.repeat === 'none' ? '' : ` ${repeatLabel(n.reminder, true)}`}`] : []),
-    ...(n.todos ?? []).map((t) => `할 일: ${t.date}${t.time ? ` ${t.time}` : ''} ${oneLine(t.text, 200)} (${t.done ? '끝냄' : '아직'})`),
     '',
     body.length > CHUNK ? `${body.slice(0, CHUNK)}\n(뒤는 줄임)` : body
   ].join('\n').trimEnd();
@@ -211,7 +210,6 @@ export type Order = { why?: string } & (
   | { do: 'tag'; notes: string[]; add: string[]; drop: string[] }
   | { do: 'move'; notes: string[]; folder: string }
   | { do: 'remind'; notes: string[]; at: number | null; repeat: Repeat; rule?: Rule }
-  | { do: 'todo'; notes: string[]; date: string; time?: string; text: string }
   | { do: 'archive'; notes: string[] }
   | { do: 'ledger'; ledger: Ledger; memo: string }
   | { do: 'append'; notes: string[]; body: string }
@@ -288,9 +286,11 @@ export function parseOrders(text: string): { orders: Order[]; bad: string[] } {
         break;
       }
       case '할일': {
+        // 7.2까지의 안내를 읽고 적은 지시는 그날의 리마인더로 받는다
         const date = str(r['날짜'], 10);
-        if (isDay(date)) orders.push({ do: 'todo', notes, date, time: clockOf(r['시각']), text: str(r['내용'], 500).replace(/\s+/g, ' '), why });
-        else no('날짜를 읽지 못했습니다');
+        const at = isDay(date) ? morningOf(date, clockOf(r['시각'])) : undefined;
+        if (at) orders.push({ do: 'remind', notes, at, repeat: 'none', why });
+        else no(at === null ? '이미 지난 날입니다' : '날짜를 읽지 못했습니다');
         break;
       }
       case '보관': orders.push({ do: 'archive', notes, why }); break;

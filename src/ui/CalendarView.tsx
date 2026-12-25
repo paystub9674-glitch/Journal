@@ -6,8 +6,7 @@ import { addDays, dayKey, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import { BELLS, canEdit, OWN, shownBy } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
-import { answer, addTodo, changeEvent, connectPhone, editTodo, moveBell, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
-import { openSuggestions, readSuggestions } from '../core/suggest';
+import { changeEvent, connectPhone, moveBell, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
 import { isNative, Native } from '../core/native';
 import { live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
@@ -22,12 +21,6 @@ import { Popover, PopButton } from './Popover';
 import { useTerm } from './Terminal';
 import { Years } from './Years';
 
-export const takeTodo = (x: { note?: { id: string }; suggestion?: { id: string; date?: string; time?: string; text: string } }) => {
-  const s = x.suggestion!;
-  void addTodo(x.note!.id, { date: s.date!, time: s.time, text: s.text });
-  void answer(s.id);
-};
-
 /** 시각은 그대로 두고 날짜만 바꾼 때 */
 const sameTime = (ms: number, date: string) => {
   const [d, t] = [dayOf(date), new Date(ms)];
@@ -35,7 +28,7 @@ const sameTime = (ms: number, date: string) => {
   return d.getTime();
 };
 /** 끌어서 다른 날로 옮길 수 있는 것 */
-const canDrag = (x: CalItem) => !!x.bell || !!x.todo || (!!x.event && canEdit(x.event.feed));
+const canDrag = (x: CalItem) => !!x.bell || (!!x.event && canEdit(x.event.feed));
 
 /** 뒤로 가기와 Esc가 먼저 닫을 것. 닫을 것이 없으면 false */
 export const calendarBack: { current: (() => boolean) | null } = { current: null };
@@ -46,11 +39,10 @@ export const calendarFind: { current: (() => void) | null } = { current: null };
  * @param bar 화면 맨 위 줄에서 캘린더가 쓸 자리. 없으면 달력 위에 직접 그린다.
  * @param remind 그날 08시에 알림이 울리는 새 메모를 쓴다
  */
-export function CalendarView({ phone, bar, openNote, create, remind, findNotes, busy }: {
+export function CalendarView({ phone, bar, openNote, remind, findNotes, busy }: {
   phone: boolean;
   bar: HTMLElement | null;
   openNote: (id: string) => void;
-  create: (date: string) => void;
   remind: (date: string) => void;
   findNotes: (q: string) => void;
   /** 메모가 위에 떠 있어 단축키를 받지 않는다 */
@@ -58,7 +50,6 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
 }) {
   const notes = useDeferredValue(useNotes());
   const meta = useStore((s) => s.meta);
-  const files = useStore((s) => s.wiki.files);
   const view = useStore((s) => s.settings.calView) === 'year' ? 'year' : 'month';
   const calOff = useStore((s) => s.settings.calOff);
   const presetOff = useStore((s) => s.settings.presetOff);
@@ -93,23 +84,18 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
   }, []);
 
   const events = useFeedEvents(span.from, span.to);
-  const suggested = useMemo(() => openSuggestions(readSuggestions(files, notes).items, notes, meta).filter((s) => s.kind === 'todo'), [files, notes, meta]);
   const on = useMemo(() => shownBy(meta, { calOff, presetOff }), [meta, calOff, presetOff]);
   const shown = useMemo(() => (x: CalItem) => on(x.event ? x.event.feed.id : x.kind === 'reminder' ? BELLS : OWN), [on]);
   const byDay = useMemo(() => {
     const m = new Map<string, CalItem[]>();
-    for (const x of calendarItems(notes, suggested, span.from, span.to, events)) {
+    for (const x of calendarItems(notes, span.from, span.to, events)) {
       if (!shown(x)) continue;
       const l = m.get(x.date);
       if (l) l.push(x);
       else m.set(x.date, [x]);
     }
     return m;
-  }, [notes, suggested, events, span, shown]);
-  const late = useMemo(
-    () => (!on(OWN) ? [] : calendarItems(notes, [], addDays(today, -365), addDays(today, -1)).filter((x) => x.done === false && (x.kind === 'todo' || (x.hit?.task && x.date >= addDays(today, -60))))),
-    [notes, today, on]
-  );
+  }, [notes, events, span, shown]);
   const writable = useMemo(() => live(meta.feeds).filter(canEdit), [meta.feeds]);
 
   /** 그날 칸의 자리. 물음을 띄울 때 쓴다. */
@@ -131,7 +117,6 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
       return;
     }
     if (date === x.date) return;
-    if (x.todo) return void editTodo(x.note!.id, x.todo.id, { date });
     const to = sameTime(x.bell!.at, date);
     if (to <= Date.now()) return toast(`${formatWhen(to)}은 이미 지난 때라 옮기지 않았습니다`);
     const r = x.note!.reminder;
@@ -139,7 +124,7 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
     if (x.bell!.kind === 'next' && r && r.repeat !== 'none' && el) setAsking({ el, menu: (close) => <MoveMenu x={x} to={to} close={close} /> });
     else void moveBell(x.note!.id, x.bell!, to);
   };
-  /** 알림, 할 일, 휴대폰의 일정을 길게 누르거나(손가락) 끌어서(마우스) 다른 날로 옮긴다 */
+  /** 알림과 휴대폰의 일정을 길게 누르거나(손가락) 끌어서(마우스) 다른 날로 옮긴다 */
   const grab = (e: React.PointerEvent, x: CalItem) => {
     if (!canDrag(x)) return;
     e.stopPropagation();
@@ -181,7 +166,7 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
   };
   useEffect(() => () => { calendarBack.current = calendarFind.current = null; }, []);
 
-  const over = useDrag((d) => (d?.kind === 'bell' && d.over?.startsWith('day:') ? d.over.slice(4) : null));
+  const over = useDrag((d) => ((d?.kind === 'bell' || d?.kind === 'note') && d.over?.startsWith('day:') ? d.over.slice(4) : null));
   const heading = view === 'year' ? `${month.slice(0, 4)}년` : `${Number(month.slice(5))}월`;
   const year = view === 'month' && month.slice(0, 4) !== today.slice(0, 4) ? month.slice(0, 4) : '';
   const head = (
@@ -193,13 +178,13 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
       <button type="button" className={`icon${q !== null ? ' on' : ''}`} data-t="/찾기" onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
       <button type="button" className="icon today-btn" data-t="/오늘" onClick={() => { setQ(null); if (view === 'month') goTo(today); else { setDay(today); cal.current?.goTo(today); } }} aria-label="오늘" title="오늘"><b>{Number(today.slice(8))}</b></button>
       {!phone && (
-        <button type="button" className="icon cal-side-btn" data-t={side ? '/접기' : '/펼치기'} onClick={() => void setSettings({ calSide: !side })} aria-pressed={side} aria-label={side ? '이날 할 일 접기' : '이날 할 일 펼치기'} title={side ? '이날 할 일 접기' : '이날 할 일 펼치기'}>
+        <button type="button" className="icon cal-side-btn" data-t={side ? '/접기' : '/펼치기'} onClick={() => void setSettings({ calSide: !side })} aria-pressed={side} aria-label={side ? '이날 일정 접기' : '이날 일정 펼치기'} title={side ? '이날 일정 접기' : '이날 일정 펼치기'}>
           {side ? <PanelRightClose size={20} /> : <PanelRightOpen size={20} />}
         </button>
       )}
     </>
   );
-  const panel = <DayPanel day={day} items={byDay.get(day) ?? []} late={day === today || !phone ? late : []} openNote={openNote} grab={grab} view={look} add={writable.length ? write : undefined} create={create} close={phone ? () => setSheet(false) : undefined} />;
+  const panel = <DayPanel day={day} items={byDay.get(day) ?? []} openNote={openNote} grab={grab} view={look} add={writable.length ? write : undefined} remind={remind} close={phone ? () => setSheet(false) : undefined} />;
 
   return (
     <main className={`main cal${side ? '' : ' alone'}`}>
@@ -216,7 +201,7 @@ export function CalendarView({ phone, bar, openNote, create, remind, findNotes, 
         {q !== null && (
           <label className="search cal-search">
             <Search size={18} />
-            <input value={q} autoFocus onChange={(e) => setQ(e.target.value)} placeholder="일정, 알림, 할 일 찾기" aria-label="일정 찾기" enterKeyHint="search" autoComplete="off" />
+            <input value={q} autoFocus onChange={(e) => setQ(e.target.value)} placeholder="일정과 알림 찾기" aria-label="일정 찾기" enterKeyHint="search" autoComplete="off" />
             <button type="button" className="icon small" data-t="x" onClick={() => setQ(null)} aria-label="찾기 닫기"><X size={16} /></button>
           </label>
         )}

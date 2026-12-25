@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeText, parseAlert, writeAlert, type Alert } from '../src/core/alerts';
-import { dateHits } from '../src/core/dates';
 import { docText, newNote, type Note } from '../src/core/model';
 import { exportable } from '../src/core/records';
 import { startMock } from './mock-dropbox.mjs';
@@ -45,10 +44,9 @@ describe('메모에 적기', () => {
     // 같은 알림을 두 번 적지 않는다
     expect(writeAlert(n, make({ id: 'a59' }), NOW)).toBe(n);
   });
-  it('업무 기록으로 내보내지 않고, 적힌 시각을 캘린더 일정으로 보지 않는다', () => {
+  it('업무 기록으로 내보내지 않는다', () => {
     const n = writeAlert(newNote({ title: '실패' }), make({ body: '12월 30일 14:00 점검' }), NOW);
     expect(exportable(n)).toBe(false);
-    expect(dateHits(n)).toEqual([]);
   });
 });
 

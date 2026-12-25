@@ -8,7 +8,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { addressOf } from '../core/address';
 import { nameOf } from '../core/calendar';
+import { dayKey } from '../core/dates';
 import { filler, LEDGER_KIND, signed } from '../core/diary';
 import { dropDraft, keepDraft } from '../core/draft';
 import { allKeywords, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
@@ -21,12 +23,14 @@ import {
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
-import { isSheet } from '../sheet/kind';
 import { SheetView } from '../sheet/SheetView';
+import { filesIn, nodeFor } from '../ui/carry';
 import { pickFiles, saveBlob } from '../ui/files';
 import { LedgerForm } from '../ui/Ledger';
 import { FolderMenu, offered, ReminderMenu } from '../ui/menus';
 import { Chips } from '../ui/NoteView';
+import { ArchiveIcon } from '../ui/icons';
+import { printNote } from '../ui/printNote';
 import { PopButton } from '../ui/Popover';
 import { clock, pathIn, stamp, useTerm } from '../ui/Terminal';
 import { VaultForm } from '../ui/VaultForm';
@@ -37,6 +41,7 @@ import { editors, type EditorHandle } from './current';
 import { extensions } from './extensions';
 import { FindBar, NoteMenu } from './NoteMenu';
 import { EditorContext, type EditorCtx } from './nodeViews';
+import { fromPlain, toPlain } from './plain';
 import { Versions } from './Versions';
 
 export type StartWith = 'text' | 'checklist' | 'draw' | 'photo';
@@ -61,6 +66,8 @@ interface Props {
   find?: boolean;
   /** 터미널 화면에서 맨 아래 명령 줄에 메모 버튼을 놓을 자리 */
   bar?: HTMLElement | null;
+  /** 계층형에서 메모의 위쪽 줄(뒤로 가기, 폴더, 단추들)을 놓을 맨 위 줄의 자리. 없으면 메모 위에 놓는다. */
+  top?: HTMLElement | null;
   onClose: () => void;
   inline?: boolean;
   /** 다른 메모를 연다(이어 둔 메모를 눌렀을 때) */
@@ -73,19 +80,23 @@ interface Props {
 export function NoteEditor(p: Props) {
   const unlocked = useStore((s) => s.unlocked);
   const { note } = p;
-  if (note.locked && !unlocked)
+  if (note.locked && !unlocked) {
+    const head = (
+      <div className="editor-top">
+        <button type="button" className="icon" onClick={p.onClose} aria-label="닫기"><ArrowLeft size={20} /></button>
+        <b className="grow">{note.title || '잠겨진 메모'}</b>
+      </div>
+    );
     return (
       <div className={`editor${p.inline ? ' inline' : ''}`} data-color={note.color}>
-        <div className="editor-top">
-          <button type="button" className="icon" onClick={p.onClose} aria-label="닫기"><ArrowLeft size={20} /></button>
-          <b className="grow">{note.title || '잠겨진 메모'}</b>
-        </div>
+        {p.top ? createPortal(head, p.top) : head}
         <div className="unlock-box">
           <Lock size={28} />
           <VaultForm />
         </div>
       </div>
     );
+  }
   // 잠금 상태가 바뀌면 본문을 새로 읽어야 하므로 편집기를 다시 만든다
   return <Loaded key={`${note.id}:${note.locked}`} {...p} />;
 }
@@ -106,7 +117,7 @@ function Loaded(p: Props) {
   return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
 }
 
-function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
+function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNote, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
@@ -186,11 +197,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
     try {
       for (const f of files) {
         const a = await attach(id, f, f.name || (f.type.startsWith('image/') ? '사진.png' : '파일'));
-        const node = isSheet(a)
-          ? { type: 'sheet', attrs: { attId: a.id, name: a.name } }
-          : f.type.startsWith('image/')
-          ? { type: 'photo', attrs: { attId: a.id } }
-          : { type: 'fileChip', attrs: { attId: a.id, name: a.name } };
+        const node = nodeFor(a);
         const ed = editorRef.current;
         if (!ed) return;
         if (at !== undefined) ed.chain().insertContentAt(at, node).run();
@@ -224,6 +231,8 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
     editable: !fixed,
     editorProps: {
       attributes: { 'aria-label': '메모 본문', spellcheck: 'false' },
+      clipboardTextSerializer: toPlain,
+      clipboardTextParser: fromPlain,
       handlePaste: (_v, e) => {
         const files = [...(e.clipboardData?.files ?? [])];
         // 엑셀이나 워드에서 복사하면 글과 그림이 함께 온다. 그때는 글을 우선한다.
@@ -234,7 +243,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
       handleDrop: (v, e, _s, moved) => {
         const files = [...(e.dataTransfer?.files ?? [])];
         if (moved || !files.length) return false;
-        void addFiles(files, v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos);
+        void addFiles(filesIn(e.dataTransfer!), v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos);
         return true;
       }
     },
@@ -295,6 +304,7 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
 
   const ctx = useMemo<EditorCtx>(
     () => ({
+      noteId: id,
       attachments: note.attachments,
       derived: note.derived ?? {},
       fixed,
@@ -350,38 +360,81 @@ function Body({ note, isNew, startWith, find, bar, onClose, inline, openNote, on
         // 한 번도 누르지 않은 메모면 맨 끝에 넣는다
         const fresh = !editor.isFocused && editor.state.selection.from <= 1;
         return editor.chain().focus(fresh ? 'end' : null).insertContent({ type: 'text', text }).run();
-      }
+      },
+      link: (list, x, y) => {
+        if (fixed || !editor) return;
+        const text = (n: { id: string; name: string }): JSONContent => ({ type: 'text', text: n.name, marks: [{ type: 'link', attrs: { href: addressOf(n.id) } }] });
+        const pos = editor.view.posAtCoords({ left: x, top: y })?.pos;
+        const at = pos === undefined ? null : editor.state.doc.resolve(pos);
+        // 글줄 위에 하나를 놓으면 그 자리에 이어 적고, 여러 개거나 줄 밖이면 한 줄에 하나씩 적는다
+        if (at?.parent.inlineContent && !at.parent.type.spec.code && list.length === 1) editor.chain().insertContentAt(pos!, [text(list[0]), { type: 'text', text: ' ' }]).run();
+        else editor.chain().insertContentAt(at?.depth ? at.after(1) : (pos ?? editor.state.doc.content.size), list.map((n) => ({ type: 'paragraph', content: [text(n)] }))).run();
+      },
+      aim: (x, y) => {
+        const pos = !fixed && editor?.view.posAtCoords({ left: x, top: y })?.pos;
+        if (!editor || typeof pos !== 'number') return null;
+        const c = editor.view.coordsAtPos(pos);
+        return { left: c.left, top: c.top, height: c.bottom - c.top };
+      },
+      place: async (node, at) => {
+        if (fixed || !editor) return false;
+        const pos = at && editor.view.posAtCoords({ left: at.x, top: at.y })?.pos;
+        if (pos === undefined) editor.chain().insertContentAt(editor.state.doc.content.size, [node, { type: 'paragraph' }]).run();
+        else editor.chain().insertContentAt(pos, node).run();
+        await flush();
+        return true;
+      },
+      drop: async (attId) => {
+        if (fixed || !editor) return false;
+        const { tr } = editor.state;
+        editor.state.doc.descendants((n, pos) => { if (n.attrs.attId === attId) tr.delete(tr.mapping.map(pos), tr.mapping.map(pos + n.nodeSize)); });
+        editor.view.dispatch(tr);
+        await flush();
+        return true;
+      },
+      files: async (files) => { if (!fixed && editor) await addFiles(files, editor.state.doc.content.size); }
     };
     editors.set(id, me);
     return () => { if (editors.get(id) === me) editors.delete(id); };
   });
 
+  const print = () => {
+    if (!editor) return;
+    toast('인쇄 화면이 열리면 프린터를 ‘PDF로 저장’으로 고르세요');
+    const path = folderPath(getState().meta.folders, note.folderId).replaceAll('/', ' / ');
+    void printNote({ title: title.trim(), sub: [path, `${dayKey(new Date(note.createdAt))} 작성`].filter(Boolean).join(' · '), html: editor.getHTML(), attachments: note.attachments })
+      .catch((e: Error) => toast(e.message || 'PDF로 내보내지 못했습니다'));
+  };
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} leave={leave} flush={flush} find={again} past={() => void flush().then(() => setPast(true))} openNote={openNote} />
+      <NoteMenu note={note} leave={leave} flush={flush} find={again} print={print} past={() => void flush().then(() => setPast(true))} openNote={openNote} />
       {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );
 
   const beside = onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>;
 
+  const head = (
+    <div className="editor-top">
+      <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
+      {!term && !note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
+      <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
+      {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
+      {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
+    </div>
+  );
+
   return (
     <EditorContext.Provider value={ctx}>
-      <div className={`editor${inline ? ' inline' : ''}`} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
-        <div className="editor-top">
-          <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
-          {!term && !note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
-          <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
-          {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
-          {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
-        </div>
+      <div className={`editor${inline ? ' inline' : ''}`} data-note={id} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
+        {top && !sheet && !page && !past ? createPortal(head, top) : head}
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
           ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} fold={() => void setSettings({ tools: false })} />
           : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} data-t="/서식" aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
-        <div className="editor-scroll" onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
+        <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
           {!term && <Marks note={note} />}
           <div className="title-row"><input
             className="title-input"
@@ -486,18 +539,27 @@ function Related({ note, openNote }: { note: Note; openNote: (id: string) => voi
   const notes = useStore((s) => s.notes);
   const tied = note.related ?? [];
   const list = [...new Set([...tied, ...(note.locked ? [] : notesIn(note))])].map((id) => notes.find((n) => n.id === id && !n.trashed)).filter((n) => !!n);
-  if (!list.length) return null;
+  /** 본문에 이 메모의 주소를 적어 둔 메모. 잠겨진 메모의 본문은 들여다보지 않는다. */
+  const from = useMemo(() => notes.filter((n) => n.id !== note.id && !n.trashed && !n.locked && notesIn(n).includes(note.id)), [notes, note.id]);
   return (
-    <div className="related">
-      <p className="dim">이어진 메모</p>
-      {list.map((n) => (
+    <>
+      {rows('이어진 메모', list)}
+      {rows('이 메모를 가리키는 메모', from.filter((n) => !tied.includes(n.id)))}
+    </>
+  );
+  function rows(title: string, some: Note[]) {
+    return some.length > 0 && (
+    <div className="related" role="group" aria-label={title}>
+      <p className="dim">{title}</p>
+      {some.map((n) => (
         <div className="related-row" key={n.id}>
           <button type="button" onClick={() => openNote(n.id)}>{nameOf(n)}</button>
           {tied.includes(n.id) && <button type="button" className="icon small" onClick={() => void unlinkNotes(note.id, n.id)} aria-label={`${nameOf(n)} 이음 끊기`} title="이음 끊기"><Unlink size={15} /></button>}
         </div>
       ))}
     </div>
-  );
+    );
+  }
 }
 
 /** 터미널 화면에서 그림 대신 보여 줄 글 */
@@ -615,7 +677,7 @@ function TopActions({ note, leave, flush }: { note: Note; leave: (f: () => Promi
   const gone = isAway(note);
   const found = offered(note)[0];
   // 알림이 걸려 있으면 노랑, 걸지는 않았지만 본문에서 날짜나 시간을 찾았으면 검정
-  const bell = note.reminder || note.snoozeAt ? ' on lit bell' : found ? ' filled' : note.todos?.some((t) => !t.done) ? ' on lit bell' : '';
+  const bell = note.reminder || note.snoozeAt ? ' on lit bell' : found ? ' filled' : '';
   const away = gone ? 'Archive에서 꺼내기' : '보관';
   const fav = note.fav ? 'Favourite 해제' : 'Favourite';
   const back = awayFolder(note);
@@ -631,7 +693,7 @@ function TopActions({ note, leave, flush }: { note: Note; leave: (f: () => Promi
         <BookOpenText size={z} />
       </button>
       {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className={`icon${gone ? ' lit away' : ''}`} aria-pressed={gone} onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} data-t={away === '보관' ? '/보관' : '/꺼내기'} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
-        <Archive size={z} />
+        <ArchiveIcon size={z} on={gone} />
       </button>}
     </>
   );

@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-import { ArchiveRestore, BellRing, BookOpenText, CalendarCheck, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
+import { ArchiveRestore, BellRing, BookOpenText, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { folderPath, trashLeft, type Attachment, type Later, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
@@ -7,7 +7,7 @@ import { awayFolder, bring, readAttachment, setContent, toast, useStore } from '
 import { urlsOf } from '../core/urls';
 import { sheetKind } from '../sheet/kind';
 import { useInTurn } from './files';
-import { reminderLabel, SnoozeMenu, todoLabel } from './menus';
+import { reminderLabel, SnoozeMenu } from './menus';
 import { PopButton } from './Popover';
 
 function Thumb({ note, attId }: { note: Note; attId: string }) {
@@ -134,9 +134,8 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
   const folder = showFolder && meta.folders.find((f) => f.id === note.folderId && !f.deleted);
   const tags = meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id));
   const when = reminderLabel(note);
-  const todo = [...(note.todos ?? [])].filter((t) => !t.done).sort((a, b) => a.date.localeCompare(b.date))[0];
   const back = awayFolder(note);
-  if (!folder && !tags.length && !when && !note.firedAt && !todo && !note.trashed && !note.surfaced && !note.alert) return null;
+  if (!folder && !tags.length && !when && !note.firedAt && !note.trashed && !note.surfaced && !note.alert) return null;
   return (
     <div className="chips">
       {note.firedAt && (
@@ -146,7 +145,6 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
       )}
       {note.alert && <span className="chip fired" data-t="!"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
       {when && <span className="chip" data-t="@"><Clock size={13} /> {when}</span>}
-      {todo && <span className="chip" data-t="할 일"><CalendarCheck size={13} /> {todoLabel(todo)}</span>}
       {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 Archive로 돌아갑니다"><ArchiveRestore size={13} /> Archive에서 나옴</span>}
       {folder && (
         <span className="chip" data-t="~/" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>

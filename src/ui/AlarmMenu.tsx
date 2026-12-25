@@ -1,4 +1,5 @@
-import { BellRing, CalendarPlus, ChevronLeft, ChevronRight, Minus, Plus, Repeat as RepeatIcon } from 'lucide-react';
+import { BellRing, ChevronLeft, ChevronRight, Minus, Plus, Repeat as RepeatIcon } from 'lucide-react';
+import { longWhen } from '../core/bells';
 import { useRef, useState } from 'react';
 import { dayKey, dayOf, WEEKDAYS } from '../core/dates';
 import type { Note, Reminder, Repeat, Rule } from '../core/model';
@@ -65,7 +66,7 @@ export function readWhen(text: string, date: string, time: string, now = Date.no
 type Month = 'date' | 'nth' | 'last';
 const bare = (r?: Rule) => JSON.stringify(Object.entries(r ?? {}).filter(([k]) => k !== 'skip' && k !== 'extra').sort());
 
-export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** 본문에서 찾은 때. 첫 번째 것으로 이미 걸어 두었다. */ found?: When[]; close: () => void; more: () => void }) {
+export function AlarmMenu({ note, found = [], close }: { note: Note; /** 본문에서 찾은 때. 첫 번째 것으로 이미 걸어 두었다. */ found?: When[]; close: () => void }) {
   const was = note.reminder;
   const init = new Date(was?.at ?? atHour(1, 9));
   const [page, setPage] = useState<'main' | 'repeat'>('main');
@@ -180,9 +181,6 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
       </div>
       <div className="alarm-day">
         <MonthGrid value={date} onPick={(k) => { if (read) setTime(read.time); setTyped(null); setDone(null); setDate(k); setMoved(true); }} />
-        <button type="button" className="menu-item" onClick={() => setPage('repeat')}>
-          <RepeatIcon size={17} /><span className="grow">반복</span><span className="dim">{kind === 'none' ? '안 함' : next ? repeatLabel(next) : REPEAT_LABEL[kind]}</span><ChevronRight size={16} />
-        </button>
       </div>
       <div className="alarm-time">
         <form className="when-row" onSubmit={(e) => { e.preventDefault(); void save(next); }}>
@@ -192,15 +190,17 @@ export function AlarmMenu({ note, found = [], close, more }: { note: Note; /** �
             onFocus={(e) => e.currentTarget.select()} onChange={(e) => write(e.target.value)} onBlur={() => { if (typed !== null && read) take(read); else setTyped(null); }} />
           <button type="submit" className="btn" disabled={!next}>확인</button>
         </form>
-        {typed?.trim() && !read ? <p className="dim alarm-next">{[10, 12].includes(typed.replace(/\D/g, '').length) && !/^\D*20\d{2}\D*\d\d?\D*\d\d?\D*\d{0,2}$/.test(typed) ? '없는 날짜나 시각입니다' : '예: 2612251300 → 2026-12-25 13:00'}</p>
+        {typed?.trim() && !read ? <p className="dim alarm-next">{[10, 12].includes(typed.replace(/\D/g, '').length) && !/^\D*20\d{2}\D*\d\d?\D*\d\d?\D*\d{0,2}$/.test(typed) ? '없는 날짜나 시각입니다' : '예: 2612251300 → 2026년 12월 25일 13시 00분'}</p>
           : !next ? <p className="warn">{kind === 'none' ? '지난 시각입니다. 앞으로 올 시각을 골라 주세요.' : '이 규칙으로는 앞으로 울릴 때가 없습니다.'}</p>
-          : read ? <p className="dim alarm-next">{read.date} {read.time}</p>
-          : done !== null ? <p className="alarm-next" role="status"><BellRing size={15} /> {formatWhen(done)}에 알림을 걸었습니다</p>
-          : kind !== 'none' && next.at !== new Date(`${date}T${time}`).getTime() ? <p className="dim alarm-next">처음 울리는 때 {formatWhen(next.at)}</p> : null}
+          : read ? <p className="dim alarm-next">{longWhen(new Date(`${read.date}T${read.time}`).getTime())}</p>
+          : done !== null ? <p className="alarm-next" role="status"><BellRing size={15} /> {longWhen(done)}에 알림을 걸었습니다</p>
+          : kind !== 'none' && next.at !== new Date(`${date}T${time}`).getTime() ? <p className="dim alarm-next">처음 울리는 때 {longWhen(next.at)}</p> : <p className="dim alarm-next">{longWhen(next.at)}</p>}
+        <button type="button" className="menu-item" onClick={() => setPage('repeat')}>
+          <RepeatIcon size={17} /><span className="grow">반복</span><span className="dim">{kind === 'none' ? '안 함' : next ? repeatLabel(next) : REPEAT_LABEL[kind]}</span><ChevronRight size={16} />
+        </button>
       </div>
       <div className="alarm-foot">
         {(was || note.snoozeAt || note.firedAt) && <button type="button" className="menu-item" onClick={() => { void clearReminder(note.id); close(); }}>알림 지우기</button>}
-        <button type="button" className="menu-item" onClick={more}><CalendarPlus size={17} /><span className="grow">할 일로 올리기</span>{!!note.todos?.length && <span className="dim">{note.todos.length}</span>}</button>
       </div>
     </div>
   );

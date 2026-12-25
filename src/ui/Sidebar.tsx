@@ -4,12 +4,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { lockWeb, webLock } from '../core/lock';
-import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note } from '../core/model';
+import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note, type SortKey } from '../core/model';
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
   addTag, canNest, getState, moveToFolder, nestFolder, orderFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
-  setTrashed, tagNotes, useNotes, useStore, type SortKey
+  setTrashed, tagNotes, useNotes, useStore
 } from '../core/store';
 import { isPending } from '../core/wiki';
 import { TABS, type WikiTab } from '../core/wikiDocs';
@@ -27,6 +27,7 @@ export type Section =
   | { k: 'wiki'; id: WikiTab; doc?: string } | { k: 'drive'; path?: string };
 const WIKI_ICONS: Record<WikiTab, typeof Archive> = { records: NotebookPen, wiki: BookOpen, manual: ListTree, check: ClipboardCheck, handover: GraduationCap, history: History };
 
+export const sectionKey = (s: Section) => ('id' in s ? `${s.k}:${s.id}` : s.k);
 export const sameSection = (a: Section, b: Section) => a.k === b.k && ('id' in a ? a.id : '') === ('id' in b ? b.id : '');
 
 /** 끌어온 메모를 놓은 곳에 따라 분류한다 */
@@ -145,6 +146,9 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
     return c;
   }, [notes, folders]);
 
+  /** 숫자가 있던 자리에 커서를 올리면 그 숫자가 설정 단추로 바뀐다. 터미널 화면은 이름 옆에 숫자를, 그 옆에 단추를 적는다. */
+  const more = (n: number | undefined) => (term ? <MoreVertical size={16} /> : <>{!!n && <span className="count">{n}</span>}<MoreVertical size={16} /></>);
+  const moreClass = (n: number | undefined) => `icon small more${n && !term ? ' has' : ''}`;
   const item = (s: Section, icon: ReactNode, label: string, drop?: string, badge?: number, depth = 0) => (
     <div className={`side-item${sameSection(section, s) ? ' on' : ''}${drop && over === drop ? ' over' : ''}`} data-drop={drop} data-depth={depth} key={label}>
       <button type="button" className="side-link" onClick={() => !clickSuppressed() && go(s)}>
@@ -197,7 +201,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
           </div>
-          {on && !kids && <p className="side-empty">{f.name}를 누르면 폴더를 추가할 수 있습니다</p>}
+          {on && !kids && <p className="side-empty" title={`${f.name}를 누르면 폴더를 추가할 수 있습니다`}>폴더가 없습니다</p>}
         </div>
       );
     else if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
@@ -225,9 +229,9 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
               })}>
               {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
               <span className="grow">{f.name}</span>
-              {!!count[f.id] && <span className="count">{count[f.id]}</span>}
+              {term && !!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
-            <PopButton label={`${f.name} 폴더 메뉴`} t=".." className="icon small more" icon={<MoreVertical size={16} />}>
+            <PopButton label={`${f.name} 폴더 메뉴`} t=".." className={moreClass(count[f.id])} icon={more(count[f.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
@@ -251,7 +255,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
       {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
-      {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar')}
+      {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar', 'calendar')}
       {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openCalSettings} />}
       {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
@@ -266,9 +270,9 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
             <button type="button" className="side-link" onClick={() => !clickSuppressed() && go({ k: 'tag', id: t.id })}>
               <TagIcon size={17} />
               <span className="grow">{t.name}</span>
-              {!!count[t.id] && <span className="count">{count[t.id]}</span>}
+              {term && !!count[t.id] && <span className="count">{count[t.id]}</span>}
             </button>
-            <PopButton label={`${t.name} 태그 메뉴`} t=".." className="icon small more" icon={<MoreVertical size={16} />}>
+            <PopButton label={`${t.name} 태그 메뉴`} t=".." className={moreClass(count[t.id])} icon={more(count[t.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(t.id); }}>이름 바꾸기</button>
@@ -292,7 +296,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
       })}
 
       <hr />
-      {item({ k: 'drive' }, <HardDrive size={19} />, 'Drive')}
+      {item({ k: 'drive' }, <HardDrive size={19} />, 'Drive', 'drive')}
       {item({ k: 'archive' }, <Archive size={19} />, 'Archive', 'archive', count.archive)}
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
       <SyncItem openSettings={openSettings} />

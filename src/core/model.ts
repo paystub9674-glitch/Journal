@@ -95,8 +95,8 @@ export interface RecordLink {
   ids: string[];
 }
 
-/** 달력에 올린 할 일 */
-export interface Todo {
+/** 7.2까지 메모에 붙일 수 있던 할 일 날짜. 이제는 쓰지 않고, 남아 있으면 bells.ts가 리마인더로 바꾼다. */
+export interface OldTodo {
   id: string;
   /** YYYY-MM-DD. 시간대가 달라도 같은 날로 보이도록 글자로 둔다. */
   date: string;
@@ -218,11 +218,9 @@ export interface Note {
   autoKeywords?: string[];
   /** 지운 자동 키워드. 다음 정리 때 다시 붙이지 않는다. */
   hiddenKeywords?: string[];
-  todos?: Todo[];
+  todos?: OldTodo[];
   /** 직접 정한 순서. 클수록 위에 온다. 없으면 만든 시각을 쓰므로 새 메모가 맨 위에 온다. */
   rank?: number;
-  /** 본문에서 찾은 날짜를 끝냈거나 달력에서 뺐다는 표시 */
-  dates?: Record<string, 'done' | 'hidden'>;
   /** 이어 둔 메모 */
   related?: string[];
   /** 주소별로 가져온 것 */
@@ -314,6 +312,10 @@ export interface Tidy {
   updatedAt: number;
 }
 
+export type SortKey = 'edited' | 'created' | 'title' | 'manual';
+/** 한 자리의 메모를 늘어놓는 차례. id는 'inbox', 'folder:<폴더 id>'처럼 적고, '*'는 따로 고르지 않은 자리에 쓴다. */
+export interface Sorting { id: string; by: SortKey; updatedAt: number }
+
 export interface Meta {
   folders: Folder[];
   tags: Tag[];
@@ -322,8 +324,12 @@ export interface Meta {
   answered: { id: string; updatedAt: number }[];
   feeds: Feed[];
   presets?: Preset[];
+  /** 자리마다 고른 정렬. 모든 기기가 나눈다. */
+  sorts?: Sorting[];
   tidy: Tidy | null;
 }
+
+export const sortOf = (m: Meta, place: string): SortKey => (m.sorts?.find((x) => x.id === place) ?? m.sorts?.find((x) => x.id === '*'))?.by ?? 'created';
 
 /* 왼쪽 메뉴의 두 묶음. 폴더처럼 쓰지만 이름을 바꾸거나 옮기거나 지울 수 없어 드롭박스에는 적지 않는다. */
 export const TODO = 'todo';

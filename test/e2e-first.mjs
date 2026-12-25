@@ -310,13 +310,15 @@ for (const [name, z] of [['phone', 1], ['phone-big', 1.5]]) {
     await M.locator('.side-head.root', { hasText: 'Notes' }).locator('.side-fold').click();
     await M.waitForTimeout(300);
     await ph.shot(`f8-${name}-folder`);
-    const add = M.locator('.topbar').getByRole('button', { name: '새 폴더' });
-    ok('휴대폰에도 폴더 추가가 보인다', await add.isVisible());
+    await M.getByRole('button', { name: '보기와 정렬' }).click();
+    const add = M.locator('.popover').getByRole('button', { name: '새 폴더' });
+    ok('휴대폰에서는 보기와 정렬 안에 폴더 추가가 있다', await add.isVisible());
     ok('폴더 이름이 잘리지 않는다', await M.locator('.bar-title h1').evaluate((e) => e.scrollWidth <= e.clientWidth), await M.locator('.bar-title h1').evaluate((e) => `${e.scrollWidth} ${e.clientWidth}`));
     const w = await M.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     ok('옆으로 넘치지 않는다', w[0] <= w[1], JSON.stringify(w));
     const a = await add.boundingBox();
     ok('화면 안에 있다', a.x >= 0 && a.x + a.width <= w[1], JSON.stringify(a));
+    await M.keyboard.press('Escape');
     await M.getByRole('button', { name: '메뉴', exact: true }).click();
     await M.locator('.side .side-link', { hasText: 'Inbox' }).click();
     await card(M, '메모 599').first().click();

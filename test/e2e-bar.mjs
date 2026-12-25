@@ -84,11 +84,20 @@ await step('PC', async () => {
   await open(P, '깊은 곳의');
   ok('계층형에서도 닫기는 왼쪽 화살표다', await top.getByRole('button', { name: '닫기' }).locator('.lucide-arrow-left').count() === 1 && await top.locator('.lucide-x').count() === 0);
   const place = top.locator('.place');
+  const apart = await P.evaluate(() => {
+    const l = [...document.querySelectorAll('.bar-note button'), document.querySelector('.topbar .new-note')].map((e) => e.getBoundingClientRect());
+    return l.every((r, i) => !i || r.left >= l[i - 1].right - 0.5) && l.slice(0, -1).every((r) => r.width >= 30);
+  });
+  ok('메모의 단추가 서로도, 새 메모와도 겹치지 않는다', apart);
+  await P.setViewportSize({ width: 1840, height: 800 });
+  await P.waitForTimeout(200);
   ok('자리가 있으면 폴더 이름을 끝까지 적는다', (await place.innerText()).replace(/\s+/g, ' ') === 'Notes / 별관 8층 회의실 가벽 공사 / 아주 깊은 곳의 도면 모음' && !(await cut(place.locator('span').last())), await place.innerText());
   await top.getByRole('button', { name: 'Archive에서 꺼내기' }).waitFor();
   const a = await ink(top.getByRole('button', { name: 'Archive에서 꺼내기' }));
   const lines = await top.getByRole('button', { name: 'Archive에서 꺼내기' }).locator('svg *').evaluateAll((l) => [...new Set(l.map((x) => getComputedStyle(x).stroke))]);
-  ok('보관한 메모의 상자는 빈틈없이 진한 회색으로 찬다', a[0] === a[2] && a[1] === a[2] && lines.join() === a[2], `${a} ${lines}`);
+  ok('보관한 메모의 상자는 진한 회색으로 찬다', a[0] === a[2] && a[1] === a[2] && lines.join() === 'none', `${a} ${lines}`);
+  await P.setViewportSize({ width: 1280, height: 800 });
+  await P.waitForTimeout(200);
   await pc.shot('703-pc-deep');
   await pc.ctx.close();
 });

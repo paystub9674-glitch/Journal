@@ -11,6 +11,8 @@ import './styles.css';
 import './terminal.css';
 import { App } from './ui/App';
 import { LockScreen } from './ui/LockScreen';
+import { installCarry } from './ui/carry';
+import { followKeyboard } from './ui/keyboard';
 import { installNames } from './ui/names';
 import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';
@@ -18,6 +20,8 @@ import { listenExtension } from './web/grab';
 
 const reply = takeReply();
 installNames();
+followKeyboard();
+installCarry();
 const root = createRoot(document.getElementById('root')!);
 /** 정리할 때 Claude가 고른 키워드를 메모에 붙인다 */
 async function applyKeywords() {

@@ -59,7 +59,8 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
     title: '화면 옮기기',
     keys: [
       ['Alt + 1 ~ 7', 'Inbox, Reminders, Recent, Calendar, Proposal, 일기, 가계부'],
-      ['Alt + ↑, Alt + ↓', '목록의 이전 메모, 다음 메모'],
+      ['J, K', '목록의 다음 메모, 이전 메모. 글을 치는 중이 아닐 때 씁니다'],
+      ['Alt + ↑, Alt + ↓', '글을 치는 중에도 목록의 이전 메모, 다음 메모'],
       ['Esc', '맨 위에 떠 있는 창이나 메모 닫기'],
       ['Alt + L', '브라우저 잠금을 켰을 때 바로 잠그기'],
       ['Ctrl + ,', 'Setting 열고 닫기'],

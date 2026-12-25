@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { JSONContent } from '@tiptap/core';
+import { fromTodos } from '../src/core/bells';
 import { calendarItems } from '../src/core/calendar';
-import { afterDate, dateHits, datesIn } from '../src/core/dates';
+import { datesIn } from '../src/core/dates';
 import { mergeNote } from '../src/core/merge';
 import { docText, emptyMeta, newNote, placeOf, trashExpired, trashLeft, type Note } from '../src/core/model';
 import { settle } from '../src/core/reminders';
@@ -18,18 +19,6 @@ const note = (p: Partial<Note>, ...lines: string[]) => {
 const base = new Date(2026, 11, 24);
 const day = (s: string) => datesIn(s, base).map((x) => (x.time ? `${x.date} ${x.time}` : x.date)).join();
 
-it('달력 칸에서는 맨 앞의 날짜를 뗀다', () => {
-  for (const [a, b] of [
-    ['12월 30일까지 견적 제출', '견적 제출'],
-    ['12/30(수) 오후 3시 현장 회의', '현장 회의'],
-    ['2026-12-30 정산', '정산'],
-    ['12/30~1/2 휴가', '12/30~1/2 휴가'],
-    ['견적은 12월 30일까지', '견적은 12월 30일까지'],
-    ['12월 30일', '12월 30일'],
-    ['12월 30일 에어컨 점검', '에어컨 점검']
-  ]) expect(afterDate(a)).toBe(b);
-});
-
 describe('본문에서 날짜 찾기', () => {
   it.each([
     ['12월 30일까지 견적 제출', '2026-12-30'],
@@ -44,27 +33,47 @@ describe('본문에서 날짜 찾기', () => {
     ['11월 2일에 끝낸 일', '2026-11-02']
   ])('%s', (s, want) => expect(day(s)).toBe(want));
   it.each(['축척 1/30 도면', '도면 1/50, 1/100', '1/2 인치 배관', '3/4 크기', '버전 2.0.1', '전화 02-123-4567', '13월 40일', '비율 4/5에 맞춤', '1/3 정도 끝남', '두께 12.5(T)'])('날짜가 아니다: %s', (s) => expect(day(s)).toBe(''));
-
-  it('체크리스트 항목은 체크 여부를 함께 읽는다', () => {
-    const content: JSONContent = { type: 'doc', content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: true }, content: doc('12/30까지 제출').content }] }] };
-    expect(dateHits(newNote({ content, createdAt: base.getTime() }))).toMatchObject([{ date: '2026-12-30', task: { path: [0, 0], checked: true } }]);
-  });
 });
 
 describe('Calendar', () => {
-  it('알림, 할 일, 본문 날짜를 함께 보여 주고 같은 날은 겹치지 않게 한다', () => {
+  it('리마인더를 건 메모만 보여 주고, 본문에 적힌 날짜는 올리지 않는다', () => {
     const at = new Date(2026, 11, 28, 9).getTime();
     const a = note({ title: '반복', reminder: { start: at, at, repeat: 'daily' } });
-    const b = note({ title: '할 일', todos: [{ id: 't', date: '2026-12-30', text: '제출', done: false }] }, '12월 30일까지 제출', '12월 31일까지 정산');
-    const c = note({ title: '버림', trashed: true }, '12월 30일까지');
-    const list = calendarItems([a, b, c], [], '2026-12-27', '2026-12-31');
-    expect(list.map((x) => `${x.date} ${x.kind}`)).toEqual(['2026-12-28 reminder', '2026-12-29 reminder', '2026-12-30 reminder', '2026-12-30 todo', '2026-12-31 reminder', '2026-12-31 text']);
+    const b = note({ title: '견적', todos: [{ id: 't', date: '2026-12-30', text: '제출', done: false }] }, '12월 30일까지 제출', '12월 31일까지 정산');
+    const c = note({ title: '버림', trashed: true, reminder: { start: at, at, repeat: 'none' } });
+    const list = calendarItems([a, b, c], '2026-12-27', '2026-12-31');
+    expect(list.map((x) => `${x.date} ${x.kind} ${x.title}`)).toEqual(['28', '29', '30', '31'].map((d) => `2026-12-${d} reminder 반복`));
   });
-  it('숨긴 날짜는 보여 주지 않고 끝낸 날짜는 끝냈다고 보여 준다', () => {
-    const n = note({}, '12월 30일까지 제출', '12월 31일까지 정산');
-    const [x, y] = dateHits(n);
-    const list = calendarItems([{ ...n, dates: { [x.key]: 'hidden', [y.key]: 'done' } }], [], '2026-12-01', '2026-12-31');
-    expect(list).toMatchObject([{ date: '2026-12-31', done: true }]);
+});
+
+describe('7.2까지의 할 일 날짜', () => {
+  const now = new Date(2026, 11, 24, 10, 20).getTime();
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  const todo = (date: string, time?: string, done = false) => ({ id: date + time, date, time, text: '', done });
+  it('앞으로 올 가장 이른 것을 리마인더로 바꾼다', () => {
+    const n = fromTodos(note({ todos: [todo('2026-12-30'), todo('2026-12-26', '15:00'), todo('2026-12-25', undefined, true), todo('2026-12-20')] }), now)!;
+    expect(n.reminder).toEqual({ start: at(26, 15), at: at(26, 15), repeat: 'none' });
+    expect('todos' in n).toBe(false);
+  });
+  it('시각이 없으면 08시, 오늘 08시가 지났으면 다음 정각', () => {
+    expect(fromTodos(note({ todos: [todo('2026-12-25')] }), now)!.reminder!.at).toBe(at(25, 8));
+    expect(fromTodos(note({ todos: [todo('2026-12-24')] }), now)!.reminder!.at).toBe(at(24, 11));
+  });
+  it('이미 건 리마인더는 그대로 두고, 지난 것은 없앤다', () => {
+    const r = { start: at(31, 9), at: at(31, 9), repeat: 'none' as const };
+    expect(fromTodos(note({ reminder: r, todos: [todo('2026-12-25')] }), now)!.reminder).toEqual(r);
+    expect(fromTodos(note({ todos: [todo('2026-12-23'), todo('2026-12-24', '09:00')] }), now)!.reminder).toBeNull();
+  });
+  it('바꿀 것이 없는 메모는 다시 쓰지 않는다', () => {
+    expect(fromTodos(note({}), now)).toBeNull();
+    expect(fromTodos(note({ todos: [] }), now)).toBeNull();
+  });
+  it('리마인더로 바꾼 메모와 다른 기기의 글 수정이 합쳐진다', () => {
+    const b = note({ todos: [todo('2026-12-30')] }, '처음');
+    const mine = fromTodos(b, now)!;
+    const theirs = { ...b, content: doc('고침'), text: '고침', updatedAt: b.updatedAt + 5 };
+    const m = mergeNote(b, mine, theirs).note;
+    expect([m.text, m.reminder?.at, m.todos]).toEqual(['고침', at(30, 8), undefined]);
   });
 });
 
@@ -84,13 +93,12 @@ describe('메모가 놓인 곳', () => {
     expect(trashExpired(n, at + 29.9 * 86_400_000)).toBe(false);
     expect(trashExpired(n, at + 30 * 86_400_000)).toBe(true);
   });
-  it('두 기기에서 따로 붙인 키워드와 할 일은 모두 남는다', () => {
+  it('두 기기에서 따로 붙인 키워드는 모두 남는다', () => {
     const b = note({ keywords: ['가', '나'] });
-    const mine = { ...b, keywords: ['나', '다'], todos: [{ id: '1', date: '2026-12-30', text: '', done: false }], updatedAt: b.updatedAt + 1 };
-    const theirs = { ...b, keywords: ['가', '나', '라'], todos: [{ id: '2', date: '2026-12-31', text: '', done: false }], updatedAt: b.updatedAt + 2 };
+    const mine = { ...b, keywords: ['나', '다'], updatedAt: b.updatedAt + 1 };
+    const theirs = { ...b, keywords: ['가', '나', '라'], updatedAt: b.updatedAt + 2 };
     const m = mergeNote(b, mine, theirs).note;
     expect([...m.keywords!].sort()).toEqual(['나', '다', '라']);
-    expect(m.todos!.map((t) => t.id).sort()).toEqual(['1', '2']);
   });
 });
 
@@ -155,7 +163,7 @@ describe('Claude의 제안', () => {
     const r = readSuggestions([file(all)], [a, b, c]);
     expect([...r.keywords]).toEqual([['a', ['가벽', '스프링클러']]]);
     expect(openSuggestions(r.items, [a, b, c], emptyMeta(), now).map((s) => [s.kind, s.notes.join(), s.folder ?? s.date ?? s.title])).toEqual([
-      ['move', 'b', '공사/2층'], ['pattern', 'b', '월말마다 몰린다'], ['link', 'a,b', ''], ['todo', 'a', '2026-12-30']
+      ['move', 'b', '공사/2층'], ['pattern', 'b', '월말마다 몰린다'], ['link', 'a,b', ''], ['bell', 'a', '2026-12-30']
     ]);
   });
   it('답했거나 이미 된 것, 오래된 것은 다시 묻지 않는다', () => {
@@ -163,7 +171,11 @@ describe('Claude의 제안', () => {
     expect(items).toHaveLength(4);
     const linked = [{ ...a, related: ['b'] }, { ...b, related: ['a'] }];
     const meta = { ...emptyMeta(), answered: [{ id: items.find((s) => s.kind === 'pattern')!.id, updatedAt: 1 }] };
-    expect(openSuggestions(items, linked, meta, now).map((s) => s.kind)).toEqual(['move', 'todo']);
+    expect(openSuggestions(items, linked, meta, now).map((s) => s.kind)).toEqual(['move', 'bell']);
+    // 이미 리마인더가 있거나 지난 날이면 권하지 않는다
+    const at = now + 1000;
+    expect(openSuggestions(items, [{ ...linked[0], reminder: { start: at, at, repeat: 'none' } }, linked[1]], meta, now).map((s) => s.kind)).toEqual(['move']);
+    expect(openSuggestions(items, linked, meta, new Date(2026, 11, 31).getTime()).map((s) => s.kind)).toEqual(['move']);
     expect(openSuggestions(items, [a, b], emptyMeta(), now + 60 * 86_400_000)).toEqual([]);
   });
   it('설명이 섞이거나 깨진 파일에도 멈추지 않는다', () => {

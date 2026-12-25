@@ -9,6 +9,9 @@
     <string name="channel_bought">산 물품 묻기</string>
     <string name="search_hint">메모 검색</string>
     <string name="search_what">메모의 제목과 본문</string>
+    <string name="channel_update">새 버전</string>
+    <string name="update_ready">Journal %1$s 버전이 나왔습니다</string>
+    <string name="update_open">눌러서 앱을 열면 설치할 수 있습니다</string>
     <string name="channel_tidy">업무위키 정리</string>
     <string name="tidy_failed">업무위키 정리를 시작하지 못했습니다</string>
     <string name="action_done">확인</string>
@@ -29,8 +32,8 @@
     <string name="w_today">Journal 오늘</string>
     <string name="w_plan">Journal 일정</string>
     <string name="w_pins">Journal 고정 메모</string>
-    <string name="w_all_what">오늘 알림과 할 일, 앞으로 2주 일정, 고정 메모</string>
-    <string name="w_today_what">오늘 알림과 할 일, 날짜가 지난 것</string>
+    <string name="w_all_what">오늘 알림과 일정, 앞으로 2주 일정, 고정 메모</string>
+    <string name="w_today_what">오늘 알림과 일정, 아직 확인하지 않은 알림</string>
     <string name="w_plan_what">오늘부터 2주 동안의 일정</string>
     <string name="w_pins_what">Inbox 맨 위에 고정한 메모</string>
     <string name="lock_title">Journal 열기</string>

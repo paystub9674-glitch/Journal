@@ -1,7 +1,7 @@
-import { Bell, BookHeart, FileText, Sparkles, Square, SquareCheck } from 'lucide-react';
+import { Bell, BookHeart } from 'lucide-react';
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { CalItem } from '../core/calendar';
-import { addDays, afterDate, DAY_LETTERS, dayOf } from '../core/dates';
+import { addDays, DAY_LETTERS, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import { isHoliday } from '../core/phonecal';
 import { daysOfWeek, MIN_LINES, planWeek, spread, Track, weekNumber, weekOf, WEEKS, type Placed, type WeekPlan } from '../core/weeks';
@@ -12,12 +12,11 @@ export interface Calendar {
   goTo: (day: string) => void;
 }
 const EMPTY: WeekPlan = { bars: [], days: [[], [], [], [], [], [], []], need: 0 };
-const ICON = { reminder: Bell, todo: Square, text: FileText, suggest: Sparkles, event: null, diary: BookHeart };
+const ICON = { reminder: Bell, event: null, diary: BookHeart };
 /** 화면 위아래로 이만큼의 주를 미리 그려 둔다 */
 const AHEAD = 4;
 
 export const dayTitle = (key: string) => dayOf(key).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
-const words = (x: CalItem) => (x.kind === 'text' ? afterDate(x.title) : x.title);
 
 /** 달력마다의 색. 휴대폰의 캘린더는 거기에서 정한 색을 그대로 쓴다. */
 export function tone(x: CalItem): { cls: string; style?: CSSProperties } {
@@ -69,7 +68,7 @@ function widthOf(text: string, font: string): number {
 const linesFor = (m: Metrics) => (x: CalItem) => {
   const room = m.col - 9;
   const extra = m.wide ? (x.time ? 38 * (m.real / m.size) : 0) + (x.event ? 0 : 15) : 0;
-  return Math.ceil((widthOf(words(x), m.font) * canvasScale() + extra + 2) / (room - m.real * 0.45));
+  return Math.ceil((widthOf(x.title, m.font) * canvasScale() + extra + 2) / (room - m.real * 0.45));
 };
 
 export interface MonthsProps {
@@ -240,12 +239,12 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
   const chip = (b: Placed, bar: boolean) => {
     const { x } = b;
     const t = tone(x);
-    const I = x.kind === 'todo' && x.done ? SquareCheck : ICON[x.kind];
+    const I = ICON[x.kind];
     const drag = act.current!.canDrag(x);
     const dim = bar && days.slice(b.col, b.col + b.span).every((d) => d.slice(0, 7) !== month);
     return (
       <button type="button" key={x.key} data-drag-ok title={m.wide ? undefined : `${x.time ? `${x.time} ` : ''}${x.title}`}
-        className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.done ? ' done' : ''}${x.event?.wait ? ' wait' : ''}`}
+        className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.event?.wait ? ' wait' : ''}`}
         style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + 1px)`, width: `calc((100% - var(--gut)) / 7 * ${b.span} - 3px)` } : {}) }}
         onPointerDown={(e) => { if (drag) act.current!.grab(e, x); }}
         onClick={(e) => {
@@ -253,10 +252,9 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
           if (clickSuppressed()) return;
           act.current!.setDay(x.date);
           if (x.event) act.current!.view(e.currentTarget, x.event);
-          else if (x.kind !== 'suggest') act.current!.openNote(x.note!.id);
-          else act.current!.pick(x.date);
+          else act.current!.openNote(x.note!.id);
         }}>
-        {m.wide && I && <I size={12} />}{m.wide && x.time && <time>{x.time}</time>}{words(x)}
+        {m.wide && I && <I size={12} />}{m.wide && x.time && <time>{x.time}</time>}{x.title}
       </button>
     );
   };

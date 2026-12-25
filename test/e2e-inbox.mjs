@@ -257,11 +257,11 @@ await step('캘린더 접기', async () => {
   await P.setViewportSize({ width: 1180, height: 800 });
   await link('Calendar');
   const order = await P.locator('.topbar > button, .topbar > .icon').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
-  const fold = await P.getByRole('button', { name: '이날 할 일 접기' }).boundingBox();
+  const fold = await P.getByRole('button', { name: '이날 일정 접기' }).boundingBox();
   ok('달 이름이 있는 줄의 맨 오른쪽에 있다', order.join() === '메뉴' && fold.x + fold.width > 1150 && fold.y < 60, `${order} ${JSON.stringify(fold)}`);
   const w = async () => (await P.locator('.cal-grid').boundingBox()).width;
   const before = await w();
-  await P.getByRole('button', { name: '이날 할 일 접기' }).click();
+  await P.getByRole('button', { name: '이날 일정 접기' }).click();
   await P.waitForTimeout(200);
   ok('접으면 달력이 넓어진다', await P.locator('.cal-side').count() === 0 && await w() > before + 200, `${before} ${await w()}`);
   await pc.shot('108-cal-fold');
@@ -274,7 +274,7 @@ await step('캘린더 접기', async () => {
   const g = await P.locator('.cal-grid').boundingBox();
   ok('세운 태블릿에서도 달력이 화면을 채운다', g.y + g.height > 1100 && g.y + g.height <= 1180, JSON.stringify(g));
   await pc.shot('109-cal-fold-tall');
-  await P.getByRole('button', { name: '이날 할 일 펼치기' }).click();
+  await P.getByRole('button', { name: '이날 일정 펼치기' }).click();
   ok('다시 펼친다', await P.locator('.cal-side').count() === 1);
 });
 

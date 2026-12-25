@@ -1,18 +1,3 @@
-import type { JSONContent } from '@tiptap/core';
-import type { Note } from './model';
-import { hash } from './records';
-
-/** 본문에 적힌 날짜 하나. '12/30까지 견적 제출' 같은 줄 */
-export interface DateHit {
-  key: string;
-  /** YYYY-MM-DD */
-  date: string;
-  time?: string;
-  line: string;
-  /** 체크리스트에 있는 줄이면 그 항목의 자리와 체크 여부 */
-  task?: { path: number[]; checked: boolean };
-}
-
 const p2 = (n: number) => String(n).padStart(2, '0');
 export const dayKey = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const dayOf = (key: string) => {
@@ -32,7 +17,7 @@ export const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 export const weekStart = (key: string) => addDays(key, -((dayOf(key).getDay() + 6) % 7));
 
 const WEEK = String.raw`\s*\(\s*[월화수목금토일](?:요일)?\s*\)`;
-/** 날짜가 할 일을 뜻할 때 바로 뒤에 오는 말 */
+/** 날짜로 쓴 숫자 바로 뒤에 오는 말 */
 const AFTER = String.raw`(?:${WEEK}|\s*(?:까지|부터|이전|전까지|마감|오전|오후|아침|저녁|밤|~)|에(?=[\s,.]|$)|\s+\d{1,2}(?::\d{2}|시))`;
 const FULL = /(?<!\d)(20\d\d)\s?[-./년]\s?(\d{1,2})\s?[-./월]\s?(\d{1,2})(?!\d)\s?일?/g;
 const KOREAN = /(?<!\d)(\d{1,2})\s?월\s?(\d{1,2})\s?일/g;
@@ -63,6 +48,7 @@ function pickYear(m: number, d: number, base: Date): number {
   return base.getFullYear() + 1;
 }
 
+/** 한 줄에 적힌 날짜들 */
 export function datesIn(line: string, base: Date): { date: string; time?: string }[] {
   const out = new Map<string, { date: string; time?: string }>();
   const taken: [number, number][] = [];
@@ -80,49 +66,4 @@ export function datesIn(line: string, base: Date): { date: string; time?: string
   if (!SCALE.test(line)) for (const re of [SLASH, LEAD]) for (const x of line.matchAll(re)) add(x.index, x[0].length, null, +x[1], +x[2]);
   for (const x of line.matchAll(DOT)) add(x.index, x[0].length, null, +x[1], +x[2]);
   return [...out.values()];
-}
-
-const HEAD = new RegExp(String.raw`^[\s\-•·*☐□]*(?:20\d\d\s?[-./년]\s?)?\d{1,2}\s?[-./월]\s?\d{1,2}(?!\d)\s?[일.]?(?:${WEEK})?(?:\s*(?:오전|오후|아침|저녁|밤|낮)?\s*\d{1,2}(?::\d{2}|시(?:\s?\d{1,2}분|\s?반)?))?(?!\s*[~\-]\s*\d)\s*(?:전까지|까지|부터|이전(?:에|까지)?|에(?=[\s,.]))?[\s,:·-]*`);
-/** 달력 칸은 이미 그 날짜 자리이므로 맨 앞의 날짜를 떼고 할 일부터 보여 준다 */
-export const afterDate = (line: string) => line.replace(HEAD, '') || line;
-
-const inlineText = (n: JSONContent): string => (n.type === 'text' ? (n.text ?? '') : n.type === 'hardBreak' ? '\n' : (n.content ?? []).map(inlineText).join(''));
-
-const memo = new WeakMap<Note, DateHit[]>();
-/** 메모의 제목과 본문에서 날짜가 든 줄을 찾는다 */
-export function dateHits(n: Note): DateHit[] {
-  const had = memo.get(n);
-  if (had) return had;
-  const base = new Date(n.createdAt);
-  const out: DateHit[] = [];
-  // 프로그램이 보낸 알림에는 시각이 잔뜩 적혀 있지만 일정이 아니다
-  if (n.alert || n.ledger) return out;
-  const seen = new Set<string>();
-  const scan = (text: string, task?: DateHit['task']) => {
-    for (const line of text.split('\n')) {
-      const l = line.replace(/\s+/g, ' ').trim();
-      if (!l || out.length >= 30) continue;
-      for (const x of datesIn(l, base)) {
-        const key = `${x.date}:${hash(l)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ key, ...x, line: l.slice(0, 200), ...(task ? { task } : {}) });
-      }
-    }
-  };
-  // 일기의 제목은 쓴 날이지 할 일이 아니다
-  if (!n.diary) scan(n.title);
-  if (!n.locked) {
-    const walk = (x: JSONContent, path: number[], task?: DateHit['task']) => {
-      if (x.type === 'paragraph' || x.type === 'heading') scan(inlineText(x), task);
-      else if (x.type === 'tableRow') scan((x.content ?? []).map((c) => (c.content ?? []).map(inlineText).join(' ')).join(' '), task);
-      else if (x.type !== 'codeBlock') {
-        const t = x.type === 'taskItem' ? { path, checked: !!x.attrs?.checked } : task;
-        x.content?.forEach((c, i) => walk(c, [...path, i], t));
-      }
-    };
-    if (n.content) walk(n.content, []);
-  }
-  memo.set(n, out);
-  return out;
 }

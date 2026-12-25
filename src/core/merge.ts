@@ -5,13 +5,13 @@ const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.string
 /** 함께 움직여야 하는 값끼리 묶는다. 한 묶음은 한쪽 것을 통째로 가져온다. */
 const GROUPS: (keyof Note)[][] = [
   ['archived', 'archivedAt', 'surfaced', 'filedAt'],
-  ['reminder', 'snoozeAt', 'firedAt'],
+  // 할 일 날짜는 7.2까지의 것이다. 리마인더로 바꾼 쪽이 이기도록 함께 견준다.
+  ['reminder', 'snoozeAt', 'firedAt', 'todos'],
   ['trashed', 'trashedAt'],
   ['color'],
   ['pinned'],
   ['folderId'],
   ['rank'],
-  ['dates'],
   ['readOnly'],
   ['fav'],
   ['alert'],
@@ -94,17 +94,6 @@ function mergeSet(base: string[] = [], local: string[] = [], remote: string[] = 
   return [...out];
 }
 
-function mergeTodos(base: Note | null, local: Note, remote: Note, winner: Note): Note['todos'] {
-  const get = (n: Note | null, id: string) => n?.todos?.find((t) => t.id === id);
-  const out = [];
-  for (const id of new Set([...(remote.todos ?? []), ...(local.todos ?? [])].map((t) => t.id))) {
-    const [b, l, r] = [get(base, id), get(local, id), get(remote, id)];
-    if (l && r) out.push(eq(l, b) ? r : eq(r, b) ? l : get(winner, id)!);
-    else if (!b || !eq(l ?? r, b)) out.push((l ?? r)!);
-  }
-  return out;
-}
-
 /** base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다 */
 export function mergeNote(base: Note | null, local: Note, remote: Note): MergeResult {
   const localNewer = local.updatedAt > remote.updatedAt;
@@ -118,7 +107,6 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
   }
 
   for (const k of SETS) if (local[k] || remote[k]) out[k] = mergeSet(base?.[k], local[k], remote[k]);
-  if (local.todos || remote.todos) out.todos = mergeTodos(base, local, remote, winner);
 
   let loser: Note | null = null;
   const lc = changed(local, base, CONTENT_CMP);
@@ -176,6 +164,7 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     answered: mergeList(local.answered ?? [], remote.answered ?? []),
     feeds: mergeList(local.feeds ?? [], remote.feeds ?? []),
     ...(local.presets || remote.presets ? { presets: mergeList(local.presets ?? [], remote.presets ?? []) } : {}),
+    ...(local.sorts || remote.sorts ? { sorts: mergeList(local.sorts ?? [], remote.sorts ?? []) } : {}),
     tidy: (local.tidy?.updatedAt ?? 0) > (remote.tidy?.updatedAt ?? 0) ? local.tidy : (remote.tidy ?? null)
   };
 }
@@ -188,6 +177,7 @@ export const sameMeta = (a: Meta, b: Meta) => {
     a: (m.answered ?? []).map((x) => x.id).sort(),
     c: [...(m.feeds ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     p: [...(m.presets ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
+    o: [...(m.sorts ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     r: m.tidy ?? null
   });
   return eq(norm(a), norm(b));

@@ -16,9 +16,11 @@ import { extend, markdownDoc, rewrite } from './fromMarkdown';
 import { dropHistory, heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
 import {
   barePath, docAttachmentIds, folderOrder, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, trashExpired, uid, webFiles,
-  type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type Todo, type WebPage,
-  type Preset
+  type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type WebPage,
+  type Preset, type SortKey
 } from './model';
+import { fromTodos, longWhen, onceAt } from './bells';
+import { nameOf } from './calendar';
 import { editIcs, feedEvents, type EventEdit, type EventFields, type FeedEvent } from './ics';
 import { canEdit, liveFeeds, presetsOf, shownBy } from './phonecal';
 import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned, widgetData, type Go } from './native';
@@ -34,14 +36,14 @@ import { urlsOf } from './urls';
 import { fetchWiki, INBOX, saveWiki, WIKI } from './wiki';
 
 export type ViewMode = 'cards' | 'list' | 'split';
-export type SortKey = 'edited' | 'created' | 'title' | 'manual';
 export type CalView = 'month' | 'year';
 export type Theme = 'system' | 'light' | 'dark' | 'terminal';
 
 export interface Settings {
   /** 휴대폰과 태블릿에서는 세워서 볼 때의 보기 방식. 눕히면 언제나 계층 보기로 시작한다. */
   view: ViewMode;
-  sort: SortKey;
+  /** 7.2까지 이 기기에서 쓰던 정렬. 지금은 자리마다 골라 모든 기기가 나눈다(Meta.sorts). */
+  sort?: SortKey;
   theme: Theme;
   /** 왼쪽에서 접어 둔 묶음 */
   closedGroups: string[];
@@ -54,8 +56,10 @@ export interface Settings {
   calNew?: { feed?: string; time?: number[]; day?: number[] };
   /** 휴대폰의 캘린더를 연결할지 묻는 것을 미뤘다 */
   calLater?: boolean;
-  /** 캘린더 옆에 고른 날의 할 일을 보여 줄지 */
+  /** 캘린더 옆에 고른 날의 일정을 보여 줄지 */
   calSide: boolean;
+  /** 왼쪽 메뉴의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
+  sideW?: number;
   /** 삼성 Finder가 이 기기의 메모를 찾을 수 있게 할지 */
   finder: boolean;
   /** 이 시각 뒤에 쓴 메모의 웹페이지는 묻지 않고 가져온다 */
@@ -67,7 +71,7 @@ export interface Settings {
   /** 메모의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
   tools?: boolean;
 }
-const DEFAULTS: Settings = { view: 'cards', sort: 'created', theme: 'system', closedGroups: [], calView: 'month', calOff: [], presetOff: [], calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
+const DEFAULTS: Settings = { view: 'cards', theme: 'system', closedGroups: [], calView: 'month', calOff: [], presetOff: [], calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
 
 export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost';
@@ -421,7 +425,7 @@ export async function setContent(id: string, content: JSONContent) {
   if (!n) return;
   if (n.locked) {
     if (!key) return;
-    // 함께 감춰 둔 웹페이지와 할 일은 그대로 둔다
+    // 함께 감춰 둔 웹페이지는 그대로 둔다
     const enc = await seal(key, { ...(n.enc && (await unseal(key, n.enc))), content, text });
     remember(id, enc.ct.length);
     return mutate(id, (x) => ({ ...x, enc, content: null, text: '', editedAt: Date.now() }));
@@ -604,6 +608,16 @@ export const setReminder = (id: string, reminder: Reminder) => mutate(id, (n) =>
 /** Claude가 시킨 알림. 시각이 지났거나 규칙에 맞는 때가 더 없으면 적힌 시각에 울린 것으로 본다. */
 const bellFor = (o: { at?: number | null; repeat: Repeat; rule?: Rule }): Reminder | null =>
   o.at ? (makeReminder(o.at, o.repeat, o.rule, Date.now()) ?? { start: o.at, at: o.at, repeat: 'none' }) : null;
+/** 메모를 달력의 날짜에 놓았다. 걸어 둔 리마인더가 있으면 바꾼다. */
+export async function remindNotes(ids: string[], at: number) {
+  const before = ids.flatMap((id) => { const n = findNote(id); return n && !n.trashed ? [{ id, was: keep(n, 'reminder', 'snoozeAt', 'firedAt') }] : []; });
+  if (!before.length) return;
+  await Promise.all(before.map(({ id }) => setReminder(id, onceAt(at))));
+  toast(`${before.length > 1 ? `메모 ${before.length}개의` : `‘${nameOf(findNote(before[0].id)!)}’의`} 리마인더를 ${longWhen(at)}으로 정했습니다`, {
+    label: '되돌리기',
+    run: () => before.forEach(({ id, was }) => void patchNotes([id], was))
+  });
+}
 export const clearReminder = (id: string) => mutate(id, (n) => ({ ...n, reminder: null, snoozeAt: null, firedAt: null }));
 export const acknowledge = (id: string) => mutate(id, (n) => ({ ...n, firedAt: null }));
 export const snooze = (id: string, at: number) => mutate(id, (n) => ({ ...n, firedAt: null, snoozeAt: at }));
@@ -637,7 +651,13 @@ export const setFiredHandler = (f: typeof onFired) => (onFired = f);
 
 /** 묶음에서 받은 메모는 조금 옛것일 수 있다. 다른 기기에서 이미 확인한 알림을 다시 울리지 않게, 다 받을 때까지는 이 기기에서 쓴 메모만 울린다. */
 const ringable = () => (unfinished ? state.notes.filter((n) => !revs.get(n.id)) : state.notes);
+/** 7.2까지 있던 할 일 날짜를 리마인더로 바꾼다. 메모를 끝까지 받은 뒤에만 한다. */
+async function dropTodos() {
+  if (unfinished) return;
+  for (const n of state.notes) if (fromTodos(n)) await mutate(n.id, (x) => fromTodos(x) ?? x, false);
+}
 async function settleAll() {
+  await dropTodos();
   const now = Date.now();
   const due = ringable().filter((n) => settle(n, now));
   for (const n of due) await mutate(n.id, (x) => settle(x, now) ?? x, false);
@@ -771,6 +791,10 @@ async function changeMeta(fn: (m: Meta) => Meta) {
   announce();
   syncSoon();
 }
+
+/** 한 자리의 정렬을 바꾼다 */
+export const setSort = (place: string, by: SortKey) =>
+  changeMeta((m) => ({ ...m, sorts: [...(m.sorts ?? []).filter((x) => x.id !== place), { id: place, by, updatedAt: Date.now() }] }));
 
 export async function addFolder(name: string, parentId: string | null): Promise<string> {
   parentId ??= NOTES;
@@ -1002,6 +1026,27 @@ export async function addPaper(noteId: string): Promise<Attachment> {
   return a;
 }
 
+/** 첨부 하나를 다른 메모에도 붙인다. 원래 메모의 이전 버전이 쓰던 파일을 그대로 쓰도록 파일은 새로 만든다. 본문에는 부른 쪽이 넣는다. */
+export async function giveAttachment(fromId: string, attId: string, toId: string): Promise<Attachment> {
+  const [from, to] = [findNote(fromId), findNote(toId)];
+  const a = from?.attachments.find((x) => x.id === attId);
+  if (!from || !to || !a) throw new Error('옮길 파일이나 메모를 찾지 못했습니다');
+  if ((a.enc || to.locked) && !key) throw new Error('잠금을 먼저 풀어 주세요');
+  const again = async (old: string, mime: string) => {
+    const raw = await rawFile(old);
+    const id = `${uid()}.${extOf(old)}`;
+    await putFile({ id, blob: !!a.enc === !!to.locked ? raw : to.locked ? await sealBlob(key!, raw) : await unsealBlob(key!, raw, mime), uploaded: false });
+    return id;
+  };
+  const { enc: _enc, ink, ...rest } = a;
+  const b: Attachment = { ...rest, id: a.mime === PAPER ? `${uid()}.paper` : await again(a.id, a.mime), ...(ink ? { ink: await again(ink, 'application/json') } : {}), ...(to.locked ? { enc: true } : {}) };
+  // 고쳐 준 필기 글자를 잃지 않게 읽어 둔 것도 함께 옮긴다. 잠겨진 메모에는 적어 두지 않는다.
+  const d = from.locked || to.locked ? undefined : from.derived?.[attId];
+  const read = d && { ...d, ...(ink && d.thumbOf === ink ? { thumbOf: b.ink } : {}), ...(ink && d.inkOf === ink ? { inkOf: b.ink } : {}) };
+  await mutate(toId, (x) => ({ ...x, attachments: [...x.attachments, b], ...(read ? { derived: { ...x.derived, [b.id]: read } } : {}) }));
+  return b;
+}
+
 /** 필기를 새 파일로 저장하고 첨부에 연결한다. ink가 null이면 필기를 뺀다. */
 export async function saveInk(noteId: string, attId: string, ink: Blob | null): Promise<void> {
   const a = findNote(noteId)?.attachments.find((x) => x.id === attId);
@@ -1094,7 +1139,7 @@ export async function readPage(w: WebPage): Promise<Blob> {
   return unsealBlob(key, raw, 'multipart/related');
 }
 
-/* ---------- 키워드, 할 일, 이어 둔 메모 ---------- */
+/* ---------- 키워드, 이어 둔 메모 ---------- */
 export const addKeywords = (id: string, words: string[]) =>
   mutate(id, (n) => {
     const add = words.map((w) => w.trim().replace(/^#/, '')).filter(Boolean);
@@ -1117,15 +1162,6 @@ export async function addAutoKeywords(id: string, words: string[]) {
   if (add.length) await mutate(id, (x) => (x.locked ? x : { ...x, autoKeywords: [...new Set([...(x.autoKeywords ?? []), ...add])] }), false);
 }
 
-export const addTodo = (id: string, t: Omit<Todo, 'id' | 'done'>) => mutate(id, (n) => ({ ...n, todos: [...(n.todos ?? []), { ...t, id: uid(), done: false }] }));
-export const editTodo = (id: string, todo: string, p: Partial<Todo> | null) =>
-  mutate(id, (n) => ({ ...n, todos: n.todos?.flatMap((t) => (t.id !== todo ? [t] : p ? [{ ...t, ...p }] : [])) }));
-export const markDate = (id: string, k: string, mark: 'done' | 'hidden' | null) =>
-  mutate(id, (n) => {
-    const { [k]: _old, ...rest } = n.dates ?? {};
-    return { ...n, dates: mark ? { ...rest, [k]: mark } : rest };
-  });
-
 /** 고른 메모끼리 서로 잇는다 */
 export const linkNotes = (ids: string[]) =>
   Promise.all(ids.map((id) => mutate(id, (n) => ({ ...n, related: [...new Set([...(n.related ?? []), ...ids.filter((x) => x !== id)])] }))));
@@ -1145,11 +1181,11 @@ export const mergeNotes = async (ids: string[]): Promise<string | null> => {
     return toast((e as Error).message), null;
   }
   const list = chosen();
-  const { note, moved } = joinNotes(list);
+  const { note, left } = joinNotes(list);
   const made = await addNote(note);
   const now = Date.now();
   await Promise.all(list.map((n) => mutate(n.id, (x) => ({ ...x, trashed: true, trashedAt: now, firedAt: null }))));
-  toast(`메모 ${list.length}개를 하나로 병합했습니다. 원래 메모는 Deleted에 30일 동안 있습니다${moved ? `. 알림은 가장 이른 것만 남기고 ${moved}개는 할 일로 바꿨습니다` : ''}`, {
+  toast(`메모 ${list.length}개를 하나로 병합했습니다. 원래 메모는 Deleted에 30일 동안 있습니다${left ? `. 알림은 가장 이른 것 하나만 남겼습니다` : ''}`, {
     label: '되돌리기',
     run: () => void (async () => {
       await Promise.all(list.map((n) => mutate(n.id, (x) => ({ ...x, trashed: false, trashedAt: null, firedAt: n.firedAt }))));
@@ -1261,9 +1297,6 @@ async function follow(o: Order): Promise<string[]> {
         break;
       case 'remind':
         await did(o.at ? '알림을 맞췄습니다' : '알림을 껐습니다', { reminder: bellFor(o), snoozeAt: null, firedAt: null }, keep(n, 'reminder', 'snoozeAt', 'firedAt'));
-        break;
-      case 'todo':
-        await did(`${o.date}${o.time ? ` ${o.time}` : ''} 할 일로 올렸습니다${o.text ? `: ${o.text}` : ''}`, { todos: [...(n.todos ?? []), { id: uid(), date: o.date, time: o.time, text: o.text, done: false }] }, { todos: n.todos ?? [] });
         break;
       case 'append': await ask('본문 뒤에 글을 붙이려고 합니다', { body: o.body, append: true }); break;
       case 'rewrite': await ask(o.body === undefined ? '제목을 바꾸려고 합니다' : '본문을 고치려고 합니다', { title: o.title, body: o.body }); break;
@@ -1417,7 +1450,7 @@ const swapIds = (doc: JSONContent | null, map: Map<string, string>): JSONContent
     ...(doc.content ? { content: doc.content.map((c) => swapIds(c, map)!) } : {})
   };
 
-/** 똑같은 메모를 하나 더 만든다. 알림과 할 일 날짜는 원래 메모에만 둔다. 첨부는 따로 저장해 한쪽을 고쳐도 다른 쪽이 바뀌지 않는다. */
+/** 똑같은 메모를 하나 더 만든다. 알림은 원래 메모에만 둔다. 첨부는 따로 저장해 한쪽을 고쳐도 다른 쪽이 바뀌지 않는다. */
 export async function duplicate(id: string): Promise<string> {
   await complete([id]);
   const n = findNote(id);
@@ -1443,7 +1476,7 @@ export async function duplicate(id: string): Promise<string> {
   const body = n.locked ? await unseal(key!, n.enc!) : null;
   const web = await pages(body ? body.web : n.web);
   const copy = await addNote({
-    title: n.title ? `${n.title} (사본)` : '',
+    title: `${nameOf(n)}의 복사본`,
     color: n.color,
     // 알림이 울려 나온 메모도 사본은 원래 폴더에 둔다
     folderId: n.folderId,
@@ -1452,7 +1485,7 @@ export async function duplicate(id: string): Promise<string> {
     attachments,
     locked: n.locked,
     ...(body
-      ? { enc: await seal(key!, { ...body, content: swapIds(body.content, ids), web, todos: undefined }), lockedFiles: webFiles(web) }
+      ? { enc: await seal(key!, { ...body, content: swapIds(body.content, ids), web }), lockedFiles: webFiles(web) }
       : {
           content: swapIds(n.content, ids),
           text: n.text,
@@ -1479,7 +1512,7 @@ export async function setLocked(id: string, locked: boolean) {
   const n = findNote(id);
   if (!n || n.locked === locked) return;
   const k = key;
-  const body: SecretBody = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text, web: n.web, todos: n.todos, autoKeywords: n.autoKeywords };
+  const body: SecretBody = n.locked ? await unseal(k, n.enc!) : { content: n.content, text: n.text, web: n.web, autoKeywords: n.autoKeywords };
   // 잠그지 않은 내용이 이전 버전에 남지 않게 함께 잠근다. 받지 못한 버전이 있으면 시작하지 않는다.
   await keeping;
   const past = await Promise.all((locked ? await versionsOf(id) : []).map(async (v) => ({ ...v, body: await loadBody(v, dbx) }))).catch(() => {
@@ -1533,8 +1566,6 @@ export async function setLocked(id: string, locked: boolean) {
     web: locked ? undefined : web,
     lockedFiles: locked ? webFiles(web) : undefined,
     autoKeywords: locked ? undefined : body.autoKeywords,
-    // 달력에는 날짜만 남기고 적은 말은 감춘다
-    todos: x.todos?.map((t) => ({ ...t, text: locked ? '' : (t.text || body.todos?.find((o) => o.id === t.id)?.text) ?? '' })),
     editedAt: Date.now()
   }));
   await editVersions(sealed);
@@ -1615,7 +1646,7 @@ export function syncNow(all = false): Promise<void> {
   return running;
 }
 
-/** 내가 만든 프로그램이 보낸 알림을 메모에 적었을 때 할 일 */
+/** 내가 만든 프로그램이 보낸 알림을 메모에 적은 뒤에 부른다 */
 let onAlerted: (notes: Note[]) => void = () => {};
 export const setAlertHandler = (f: typeof onAlerted) => (onAlerted = f);
 /** 프로그램이 보낸 것처럼 알림을 하나 보내 본다 */
@@ -1782,6 +1813,12 @@ export async function init() {
   // 7.0까지는 '최근 수정순'이 처음 값이었다. 한 번만 '최근 작성순'으로 바꾸고, 그 뒤에 직접 고른 것은 그대로 둔다.
   if (settings && !(await kvGet('sort71')) && settings.sort === 'edited') await setSettings({ sort: 'created' });
   await kvSet('sort71', true);
+  // 7.2까지는 정렬이 기기마다 하나였다. 이 기기에서 바꿔 둔 것이 있으면 아직 따로 고르지 않은 자리의 정렬로 삼는다.
+  if (!(await kvGet('sort73'))) {
+    const by = state.settings.sort;
+    if (by && by !== 'created') await editMeta((m) => (m.sorts?.some((x) => x.id === '*') ? m : { ...m, sorts: [...(m.sorts ?? []), { id: '*', by, updatedAt: 1 }] }));
+    await kvSet('sort73', true);
+  }
   if (!state.settings.webFrom) await setSettings({ webFrom: Date.now() });
   await Promise.all([reload(), loadWiki(), loadFeeds()]);
   await restoreDrafts();

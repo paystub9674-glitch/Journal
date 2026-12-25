@@ -161,8 +161,8 @@ await t.synced(M);
 await step('휴대폰', async () => {
   await M.waitForTimeout(300);
   ok('휴대폰의 오른쪽 아래에는 새 메모 단추만 있다', (await M.locator('.fab-row button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')))).join() === '새 메모');
-  await hold(ph, M.getByRole('button', { name: '정렬' }));
-  ok('그림 단추를 길게 누르면 이름이 나온다', await bubble(M).innerText().catch(() => '') === '정렬' && await M.locator('.popover').count() === 0);
+  await hold(ph, M.getByRole('button', { name: '보기와 정렬' }));
+  ok('그림 단추를 길게 누르면 이름이 나온다', await bubble(M).innerText().catch(() => '') === '보기와 정렬' && await M.locator('.popover').count() === 0);
   await ph.shot('610-name');
   await M.waitForTimeout(1300);
   ok('손을 떼면 잠시 뒤 사라진다', await bubble(M).count() === 0);

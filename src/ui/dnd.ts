@@ -6,13 +6,17 @@ import { buzz } from './haptic';
  * 놓을 수 있는 곳은 data-drop="종류:id" 속성으로 표시한다. data-drag-scroll이 있는 목록은 끝으로 끌면 저절로 굴러간다.
  */
 export interface Drag {
-  /** bell은 달력의 알림이나 할 일 */
-  kind: 'note' | 'folder' | 'bell';
+  /** bell은 달력의 알림과 일정, file은 메모의 첨부, outside는 창 밖에서 끌어 온 파일 */
+  kind: 'note' | 'folder' | 'bell' | 'file' | 'outside';
   ids: string[];
   label: string;
   x: number;
   y: number;
   over: string | null;
+  /** 브라우저의 끌어 놓기면 커서에 붙은 그림을 브라우저가 그린다 */
+  native?: boolean;
+  /** 받을 자리의 테두리 */
+  box?: { left: number; top: number; width: number; height: number };
 }
 
 let drag: Drag | null = null;
@@ -27,8 +31,23 @@ export const useDrag = <T>(sel: (d: Drag | null) => T): T =>
     () => sel(drag)
   );
 
+/** 브라우저의 끌어 놓기로 끄는 것도 같은 자리에 알린다(carry.ts) */
+export const putDrag = emit;
+
 const HOLD_MS = 380;
+/** 끌다가 이만큼 멈추면 그 자리를 연다 */
+const DWELL_MS = 600;
+/** 가리킨 곳. 메모의 본문에서도 오른쪽 끝을 가리키면 그 칸에 나란히 여는 것으로 본다. */
+function under(x: number, y: number) {
+  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drop]');
+  if (!el?.dataset.drop?.startsWith('body:')) return el;
+  const b = el.getBoundingClientRect();
+  const pane = el.parentElement?.closest<HTMLElement>('[data-drop]');
+  return pane && x > b.right - Math.min(170, b.width * 0.25) ? pane : el;
+}
 let armed = false;
+/** 메모를 길게 눌러 들었거나 끌고 있는지 */
+export const holding = () => armed || !!drag;
 let suppressUntil = 0;
 /** 끌기나 길게 누르기 직후에 따라오는 클릭을 무시한다 */
 export const clickSuppressed = () => performance.now() < suppressUntil;
@@ -158,8 +177,8 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
   for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, stop);
 }
 
-/** 옆으로 밀어서 하는 일. 이름은 밀리면서 드러나는 자리에 적는다. */
-export interface Slide { label: string; run: () => void }
+/** 옆으로 밀어서 하는 일. 밀리면서 드러나는 자리를 tone 색으로 칠하고 이름을 적는다. */
+export interface Slide { label: string; tone: string; run: () => void }
 
 /** 손가락으로 메모를 옆으로 민다. 위아래로 움직이면 목록이 굴러가고, 길게 누르면 끌어 옮기기가 된다. */
 export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, right: Slide) {
@@ -190,7 +209,9 @@ export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, 
     const dt = ev.timeStamp - last.t;
     if (dt > 0) speed = speed * 0.4 + ((ev.clientX - last.x) / dt) * 0.6;
     last = { x: ev.clientX, t: ev.timeStamp };
-    under.textContent = (dx < 0 ? left : right).label;
+    const to = dx < 0 ? left : right;
+    under.textContent = to.label;
+    under.style.setProperty('--tone', to.tone);
     under.classList.toggle('left', dx < 0);
     under.classList.toggle('ready', Math.abs(dx) > enough);
     el.style.transform = `translateX(${dx}px)`;
@@ -232,7 +253,11 @@ export interface Source {
   onHold?: () => void;
   onStart?: () => void;
   onMove?: (x: number) => void;
-  onDrop: (target: string, ids: string[]) => void;
+  onDrop: (target: string, ids: string[], at: { x: number; y: number }) => void;
+  /** 놓을 수 있는 곳 위에서 잠시 멈추면 부른다 */
+  onDwell?: (target: string) => void;
+  /** 가리킨 곳을 스스로 정한다. 없으면 data-drop을 본다 */
+  where?: (x: number, y: number) => string | null;
   accepts: (target: string) => boolean;
 }
 
@@ -242,6 +267,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
   const { clientX: x0, clientY: y0, pointerId } = e;
   const touch = e.pointerType === 'touch';
   let scroll = 0;
+  let dwell: ReturnType<typeof setTimeout> | undefined;
   armed = false;
   // 끄는 동안 목록이 다시 그려져 누른 것이 사라져도 화면이 굴러가지 않게, 누른 것에 직접 건다
   const el0 = e.target as HTMLElement;
@@ -269,8 +295,8 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       scroll = requestAnimationFrame(autoScroll);
     }
     if (!drag) return;
-    const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-drop]');
-    let t = el?.dataset.drop ?? null;
+    const el = src.where ? null : under(ev.clientX, ev.clientY);
+    let t = src.where ? src.where(ev.clientX, ev.clientY) : (el?.dataset.drop ?? null);
     // 순서를 바꿀 때는 가리킨 메모의 위쪽 절반인지 아래쪽 절반인지도 알려 준다
     if (el && t?.startsWith('place:')) {
       const b = el.getBoundingClientRect();
@@ -284,7 +310,12 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       const side = half && `order:${el.dataset.drop!.slice(7)}:${half}`;
       if (side && src.accepts(side)) t = side;
     }
-    emit({ ...drag, x: ev.clientX, y: ev.clientY, over: t && src.accepts(t) ? t : null });
+    const over = t && src.accepts(t) ? t : null;
+    if (over !== drag.over) {
+      clearTimeout(dwell);
+      if (over && src.onDwell) dwell = setTimeout(() => src.onDwell!(over), DWELL_MS);
+    }
+    emit({ ...drag, x: ev.clientX, y: ev.clientY, over });
     src.onMove?.(ev.clientX);
   };
 
@@ -301,6 +332,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
 
   const end = () => {
     clearTimeout(hold);
+    clearTimeout(dwell);
     el0.removeEventListener('touchmove', still);
     cancelAnimationFrame(scroll);
     window.removeEventListener('pointermove', move);
@@ -317,7 +349,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
     const d = drag;
     end();
     if (d && e.pointerType !== 'mouse') buzz(d.over ? 'drop' : 'back');
-    if (d?.over) src.onDrop(d.over, d.ids);
+    if (d?.over) src.onDrop(d.over, d.ids, { x: d.x, y: d.y });
   };
   const cancel = (ev: PointerEvent) => ev.pointerId === pointerId && end();
   const esc = (ev: KeyboardEvent) => ev.key === 'Escape' && drag && end();

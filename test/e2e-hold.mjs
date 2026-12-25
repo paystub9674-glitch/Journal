@@ -53,7 +53,7 @@ await step('알림 지정 화면', async () => {
   await pc.shot('300-alarm');
   await m.getByRole('button', { name: '2026년 12월 31일' }).click();
   await P.keyboard.type('1745');
-  ok('시각만 치면 고른 날의 그 시각이다', (await m.locator('.alarm-next').innerText()) === '2026-12-31 17:45', await m.locator('.alarm-next').innerText());
+  ok('시각만 치면 고른 날의 그 시각이다', (await m.locator('.alarm-next').innerText()) === '2026년 12월 31일 17시 45분', await m.locator('.alarm-next').innerText());
   await m.locator('.repeat-line, button', { hasText: '반복' }).first().click();
   await P.locator('.repeat-page').getByRole('button', { name: '매월' }).click();
   await pc.shot('301-repeat');
@@ -88,11 +88,8 @@ await step('달력에서 길게 누르기', async () => {
   await P.mouse.down();
   await P.waitForTimeout(700);
   await P.mouse.up();
-  await P.locator('.editor').waitFor();
-  ok('이미 지난 날이면 알림 없이 만들고 알려 준다', await P.getByText('08시가 이미 지나').count() === 1);
-  await P.keyboard.press('Escape');
-  await P.waitForTimeout(300);
-  ok('아무것도 쓰지 않으면 남기지 않는다', await day(P, '2026-12-01').locator('.cal-item').count() === 0);
+  await P.getByText('이미 지난 날에는 알림을 걸 수 없습니다').waitFor();
+  ok('이미 지난 날에는 만들지 않고 까닭을 알려 준다', await P.locator('.editor').count() === 0 && await day(P, '2026-12-01').locator('.cal-item').count() === 0);
 });
 
 await step('알림 끌어 옮기기', async () => {

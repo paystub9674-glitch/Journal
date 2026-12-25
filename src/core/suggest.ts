@@ -1,3 +1,4 @@
+import { morningOf } from './bells';
 import type { WikiFile } from './db';
 import { barePath, folderPath, type Meta, type Note } from './model';
 import { hash } from './records';
@@ -7,7 +8,8 @@ import { SUGGEST } from './wiki';
  * 정리할 때 Claude가 남긴 제안. 드롭박스 업무위키/06_제안/YYYY-MM-DD_HHMM.json
  * Claude는 메모 파일을 직접 고치지 않는다. 앱이 이 파일을 읽어 키워드를 붙이고, 나머지는 사용자에게 물어본다.
  */
-export type SuggestKind = 'todo' | 'link' | 'pattern' | 'move';
+/** bell은 날짜가 적힌 메모에 리마인더를 걸자는 것이다. 제안 파일에는 '할 일'로 적혀 있다. */
+export type SuggestKind = 'bell' | 'link' | 'pattern' | 'move';
 export interface Suggestion {
   id: string;
   kind: SuggestKind;
@@ -65,14 +67,15 @@ export function readSuggestions(files: WikiFile[], notes: Note[]): { items: Sugg
       const ids = noteIds(r['기록']);
       if (!ids.length || (kind === 'link' && ids.length < 2)) return;
       const s: Suggestion = { id: '', kind, stamp, notes: ids, title: str(r['제목'], 120), text: str(r['내용'] ?? r['까닭'], 1200), ...extra };
-      s.id = hash([kind, [...ids].sort(), s.date ?? '', s.folder ?? '', kind === 'pattern' ? s.title : kind === 'todo' ? s.text : ''].join('|'));
+      // 7.2까지 답한 것을 다시 묻지 않도록 이름표는 예전 이름으로 만든다
+      s.id = hash([kind === 'bell' ? 'todo' : kind, [...ids].sort(), s.date ?? '', s.folder ?? '', kind === 'pattern' ? s.title : kind === 'bell' ? s.text : ''].join('|'));
       items.set(s.id, s);
     };
     for (const r of rows(j['할 일'])) {
       const date = str(r['날짜'], 10);
       if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(Date.parse(date))) continue;
       const time = str(r['시각'], 5);
-      add('todo', r, { date, ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? { time } : {}) });
+      add('bell', r, { date, ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? { time } : {}) });
     }
     for (const r of rows(j['연관'])) add('link', r);
     for (const r of rows(j['패턴'])) add('pattern', r);
@@ -92,7 +95,8 @@ export function openSuggestions(items: Suggestion[], notes: Note[], meta: Meta, 
     if (answered.has(s.id)) return false;
     if (s.stamp && now - Date.parse(`${s.stamp.slice(0, 10)}T00:00:00+09:00`) > DAYS * 86_400_000) return false;
     const list = s.notes.map((id) => byId.get(id)!);
-    if (s.kind === 'todo') return !list[0].todos?.some((t) => t.date === s.date);
+    // 메모에는 리마인더를 하나만 걸 수 있으므로, 이미 걸어 둔 메모에는 권하지 않는다
+    if (s.kind === 'bell') return !list[0].reminder && !list[0].snoozeAt && !list[0].firedAt && morningOf(s.date!, s.time, now) !== null;
     if (s.kind === 'link') return !list.every((n) => list.every((m) => m === n || n.related?.includes(m.id)));
     if (s.kind === 'move') return list.some((n) => barePath(folderPath(meta.folders, n.folderId)) !== barePath(s.folder!));
     return true;

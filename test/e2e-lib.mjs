@@ -237,6 +237,7 @@ export function fakeAndroid() {
       forgetVault: async () => { C.forget++; P.key = null; sessionStorage.removeItem('key'); return lock(); }
     },
     Saver: {
+      install: async () => { C.install = (C.install ?? 0) + 1; return { ok: C.install > 1 }; },
       start: async (o) => { C.saveName = o.name; (C.saves ??= []).push({ name: o.name, down: !!o.down }); parts.length = 0; return { ok: P.pick }; },
       write: async (o) => { parts.push(o.data); },
       end: async (o) => {

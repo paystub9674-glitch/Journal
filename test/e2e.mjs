@@ -310,7 +310,7 @@ await step('찾기와 Deleted', async () => {
   const n = [...mock.files.keys()].length;
   await P.locator('.side-item[data-drop]', { hasText: '업무' }).first().locator('.side-link').click();
   await P.locator('article', { hasText: '배치 스케치' }).click();
-  await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
+  await P.locator('.editor, .bar-note').getByRole('button', { name: '메뉴', exact: true }).click();
   await P.getByRole('button', { name: '메모 삭제' }).click();
   await P.locator('.side-item', { hasText: 'Deleted' }).locator('.side-link').click();
   await P.getByRole('button', { name: 'Deleted 비우기' }).click();

@@ -109,6 +109,7 @@ public class SyncWorker extends Worker {
                 edits.remove(e.optString("path_lower"));
                 if (e.optString("path_lower").startsWith(Calendars.EDITS) && e.getString(".tag").equals("file")) edits.add(e.optString("path_lower"));
                 if (e.optString("path_lower").startsWith(ALERTS)) alerts.put(e.optString("path_lower"), e);
+                if (e.getString(".tag").equals("file")) Updates.see(c, e.optString("path_lower"));
                 if (e.optString("path_lower").equals(META) && e.getString(".tag").equals("file")) meta = true;
             }
             cursor = page.getString("cursor");

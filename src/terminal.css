@@ -77,15 +77,17 @@
   .check-bar progress { height: 10px; border: 1px solid var(--line); &::-webkit-progress-bar { background: #000; } &::-webkit-progress-value { background: var(--text); } }
 
   /* 틀: 위에는 내용, 맨 아래에 명령 줄 */
-  .app { grid-template: minmax(0, 1fr) auto / min(300px * var(--tz), 20vw + 10vw * var(--tz)) minmax(0, 1fr); }
-  .app.no-side { grid-template-columns: 0 minmax(0, 1fr); }
+  .app { --side-w: min(var(--side-user, 240px * var(--tz)), 30vw); grid-template: minmax(0, 1fr) auto / var(--side-w) minmax(0, 1fr); }
+  .app.no-side { --side-w: 0px; }
+  .side-grip { grid-row: 1 / 2; }
+  .side .count { min-width: 0; }
   .topbar { grid-row: 2; position: relative; gap: 0; padding: 6px 12px calc(6px + var(--safe-b)); border-bottom: 0; border-top: 1px solid var(--line); }
   .search-box { max-width: none; }
   .search { height: 36px; gap: 1ch; padding: 0 8px; border: 0; background: none; input { min-height: 0; } }
   .gt { color: var(--accent); }
   .term-cmds, .term-note { display: flex; align-items: center; min-width: 0; }
   .sync { color: var(--dim); }
-  .finder { top: auto; bottom: calc(100% + 1px); padding: 8px 12px; h3 { margin: 10px 0 2px; } h3::before { content: '# '; } }
+  .finder { top: auto; right: 0; width: auto; bottom: calc(100% + 1px); padding: 8px 12px; h3 { margin: 10px 0 2px; } h3::before { content: '# '; } }
   .cmds { max-height: min(400px, 60dvh); padding: 6px 0; }
   .finder-kinds { grid-template-columns: repeat(3, auto); justify-content: start; button { min-height: 34px; padding: 0 1ch; background: none; } }
   .menu-item { min-height: 32px; padding: 0 12px; &:has(> .lucide-check)::after { content: '*'; } }
@@ -197,7 +199,7 @@
   /* 캘린더 */
   .main.cal { grid-template-rows: minmax(0, 1fr); }
   .cal-title-btn { min-height: 0; margin: 0; padding: 0; h1::before { content: 'journal:~/Calendar$ cal '; color: var(--dim); font-weight: 400; } h1 { color: var(--accent); font-weight: 700; } }
-  .main.cal { --sat: var(--text); --sun: var(--accent); }
+  --sat: var(--text); --sun: var(--accent);
   .cal-day, .cal-day.some { margin: 0; border: solid var(--line); border-width: 1px 0 0 1px; background: none; }
   .cal-item { border-left: 3px solid var(--kd); background: color-mix(in srgb, var(--accent) 15%, #000); }
   .tone-own { --kd: var(--accent); }

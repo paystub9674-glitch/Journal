@@ -1,14 +1,12 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderPlus, Inbox, Plus, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, FolderPlus, Inbox, Plus, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { dayKey, dayOf } from '../core/dates';
-import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note, type Todo } from '../core/model';
+import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note } from '../core/model';
 import { formatWhen, makeReminder, nextDue, repeatLabel } from '../core/reminders';
 import {
-  acknowledge, addFolder, addKeywords, addTag, addTodo, editTodo, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
+  acknowledge, addFolder, addKeywords, addTag, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
 } from '../core/store';
 import { whensOf } from '../core/when';
 import { AlarmMenu, presets } from './AlarmMenu';
-import { DateField } from './DateField';
 import { ensureNotifications } from './notify';
 
 export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c: ColorId) => void }) {
@@ -27,7 +25,6 @@ export function ColorMenu({ value, onPick }: { value: ColorId | null; onPick: (c
 export const offered = (note: Note) => (note.reminder || note.snoozeAt || note.readOnly ? [] : whensOf(note));
 
 export function ReminderMenu({ note, close }: { note: Note; close: () => void }) {
-  const [todo, setTodo] = useState(false);
   /** 창을 열 때 본문에 적혀 있던 때. 가장 가까운 것으로 곧바로 걸어 두고 창에서 고칠 수 있게 한다. */
   const [found] = useState(() => offered(note));
   const [set] = useState(() => (found.length ? makeReminder(found[0].at, 'none', undefined, Date.now()) : null));
@@ -37,13 +34,7 @@ export function ReminderMenu({ note, close }: { note: Note; close: () => void })
     done.current = true;
     void setReminder(note.id, set).then(ensureNotifications);
   }, [note.id, set]);
-  if (!todo) return <AlarmMenu note={set && !note.reminder && !done.current ? { ...note, reminder: set } : note} found={found} close={close} more={() => setTodo(true)} />;
-  return (
-    <>
-      <button type="button" className="menu-back" onClick={() => setTodo(false)}><ChevronLeft size={17} /> 할 일 날짜</button>
-      <TodoMenu note={note} />
-    </>
-  );
+  return <AlarmMenu note={set && !note.reminder && !done.current ? { ...note, reminder: set } : note} found={found} close={close} />;
 }
 
 export function SnoozeMenu({ note, close }: { note: Note; close: () => void }) {
@@ -147,40 +138,6 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
     </div>
   );
 }
-
-/** 달력에 올릴 할 일. 시각을 비우면 하루 종일로 본다. */
-export function TodoMenu({ note }: { note: Note }) {
-  const [date, setDate] = useState(dayKey(new Date()));
-  const [time, setTime] = useState('');
-  const [text, setText] = useState('');
-  const todos = [...(note.todos ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-  return (
-    <div className="menu todo-menu">
-      {todos.map((t) => (
-        <div className="todo-line" key={t.id}>
-          <label className="grow">
-            <input type="checkbox" checked={t.done} onChange={() => void editTodo(note.id, t.id, { done: !t.done })} />
-            <span className={t.done ? 'struck' : ''}>{todoLabel(t)}</span>
-          </label>
-          <button type="button" className="icon small" onClick={() => void editTodo(note.id, t.id, null)} aria-label="할 일 지우기" title="할 일 지우기" data-t="x"><X size={16} /></button>
-        </div>
-      ))}
-      {todos.length > 0 && <hr />}
-      <form onSubmit={(e) => { e.preventDefault(); if (date) { void addTodo(note.id, { date, ...(time ? { time } : {}), text: note.locked ? '' : text.trim() }); setText(''); } }}>
-        {!note.locked && <div className="field-row"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="할 일 (비우면 메모 제목)" aria-label="할 일" /></div>}
-        <div className="field-row">
-          <DateField value={date} onChange={setDate} label="할 날짜" />
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="할 시각" />
-        </div>
-        <div className="field-row end"><span className="grow dim">날짜만 올리고 알림은 울리지 않습니다</span><button type="submit" className="btn" disabled={!date}>올리기</button></div>
-      </form>
-    </div>
-  );
-}
-export const todoLabel = (t: Todo) => {
-  const d = dayOf(t.date);
-  return `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일${t.time ? ` ${t.time}` : ''}${t.text ? ` · ${t.text}` : ''}`;
-};
 
 /** 찾을 때 쓸 말. 쉼표나 Enter로 끊어 넣는다. */
 export function Keywords({ note }: { note: Note }) {

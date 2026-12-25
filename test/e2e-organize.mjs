@@ -121,31 +121,18 @@ await step('키워드', async () => {
 
 await step('Calendar', async () => {
   await link('Calendar');
-  ok('본문에 적은 날짜가 달력에 보인다', await P.locator('.cal-item.text', { hasText: '견적 제출' }).count() === 1);
+  ok('본문에 날짜가 적혀 있기만 한 메모는 달력에 나오지 않는다', await P.locator('.cal-item', { hasText: '견적 제출' }).count() === 0);
   await P.getByRole('button', { name: /^12월 28일 .요일/ }).click();
-  await P.getByRole('button', { name: '이날 할 일', exact: true }).click();
+  await P.getByRole('button', { name: '이날 알림', exact: true }).click();
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
-  await P.getByRole('button', { name: '할 일로 올리기' }).click();
-  await P.getByLabel('할 일', { exact: true }).fill('영수증 정리');
-  await P.getByRole('button', { name: /할 날짜/ }).click();
-  await P.getByRole('button', { name: '2026년 12월 29일' }).click();
-  await P.getByLabel('할 시각').fill('15:00');
-  await P.getByRole('button', { name: '올리기' }).click();
-  await P.waitForTimeout(150);
+  ok('할 일로 올리는 단추가 없다', await P.locator('.reminder-menu').count() === 1 && await P.getByText('할 일').count() === 0);
   await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');
-  ok('고른 날에 할 일을 만든다', await P.locator('.cal-item.todo', { hasText: '자재 주문' }).count() === 1 && await P.locator('.cal-item.todo[title="15:00 영수증 정리"]').count() === 1);
-  await P.locator('.cal-row', { hasText: '자재 주문' }).getByRole('checkbox').click();
-  await P.waitForTimeout(150);
-  ok('달력에서 끝냈다고 표시한다', await P.locator('.cal-item.todo.done').count() === 1);
-  await P.getByRole('button', { name: /^12월 30일 .요일/ }).click();
+  await synced(P);
+  ok('고른 날 08시에 알림이 울리는 메모를 만든다', await P.locator('.cal-item.reminder', { hasText: '자재 주문' }).count() === 1 && notes().find((n) => n.title === '자재 주문').reminder.at === Date.parse('2026-12-28T08:00:00+09:00'));
   await pc.shot('82-calendar');
-  await P.getByRole('button', { name: /견적 제출.* 메뉴/ }).click();
-  await P.getByRole('button', { name: 'Calendar에서 숨기기' }).click();
-  await P.waitForTimeout(150);
-  ok('본문 날짜를 달력에서 숨긴다', await P.locator('.cal-item.text').count() === 0);
   await synced(P);
 });
 
@@ -175,12 +162,11 @@ await step('Claude 제안', async () => {
   await P.waitForTimeout(300);
   ok('답한 제안은 사라진다', await P.locator('.suggestion').count() === 1);
   ok('없는 폴더는 만들어 옮긴다', await side('자료').locator('.count').innerText() === '1');
+  await P.locator('.suggestion', { hasText: '전화' }).getByRole('button', { name: '리마인더 걸기' }).click();
+  await P.waitForTimeout(300);
+  ok('날짜를 찾아 준 제안은 리마인더가 된다', await P.locator('.suggestion').count() === 0);
   await link('Calendar');
-  await P.getByRole('button', { name: /^12월 31일 .요일/ }).click();
-  ok('찾아 준 할 일은 달력에 흐리게 보인다', await P.locator('.cal-item.suggest', { hasText: '전화' }).count() === 1);
-  await P.locator('.cal-row.suggest').getByRole('button', { name: '올리기' }).click();
-  await P.waitForTimeout(200);
-  ok('누르면 할 일이 된다', await P.locator('.cal-item.todo', { hasText: '전화' }).count() === 1 && await P.locator('.cal-item.suggest').count() === 0);
+  ok('그 리마인더가 달력에 보인다', await P.locator('.cal-day[data-day="2026-12-31"] .cal-item.reminder', { hasText: '업체 연락처' }).count() === 1);
   await link('자료');
   await P.locator('article', { hasText: '단가표' }).click();
   ok('이어진 메모가 아래에 보인다', await P.locator('.related-row', { hasText: '현장 실측' }).count() === 1);

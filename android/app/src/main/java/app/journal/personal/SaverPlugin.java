@@ -2,23 +2,34 @@ package app.journal.personal;
 
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.print.PageRange;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
 import androidx.activity.result.ActivityResult;
 import androidx.annotation.VisibleForTesting;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,6 +47,18 @@ public class SaverPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
+        if ("apk".equals(call.getString("mime"))) {
+            try {
+                File f = Updates.file(getContext());
+                f.getParentFile().mkdirs();
+                begin(Uri.fromFile(f));
+                awake(true);
+                call.resolve(new JSObject().put("ok", true));
+            } catch (IOException | RuntimeException e) {
+                call.reject("새 버전을 받을 자리가 없습니다. 저장 공간을 확인해 주세요", e);
+            }
+            return;
+        }
         if (Boolean.TRUE.equals(call.getBoolean("down")) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             down(call);
             return;
@@ -111,7 +134,8 @@ public class SaverPlugin extends Plugin {
         try {
             if (out != null) out.close();
             if (cancel) {
-                if (to != null && pending) getContext().getContentResolver().delete(to, null, null);
+                if (to != null && "file".equals(to.getScheme())) Updates.file(getContext()).delete();
+                else if (to != null && pending) getContext().getContentResolver().delete(to, null, null);
                 else if (to != null) DocumentsContract.deleteDocument(getContext().getContentResolver(), to);
                 call.resolve(new JSObject().put("size", 0).put("crc", 0));
                 return;
@@ -136,6 +160,81 @@ public class SaverPlugin extends Plugin {
             pending = false;
             awake(false);
         }
+    }
+
+    @Override
+    public void load() {
+        Context c = getContext();
+        new Thread(() -> Updates.clean(c)).start();
+    }
+
+    /** 받아 둔 새 버전의 설치 화면을 연다. 안드로이드는 앱마다 다른 앱을 설치해도 되는지 따로 허락받게 한다. */
+    @PluginMethod
+    public void install(PluginCall call) {
+        Context c = getContext();
+        String no = Updates.whyNot(c, c.getPackageManager().getPackageArchiveInfo(Updates.file(c).getPath(), 0));
+        if (no != null) {
+            call.reject(no);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !c.getPackageManager().canRequestPackageInstalls())
+            startActivityForResult(call, new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName())), "allowed");
+        else open(call);
+    }
+
+    @ActivityCallback
+    private void allowed(PluginCall call, ActivityResult r) {
+        if (call == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getContext().getPackageManager().canRequestPackageInstalls()) open(call);
+        else call.resolve(new JSObject().put("ok", false));
+    }
+
+    private void open(PluginCall call) {
+        Context c = getContext();
+        try {
+            Uri u = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", Updates.file(c));
+            c.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+            call.resolve(new JSObject().put("ok", true));
+        } catch (RuntimeException e) {
+            call.reject("설치 화면을 열지 못했습니다", e);
+        }
+    }
+
+    /** 메모 화면의 인쇄용 모습을 휴대폰의 인쇄 화면으로 넘긴다. 거기서 PDF로 저장한다. 그 화면이 닫히면 돌아간다. */
+    @PluginMethod
+    public void print(PluginCall call) {
+        String name = call.getString("name", "Journal");
+        Activity a = getActivity();
+        a.runOnUiThread(() -> {
+            try {
+                PrintDocumentAdapter page = getBridge().getWebView().createPrintDocumentAdapter(name);
+                a.getSystemService(PrintManager.class).print(name, new PrintDocumentAdapter() {
+                    @Override
+                    public void onStart() {
+                        page.onStart();
+                    }
+
+                    @Override
+                    public void onLayout(PrintAttributes was, PrintAttributes now, CancellationSignal stop, LayoutResultCallback back, Bundle more) {
+                        page.onLayout(was, now, stop, back, more);
+                    }
+
+                    @Override
+                    public void onWrite(PageRange[] pages, ParcelFileDescriptor to, CancellationSignal stop, WriteResultCallback back) {
+                        page.onWrite(pages, to, stop, back);
+                    }
+
+                    @Override
+                    public void onFinish() {
+                        page.onFinish();
+                        call.resolve();
+                    }
+                }, new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+            } catch (RuntimeException e) {
+                call.reject("인쇄 화면을 열지 못했습니다", e);
+            }
+        });
     }
 
     /** 쓰는 동안 화면이 꺼지면 앱이 멈춘다 */

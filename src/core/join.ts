@@ -1,10 +1,8 @@
 import type { JSONContent } from '@tiptap/core';
 import { nameOf } from './calendar';
-import { dayKey } from './dates';
-import { docText, uid, type Note, type Todo } from './model';
-import { nextDue, repeatLabel } from './reminders';
+import { docText, type Note } from './model';
+import { nextDue } from './reminders';
 
-const pad = (n: number) => String(n).padStart(2, '0');
 const blank = (c?: JSONContent) => c?.type === 'paragraph' && !c.content?.length;
 const union = (list: (string[] | undefined)[]) => [...new Set(list.flatMap((x) => x ?? []))];
 
@@ -18,10 +16,10 @@ export function whyNotJoin(list: Note[]): string | null {
 }
 
 /**
- * 메모 여러 개를 차례대로 이어 붙인 새 메모의 값. 제목은 소제목이 되고 첨부, 태그, 키워드, 할 일은 모두 옮긴다.
- * 알림은 하나만 가질 수 있으므로 가장 이른 것을 남기고 나머지는 그날의 할 일로 바꾼다.
+ * 메모 여러 개를 차례대로 이어 붙인 새 메모의 값. 제목은 소제목이 되고 첨부, 태그, 키워드는 모두 옮긴다.
+ * 알림은 하나만 가질 수 있으므로 가장 이른 것을 남긴다. left는 옮기지 못한 알림의 수다.
  */
-export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } {
+export function joinNotes(list: Note[]): { note: Partial<Note>; left: number } {
   const blocks: JSONContent[] = [];
   list.forEach((n, i) => {
     const body = [...(n.content?.content ?? [])];
@@ -34,10 +32,6 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } 
   const content: JSONContent = { type: 'doc', content: blocks };
 
   const bells = list.filter((n) => nextDue(n) !== null).sort((a, b) => nextDue(a)! - nextDue(b)!);
-  const late: Todo[] = bells.slice(1).map((n) => {
-    const d = new Date(nextDue(n)!);
-    return { id: uid(), date: dayKey(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, text: `${nameOf(n)}${n.reminder && n.reminder.repeat !== 'none' ? ` (${repeatLabel(n.reminder)})` : ''}`, done: false };
-  });
   const fired = Math.max(0, ...list.map((n) => n.firedAt ?? 0));
   const same = <T,>(f: (n: Note) => T): T | undefined => (list.every((n) => f(n) === f(list[0])) ? f(list[0]) : undefined);
   const web: NonNullable<Note['web']> = {};
@@ -46,7 +40,7 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } 
   const names = list.map(nameOf);
   const auto = union(list.map((n) => n.autoKeywords));
   return {
-    moved: late.length,
+    left: Math.max(0, bells.length - 1),
     note: {
       title: `${names[0]} 외 ${list.length - 1}개`,
       content,
@@ -66,8 +60,6 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; moved: number } 
       reminder: bells[0]?.reminder ?? null,
       snoozeAt: bells[0]?.snoozeAt ?? null,
       firedAt: fired || null,
-      todos: [...list.flatMap((n) => n.todos ?? []), ...late],
-      dates: Object.assign({}, ...list.map((n) => n.dates ?? {})),
       related: union(list.map((n) => n.related)).filter((id) => !list.some((n) => n.id === id))
     }
   };

@@ -52,7 +52,7 @@ await step('메모 화면 위쪽 메뉴', async () => {
   ok('오른쪽 위에 상단 고정, Favourite, 리마인더, 읽기 모드, 보관, 메뉴 순으로 놓인다', top.slice(-6).join() === '상단 고정,Favourite,리마인더,읽기 모드,보관,메뉴', top.join());
   await menu();
   const items = (await P.locator('.note-menu .menu-item .grow').allInnerTexts()).join();
-  ok('메뉴에 열 가지가 순서대로 있다', items === '메모 색상,폴더,태그,메모 잠금,메모 사본 만들기,메모에서 찾기,메모 주소 복사,키워드,이전 버전,메모 삭제', items);
+  ok('메뉴에 열한 가지가 순서대로 있다', items === '메모 색상,폴더,태그,메모 잠금,메모 사본 만들기,PDF로 내보내기,메모에서 찾기,메모 주소 복사,키워드,이전 버전,메모 삭제', items);
   const [r, g, b] = (await P.locator('.note-menu .menu-item').last().evaluate((e) => getComputedStyle(e.querySelector('svg')).color)).match(/[\d.]+/g).map(Number);
   ok('삭제 아이콘은 빨간색이다', r > 190 && g < 60 && b < 60, [r, g, b].join());
   await pc.shot('90-note-menu');

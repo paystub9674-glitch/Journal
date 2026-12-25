@@ -27,13 +27,13 @@ import org.json.JSONObject;
 /**
  * 홈 화면 위젯. 한눈에(전부), 오늘, 일정, 고정 메모 네 가지이고 어느 것에나 새 메모·사진·필기 단추가 있다.
  *
- * 할 일, 일정, 고정 메모는 앱 화면이 앞으로 여러 날 것을 미리 넘겨 두고, 알림은 Reminders가 가진 목록에서 바로 읽는다.
+ * 일정과 고정 메모는 앱 화면이 앞으로 여러 날 것을 미리 넘겨 두고, 알림은 Reminders가 가진 목록에서 바로 읽는다.
  * 앱이 닫혀 있는 동안 다른 기기에서 고친 메모는 SyncWorker가 note()로 알려 준다.
  */
 final class Widgets {
     static final String EXTRA_KIND = "kind";
     static final String ALL = "all", TODAY = "today", PLAN = "plan", PINS = "pins";
-    /** 화면에 넘길 할 일. MainActivity가 받아 앱 화면에 전한다. */
+    /** 화면에서 열 것. MainActivity가 받아 앱 화면에 전한다. */
     static final String EXTRA_GO = "go";
     /** 일정을 며칠 앞까지 보일지 */
     private static final int AHEAD = 14;
@@ -96,26 +96,11 @@ final class Widgets {
         boolean gone = n == null || n.optBoolean("trashed");
         boolean locked = !gone && n.optBoolean("locked");
         String name = gone ? "" : nameOf(n), text = gone || locked ? "" : n.optString("text");
-        JSONArray items = new JSONArray(), was = list(c, "items");
-        for (int i = 0; i < was.length(); i++) {
-            JSONObject x = was.getJSONObject(i);
-            // 본문에 적힌 날짜는 화면이 있어야 읽는다. 그 줄이 그대로 남아 있으면 그대로 둔다.
-            if (!id.equals(x.optString("note")) || (x.optString("kind").equals("text") && !gone && text.contains(x.optString("title")))) items.put(x);
-        }
-        JSONArray todos = gone ? null : n.optJSONArray("todos");
-        for (int i = 0; todos != null && i < todos.length(); i++) {
-            JSONObject t = todos.getJSONObject(i);
-            String what = t.optString("text");
-            JSONObject x = new JSONObject().put("note", id).put("kind", "todo").put("date", t.getString("date")).put("title", what.isEmpty() ? name : what).put("done", t.optBoolean("done"));
-            if (!t.optString("time").isEmpty()) x.put("time", t.getString("time"));
-            if (!what.isEmpty()) x.put("from", name);
-            items.put(x);
-        }
         JSONArray pins = new JSONArray(), old = list(c, "pins");
         boolean pinned = !gone && n.optBoolean("pinned") && !n.optBoolean("archived");
         if (pinned) pins.put(new JSONObject().put("id", id).put("title", name).put("body", bodyOf(text, name)));
         for (int i = 0; i < old.length(); i++) if (!id.equals(old.getJSONObject(i).optString("id"))) pins.put(old.getJSONObject(i));
-        prefs(c).edit().putString("items", items.toString()).putString("pins", pins.toString()).commit();
+        prefs(c).edit().putString("pins", pins.toString()).commit();
     }
 
     /** src/core/calendar.ts의 nameOf와 같다 */
@@ -140,7 +125,7 @@ final class Widgets {
         static final int HEAD = 0, ITEM = 1, PIN = 2, NONE = 3;
         final int type;
         String time = "", title = "", sub = "", note = "";
-        /** 날짜가 지났거나 울렸는데 아직 확인하지 않은 것 */
+        /** 울렸는데 아직 확인하지 않은 알림 */
         boolean late;
         private String order = "";
 
@@ -184,7 +169,7 @@ final class Widgets {
             if (kind.equals(ALL)) {
                 List<Row> t = today(c, now), p = plan(c, now, 1), n = pins(c);
                 out.add(new Row(Row.HEAD, "오늘"));
-                if (t.isEmpty()) out.add(new Row(Row.NONE, "알림과 할 일이 없습니다"));
+                if (t.isEmpty()) out.add(new Row(Row.NONE, "알림과 일정이 없습니다"));
                 out.addAll(t);
                 out.addAll(p);
                 if (!n.isEmpty()) out.add(new Row(Row.HEAD, "고정 메모"));
@@ -207,35 +192,31 @@ final class Widgets {
             if (fired > 0) out.add(bell(id, b, fired, true, fired < start));
             for (long t : times(b, now, end)) if (t != fired) out.add(bell(id, b, t, false, false));
         }
-        String date = day(now);
+        out.addAll(events(c, day(now)));
+        return sort(out);
+    }
+
+    /** 그날의 일정. 7.2까지의 앱이 넘겨 둔 할 일은 건너뛴다. */
+    private static List<Row> events(Context c, String date) throws JSONException {
+        List<Row> out = new ArrayList<>();
         JSONArray items = list(c, "items");
         for (int i = 0; i < items.length(); i++) {
             JSONObject x = items.getJSONObject(i);
-            int d = x.getString("date").compareTo(date);
-            if (x.optBoolean("done") || d > 0 || (d < 0 && !x.has("done"))) continue;
-            Row r = row(x);
-            if (d < 0) {
-                r.late = true;
-                r.time = shortDay(x.getString("date"));
-                r.order = "0" + x.getString("date");
-            }
-            out.add(r);
+            if (x.optString("kind").equals("event") && x.getString("date").equals(date)) out.add(row(x));
         }
-        return sort(out);
+        return out;
     }
 
     /** 오늘 뒤로 며칠의 일정. 비어 있는 날은 건너뛴다. */
     private static List<Row> plan(Context c, long now, int from) throws JSONException {
         List<Row> out = new ArrayList<>();
-        JSONArray items = list(c, "items");
         JSONObject bells = Reminders.items(c);
         for (int k = from; k < AHEAD; k++) {
             long start = dayStart(now, k), end = dayStart(now, k + 1);
-            String date = day(start);
             List<Row> day = new ArrayList<>();
             for (String id : Reminders.keys(bells))
                 for (long t : times(bells.getJSONObject(id), Math.max(start - 1, k == 0 ? now : 0), end)) day.add(bell(id, bells.getJSONObject(id), t, false, false));
-            for (int i = 0; i < items.length(); i++) if (items.getJSONObject(i).getString("date").equals(date) && !items.getJSONObject(i).optBoolean("done")) day.add(row(items.getJSONObject(i)));
+            day.addAll(events(c, day(start)));
             if (day.isEmpty()) continue;
             out.add(new Row(Row.HEAD, (k == 0 ? "오늘 " : k == 1 ? "내일 " : "") + new SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(new Date(start))));
             out.addAll(sort(day));
@@ -266,13 +247,11 @@ final class Widgets {
 
     private static Row row(JSONObject x) throws JSONException {
         Row r = new Row(Row.ITEM, x.getString("title"));
-        r.note = x.optString("note");
         r.sub = x.optString("from");
         r.time = x.optString("time");
-        boolean whole = r.time.isEmpty() && x.optString("kind").equals("event");
-        // 하루 종일인 일정은 맨 위, 시각이 없는 할 일은 맨 아래
-        r.order = "1" + (!r.time.isEmpty() ? r.time : whole ? "" : "99");
-        if (whole) r.time = "종일";
+        // 하루 종일인 일정을 맨 위에 둔다
+        r.order = "1" + r.time;
+        if (r.time.isEmpty()) r.time = "종일";
         return r;
     }
 
@@ -325,7 +304,7 @@ final class Widgets {
         String date = new SimpleDateFormat("M월 d일 (E)", Locale.KOREAN).format(new Date());
         v.setTextViewText(R.id.title, kind.equals(PLAN) ? "일정" : kind.equals(PINS) ? "고정 메모" : kind.equals(TODAY) ? "오늘 " + date : date);
         v.setTextViewText(R.id.empty, !prefs(c).getBoolean("fed", false) ? "Journal을 한 번 열면 여기에 나타납니다"
-            : kind.equals(PLAN) ? "2주 안에 잡힌 일정이 없습니다" : kind.equals(PINS) ? "고정한 메모가 없습니다" : "오늘 알림과 할 일이 없습니다");
+            : kind.equals(PLAN) ? "2주 안에 잡힌 일정이 없습니다" : kind.equals(PINS) ? "고정한 메모가 없습니다" : "오늘 알림과 일정이 없습니다");
         v.setEmptyView(R.id.list, R.id.empty);
         // 주소가 달라야 위젯마다 따로 자료를 받는다
         v.setRemoteAdapter(R.id.list, new Intent(c, WidgetService.class).putExtra(EXTRA_KIND, kind).setData(Uri.parse("journal://widget/" + kind + "/" + id)));

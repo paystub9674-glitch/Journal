@@ -35,14 +35,12 @@ export function TermRow({ note, showFolder }: { note: Note; showFolder: boolean 
   const meta = useStore((s) => s.meta);
   const list = note.locked ? [] : tasks(note.content);
   const due = nextDue(note);
-  const todo = [...(note.todos ?? [])].filter((t) => !t.done).sort((a, b) => a.date.localeCompare(b.date))[0];
   const folder = showFolder || awayFolder(note) ? folderPath(meta.folders, note.folderId) : '';
   const info = [
     note.locked && '잠김',
     note.readOnly && '읽기',
     list.length > 0 && `${list.filter(Boolean).length}/${list.length}`,
     due !== null && `@${stamp(due)}`,
-    todo && `할 일 ${todo.date.slice(5)}${todo.time ? ` ${todo.time}` : ''}`,
     note.attachments.length > 0 && `+${note.attachments.length}`,
     ...meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id)).map((t) => `#${t.name}`),
     note.surfaced === 'archive' && !note.trashed && 'Archive에서 나옴',

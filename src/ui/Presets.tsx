@@ -22,7 +22,7 @@ export function Presets({ close }: { close: () => void }) {
   const meta = useStore((s) => s.meta);
   const calOff = useStore((s) => s.settings.calOff);
   const presets = presetsOf(meta, calOff);
-  const groups = new Map<string, { id: string; name: string; feed?: Feed }[]>([['Journal', [{ id: BELLS, name: '리마인더' }, { id: OWN, name: '할 일·날짜·일기' }]]]);
+  const groups = new Map<string, { id: string; name: string; feed?: Feed }[]>([['Journal', [{ id: BELLS, name: '리마인더' }, { id: OWN, name: '일기' }]]]);
   for (const f of liveFeeds(meta.feeds)) {
     const key = accountOf(f);
     groups.set(key, [...(groups.get(key) ?? []), { id: f.id, name: f.name || '이름을 받는 중인 캘린더', feed: f }]);

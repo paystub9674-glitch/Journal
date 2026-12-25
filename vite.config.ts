@@ -129,6 +129,7 @@ const guard = (): Plugin => ({
 
 export default defineConfig(({ mode }) => ({
   base: './',
+  define: { __APP__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
   plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline(), extension(), alerts()]), guard()],
   worker: { plugins: () => [noWasmUrl()] },
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4000 }

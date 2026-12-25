@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { calendarItems, nameOf, type CalItem } from './calendar';
+import { calendarItems, nameOf } from './calendar';
 import { addDays, dayKey } from './dates';
 import { isLedger } from './diary';
 import type { Auth } from './dropbox';
@@ -138,7 +138,7 @@ export interface PhoneCalendar {
 
 /** 위젯에서 누른 것. text, draw는 새 메모, 나머지는 열 화면 */
 export type Go = 'text' | 'draw' | 'calendar' | 'home';
-interface WidgetItem { note: string; kind: string; date: string; time?: string; title: string; from?: string; done?: boolean }
+interface WidgetItem { kind: 'event'; date: string; time?: string; title: string; from?: string }
 export interface WidgetData {
   items: WidgetItem[];
   pins: { id: string; title: string; body: string }[];
@@ -148,9 +148,13 @@ export interface WidgetData {
 interface SaverPlugin {
   /** 저장할 자리를 묻는다. 고르지 않으면 ok가 false다. down이면 묻지 않고 다운로드 폴더에 저장한다(안드로이드 9까지는 묻는다). */
   start(o: { name: string; mime?: string; down?: boolean }): Promise<{ ok: boolean }>;
+  /** 이름을 journal.apk, 종류를 apk로 받아 둔 새 버전의 설치 화면을 연다. 이 앱에서 설치하는 것을 허용하지 않았으면 그 설정부터 열고, 켜지 않으면 ok가 false다. */
+  install(): Promise<{ ok: boolean }>;
   write(o: { data: string }): Promise<void>;
   /** 저장된 파일을 다시 읽어 크기와 CRC-32를 돌려준다. cancel이면 쓰던 파일을 지운다. */
   end(o: { cancel?: boolean }): Promise<{ size: number; crc: number }>;
+  /** 화면의 인쇄용 모습을 휴대폰의 인쇄 화면으로 넘기고, 그 화면을 닫으면 돌아온다 */
+  print(o: { name: string }): Promise<void>;
 }
 
 export interface LockState {
@@ -195,16 +199,13 @@ export function nativeItems(notes: Note[]): NativeItem[] {
     }));
 }
 
-/** 이만큼 지난 할 일까지, 이만큼 앞의 일정까지 위젯에 넘긴다. 앱을 오래 열지 않아도 비지 않게 넉넉히 준다. */
-const [BACK, AHEAD] = [30, 45];
-/** 위젯에 보일 할 일과 일정, 고정 메모. 잠겨진 메모는 제목만 넘긴다. */
+/** 이만큼 앞의 일정까지 위젯에 넘긴다. 앱을 오래 열지 않아도 비지 않게 넉넉히 준다. */
+const AHEAD = 45;
+/** 위젯에 보일 일정과 고정 메모. 알림은 휴대폰이 스스로 읽는다. 잠겨진 메모는 제목만 넘긴다. */
 export function widgetData(notes: Note[], events: FeedEvent[], now = Date.now()): WidgetData {
   const today = dayKey(new Date(now));
-  /** 끝냈다고 표시할 때까지 남겨 둘 것. 본문에 적기만 한 날짜는 그날이 지나면 위젯에서 사라진다. */
-  const task = (x: CalItem) => x.kind === 'todo' || !!x.hit?.task;
-  const items = calendarItems(notes, [], addDays(today, -BACK), addDays(today, AHEAD), events)
-    .filter((x) => ['todo', 'text', 'event'].includes(x.kind) && x.done !== true && (x.date >= today || task(x)))
-    .map((x) => ({ note: x.note?.id ?? '', kind: x.kind, date: x.date, time: x.time, title: x.title.slice(0, 200), from: x.from?.slice(0, 80), ...(task(x) ? { done: false } : {}) }));
+  const items = calendarItems([], today, addDays(today, AHEAD), events)
+    .map((x) => ({ kind: 'event' as const, date: x.date, time: x.time, title: x.title.slice(0, 200), from: x.from?.slice(0, 80) }));
   const pins = notes
     .filter((n) => n.pinned && !n.archived && !n.trashed)
     .sort((a, b) => b.editedAt - a.editedAt)

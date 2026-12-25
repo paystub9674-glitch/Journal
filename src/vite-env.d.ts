@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+/** package.json에 적은 버전 */
+declare const __APP__: string;
 interface ImportMetaEnv {
   readonly VITE_DBX_API?: string;
   readonly VITE_DBX_CONTENT?: string;

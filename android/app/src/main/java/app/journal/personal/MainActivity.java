@@ -8,6 +8,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -15,7 +16,11 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
     private final PenButton pen = new PenButton();
@@ -24,6 +29,8 @@ public class MainActivity extends BridgeActivity {
     private boolean asking;
     /** 화면을 연 뒤 이미 한 번 물었는지. 취소했는데 또 묻지 않는다. */
     private boolean asked;
+    /** 자판이 메모 화면을 가린 높이로 마지막에 알린 것 */
+    private int covered;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
@@ -43,6 +50,40 @@ public class MainActivity extends BridgeActivity {
         getOnBackPressedDispatcher().addCallback(this, back);
         lockChanged();
         if (Lock.closed(this)) hide();
+        watchKeys();
+    }
+
+    /** 화면 자판이 메모 화면을 실제로 가린 높이를 알려 준다. 자판이 뜰 때 화면을 줄이는 방식이 휴대폰과 WebView 판마다 달라 보이는 자리로 잰다. */
+    private void watchKeys() {
+        View all = getWindow().getDecorView();
+        all.getViewTreeObserver().addOnGlobalLayoutListener(this::tellKeys);
+        ViewCompat.setWindowInsetsAnimationCallback(findViewById(android.R.id.content), new WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @NonNull
+            @Override
+            public WindowInsetsCompat onProgress(@NonNull WindowInsetsCompat insets, @NonNull List<WindowInsetsAnimationCompat> running) {
+                return insets;
+            }
+
+            @Override
+            public void onEnd(@NonNull WindowInsetsAnimationCompat done) {
+                all.post(MainActivity.this::tellKeys);
+            }
+        });
+    }
+
+    private void tellKeys() {
+        WebView web = getBridge() == null ? null : getBridge().getWebView();
+        View all = getWindow().getDecorView();
+        WindowInsetsCompat in = ViewCompat.getRootWindowInsets(all);
+        if (web == null || in == null) return;
+        int keys = in.isVisible(WindowInsetsCompat.Type.ime()) ? in.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0;
+        int[] at = new int[2];
+        web.getLocationInWindow(at);
+        int over = keys == 0 ? 0 : Math.max(0, at[1] + web.getHeight() - (all.getHeight() - keys));
+        // 화면을 새로 불러오면 앞서 알린 것을 잊으므로 자판이 떠 있는 동안에는 되풀이해 알린다
+        if (keys == 0 && over == covered) return;
+        covered = over;
+        web.evaluateJavascript("window.journalKeys=" + Math.round(over / getResources().getDisplayMetrics().density) + ";dispatchEvent(new Event('journal-keys'))", null);
     }
 
     @Override

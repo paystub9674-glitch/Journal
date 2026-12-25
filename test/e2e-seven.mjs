@@ -97,7 +97,7 @@ await step('메모 위쪽 줄', async () => {
   await M.waitForTimeout(400);
   await card('폴더 메모').tap();
   await M.waitForTimeout(300);
-  ok('보관한 메모의 상자도 안의 줄까지 모두 진한 회색이다', await paints(btn('Archive에서 꺼내기')) === 'rgb(74, 74, 74)' && await bg(btn('Archive에서 꺼내기')) === CLEAR);
+  ok('보관한 메모의 상자는 진한 회색으로 차고, 뚜껑의 틈과 손잡이는 뚫려 있다', await paints(btn('Archive에서 꺼내기')) === 'rgb(74, 74, 74) none' && await btn('Archive에서 꺼내기').locator('svg > *').count() === 2 && await bg(btn('Archive에서 꺼내기')) === CLEAR);
   await ph.shot('702-away');
   const line = async () => M.locator('.editor-top').evaluate((e) => {
     const all = [...e.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
@@ -159,10 +159,15 @@ await step('태블릿과 PC의 새로 쓰기 단추', async () => {
   const pc = await t.device({ viewport: { width: 1280, height: 820 } });
   await t.connect(pc.page);
   ok('웹에는 그림 단추가 없고 새 메모는 있다', await pc.page.getByRole('button', { name: '새 그림' }).count() === 0 && await pc.page.getByRole('button', { name: '새 메모' }).count() === 1);
+  await pc.page.locator('.side').getByRole('button', { name: /^Recent/ }).click();
   await pc.page.getByRole('button', { name: '목록형' }).click();
   await pc.page.waitForTimeout(200);
-  const round = await pc.page.locator('.rows, .row').evaluateAll((l) => l.map((e) => getComputedStyle(e).borderRadius));
-  ok('목록형의 메모는 모두 직각이다', round.length > 1 && round.every((x) => x === '0px'), round.join());
+  const cards = await pc.page.locator('.notes.one .card').evaluateAll((l) => l.map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.width), Math.round(b.y)]; }));
+  ok('목록형은 같은 폭의 카드가 한 줄에 하나씩 놓인다', cards.length > 1 && cards.every(([x, w], i) => x === cards[0][0] && w === cards[0][1] && w <= 760 && (!i || cards[i][2] > cards[i - 1][2])), JSON.stringify(cards));
+  await pc.page.getByRole('button', { name: '계층형' }).click();
+  await pc.page.waitForTimeout(200);
+  const round = await pc.page.locator('.row').evaluateAll((l) => l.map((e) => getComputedStyle(e).borderRadius));
+  ok('계층형의 메모는 모두 직각이다', round.length > 1 && round.every((x) => x === '0px'), round.join());
   await pc.shot('706-square');
 });
 

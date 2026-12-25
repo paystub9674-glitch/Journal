@@ -89,7 +89,7 @@ function Shown({ body, note }: { body: VersionBody; note: Note }) {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const ctx = useMemo<EditorCtx>(() => ({ attachments: body.attachments, derived, fixed: true, editDrawing: () => {}, open: (a) => { if (a.mime !== PAPER) void openAttachment(a); } }), [body, derived]);
+  const ctx = useMemo<EditorCtx>(() => ({ noteId: '', attachments: body.attachments, derived, fixed: true, editDrawing: () => {}, open: (a) => { if (a.mime !== PAPER) void openAttachment(a); } }), [body, derived]);
   return (
     <EditorContext.Provider value={ctx}>
       <h1 className="version-title">{body.title || <span className="dim">제목 없음</span>}</h1>

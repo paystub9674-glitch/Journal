@@ -174,7 +174,7 @@ describe('메모 사본', () => {
     await store.setContent(n.id, { type: 'doc', content: [{ type: 'file', attrs: { attId: a.id } }] });
     const id = await store.duplicate(n.id);
     const c = store.getState().notes.find((x) => x.id === id)!;
-    expect([c.title, c.color, c.attachments.length]).toEqual(['원본 (사본)', 'green', 1]);
+    expect([c.title, c.color, c.attachments.length]).toEqual(['원본의 복사본', 'green', 1]);
     expect(c.attachments[0].id).not.toBe(a.id);
     expect(JSON.stringify(c.content)).toContain(c.attachments[0].id);
     expect(JSON.stringify(c.content)).not.toContain(a.id);

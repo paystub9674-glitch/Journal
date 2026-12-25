@@ -6,9 +6,13 @@ const { mock, ok, step, device, connect, synced, finish } = await start('phone',
 const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
 const [today, late, soon] = [day(0), day(-3), day(4)];
 seed(mock, [
-  { title: '현장 일지', body: `${today} 14:00 감리 회의\n[ ] ${late} 견적서 보내기\n[x] ${today} 끝낸 일\n${late} 지난 점검\n${soon} 콘크리트 타설`, at: '2026-12-01T09:00:00Z', folderId: null },
+  { title: '현장 일지', body: `${today} 16:00 본문에만 적은 때\n${soon} 콘크리트 타설`, at: '2026-12-01T09:00:00Z', folderId: null },
   { title: '비상 연락처', body: '비상 연락처\n소장 전화\n사무실 전화', at: '2026-12-02T09:00:00Z', pinned: true }
 ]);
+
+const ev = (uid, d, time, title) => ['BEGIN:VEVENT', `UID:${uid}`, time ? `DTSTART;TZID=Asia/Seoul:${d.replaceAll('-', '')}T${time}00` : `DTSTART;VALUE=DATE:${d.replaceAll('-', '')}`, `SUMMARY:${title}`, 'END:VEVENT'];
+mock.put('/Journal/meta.json', JSON.stringify({ folders: [], tags: [], vault: null, answered: [], tidy: null, feeds: [{ id: 'work', name: '업무', url: '', color: '#4a7fd4', updatedAt: 1, phone: { owner: 'work@example.com', edit: true } }] }));
+mock.put('/Journal/calendar/work.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', ...ev('a', today, '1400', '감리 회의'), ...ev('b', late, '', '지난 점검'), ...ev('c', soon, '', '콘크리트 타설'), 'END:VCALENDAR'].join('\r\n'));
 
 const m = await device({ ...devices['Galaxy S9+'], viewport: { width: 393, height: 800 }, init: fakeAndroid });
 const M = m.page;
@@ -37,10 +41,10 @@ await m.ctx.route('**/shared/bad/**', (r) => r.fulfill({ status: 404, body: '' }
 await step('위젯에 넘기는 것', async () => {
   await connect(M);
   await M.locator('article', { hasText: '현장 일지' }).waitFor();
-  await M.waitForFunction(() => window.calls.widget.at(-1)?.items.length >= 3, null, { timeout: 8000 });
+  await M.waitForFunction(() => window.calls.widget.at(-1)?.items.length >= 2, null, { timeout: 8000 });
   const w = (await calls()).widget.at(-1);
-  const line = (x) => `${x.kind} ${x.date} ${x.time ?? '-'} ${x.done ?? '-'}`;
-  ok('지난 할 일, 오늘 것, 앞으로의 일정만 넘긴다', w.items.length === 3 && w.items.some((x) => x.date === late && x.done === false) && w.items.some((x) => x.date === today && x.time === '14:00' && !('done' in x)) && w.items.some((x) => x.date === soon), JSON.stringify(w.items.map(line)));
+  const line = (x) => `${x.kind} ${x.date} ${x.time ?? '-'} ${x.title}`;
+  ok('오늘과 앞으로의 일정만 넘기고 본문에 적힌 날짜는 넘기지 않는다', w.items.map(line).join() === `event ${today} 14:00 감리 회의,event ${soon} - 콘크리트 타설`, JSON.stringify(w.items.map(line)));
   ok('고정 메모는 제목을 되풀이하지 않는다', w.pins.length === 1 && w.pins[0].title === '비상 연락처' && w.pins[0].body === '소장 전화\n사무실 전화', JSON.stringify(w.pins));
   const n = (await calls()).widget.length;
   await M.waitForTimeout(3000);

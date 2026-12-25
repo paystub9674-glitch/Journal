@@ -20,6 +20,7 @@ import { ensureNotifications } from './notify';
 import { TidySettings } from './TidySettings';
 import { VaultForm } from './VaultForm';
 import { Backdrop } from './Modal';
+import { VersionPart } from './UpdatePart';
 import { WebLockPart } from './WebLockSettings';
 
 /** @param part 펼쳐서 보여 줄 곳: 단축키 목록이나 캘린더 */
@@ -60,6 +61,7 @@ export function Settings({ part, close }: { part?: 'keys' | 'cal'; close: () => 
           {!isNative && <WebLockPart />}
           {isNative && <FingerPart />}
           <BackupPart />
+          <VersionPart />
         </div>
       </div>
     </Backdrop>
@@ -578,8 +580,8 @@ function QuickPart() {
 }
 
 const WIDGETS = [
-  ['all', '한눈에', '오늘 할 것, 앞으로 2주 일정, 고정 메모'],
-  ['today', '오늘', '오늘 알림과 할 일, 날짜가 지난 것'],
+  ['all', '한눈에', '오늘 알림과 일정, 앞으로 2주 일정, 고정 메모'],
+  ['today', '오늘', '오늘 알림과 일정, 아직 확인하지 않은 알림'],
   ['plan', '일정', '오늘부터 2주 동안의 일정'],
   ['pins', '고정 메모', 'Inbox 맨 위에 고정한 메모']
 ] as const;
@@ -621,7 +623,7 @@ function VaultPart() {
   return (
     <section>
       <h3>메모 잠금</h3>
-      <p className="dim">잠겨진 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화하며, 할 일 날짜는 Calendar에 남습니다.</p>
+      <p className="dim">잠겨진 메모는 본문과 첨부가 암호화되어 드롭박스에도 읽을 수 없는 상태로 올라갑니다. 이미 드롭박스에 올라간 메모를 잠그면, 잠그기 전 내용이 드롭박스 버전 기록에 한동안 남을 수 있습니다. 업무위키로 이미 정리된 내용도 문서에 남습니다. 저장한 웹페이지도 함께 암호화합니다.</p>
       {!vault ? (
         <VaultForm quiet />
       ) : changing ? (

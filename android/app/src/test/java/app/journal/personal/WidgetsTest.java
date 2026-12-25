@@ -73,12 +73,11 @@ public class WidgetsTest {
         Reminders.prefs(c).edit().putString("items", bells.toString()).commit();
         Widgets.replaceAll(c, new JSONArray()
             .put(item("todo", "n4", "2026-12-20", null, "견적서 보내기", "거래처", false))
-            .put(item("todo", "n4", "2026-12-24", null, "자재 주문", "거래처", false))
-            .put(item("todo", "n4", "2026-12-24", null, "이미 한 일", null, true))
             .put(item("text", "n5", "2026-12-24", "16:30", "16:30 도면 검토", "일지", null))
+            .put(item("event", "", "2026-12-24", "16:30", "도면 검토", "업무", null))
             .put(item("event", "", "2026-12-24", null, "성탄 전야", "가족", null))
             .put(item("event", "", "2026-12-26", "11:00", "점심 약속", "가족", null))
-            .put(item("text", "n5", "2026-12-20", null, "지난 글", null, null)),
+            .put(item("event", "", "2026-12-20", null, "지난 일정", null, null)),
             new JSONArray().put(new JSONObject().put("id", "p1").put("title", "장보기").put("body", "우유\n달걀")).put(new JSONObject().put("id", "p2").put("title", "통장").put("body", "")));
     }
 
@@ -89,16 +88,16 @@ public class WidgetsTest {
     }
 
     @Test
-    public void 오늘은_날짜가_지난_것부터_시각_차례로_보인다() throws Exception {
+    public void 오늘은_확인하지_않은_알림부터_시각_차례로_보인다() throws Exception {
         fill();
-        assertEquals("!12/20 견적서 보내기 / 거래처\n!12/22 공과금\n종일 성탄 전야 / 가족\n!09:00 약 먹기\n14:00 현장 회의\n16:30 16:30 도면 검토 / 일지\n자재 주문 / 거래처\n", rows("today"));
+        assertEquals("!12/22 공과금\n종일 성탄 전야 / 가족\n!09:00 약 먹기\n14:00 현장 회의\n16:30 도면 검토 / 업무\n", rows("today"));
     }
 
     @Test
     public void 일정은_날짜별로_묶고_비어_있는_날은_건너뛴다() throws Exception {
         fill();
         String p = rows("plan");
-        assertTrue(p, p.startsWith("# 오늘 12월 24일 (목)\n종일 성탄 전야 / 가족\n14:00 현장 회의\n16:30 16:30 도면 검토 / 일지\n자재 주문 / 거래처\n# 내일 12월 25일 (금)\n09:00 약 먹기\n# 12월 26일 (토)\n09:00 약 먹기\n11:00 점심 약속 / 가족\n# 12월 27일 (일)\n"));
+        assertTrue(p, p.startsWith("# 오늘 12월 24일 (목)\n종일 성탄 전야 / 가족\n14:00 현장 회의\n16:30 도면 검토 / 업무\n# 내일 12월 25일 (금)\n09:00 약 먹기\n# 12월 26일 (토)\n09:00 약 먹기\n11:00 점심 약속 / 가족\n# 12월 27일 (일)\n"));
         assertEquals("2주까지만", 14, p.split("#").length - 1);
     }
 
@@ -106,26 +105,21 @@ public class WidgetsTest {
     public void 한눈에는_세_가지를_모두_보인다() throws Exception {
         fill();
         String a = rows("all");
-        assertTrue(a, a.startsWith("# 오늘\n!12/20"));
+        assertTrue(a, a.startsWith("# 오늘\n!12/22"));
         assertTrue(a, a.contains("# 내일 12월 25일 (금)\n"));
         assertTrue(a, a.endsWith("# 고정 메모\n장보기 / 우유 달걀\n통장\n"));
         Reminders.prefs(c).edit().remove("items").commit();
         Widgets.replaceAll(c, new JSONArray(), new JSONArray());
-        assertEquals("# 오늘\n알림과 할 일이 없습니다\n", rows("all"));
+        assertEquals("# 오늘\n알림과 일정이 없습니다\n", rows("all"));
     }
 
     @Test
     public void 다른_기기에서_고친_메모를_반영한다() throws Exception {
         fill();
-        JSONObject n = new JSONObject().put("id", "n5").put("title", "일지").put("text", "일지\n16:30 도면 검토\n내용").put("pinned", true)
-            .put("todos", new JSONArray().put(new JSONObject().put("id", "t").put("date", "2026-12-24").put("time", "11:00").put("text", "사진 정리").put("done", false)));
+        JSONObject n = new JSONObject().put("id", "n5").put("title", "일지").put("text", "일지\n16:30 도면 검토\n내용").put("pinned", true);
         Widgets.note(c, "n5", n);
-        String t = rows("today");
-        assertTrue(t, t.contains("11:00 사진 정리 / 일지\n"));
-        assertTrue("그대로 남은 줄", t.contains("16:30 도면 검토"));
         assertEquals("일지 / 16:30 도면 검토 내용\n장보기 / 우유 달걀\n통장\n", rows("pins"));
-        Widgets.note(c, "n5", n.put("text", "다른 글").put("pinned", false).put("todos", new JSONArray()));
-        assertTrue(!rows("today").contains("도면 검토") && !rows("today").contains("사진 정리"));
+        Widgets.note(c, "n5", n.put("text", "다른 글").put("pinned", false));
         assertEquals("장보기 / 우유 달걀\n통장\n", rows("pins"));
         // 잠겨진 메모는 제목만
         Widgets.note(c, "p1", new JSONObject().put("id", "p1").put("title", "장보기").put("text", "").put("locked", true).put("pinned", true));

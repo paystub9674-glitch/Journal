@@ -40,6 +40,36 @@ export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
   return out.toDataURL('image/webp', 0.72);
 }
 
+/** 종이에 담을 큰 그림. 필기장은 쓴 데까지 모두, 도면과 PDF는 미리보기에 보이는 한 쪽만 만든다. */
+export async function bigPages(a: Attachment): Promise<Blob[]> {
+  const kind = sheetKind(a)!;
+  const ink = await loadInk(a);
+  const src = await openSource(kind, kind === 'paper' ? null : await readAttachment(a), ink);
+  try {
+    const first = Object.keys(ink.pages).map(Number).filter((i) => src.pages[i] && ink.pages[i]?.length).sort((x, y) => x - y)[0];
+    const list = kind === 'paper' ? Array.from({ length: Math.max(0, lastUsed(ink)) + 1 }, (_, i) => i) : [first ?? 0];
+    const out: Blob[] = [];
+    for (const i of list) {
+      const { w, h } = src.pages[i];
+      const [x0, y0, x1, y1] = first === undefined && src.home ? src.home : [0, 0, w, h];
+      const k = Math.min(kind === 'image' ? 1 : Infinity, 1700 / Math.max(1, x1 - x0), 2400 / Math.max(1, y1 - y0));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round((x1 - x0) * k));
+      c.height = Math.max(1, Math.round((y1 - y0) * k));
+      await src.render(i, c, { k, x: x0, y: y0 }, 2, new AbortController().signal);
+      const g = c.getContext('2d')!;
+      g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+      paintInk(g, inkOn(ink, i));
+      const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, kind === 'image' ? 'image/jpeg' : 'image/png', 0.92));
+      if (b) out.push(b);
+      c.width = c.height = 0;
+    }
+    return out;
+  } finally {
+    src.close();
+  }
+}
+
 /** 이전 버전에 딸린 첨부의 미리보기. 메모에 적어 두지 않고 볼 때마다 만든다. */
 export async function thumbFor(a: Attachment): Promise<string> {
   const kind = sheetKind(a);

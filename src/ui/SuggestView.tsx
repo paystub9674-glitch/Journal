@@ -1,23 +1,25 @@
-import { CalendarPlus, FolderInput, Link2, Lightbulb, MessageCircleQuestion } from 'lucide-react';
+import { BellPlus, FolderInput, Link2, Lightbulb, MessageCircleQuestion } from 'lucide-react';
 import { useMemo } from 'react';
 import type { JSONContent } from '@tiptap/core';
+import { morningOf, onceAt } from '../core/bells';
 import { nameOf } from '../core/calendar';
 import { dayOf } from '../core/dates';
 import { markdownDoc } from '../core/fromMarkdown';
 import { docText, type Asked, type Note } from '../core/model';
-import { acceptAsked, addNote, answer, askedList, clearAsked, ensureFolder, linkNotes, moveToFolder, toast, undoAsked, useStore } from '../core/store';
+import { acceptAsked, addNote, answer, askedList, clearAsked, ensureFolder, linkNotes, moveToFolder, setReminder, toast, undoAsked, useStore } from '../core/store';
 import { openSuggestions, readSuggestions, type Suggestion, type SuggestKind } from '../core/suggest';
 import { isPending } from '../core/wiki';
-import { takeTodo } from './CalendarView';
+import { formatWhen } from '../core/reminders';
+import { ensureNotifications } from './notify';
 import { TidyBar } from './Wiki';
 
 const KIND: Record<SuggestKind, { name: string; icon: typeof Link2 }> = {
-  todo: { name: '할 일', icon: CalendarPlus },
+  bell: { name: '리마인더', icon: BellPlus },
   link: { name: '서로 이어진 메모', icon: Link2 },
   pattern: { name: '되풀이되는 일', icon: Lightbulb },
   move: { name: '폴더 정리', icon: FolderInput }
 };
-const ORDER: SuggestKind[] = ['todo', 'pattern', 'link', 'move'];
+const ORDER: SuggestKind[] = ['bell', 'pattern', 'link', 'move'];
 
 export function useSuggestions(): Suggestion[] {
   const files = useStore((s) => s.wiki.files);
@@ -70,8 +72,13 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
   const did = asked.filter((x) => !x.a.want);
 
   const accept = async (s: Suggestion) => {
-    if (s.kind === 'todo') return takeTodo({ note: { id: s.notes[0] }, suggestion: s });
-    if (s.kind === 'link') {
+    if (s.kind === 'bell') {
+      const at = morningOf(s.date!, s.time);
+      if (at === null) return toast('이미 지난 때라 리마인더를 걸지 않았습니다');
+      await setReminder(s.notes[0], onceAt(at));
+      void ensureNotifications();
+      toast(`${formatWhen(at)}에 리마인더를 걸었습니다`);
+    } else if (s.kind === 'link') {
       await linkNotes(s.notes);
       toast('메모를 서로 이었습니다. 메모를 열면 아래에 나옵니다');
     } else if (s.kind === 'move') await moveToFolder(s.notes, await ensureFolder(s.folder!));
@@ -84,9 +91,9 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
     }
     await answer(s.id);
   };
-  const yes: Record<SuggestKind, string> = { todo: 'Calendar에 올리기', link: '서로 잇기', pattern: '메모로 남기기', move: '옮기기' };
+  const yes: Record<SuggestKind, string> = { bell: '리마인더 걸기', link: '서로 잇기', pattern: '메모로 남기기', move: '옮기기' };
   return (
-    <main className="main">
+    <main className="main suggest">
       <div className="list-pane">
         <div className="head"><h1>Proposal</h1><span className="count">{all.length + want.length || ''}</span></div>
         <div className="notes list suggest">
@@ -101,7 +108,7 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
                 <h2><I size={15} /> {KIND[k].name} {list.length}</h2>
                 {list.map((s) => (
                   <article key={s.id} className="suggestion">
-                    {s.kind === 'todo' && <b>{dayOf(s.date!).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })}{s.time && ` ${s.time}`}</b>}
+                    {s.kind === 'bell' && <b>{dayOf(s.date!).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })}{s.time && ` ${s.time}`}</b>}
                     {s.kind === 'move' && <b>‘{s.folder!.replaceAll('/', ' / ')}’ 폴더로 옮기기</b>}
                     {s.title && <b>{s.title}</b>}
                     {s.text && <p>{s.text}</p>}
@@ -120,7 +127,7 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
               </section>
             );
           })}
-          {!all.length && !asked.length && <p className="empty">{found ? '새 제안이 없습니다. 정해 둔 때에 정리하면서 Claude가 메모 사이의 연관과 되풀이되는 일, 할 일을 찾아 여기에 올립니다' : '드롭박스의 업무위키에 연결하면 Claude가 메모를 정리하면서 찾은 제안이 여기에 올라옵니다'}</p>}
+          {!all.length && !asked.length && <p className="empty">{found ? '새 제안이 없습니다. 정해 둔 때에 정리하면서 Claude가 메모 사이의 연관과 되풀이되는 일, 날짜가 정해진 일을 찾아 여기에 올립니다' : '드롭박스의 업무위키에 연결하면 Claude가 메모를 정리하면서 찾은 제안이 여기에 올라옵니다'}</p>}
         </div>
       </div>
     </main>

@@ -107,14 +107,15 @@ await step('들고 놓을 때 떤다', async () => {
   const c = await ph.ctx.newCDPSession(p);
   const touch = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const calls = () => p.evaluate(() => window.calls.haptic.splice(0).join());
-  await p.getByRole('button', { name: '목록형' }).tap();
-  await p.getByRole('button', { name: '정렬' }).tap();
+  await p.getByRole('button', { name: '보기와 정렬' }).tap();
+  await p.locator('.popover').getByRole('button', { name: '목록형' }).tap();
+  if (!await p.locator('.popover').count()) await p.getByRole('button', { name: '보기와 정렬' }).tap();
   await p.locator('.popover').getByRole('button', { name: '사용자 지정' }).tap();
   await p.locator('.popover').waitFor({ state: 'detached' });
   await p.waitForTimeout(400);
   await calls();
   const at = async (i) => { const b = await p.locator('.notes article').nth(i).boundingBox(); return [b.x + 120, b.y + b.height - 8]; };
-  const names = () => p.locator('.notes article h3').allInnerTexts();
+  const names = async () => (await p.locator('.notes article').allInnerTexts()).map((t) => t.split('\n')[0]);
   const was = await names();
   let [x, y] = await at(1);
   const [, y2] = await at(3);
@@ -129,7 +130,7 @@ await step('들고 놓을 때 떤다', async () => {
   const now = await names();
   ok('놓은 자리로 옮겨진다', now[3] === was[1] && now[1] === was[2], JSON.stringify([was.slice(0, 4), now.slice(0, 4)]));
   const s = await seen(p);
-  ok('다른 메모가 미끄러져 비켜 준다', s.some((v) => /\|row.*\|js/.test(v)), s.join(' '));
+  ok('다른 메모가 미끄러져 비켜 준다', s.some((v) => /\|card.*\|js/.test(v)), s.join(' '));
   await p.locator('.head.select button').first().tap().catch(() => {});
   await p.waitForTimeout(300);
   [x, y] = await at(1);

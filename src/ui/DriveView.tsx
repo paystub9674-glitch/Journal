@@ -48,12 +48,14 @@ function iconOf(x: DriveItem) {
 }
 
 /** 드롭박스의 폴더와 파일. 파일은 누를 때 이 기기로 받는다. */
-export function DriveView({ path, go, bar, heading, openSettings }: {
+export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings }: {
   /** 맨 위 폴더는 빈 글 */
   path: string;
   go: (path: string) => void;
   /** 맨 위 줄에서 제목과 단추를 놓을 자리. 없으면 목록 위에 놓는다. */
   bar: HTMLElement | null;
+  /** 휴대폰에서 단추만 따로 놓을 자리 */
+  tools: HTMLElement | null;
   heading: ReactNode;
   openSettings: () => void;
 }) {
@@ -320,7 +322,7 @@ export function DriveView({ path, go, bar, heading, openSettings }: {
       {!ours && <button type="button" className="icon" onClick={() => setMoving(chosen)} data-t="/옮기기" aria-label="다른 폴더로 옮기기" title="다른 폴더로 옮기기"><FolderInput size={19} /></button>}
       {!ours && <button type="button" className="icon danger" onClick={() => removeAll(chosen)} data-t="/삭제" aria-label="고른 것 삭제" title="고른 것 삭제"><Trash2 size={19} /></button>}
     </div>
-  ) : <>{heading ?? crumbs}<span className="grow" />{tools}</>;
+  ) : <>{heading ?? crumbs}{toolBar ? createPortal(tools, toolBar) : <><span className="grow" />{tools}</>}</>;
   const marquee = (e: React.PointerEvent) => {
     const box = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('.notes');
     if (!box?.contains(e.target as Node)) return;
@@ -455,9 +457,10 @@ function NameBox({ title, initial, done, close }: { title: string; initial: stri
 }
 
 /** 옮길 폴더를 고른다. 폴더를 눌러 안으로 들어간다. */
-function MoveBox({ items, done, close }: { items: DriveItem[]; done: (dir: string) => void; close: () => void }) {
-  const from = parentOf(items[0].path);
-  const [at, setAt] = useState(from);
+const NONE: DriveItem[] = [];
+export function MoveBox({ items = NONE, name, done, close }: { items?: DriveItem[]; /** 메모의 첨부를 올릴 때 그 이름 */ name?: string; done: (dir: string) => void; close: () => void }) {
+  const from = name === undefined ? parentOf(items[0].path) : null;
+  const [at, setAt] = useState(from ?? '');
   const [list, setList] = useState<DriveItem[] | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -470,7 +473,7 @@ function MoveBox({ items, done, close }: { items: DriveItem[]; done: (dir: strin
   return (
     <Backdrop close={close}>
       <div className="ask-save drive-move" role="dialog" aria-label="옮길 폴더 고르기">
-        <h2>{items.length > 1 ? `${items.length}개를` : `‘${items[0].name}’${josa(items[0].name, '을')}`} 옮길 폴더</h2>
+        <h2>{items.length > 1 ? `${items.length}개를` : `‘${name ?? items[0].name}’${josa(name ?? items[0].name, '을')}`} 옮길 폴더</h2>
         <div className="drive-at">
           <button type="button" className="icon" disabled={!at} onClick={() => setAt(parentOf(at))} aria-label="위 폴더로" title="위 폴더로" data-t="cd .."><ArrowLeft size={19} /></button>
           <b>{at ? at.slice(1).replaceAll('/', ' / ') : 'Drive'}</b>

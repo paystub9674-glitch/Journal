@@ -38,7 +38,7 @@ mock.put('/Journal/calendar/pred.ics', RED);
 mock.put('/Journal/calendar/old.ics', WORK);
 seed(mock, [
   { id: 'a', title: '도면 수정본 보내기', body: '별관 3층', at: '2026-12-20T00:00:00Z', reminder: { start: at('2026-12-28', '09:00'), at: at('2026-12-28', '09:00'), repeat: 'none' } },
-  { id: 'b', title: '자재 주문', body: '석고보드', at: '2026-12-21T00:00:00Z', todos: [{ id: 'td1', date: '2026-12-23', time: '15:00', text: '석고보드 주문', done: false }] },
+  { id: 'b', title: '자재 주문', body: '석고보드', at: '2026-12-21T00:00:00Z', todos: [{ id: 'td1', date: '2026-12-29', time: '15:00', text: '석고보드 주문', done: false }] },
   { id: 'c', title: '견적', body: '12/30까지 견적 제출', at: '2026-12-21T00:00:00Z' }
 ]);
 const edits = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/calendar/edits/')).map((k) => JSON.parse(mock.files.get(k).data));
@@ -73,7 +73,8 @@ await step('월간 보기', async () => {
   ok('빈 줄이 있으면 긴 글을 여러 줄로 적는다', (await chip(P, '본관 3층 천장').boundingBox()).height > (await chip(P, '자재 반입').boundingBox()).height * 1.7);
   ok('쉬는 날은 빨갛고 기념일은 아니다', await day(P, '2026-12-25').evaluate((e) => e.classList.contains('red')) && !await day(P, '2026-12-22').evaluate((e) => e.classList.contains('red')));
   ok('주소로도 구독한 같은 캘린더는 한 번만 보인다', await day(P, '2026-12-14').locator('.cal-item', { hasText: '정산 출력' }).count() === 1);
-  ok('알림과 할 일도 함께 보인다', await day(P, '2026-12-28').locator('.cal-item.reminder').count() === 1 && await day(P, '2026-12-23').locator('.cal-item.todo').count() === 1);
+  ok('알림도 함께 보이고, 예전에 올린 할 일은 그 시각의 알림이 된다', await day(P, '2026-12-28').locator('.cal-item.reminder').count() === 1 && await day(P, '2026-12-29').locator('.cal-item.reminder', { hasText: '자재 주문' }).count() === 1);
+  ok('본문에 적힌 날짜만으로는 나오지 않는다', await day(P, '2026-12-30').locator('.cal-item', { hasText: '견적' }).count() === 0);
   await pc.shot('620-month');
 });
 
@@ -240,7 +241,7 @@ await step('끌어서 옮기기', async () => {
   const b = await chip(P, '공사 없는 날').boundingBox();
   ok('여러 날 일정은 통째로 옮겨 간다', Math.abs(b.x - (await day(P, '2026-12-26').boundingBox()).x) < 4 && b.width > 150, JSON.stringify(b));
   await drag(chip(P, '도면 수정본 보내기'), day(P, '2026-12-29'));
-  ok('리마인더도 전처럼 옮긴다', await day(P, '2026-12-29').locator('.cal-item.reminder').count() === 1);
+  ok('리마인더도 전처럼 옮긴다', await day(P, '2026-12-29').locator('.cal-item.reminder', { hasText: '도면 수정본' }).count() === 1);
 });
 
 await step('새 일정과 지우기', async () => {
