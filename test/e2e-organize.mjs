@@ -124,6 +124,8 @@ await step('Calendar', async () => {
   ok('본문에 날짜가 적혀 있기만 한 메모는 달력에 나오지 않는다', await P.locator('.cal-item', { hasText: '견적 제출' }).count() === 0);
   await P.getByRole('button', { name: /^12월 28일 .요일/ }).click();
   await P.locator('.day-pop').getByRole('button', { name: '이날 알림' }).click();
+  // 새 메모는 열리면서 커서를 본문에 둔다. 그 전에 채우면 글이 본문으로 들어간다
+  await P.locator('.editor .ProseMirror-focused').waitFor();
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
