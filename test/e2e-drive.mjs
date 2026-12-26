@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { bigText, devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { ASK, bigText, devices, fakeAndroid, FIND, seed, seekFast, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, expected, finish } = await start('drive', 8981);
 
 const d = await PDFDocument.create();
@@ -51,6 +51,30 @@ await step('목록만 보인다', async () => {
   ok('지금 폴더를 위쪽 줄에 적는다', (await P.locator('.topbar .crumbs').innerText()).replace(/\s+/g, ' ') === 'Drive 업무', await P.locator('.topbar .crumbs').innerText());
   await pc.shot('d1-drive');
 });
+
+/** 파일을 고른 채 찾거나 묻는다. 고른 파일에 할 일이 맨 위 줄을 쓰는 동안에는 찾기 칸이 숨어 있다. */
+const seekPicked = async (p, name) => {
+  const picked = () => p.locator('.drive-bar .head.select').innerText().catch(() => '');
+  await row(p, name).locator('.drive-open').click({ modifiers: ['Control'] });
+  await p.locator('.drive-bar .head.select').waitFor();
+  ok('고르는 동안에는 찾기 칸이 숨어 있다', await p.locator('.search-box:visible').count() === 0);
+  for (const [what, k] of [['찾기', FIND], ['묻기', ASK]]) {
+    const bad = await seekFast(p, k, '');
+    ok(`파일을 고른 채 ${what} 단축키를 눌러도 바로 칸이 나온다`, bad === '' && await p.locator('.search-box:visible').count() === 1, bad);
+    const [box, { width }] = [await p.locator('.finder').boundingBox(), p.viewportSize()];
+    ok(`${what} 창이 화면 밖으로 나가지 않는다`, box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
+    await p.screenshot({ path: `${process.argv[2] ?? 'test-shots'}/d1-pick-${k === ASK ? 'ask' : 'find'}-${width}.png` });
+    await p.keyboard.press('Escape');
+    await p.locator('.drive-bar .head.select').waitFor();
+    ok(`${what}를 그만두면 고른 파일이 그대로다`, (await picked()).includes('1개 선택') && await p.locator('.search-box:visible').count() === 0, await picked());
+  }
+  const bad = await seekFast(p, FIND);
+  ok('바로 친 글자가 빠지지 않는다', bad === '', bad);
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Escape');
+  await row(p, name).waitFor();
+};
+await step('파일을 고른 채 찾기', () => seekPicked(P, '메모.txt'));
 
 await step('글 파일 고치기', async () => {
   const before = downloads();
@@ -274,6 +298,7 @@ for (const [name, z] of [['phone', 1], ['phone-big', 1.5]]) {
     ok('옆으로 넘치지 않는다', wide[0] <= wide[1], JSON.stringify(wide));
     const t = await M.locator('.crumbs h1 > span').evaluate((e) => [e.scrollWidth, e.clientWidth, e.textContent]);
     ok('폴더 이름이 다 보인다', t[0] <= t[1] && t[2] === '도면', JSON.stringify(t));
+    await seekPicked(M, '지하 1층');
     await row(M, '평면도_필기.pdf').locator('.drive-open').click();
     await M.locator('.board-page').waitFor({ timeout: 10000 });
     await M.evaluate(() => window.goBack());
