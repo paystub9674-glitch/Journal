@@ -14,7 +14,8 @@ import { parseRepeat, repeatLabel } from './reminders';
  *   /Journal/claude/노트/YYYY-MM.md    만든 달별 본문
  *   /Journal/claude/가계부/YYYY-MM.md
  *   /Journal/claude/지시/…            Claude가 시킨 일을 적어 두는 곳. 앱이 읽어 실행하고 지운다.
- * 잠겨진 노트와 Deleted에 있는 노트는 어디에도 적지 않는다.
+ * 잠겨진 노트, Claude에게 보이지 않게 한 노트, Deleted에 있는 노트는 어디에도 적지 않는다.
+ * 드롭박스의 나머지는 암호화하지만 이 폴더만은 Claude가 읽을 수 있게 암호화하지 않는다.
  */
 export const CLAUDE = '/journal/claude/';
 const SHOWN = '/Journal/claude/';

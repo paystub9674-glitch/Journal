@@ -21,7 +21,10 @@ beforeEach(async () => {
   mock.state.box = SAFE;
   vi.stubEnv('VITE_DBX_API', mock.url);
   vi.stubEnv('VITE_DBX_CONTENT', mock.url);
-  return () => mock.close();
+  return () => {
+    vi.unstubAllGlobals();
+    return mock.close();
+  };
 });
 afterAll(() => vi.unstubAllEnvs());
 
@@ -186,6 +189,57 @@ describe('암호화한 폴더로 옮기기', () => {
     expect(await pc.store.openSafe(spare.toLowerCase())).toBe(true);
     expect(pc.s().sync.status).toBe('idle');
     expect(pc.titles()).toEqual(['가']);
+  }, 60_000);
+
+  it('회사 PC는 암호화한 폴더만 보고, 일기와 가계부를 숨기고, 다른 폴더로는 다시 잇지 않는다', async () => {
+    const pc = await device('집 PC');
+    const n = await pc.store.addNote({ title: '회의', content: doc('비밀 이야기') });
+    await pc.store.addNote({ title: '오늘', diary: '2026-12-25' });
+    await seal(pc);
+    const work = await (async () => {
+      vi.resetModules();
+      // 시험의 기기들은 한 프로그램 안에 있어, 회사 PC가 잠근 소식을 다른 기기가 자기 창의 소식으로 받지 않게 한다
+      vi.stubGlobal('BroadcastChannel', class { postMessage() {} close() {} addEventListener() {} });
+      vi.stubGlobal('localStorage', {});
+      globalThis.indexedDB = new IDBFactory();
+      const [db, store] = [await import('../src/core/db'), await import('../src/core/store')];
+      await db.db();
+      return { db, store, s: store.getState };
+    })();
+    // 드롭박스 전체를 보는 연결은 받지 않는다
+    await expect(work.store.connectWork(auth, PASS)).rejects.toThrow(/App folder/);
+    expect(await work.store.connectWork(app, '틀린 암호입니다')).toBe(false);
+    expect(work.s().auth).toBeNull();
+    expect(await work.store.connectWork(app, PASS)).toBe(true);
+    await work.store.syncNow();
+    expect(work.s().safe).toMatchObject({ on: true, work: true });
+    expect(work.s().notes.map((x) => x.title).sort()).toEqual(['오늘', '회의']);
+    expect(work.s().shown.map((x) => x.title)).toEqual(['회의']);
+    // 회사 PC에서 쓴 것도 암호화한 폴더에만 올라가고 집에서 보인다
+    await work.store.setTitle(n.id, '회의록');
+    await work.store.addNote({ title: '회사에서' });
+    await work.store.syncNow();
+    expect(plain()).toEqual(FENCED);
+    await pc.store.syncNow();
+    expect(pc.titles()).toEqual(['오늘', '회사에서', '회의록']);
+    // 다른 계정의 폴더에 섞이지 않는다
+    const vault = mock.files.get('/앱/journal safe/vault.json')!;
+    mock.put(`${SAFE}/vault.json`, JSON.stringify({ ...JSON.parse(vault.data.toString()), id: 'other' }));
+    await expect(work.store.relinkWork(app)).rejects.toThrow(/다른 폴더/);
+    expect(work.s().notes).toHaveLength(3);
+  }, 60_000);
+
+  it('Claude에게 보이지 않게 한 메모는 암호화하지 않는 사본에서 곧바로 빠진다', async () => {
+    const pc = await device();
+    const [a] = [await pc.store.addNote({ title: '감출 메모', content: doc('감출 내용') }), await pc.store.addNote({ title: '보일 메모', content: doc('보일 내용') })];
+    await seal(pc);
+    const copy = () => [...mock.files.entries()].filter(([k]) => k.startsWith('/journal/claude/')).map(([, f]) => f.data.toString()).join('\n');
+    await pc.store.syncNow();
+    expect(copy()).toContain('감출 내용');
+    await pc.store.setUnseen([a.id], true);
+    await pc.store.syncNow();
+    expect(copy()).toContain('보일 내용');
+    expect(copy()).not.toMatch(/감출/);
   }, 60_000);
 
   it('버전이 적히지 않은 옛 기기를 알아볼 수 있게 기기마다 버전을 남긴다', async () => {

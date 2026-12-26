@@ -3,9 +3,8 @@ import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { JSONContent } from '@tiptap/core';
 import {
   Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, Columns2, Combine, EllipsisVertical, Folder, FolderPlus, LayoutGrid, Menu as Burger, MessageCircleQuestion, Palette, Pin,
-  Plus, Rows3, Search, Star, Tag, Trash2, X
+  Plus, Rows3, Search, Star, Tag, Trash2, X, Eye, EyeOff
 } from 'lucide-react';
-import { Eye, EyeOff } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { morningOf, onceAt } from '../core/bells';
 import { editors } from '../editor/current';
