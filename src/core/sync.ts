@@ -2,7 +2,7 @@ import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, editRecs, g
 import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
 import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
-import { dropGraves, isDead, isNews, isRisen, keepLost, loadGone, loadGraves, mark, mergeGone, putGone, revive, sameGone, sweepLost, updateGone, wrote, type GoneMap, type GoneRec } from './gone';
+import { dropGraves, isDead, isNews, isOld, isRisen, keepLost, loadGone, loadGraves, mark, mergeGone, putGone, revive, sameGone, sweepLost, updateGone, wrote, type GoneMap, type GoneRec } from './gone';
 import { adoptTune, anyHand, loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
 import { dropHistory, forgetVersions, heldByVersions, HISTORY, pullVersions, pushVersions } from './history';
 import { editIcs, type EventEdit } from './ics';
@@ -286,7 +286,8 @@ async function pushGraves(dbx: Dropbox): Promise<void> {
         return void done.push(g.note);
       }
       const now = await parseNote(d.blob).catch(() => null);
-      if (now && isNews(now, g)) {
+      // 이전 버전에 있던 옛 글은, 다시 올라와 있어도 새 글이 아니다
+      if (now && isNews(now, g) && !isOld(now, (await loadGone()).gone[g.id])) {
         await revive([g.id]);
         await updateRec(g.id, (r) => r ?? { id: g.id, note: now, base: now, rev: d.rev, dirty: false });
         await dropGraves([g.id]);
@@ -579,7 +580,7 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
   // 완전히 지운 메모의 첨부를 치우는 사이 다른 기기가 그 메모를 되살렸으면, 첨부도 되돌린다
   const dead = [...latest.values()].flatMap((e) => (e['.tag'] === 'deleted' && e.path_lower.startsWith(FILES) && !e.path_lower.slice(FILES.length).includes('/') ? [e.path_lower.slice(FILES.length)] : []));
   if (dead.length || (!cursor && !fresh)) {
-    const used = new Set((await allRecs()).filter((r) => r.rev).flatMap((r) => noteFiles(r.note)));
+    const used = new Set((await allRecs()).flatMap((r) => noteFiles(r.note)));
     await needFiles(dbx, cursor ? dead.filter((f) => used.has(f)) : [...used].filter((f) => !latest.has(filePath(f))));
   }
   if (news.length) await noteChanged(news);

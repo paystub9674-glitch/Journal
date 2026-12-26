@@ -90,6 +90,23 @@ describe('지운 메모가 되살아나지 않는다', () => {
   });
 });
 
+describe('두 기기가 차례로 완전히 지운다', () => {
+  it('먼저 지운 기기가 알던 옛 글이 다시 올라와 있어도, 나중에 지운 기기가 남겨 두지 않는다', async () => {
+    const { pc, phone, n } = await pair();
+    const [old, tab] = [(await pc.note(n.id))!, await device()];
+    const { title, content, text: t, locked, enc, attachments } = old;
+    await pc.db.editVersions([{ key: `${n.id}/1`, note: n.id, saved: 1, edited: old.editedAt, files: false, uploaded: true, body: { title, content, text: t, locked, enc, attachments } }]);
+    await pc.edit(n.id, { content: text('더 쓴 글'), text: '더 쓴 글', editedAt: Date.now() + 5, trashed: true, trashedAt: Date.now() }, Date.now() + 5);
+    await pc.run(); await tab.run();
+    await pc.kill(n.id); await pc.run();
+    // 연결을 끊어 두었던 기기가 기록을 보기 바로 전에 옛 글을 올렸다
+    await phone.dbx.upload(`/journal/notes/${n.id}.json`, JSON.stringify(old), 'add');
+    await pc.run();
+    await tab.kill(n.id); await tab.run(); await pc.run(); await phone.run();
+    expect([...await tab.all(), ...await pc.all(), ...await phone.all()].map((x) => x.text)).toEqual([]);
+  });
+});
+
 describe('쓴 글이 없어지지 않는다', () => {
   it('버리는 사이 다른 기기에서 고친 메모는 Deleted로 들어가지 않는다', async () => {
     const { pc, phone, n } = await pair();

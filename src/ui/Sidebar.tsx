@@ -75,7 +75,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
   go: (s: Section) => void;
   /** 휴대폰에서 목록이 옆으로 들어가 보이지 않는지 */
   away: boolean;
-  openSettings: () => void;
+  openSettings: (part?: 'sync') => void;
   openPresets: () => void;
   openCalSettings: () => void;
 }) {
@@ -301,7 +301,7 @@ export function Sidebar({ section, go, away, openSettings, openPresets, openCalS
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
       <SyncItem openSettings={openSettings} />
       {webLock() && <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
-      <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={openSettings}><Gear size={19} /><span className="grow">Setting</span></button></div>
+      <div className="side-item" data-depth={0}><button type="button" className="side-link" onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span></button></div>
     </nav>
   );
 }

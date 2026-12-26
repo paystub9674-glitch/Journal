@@ -1,17 +1,21 @@
-import { Check, X } from 'lucide-react';
+import { Archive, ArrowLeft, Bell, CalendarDays, Check, Cloud, FileSearch, Keyboard, LockKeyhole, MessageCircleQuestion, NotebookPen, Palette, Smartphone, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { beginAuth, finishAuth } from '../core/dropbox';
 import { APP_KEY, backTo, canLogin, login } from '../core/login';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type FinderState, type HeardApp, type HeardState, type NativeStatus } from '../core/native';
+import { nameOf } from '../core/calendar';
 import { loadHand } from '../core/hand';
-import { changeVaultPassword, clearHand, connect, disconnect, keepTagged, keepTagsToFolders, lockNow, setFinder, setSettings, syncNow, testAlert, toast, useStore, type Theme } from '../core/store';
+import { deviceName } from '../core/log';
+import { changeVaultPassword, clearHand, connect, disconnect, keepTagged, keepTagsToFolders, lockNow, setDeviceName, setFinder, setSettings, syncNow, testAlert, toast, useStore, type Theme } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { capturing, captureAll, leftOver, onCapture } from '../web/capture';
 import { useGrabber } from '../web/grab';
 import { prepareNow, Reader, waiting, type ReaderStatus } from '../sheet/read';
 import { BackupPart } from './BackupPart';
+import { useDevice } from './device';
+import { LogPart, LostPart, TwinPart } from './FindPart';
 import { FingerPart } from './FingerPart';
 import { FeedSettings } from './FeedSettings';
 import { pickFiles } from './files';
@@ -23,67 +27,144 @@ import { Backdrop } from './Modal';
 import { VersionPart } from './UpdatePart';
 import { WebLockPart } from './WebLockSettings';
 
-/** @param part 펼쳐서 보여 줄 곳: 단축키 목록이나 캘린더 */
-export function Settings({ part, close }: { part?: 'keys' | 'cal'; close: () => void }) {
+export type SettingPart = 'keys' | 'cal' | 'sync';
+type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
+const TABS: [Tab, string, LucideIcon, string][] = [
+  ['look', '일반', Palette, '화면 테마, 버전'],
+  ['sync', '동기화', Cloud, '드롭박스, 이 기기의 이름'],
+  ['notes', '메모', NotebookPen, '웹페이지 저장, 글자 인식'],
+  ['cal', '캘린더', CalendarDays, '보여 줄 캘린더와 구독'],
+  ['bell', '알림', Bell, '알림 허용, 프로그램 알림'],
+  ['safe', '잠금', LockKeyhole, '메모와 앱 잠금'],
+  ['find', '찾기와 복구', FileSearch, '중복 메모, 사라진 메모, 기록'],
+  ['backup', '백업과 가져오기', Archive, 'zip 백업, 구글 킵, 삼성 노트'],
+  ['claude', 'Claude', MessageCircleQuestion, '업무위키 정리, 묻기'],
+  ...(isNative ? [['phone', '휴대폰', Smartphone, '빠른 메모, 위젯, Finder'] as [Tab, string, LucideIcon, string]] : []),
+  ['keys', '단축키', Keyboard, '자판으로 쓰는 법']
+];
+
+/**
+ * 비슷한 것끼리 탭으로 나눈 설정. 넓은 화면은 왼쪽에 탭을 두고, 휴대폰은 목록에서 골라 들어간다.
+ * @param part 바로 열 탭
+ * @param inner 휴대폰의 뒤로 가기가 먼저 부른다. 목록으로 돌아갔으면 true
+ */
+export function Settings({ part, inner, open, close }: { part?: SettingPart; inner: React.RefObject<(() => boolean) | null>; open: (id: string) => void; close: () => void }) {
   const theme = useStore((s) => s.settings.theme);
+  const off = useStore((s) => s.sync.status === 'off' || s.sync.status === 'lost');
+  const bad = useStore((s) => s.bad.length > 0 || s.sync.status === 'error' || s.sync.status === 'lost');
+  const { phone } = useDevice();
+  const [tab, setTab] = useState<Tab | null>(part ?? (off ? 'sync' : null));
+  useEffect(() => { if (part) setTab(part); }, [part]);
+  const at = tab ?? (phone ? null : 'look');
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => { scroll.current?.scrollTo(0, 0); }, [at]);
+  useEffect(() => {
+    inner.current = () => { if (!phone || !tab) return false; setTab(null); return true; };
+    return () => { inner.current = null; };
+  });
+  const name = TABS.find(([k]) => k === at)?.[1];
+  const move = (e: React.KeyboardEvent) => {
+    const to = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!to) return;
+    e.preventDefault();
+    const i = (TABS.findIndex(([k]) => k === at) + to + TABS.length) % TABS.length;
+    setTab(TABS[i][0]);
+    (e.currentTarget.children[i] as HTMLElement).focus();
+  };
   return (
     <Backdrop close={close}>
-      <div className="settings" role="dialog" aria-label="Setting">
+      <div className="settings tabs" role="dialog" aria-label="Setting" data-at={at ?? undefined}>
         <div className="editor-top">
-          <h2 className="grow">Setting</h2>
+          {phone && at && <button type="button" className="icon" onClick={() => setTab(null)} aria-label="설정 목록" title="설정 목록"><ArrowLeft size={20} /></button>}
+          <h2 className="grow">{phone && name ? name : 'Setting'}</h2>
           <button type="button" className="icon" onClick={close} aria-label="닫기"><X size={20} /></button>
         </div>
-        <div className="settings-scroll">
-          <DropboxPart />
-          <section>
-            <h3>화면</h3>
-            <div className="seg themes" role="group" aria-label="화면 테마">
-              {([['system', '기기 설정대로'], ['light', '밝게'], ['dark', '어둡게'], ['terminal', '터미널']] as [Theme, string][]).map(([t, l]) => (
-                <button type="button" key={t} className={theme === t ? 'on' : ''} aria-pressed={theme === t} onClick={() => void setSettings({ theme: t })}>{l}</button>
+        <div className="settings-body">
+          {(!phone || !at) && (
+            <div className="settings-tabs" role={phone ? undefined : 'tablist'} aria-orientation={phone ? undefined : 'vertical'} aria-label="설정 갈래" onKeyDown={phone ? undefined : move}>
+              {TABS.map(([k, l, Icon, what]) => (
+                <button type="button" key={k} role={phone ? undefined : 'tab'} aria-selected={phone ? undefined : at === k} tabIndex={phone || at === k ? 0 : -1} className={at === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  <Icon size={18} /><span className="grow">{l}{phone && <small className="dim">{what}</small>}</span>{k === 'sync' && bad && <i className="dot-bad" aria-label="확인할 것이 있습니다" />}
+                </button>
               ))}
             </div>
-          </section>
-          <KeysPart all={part === 'keys'} />
-          <TidySettings />
-          <FeedSettings show={part === 'cal'} />
-          <NotifyPart />
-          {isNative && <HeardPart />}
-          <AlertPart />
-          <ClaudePart />
-          {isNative && <QuickPart />}
-          {isNative && <WidgetPart />}
-          {isNative && <FinderPart />}
-          <WebPart />
-          <ReadPart />
-          <KeepPart />
-          <SamsungPart />
-          <VaultPart />
-          {!isNative && <WebLockPart />}
-          {isNative && <FingerPart />}
-          <BackupPart />
-          <VersionPart />
+          )}
+          {at && (
+            <div className="settings-scroll" ref={scroll} role={phone ? undefined : 'tabpanel'} aria-label={name}>
+              {at === 'look' && (
+                <>
+                  <section>
+                    <h3>화면</h3>
+                    <div className="seg themes" role="group" aria-label="화면 테마">
+                      {([['system', '기기 설정대로'], ['light', '밝게'], ['dark', '어둡게'], ['terminal', '터미널']] as [Theme, string][]).map(([t, l]) => (
+                        <button type="button" key={t} className={theme === t ? 'on' : ''} aria-pressed={theme === t} onClick={() => void setSettings({ theme: t })}>{l}</button>
+                      ))}
+                    </div>
+                  </section>
+                  <VersionPart />
+                </>
+              )}
+              {at === 'sync' && <><DropboxPart /><BadPart /><DevicePart /></>}
+              {at === 'notes' && <><WebPart /><ReadPart /></>}
+              {at === 'cal' && <FeedSettings />}
+              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}<AlertPart /></>}
+              {at === 'safe' && <><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
+              {at === 'find' && <><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
+              {at === 'backup' && <><BackupPart /><KeepPart /><SamsungPart /></>}
+              {at === 'claude' && <><TidySettings /><ClaudePart /></>}
+              {at === 'phone' && <><QuickPart /><WidgetPart /><FinderPart /></>}
+              {at === 'keys' && <KeysPart />}
+            </div>
+          )}
         </div>
       </div>
     </Backdrop>
   );
 }
 
-/** 단축키 소개. Ctrl+/로 열면 모두 펼쳐서 이 자리부터 보여 준다. */
-function KeysPart({ all }: { all: boolean }) {
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => { if (all) box.current!.scrollIntoView({ block: 'start' }); }, [all]);
+/** 읽거나 올리지 못해 건너뛴 파일. 나머지는 계속 동기화한다. */
+function BadPart() {
+  const bad = useStore((s) => s.bad);
+  const notes = useStore((s) => s.notes);
+  const busy = useStore((s) => s.sync.status === 'busy');
+  if (!bad.length) return null;
+  const nameIt = (path: string) => { const id = /\/notes\/([^/]+)\.json$/.exec(path)?.[1]; const x = id && notes.find((y) => y.id === id); return x ? `메모 ‘${nameOf(x)}’` : id ? '읽을 수 없는 메모 파일' : path.replace(/^\/journal\//, ''); };
   return (
-    <section ref={box}>
-      <h3>단축키</h3>
-      {KEY_GROUPS.map((g) => (
-        <details key={`${g.title}${all}`} open={all} className="key-group">
-          <summary>{g.title}</summary>
-          <dl className="keys">{g.keys.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
-        </details>
-      ))}
+    <section>
+      <h3>건너뛴 파일 {bad.length}개</h3>
+      <p className="warn">아래 파일만 동기화하지 못했고 나머지는 모두 동기화했습니다. 동기화할 때마다 다시 해 보고, 되면 이 목록에서 사라집니다.</p>
+      <ul className="bads">{bad.map((b) => <li key={b.path}><b>{nameIt(b.path)}</b><small className="dim">{b.path}</small><span>{b.why}</span></li>)}</ul>
+      <p className="dim">파일이 깨졌으면 드롭박스 웹사이트에서 그 파일의 <b>버전 기록</b>을 열어 이전 것으로 되돌릴 수 있습니다.</p>
+      <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void syncNow()}>다시 해 보기</button></div>
     </section>
   );
 }
+
+/** 메모 기록에 적히는 이 기기의 이름 */
+function DevicePart() {
+  const [name, setName] = useState('');
+  const [was, setWas] = useState('');
+  useEffect(() => { void deviceName().then((x) => { setName(x); setWas(x); }); }, []);
+  const save = async () => { await setDeviceName(name); const x = await deviceName(); setName(x); setWas(x); toast('이 기기의 이름을 정했습니다'); };
+  return (
+    <section>
+      <h3>이 기기의 이름</h3>
+      <p>메모 기록에 어느 기기에서 고치거나 지웠는지 이 이름으로 적습니다.</p>
+      <form className="field-row" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} aria-label="이 기기의 이름" />
+        <button type="submit" className="btn" disabled={name.trim() === was}>저장</button>
+      </form>
+    </section>
+  );
+}
+
+/** 단축키 소개. Ctrl+/로도 연다. */
+const KeysPart = () => KEY_GROUPS.map((g) => (
+  <section key={g.title} className="key-group">
+    <h3>{g.title}</h3>
+    <dl className="keys">{g.keys.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+  </section>
+));
 
 /** 직접 만든 프로그램이 보내는 알림 */
 function AlertPart() {
@@ -100,7 +181,7 @@ function AlertPart() {
       <h3>프로그램 알림 받기</h3>
       <p>직접 만든 프로그램이나 스크립트에서 오류가 나면 그 내용이 Inbox 맨 위에 고정된 메모로 들어옵니다. 같은 프로그램의 같은 제목은 메모 하나에 모이고, 메모를 보관하거나 지운 뒤에 온 알림은 새 메모가 됩니다.</p>
       {!appKey ? (
-        <p className="warn">먼저 위에서 드롭박스에 연결해 주세요.</p>
+        <p className="warn">먼저 ‘동기화’에서 드롭박스에 연결해 주세요.</p>
       ) : (
         <>
           <details>
@@ -121,9 +202,68 @@ function AlertPart() {
             <button type="button" className="btn" disabled={busy} onClick={test}>{busy ? '보내는 중…' : '시험 알림 보내기'}</button>
             <button type="button" className="btn ghost" onClick={copy}>앱 키 복사</button>
           </div>
+          <AlertKey appKey={appKey} />
         </>
       )}
     </section>
+  );
+}
+
+/** GitHub Actions처럼 내 컴퓨터가 아닌 곳에서 알림을 보낼 때 쓰는 연결 값. 화면에도 이 기기에도 남기지 않고 복사만 한다. */
+function AlertKey({ appKey }: { appKey: string }) {
+  const [verifier, setVerifier] = useState('');
+  const [code, setCode] = useState('');
+  const [key, setKey] = useState('');
+  const [wide, setWide] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setMsg('');
+    setKey('');
+    setCode('');
+    // 사파리와 휴대폰은 누른 바로 그때만 새 창을 열어 준다
+    const a = await beginAuth(appKey, undefined, 'files.content.write');
+    setVerifier(a.verifier);
+    window.open(a.url, '_blank');
+  };
+  const finish = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const a = await finishAuth(appKey, verifier, code);
+      setKey(`${appKey}:${a.refreshToken}`);
+      setWide(/files\.content\.read/.test(a.scope));
+      setVerifier('');
+    } catch (e) {
+      setMsg(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : `만들지 못했습니다. 코드를 다시 받아 주세요 (${(e as Error).message})`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = () => void navigator.clipboard.writeText(key).then(() => toast('연결 값을 복사했습니다'), () => setMsg('복사하지 못했습니다. 브라우저가 클립보드를 막고 있습니다'));
+  return (
+    <details className="alert-key">
+      <summary>GitHub에서 보내는 방법 (전자결재 알림)</summary>
+      <ol>
+        <li><b>연결 값 만들기</b>를 누르고, 열린 드롭박스 화면에서 <b>허용</b>을 누른 뒤 나온 코드를 아래에 붙여 넣습니다.</li>
+        <li><b>연결 값 복사</b>를 누릅니다.</li>
+        <li>GitHub 저장소의 <b>Settings → Secrets and variables → Actions → New repository secret</b>에서 이름에 <code>JOURNAL_ALERT_KEY</code>를 적고, 복사한 값을 붙여 넣어 저장합니다.</li>
+      </ol>
+      <p className="dim">비밀값이므로 메모나 채팅에 붙여 넣지 마세요. 이 화면을 닫으면 다시 볼 수 없고, 잃어버리면 새로 만들면 됩니다. 이 연결은 드롭박스에 파일을 쓸 수만 있고 메모를 읽지 못합니다.</p>
+      {key ? (
+        <>
+          <p><Check size={16} className="inline-ok" /> 연결 값을 만들었습니다 <code>{appKey.slice(0, 3)}…{key.slice(-4)}</code></p>
+          {wide && <p className="warn">드롭박스가 읽기 권한까지 함께 주었습니다. 이 값을 다른 사람과 나누지 마세요.</p>}
+          <div className="field-row"><button type="button" className="btn" onClick={copy}>연결 값 복사</button><button type="button" className="btn ghost" onClick={() => setKey('')}>지우기</button></div>
+        </>
+      ) : verifier ? (
+        <form className="field-row" onSubmit={(e) => { e.preventDefault(); void finish(); }}>
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="드롭박스 코드" aria-label="알림용 드롭박스 코드" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
+          <button type="submit" className="btn" disabled={!code.trim() || busy}>{busy ? '만드는 중…' : '확인'}</button>
+        </form>
+      ) : <div className="field-row"><button type="button" className="btn" onClick={() => void start()}>연결 값 만들기</button></div>}
+      {msg && <p className="error">{msg}</p>}
+    </details>
   );
 }
 
@@ -146,7 +286,7 @@ function HeardPart() {
       <h3>결제 알림 받기</h3>
       <p>카드와 간편결제 알림에서 날짜, 거래처, 금액을 읽어 가계부에 적습니다. 결제를 취소한 것도 적고, 이체와 입금, 다른 알림은 적지 않습니다. 두 기기에 같은 알림이 오면 하나만 적습니다.</p>
       <label className="check-row"><input type="checkbox" checked={st.on} onChange={(e) => void set({ on: e.target.checked })} /><span className="grow">결제 알림 받기</span></label>
-      {st.on && !auth && <p className="warn">먼저 위에서 드롭박스에 연결해 주세요. 두 기기에 같은 알림이 왔는지 드롭박스로 맞춥니다.</p>}
+      {st.on && !auth && <p className="warn">먼저 ‘동기화’에서 드롭박스에 연결해 주세요. 두 기기에 같은 알림이 왔는지 드롭박스로 맞춥니다.</p>}
       {st.on && (
         <>
           <div className="check-row">

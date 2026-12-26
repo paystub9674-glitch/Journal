@@ -1,7 +1,7 @@
 // 글자 인식과 삼성 노트 PDF 가져오기 시험: node test/e2e-read.mjs [스크린샷 폴더]
 // 인식기 자체(ML Kit)는 실제 기기에만 있으므로 가짜로 바꾸고, 넘기는 값과 그 뒤의 흐름을 본다.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { devices, newDrawing, start } from './e2e-lib.mjs';
+import { devices, newDrawing, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('read', 8797);
 
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
@@ -96,7 +96,7 @@ await step('삼성 노트 PDF 가져오기', async () => {
     await fc.setFiles(files);
     await P.getByText(/필기 \d+개를 가져왔습니다/).waitFor();
   };
-  await P.getByRole('button', { name: 'Setting' }).click();
+  await setting(P, '백업과 가져오기');
   await pick();
   ok('여러 PDF를 한꺼번에 옮긴다', await P.getByText('필기 2개를 가져왔습니다').count() === 1);
   ok('PDF가 아닌 파일은 이름을 알려 준다', await P.getByText('옮기지 않았습니다: 메모.pdf').count() === 1);
@@ -105,6 +105,7 @@ await step('삼성 노트 PDF 가져오기', async () => {
   ok('같은 파일은 다시 옮기지 않는다', await P.getByText('이미 있는 2개는').count() === 1);
   await P.getByRole('heading', { name: '삼성 노트 필기 가져오기' }).scrollIntoViewIfNeeded();
   await pc.shot('50-import');
+  await setting(P, '메모');
   ok('PC에서는 읽기를 기다리는 것을 알려 준다', await P.getByText('필기 1개, 사진과 스캔본 3개가 읽기를 기다립니다').count() === 1);
   await P.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
   await P.waitForTimeout(800);
@@ -126,8 +127,7 @@ await step('휴대폰: 데이터 연결', async () => {
   const c = await calls();
   // 목록에 보이느라 이미 받은 사진 한 장은 읽어도 된다. 기다리는 나머지 둘은 받지 않아야 한다.
   ok('데이터 연결에서는 큰 자료를 스스로 받지 않는다', c.prepare === 0 && c.image <= 1 && c.ink.length === 0, JSON.stringify([c.prepare, c.image, c.ink.length]));
-  await M.getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: 'Setting' }).click();
+  await setting(M, '메모');
   await M.getByRole('heading', { name: '글자 인식' }).scrollIntoViewIfNeeded();
   await m.shot('51-read');
   await M.getByRole('button', { name: '지금 받기' }).click();
@@ -143,9 +143,7 @@ await step('휴대폰: 데이터 연결', async () => {
 });
 
 await step('휴대폰: 정리 주기 맡기기', async () => {
-  await M.getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: 'Setting' }).click();
-  const d = M.getByRole('dialog', { name: 'Setting' });
+  const d = await setting(M, 'Claude');
   await d.getByLabel('예약 작업 주소').fill('https://api.anthropic.com/v1/claude_code/routines/trig_01Test/fire');
   await d.getByLabel('예약 작업 토큰').fill('sk-test');
   await d.getByLabel('예약 작업 토큰').locator('..').getByRole('button', { name: '저장' }).click();
@@ -162,9 +160,7 @@ await step('휴대폰: 정리 주기 맡기기', async () => {
 });
 
 await step('휴대폰: 결제 알림', async () => {
-  await M.getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: 'Setting' }).click();
-  const d = M.getByRole('dialog', { name: 'Setting' });
+  const d = await setting(M, '알림');
   await d.getByLabel('결제 알림 받기').check();
   await d.getByRole('button', { name: '허용하기' }).click();
   await M.evaluate(() => { window.heard.access = true; document.dispatchEvent(new Event('visibilitychange')); });

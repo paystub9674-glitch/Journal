@@ -1,4 +1,4 @@
-import { getRec, kvAll, kvDrop, kvGet, kvSet, kvUpdate, updateRec, type Rec } from './db';
+import { getRec, kvAll, kvDrop, kvGet, kvSet, kvUpdate, updateRec, versionsOf, type Rec } from './db';
 import { deviceId } from './hand';
 import type { Note } from './model';
 import { hash } from './records';
@@ -16,6 +16,8 @@ export interface Gone {
   back?: number;
   /** 지울 때 알고 있던 글을 줄인 값들 */
   h: string[];
+  /** 그보다 먼저 있던 글(이전 버전)을 줄인 값들 */
+  o?: string[];
   /** 그 글을 마지막으로 고친 때 */
   e: number;
   /** 마지막으로 손댄 때 */
@@ -37,7 +39,7 @@ const none = (): GoneRec => ({ gone: {}, rev: null, dirty: false });
 
 /** 글이 같은지 견주는 값. 색이나 폴더, 프로그램이 붙인 것은 넣지 않는다. */
 const WRITTEN = ['title', 'content', 'locked', 'enc', 'attachments'] as const;
-export const mark = (n: Note) => hash(JSON.stringify(WRITTEN.map((k) => n[k] ?? null)));
+export const mark = (n: Pick<Note, (typeof WRITTEN)[number]>) => hash(JSON.stringify(WRITTEN.map((k) => n[k] ?? null)));
 /** 사람이 글을 고쳤거나 Deleted에서 되살렸는지 */
 export const wrote = (n: Note, base: Note) => mark(n) !== mark(base) || (base.trashed && !n.trashed);
 
@@ -45,6 +47,11 @@ export const isDead = (g: Gone | undefined): g is Gone => !!g && !(g.back && g.b
 /** 지운 뒤에 다시 나타난 메모에 지울 때는 없던 것이 있는지 */
 export const isRisen = (n: Note, g: Gone) => (!g.h.includes(mark(n)) && n.editedAt > g.e) || (!!g.t && !n.trashed && n.updatedAt > g.u);
 
+/** 지운 기기가 알고 있던 옛 글인지. 옛 글을 일부러 되돌려 놓은 것은 고친 때가 새로우므로 아니다. */
+export const isOld = (n: Note, g: Gone | undefined) => !!g && !g.back && !!g.o?.includes(mark(n)) && n.editedAt <= g.e;
+
+const OLD = 12;
+const union = (...l: (string[] | undefined)[]) => [...new Set(l.flatMap((x) => x ?? []))];
 const prune = (m: GoneMap, now: number): GoneMap => Object.fromEntries(Object.entries(m).filter(([, g]) => now - Math.max(g.at, g.back ?? 0) < YEAR));
 export function mergeGone(a: GoneMap, b: GoneMap, now = Date.now()): GoneMap {
   const out: GoneMap = { ...a };
@@ -56,13 +63,15 @@ export function mergeGone(a: GoneMap, b: GoneMap, now = Date.now()): GoneMap {
     }
     const last = y.at > x.at ? y : x;
     const back = Math.max(x.back ?? 0, y.back ?? 0);
-    out[id] = { ...last, h: [...new Set([...last.h, ...x.h, ...y.h])].slice(0, 8), e: Math.max(x.e, y.e), u: Math.max(x.u, y.u), ...(x.t || y.t ? { t: 1 } : {}), ...(back ? { back } : {}) };
+    const o = union(last.o, x.o, y.o).slice(0, OLD);
+    out[id] = { ...last, h: union(last.h, x.h, y.h).slice(0, 8), ...(o.length ? { o } : {}), e: Math.max(x.e, y.e), u: Math.max(x.u, y.u), ...(x.t || y.t ? { t: 1 } : {}), ...(back ? { back } : {}) };
   }
   return prune(out, now);
 }
 export const sameGone = (a: GoneMap, b: GoneMap) => {
   const ids = Object.keys(a);
-  return ids.length === Object.keys(b).length && ids.every((id) => b[id] && a[id].at === b[id].at && a[id].back === b[id].back && a[id].e === b[id].e && a[id].u === b[id].u && a[id].t === b[id].t && a[id].h.length === b[id].h.length && a[id].h.every((h) => b[id].h.includes(h)));
+  const all = (x: string[] = [], y: string[] = []) => x.length === y.length && x.every((h) => y.includes(h));
+  return ids.length === Object.keys(b).length && ids.every((id) => b[id] && a[id].at === b[id].at && a[id].back === b[id].back && a[id].e === b[id].e && a[id].u === b[id].u && a[id].t === b[id].t && all(a[id].h, b[id].h) && all(a[id].o, b[id].o));
 };
 
 export const loadGone = async () => (await kvGet<GoneRec>('gone')) ?? none();
@@ -71,12 +80,16 @@ export const updateGone = (fn: (r: GoneRec) => GoneRec) => kvUpdate<GoneRec>('go
 /** 지웠다고 적는다 */
 export async function putGone(id: string, notes: Note[], hashes: string[], trashed: boolean): Promise<void> {
   const by = await deviceId();
+  const old = (await versionsOf(id)).sort((a, b) => b.saved - a.saved).flatMap((v) => (v.body ? [mark(v.body)] : []));
   await updateGone((r) => {
     const had = r.gone[id];
+    const h = union(notes.map(mark), hashes, had?.h).slice(0, 8);
+    const o = union(old, had?.o).filter((x) => !h.includes(x)).slice(0, OLD);
     const g: Gone = {
       at: Math.max(Date.now(), (had?.back ?? 0) + 1, had?.at ?? 0),
       ...(had?.back ? { back: had.back } : {}),
-      h: [...new Set([...notes.map(mark), ...hashes, ...(had?.h ?? [])])].slice(0, 8),
+      h,
+      ...(o.length ? { o } : {}),
       e: Math.max(...notes.map((n) => n.editedAt), 0),
       u: Math.max(...notes.map((n) => n.updatedAt), 0),
       ...(trashed ? { t: 1 as const } : {}),

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { setting } from './e2e-lib.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? 'test-shots';
 
@@ -188,7 +189,7 @@ try {
   await f.screenshot({ path: `${out}/60-single.png` });
   // 저장할 자리를 묻는 창은 시험에서 누를 수 없으므로 내려받는 방식으로 본다
   await f.evaluate(() => { delete window.showSaveFilePicker; window.showSaveFilePicker = undefined; });
-  await f.getByRole('button', { name: 'Setting' }).first().click();
+  await setting(f, '백업과 가져오기');
   await f.getByRole('button', { name: '백업 만들기' }).click();
   await f.getByLabel('백업 암호', { exact: true }).fill('long-enough-1');
   await f.getByLabel('백업 암호 한 번 더', { exact: true }).fill('long-enough-1');

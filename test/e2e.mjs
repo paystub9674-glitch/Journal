@@ -1,6 +1,6 @@
 // 실제 브라우저에서 앱을 조작하는 시험: node test/e2e.mjs [스크린샷 폴더]
 import { createRequire } from 'node:module';
-import { addFolder, link, newDrawing, stage } from './e2e-lib.mjs';
+import { addFolder, link, newDrawing, setting, stage } from './e2e-lib.mjs';
 import { startMock } from './mock-dropbox.mjs';
 const { devices } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? 'test-shots';
@@ -323,15 +323,14 @@ await step('찾기와 Deleted', async () => {
 await step('어두운 화면', async () => {
   await P.getByRole('button', { name: /^Inbox/ }).click();
   await P.getByRole('button', { name: '카드형' }).click();
-  await P.getByRole('button', { name: 'Setting' }).click();
+  await setting(P, '일반');
   await P.getByRole('button', { name: '어둡게' }).click();
   await pc.shot('12-pc-settings-dark');
 });
 
 await step('연결 끊기', async () => {
   await P.getByRole('button', { name: '닫기' }).last().click();
-  await M.getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: 'Setting' }).click();
+  await setting(M, '동기화');
   await M.getByRole('button', { name: '연결 끊기' }).click();
   await M.getByText('드롭박스 연결을 끊었습니다').waitFor();
   const left = await M.evaluate(() => new Promise((ok) => {
@@ -343,7 +342,7 @@ await step('연결 끊기', async () => {
   }));
   ok('연결을 끊으면 이 기기와 드롭박스 양쪽에서 접근 권한이 사라진다', mock.state.revoked === 1 && left === null, JSON.stringify([mock.state.revoked, left]));
   await pc.ctx.setOffline(true);
-  await P.getByRole('button', { name: 'Setting' }).click();
+  await setting(P, '동기화');
   await P.getByRole('button', { name: '연결 끊기' }).click();
   await P.getByText('연결된 앱에서 Journal용으로 만든 앱을 해제').waitFor({ timeout: 12000 });
   ok('인터넷이 없으면 남은 할 일을 알린다', mock.state.revoked === 1);

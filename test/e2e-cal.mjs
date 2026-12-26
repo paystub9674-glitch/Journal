@@ -1,5 +1,5 @@
 // 6.0의 캘린더: 끝없이 이어지는 월간, 연간, 막대, 찾기, 켜고 끄기, 휴대폰 캘린더 고치기: node test/e2e-cal.mjs [스크린샷 폴더]
-import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
 
 const t = await start('cal', 8931);
 const { mock, ok, step } = t;
@@ -419,9 +419,7 @@ await step('휴대폰 앱', async () => {
   await t.synced(P);
   await chip(P, 'PC에서 고침').waitFor();
   ok('PC에는 휴대폰이 보낸 사본이 보인다', await P.locator('.cal-item.wait', { hasText: 'PC에서 고침' }).count() === 0);
-  await A.getByRole('button', { name: '메뉴', exact: true }).tap();
-  await A.getByRole('button', { name: 'Setting' }).tap();
-  await A.getByRole('heading', { name: '캘린더 함께 보기' }).tap();
+  await setting(A, '캘린더');
   await A.waitForTimeout(300);
   await a.shot('642-app-settings');
   await A.getByRole('button', { name: '꺼 둔 캘린더 목록에서 빼기' }).tap();

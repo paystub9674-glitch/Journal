@@ -1,7 +1,7 @@
 // 웹페이지 저장 시험: node test/e2e-web.mjs [스크린샷 폴더]
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { start } from './e2e-lib.mjs';
+import { setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish, expected } = await start('web', 8811);
 
 /* ---------- 저장할 사이트 ---------- */
@@ -48,7 +48,7 @@ const files = () => [...mock.files.keys()].filter((k) => k.endsWith('.mhtml'));
 
 await step('확장 프로그램 연결', async () => {
   await connect(P);
-  await P.getByRole('button', { name: 'Setting' }).click();
+  await setting(P, '메모');
   ok('확장 프로그램이 연결된 것을 알려 준다', await P.getByText('PC 확장 프로그램이 연결되어 있습니다').count() === 1);
   await P.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 });
@@ -143,7 +143,7 @@ await step('다른 기기와 잠금', async () => {
   ok('확장 프로그램이 없는 기기에서도 저장한 페이지를 본다', true);
   await B.getByRole('button', { name: '페이지 닫기' }).click();
   await B.keyboard.press('Escape');
-  await B.getByRole('button', { name: 'Setting' }).click();
+  await setting(B, '메모');
   ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get(new URL('journal-extension.zip', B.url()).href)).ok());
   await B.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 

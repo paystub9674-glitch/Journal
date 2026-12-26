@@ -47,7 +47,7 @@ import { NoteCard, NoteRow } from './NoteView';
 import { PopButton } from './Popover';
 import { PullSync } from './PullSync';
 import { Presets } from './Presets';
-import { Settings } from './Settings';
+import { Settings, type SettingPart } from './Settings';
 import { compareNotes, dropNotes, sectionKey, Sidebar, type Section } from './Sidebar';
 import { SuggestView } from './SuggestView';
 import { LoginButton, useSyncTrouble } from './Sync';
@@ -132,7 +132,8 @@ export function App() {
   const [flat, setFlat] = useState<ViewMode>('split');
   /** 드롭박스의 어느 폴더에 올릴지 고르는 첨부 */
   const [toUpload, setToUpload] = useState<Carry | null>(null);
-  const [showSettings, setShowSettings] = useState<boolean | 'keys' | 'cal'>(false);
+  const [showSettings, setShowSettings] = useState<boolean | SettingPart>(false);
+  const settingBack = useRef<(() => boolean) | null>(null);
   /** 캘린더 프리셋을 고치는 창 */
   const [presets, setPresets] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -290,7 +291,7 @@ export function App() {
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
-    else if (showSettings) smooth('fade', () => setShowSettings(false));
+    else if (showSettings) { if (!settingBack.current?.()) smooth('fade', () => setShowSettings(false)); }
     else if (presets) smooth('fade', () => setPresets(false));
     else if (slash) setQ('');
     else if (dual ? !esc : open && (view !== 'split' || term)) fold();
@@ -1082,7 +1083,7 @@ export function App() {
 
       {slides && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
-        <Sidebar section={section} go={go} away={slides && !drawer} openSettings={() => { setShowSettings(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
+        <Sidebar section={section} go={go} away={slides && !drawer} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
       </aside>
       {!slides && showSide && <SideGrip frame={frame} />}
 
@@ -1155,7 +1156,7 @@ export function App() {
       {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
       {toUpload && <MoveBox name={toUpload.a.mime === PAPER ? '필기' : toUpload.a.name} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); void toDrive(toUpload, dir); }} />}
       <UpdateAsk />
-      {showSettings && <Settings part={showSettings === true ? undefined : showSettings} close={() => smooth('fade', () => setShowSettings(false))} />}
+      {showSettings && <Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} />}
       <DragGhost />
       <div className="toasts" role="status">
         {toasts.map((t) => <ToastRow key={t.id} toast={t} gone={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />)}

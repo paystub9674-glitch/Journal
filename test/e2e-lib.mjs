@@ -92,6 +92,22 @@ export async function addFolder(p, path, name) {
   await p.locator('.side .side-item[data-drop]', { hasText: 'Inbox' }).locator('.side-link').click();
 }
 
+/** 설정의 한 탭을 연다. 설정이 닫혀 있으면 먼저 연다. @returns 설정 창 */
+export async function setting(p, tab) {
+  const d = p.getByRole('dialog', { name: 'Setting' });
+  if (!await d.count()) {
+    const b = p.getByRole('button', { name: 'Setting' }).first();
+    // 휴대폰에서는 화면 밖의 메뉴 안에 있다
+    if (!await b.isVisible() || (await b.boundingBox()).x < 0) await p.getByRole('button', { name: '메뉴', exact: true }).first().click();
+    await b.click();
+  }
+  await d.waitFor();
+  const list = d.getByRole('button', { name: '설정 목록' });
+  if (await list.count()) await list.click();
+  await d.locator('.settings-tabs button', { hasText: tab }).first().click();
+  return d;
+}
+
 const para = (t) => ({ type: 'paragraph', ...(t ? { content: [{ type: 'text', text: t }] } : {}) });
 /** 드롭박스에 메모를 미리 넣어 둔다. body의 줄이 '[ ] '나 '[x] '로 시작하면 체크리스트, '# '이면 제목이 된다. */
 export function seed(mock, notes) {

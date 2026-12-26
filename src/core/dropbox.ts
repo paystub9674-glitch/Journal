@@ -64,7 +64,8 @@ const b64url = (b: Uint8Array) =>
   btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /** @param back 로그인한 뒤 돌아올 주소. 없으면 드롭박스 화면에 코드가 나온다. */
-export async function beginAuth(appKey: string, back?: string): Promise<{ url: string; verifier: string; state: string }> {
+/** @param scope 정하면 앱이 가진 권한 가운데 이것만 받는다 */
+export async function beginAuth(appKey: string, back?: string, scope?: string): Promise<{ url: string; verifier: string; state: string }> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -74,12 +75,13 @@ export async function beginAuth(appKey: string, back?: string): Promise<{ url: s
     code_challenge: b64url(new Uint8Array(hash)),
     code_challenge_method: 'S256',
     token_access_type: 'offline',
+    ...(scope && { scope }),
     ...(back && { redirect_uri: back, state })
   });
   return { url: `https://www.dropbox.com/oauth2/authorize?${q}`, verifier, state };
 }
 
-export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth> {
+export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth & { scope: string }> {
   const r = await fetch(`${API}/oauth2/token`, {
     method: 'POST',
     body: new URLSearchParams({
@@ -92,7 +94,7 @@ export async function finishAuth(appKey: string, verifier: string, code: string,
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.refresh_token) throw new DbxError(r.status, j.error_description ?? j.error ?? '연결하지 못했습니다');
-  return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '' };
+  return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '', scope: j.scope ?? '' };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
