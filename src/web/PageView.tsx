@@ -31,6 +31,8 @@ function usePage(page: WebPage, on = true) {
     return () => {
       live = false;
       close();
+      // 없앤 주소를 다시 열면 페이지가 빈 채로 멈춘다
+      setSrc('');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, retry, on]);
