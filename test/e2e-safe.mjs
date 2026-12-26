@@ -312,7 +312,7 @@ await step('회사 PC의 연결이 풀렸을 때', async () => {
 await step('회사 PC 연결 끊기', async () => {
   const d = await setting(W, TAB);
   await d.getByRole('button', { name: '이 PC의 연결 끊기' }).click();
-  await W.getByRole('button', { name: '드롭박스 연결' }).first().waitFor({ timeout: 15000 });
+  await W.getByRole('button', { name: /^(드롭박스 연결|Dropbox로 로그인)$/ }).first().waitFor({ timeout: 15000 });
   const seen = await stored(W);
   ok('이 브라우저에 아무것도 남기지 않는다', await W.locator('article').count() === 0 && !/JNS1|safekey|vault/.test(seen), /JNS1|safekey|vault/.exec(seen)?.[0]);
   ok('집의 메모는 그대로다', keys().filter((k) => inBox(k) && k.includes('/notes/')).length === 6, String(keys().filter((k) => inBox(k) && k.includes('/notes/')).length));
