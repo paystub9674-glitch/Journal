@@ -1,7 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#1c1c1c"/>
-  <path d="M256 168c-34-26-82-34-138-30v214c56-4 104 4 138 30 34-26 82-34 138-30V138c-56-4-104 4-138 30z" fill="#f7f2e6"/>
-  <path d="M256 168v214" stroke="#cfc4a8" stroke-width="10"/>
-  <path d="M152 200c24 0 46 4 66 12M152 246c24 0 46 4 66 12M152 292c16 0 30 2 44 6" fill="none" stroke="#4a4a4a" stroke-width="15" stroke-linecap="round"/>
-  <path d="M292 256l28 30 46-66" fill="none" stroke="#e8703a" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 노란 바탕에 흰 종이띠를 접어 만든 J -->
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd95a"/><stop offset="1" stop-color="#f4b41a"/></linearGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff6dd"/></linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="292" y1="0" x2="212" y2="0"><stop offset="0" stop-color="#eacb84"/><stop offset=".45" stop-color="#fff8e4"/><stop offset="1" stop-color="#f3dca4"/></linearGradient>
+    <linearGradient id="hook" gradientUnits="userSpaceOnUse" x1="0" y1="236" x2="0" y2="410"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#fbefd2"/></linearGradient>
+    <filter id="drop" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="560"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#6b4300" flood-opacity=".3"/></filter>
+    <filter id="edge" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="560"><feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#4a3000" flood-opacity=".28"/></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#back)"/>
+  <path d="M292 98h88v224l-88 88h-80l-88-88v-92h88v92h80z" fill="#ffefc4" filter="url(#drop)"/>
+  <path d="M206 322h92v88h-92z" fill="url(#fold)"/>
+  <path d="M292 98h88v224l-88 88z" fill="url(#stem)" filter="url(#edge)"/>
+  <path d="M124 230h88v180l-88-88z" fill="url(#hook)" filter="url(#edge)"/>
 </svg>

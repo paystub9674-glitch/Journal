@@ -1,5 +1,5 @@
 // 찾기와 단축키, 무채색 화면 시험: node test/e2e-keys.mjs [스크린샷 폴더]
-import { addFolder, seed, start } from './e2e-lib.mjs';
+import { addFolder, ASK, FIND, seed, seekFast, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('keys', 8871);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
 seed(mock, [
@@ -137,6 +137,54 @@ await step('Ctrl+F', async () => {
   await key('Escape');
   await key('Control+f');
   ok('연 메모도 고른 메모도 없으면 전체에서 찾는다', await inSearch() && await editor.count() === 0);
+  await key('Escape');
+});
+
+await step('찾기 칸에 바로 커서가 들어간다', async () => {
+  const view = (n) => P.getByRole('button', { name: n, exact: true }).click();
+  const slow = [];
+  for (const [what, go, k = FIND] of [
+    ['카드형', () => view('카드형')],
+    ['목록형에서 연 메모', async () => { await view('목록형'); await card('가구').click(); await editor.waitFor(); }],
+    ['계층형에서 연 메모', async () => { await view('계층형'); await card('가구').click(); await editor.waitFor(); }],
+    ['고른 메모', () => ctrlClick('조명', '바닥')],
+    ['캘린더', () => key('Alt+4')],
+    ['가계부', () => key('Alt+7')],
+    ['묻기', () => view('카드형'), ASK],
+    ['캘린더에서 묻기', () => key('Alt+4'), ASK]
+  ]) {
+    await go();
+    const bad = await seekFast(P, k);
+    if (bad) slow.push(`${what}: ${bad}`);
+    for (let i = 0; i < 4; i++) await P.keyboard.press('Escape');
+    await key('Alt+1');
+  }
+  ok('어느 화면에서 눌러도 바로 친 글자가 빠지지 않는다', slow.length === 0, slow.join(' / '));
+  await view('카드형');
+  await ctrlClick('조명', '바닥');
+  const ask = await seekFast(P, ASK, '둘을 견줘 줘');
+  const seen = await P.locator('.finder.ask').innerText();
+  ok('메모를 고른 채 물으면 고른 메모를 함께 알려 준다', ask === '' && seen.includes('조명') && seen.includes('바닥') && !seen.includes('가구'), `${ask} ${seen}`);
+  await pc.shot('303-ask-picked');
+  await key('Escape');
+  ok('Esc로 묻기만 그만두고 고른 메모는 그대로다', await picked() === '바닥,조명' && await P.locator('.head.select').count() === 1, await picked());
+  await key('Escape');
+  await seekFast(P, FIND, '의자');
+  await P.keyboard.press('Control+Shift+F');
+  await P.keyboard.type('조명');
+  ok('찾던 중에 다시 누르면 적힌 말을 골라 새 말로 바꾼다', await search.inputValue() === '조명', await search.inputValue());
+  await key('Escape');
+  await key('Escape');
+  await card('가구').click();
+  await P.getByRole('button', { name: '옆에 다른 메모 열기' }).click();
+  await P.locator('.pick article', { hasText: '조명' }).click();
+  await P.locator('.edit-pane').nth(1).locator('.ProseMirror').click();
+  const dual = await seekFast(P, FIND);
+  ok('두 메모를 띄워 둔 채로도 바로 찾는다', dual === '', dual);
+  await key('Escape');
+  await key('Escape');
+  await P.locator('.edit-pane').first().getByRole('button', { name: '닫기' }).click();
+  await P.waitForTimeout(150);
   await key('Escape');
 });
 
