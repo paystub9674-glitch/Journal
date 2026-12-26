@@ -217,11 +217,12 @@ export async function pendingFileIds(): Promise<string[]> {
   }
   return out;
 }
-export async function markFilesPending() {
+/** 다시 올리게 한다 */
+export async function markFilesPending(which: (id: string) => boolean = () => true) {
   const tx = (await db()).transaction('files', 'readwrite');
   let c = await tx.store.openCursor();
   while (c) {
-    await c.update({ ...c.value, uploaded: false });
+    if (c.value.uploaded && which(c.value.id)) await c.update({ ...c.value, uploaded: false });
     c = await c.continue();
   }
   await tx.done;

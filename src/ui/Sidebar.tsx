@@ -77,7 +77,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openPresets, o
   away: boolean;
   /** 가장 좁게 줄여 아이콘만 보이는지 */
   icons: boolean;
-  openSettings: (part?: 'sync') => void;
+  openSettings: (part?: 'sync' | 'safe') => void;
   openPresets: () => void;
   openCalSettings: () => void;
 }) {

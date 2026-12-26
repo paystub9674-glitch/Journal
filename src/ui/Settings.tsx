@@ -27,7 +27,7 @@ import { Backdrop } from './Modal';
 import { VersionPart } from './UpdatePart';
 import { WebLockPart } from './WebLockSettings';
 
-export type SettingPart = 'keys' | 'cal' | 'sync';
+export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe';
 type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
 const TABS: [Tab, string, LucideIcon, string][] = [
   ['look', '일반', Palette, '화면 테마, 버전'],

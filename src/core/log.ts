@@ -21,6 +21,10 @@ export interface Log {
   device: string;
   name: string;
   list: Line[];
+  /** 이 기기의 Journal 버전. 8.0까지는 적지 않았다 */
+  app?: string;
+  /** 마지막으로 적은 때 */
+  seen?: number;
 }
 interface LogRec {
   list: Line[];
@@ -29,7 +33,12 @@ interface LogRec {
   sent: number;
   /** 바로 올릴 것이 있다 */
   now: boolean;
+  /** 마지막으로 올릴 때의 버전 */
+  app?: string;
 }
+const APP = typeof __APP__ === 'undefined' ? '' : __APP__;
+/** 바뀐 것이 없어도 이만큼 지나면 아직 쓰는 기기라고 알린다 */
+const ALIVE = 7 * 86_400_000;
 export const LOGS = '/journal/log';
 const DAYS = 90;
 const MOST = 3000;
@@ -74,19 +83,21 @@ export async function setDeviceName(name: string): Promise<void> {
 
 /* ---------- 드롭박스 ---------- */
 export async function pushLog(dbx: Dropbox): Promise<void> {
-  const r = await kvGet<LogRec>('log');
-  if (!r?.dirty || (!r.now && Date.now() - r.sent < GAP)) return;
+  const r = (await kvGet<LogRec>('log')) ?? none();
+  // 암호화로 바꿀 때 모든 기기가 새 버전인지 확인할 수 있게, 버전이 바뀌면 바로 알린다
+  const due = r.app !== APP || Date.now() - r.sent > ALIVE;
+  if (!due && (!r.dirty || (!r.now && Date.now() - r.sent < GAP))) return;
   const device = await deviceId();
-  await dbx.upload(`${LOGS}/${device}.json`, JSON.stringify({ v: 1, device, name: await deviceName(), list: r.list }), 'overwrite');
-  await kvUpdate<LogRec>('log', none(), (x) => ({ ...x, sent: Date.now(), ...(x.list.length === r.list.length && x.list.at(-1)?.at === r.list.at(-1)?.at ? { dirty: false, now: false } : {}) }));
+  await dbx.upload(`${LOGS}/${device}.json`, JSON.stringify({ v: 1, device, name: await deviceName(), app: APP, seen: Date.now(), list: r.list }), 'overwrite');
+  await kvUpdate<LogRec>('log', none(), (x) => ({ ...x, sent: Date.now(), app: APP, ...(x.list.length === r.list.length && x.list.at(-1)?.at === r.list.at(-1)?.at ? { dirty: false, now: false } : {}) }));
 }
-export const forgetLog = () => kvUpdate<LogRec>('log', none(), (r) => ({ ...r, dirty: r.list.length > 0, now: r.list.length > 0 }));
+export const forgetLog = () => kvUpdate<LogRec>('log', none(), (r) => ({ ...r, dirty: r.list.length > 0, now: r.list.length > 0, app: undefined }));
 
 const got = new Map<string, { rev: string; log: Log }>();
 /** 이 기기의 기록과, 연결되어 있으면 다른 기기의 기록까지 */
 export async function readLogs(dbx: Dropbox | null): Promise<Log[]> {
   const me = await deviceId();
-  const mine: Log = { device: me, name: await deviceName(), list: (await kvGet<LogRec>('log'))?.list ?? [] };
+  const mine: Log = { device: me, name: await deviceName(), list: (await kvGet<LogRec>('log'))?.list ?? [], app: APP, seen: Date.now() };
   if (!dbx) return [mine];
   const files = await dbx.children(LOGS).catch(() => []);
   const rest = await Promise.all(files.map(async (e): Promise<Log | null> => {
@@ -97,7 +108,7 @@ export async function readLogs(dbx: Dropbox | null): Promise<Log[]> {
     try {
       const x = JSON.parse(await (await dbx.download(e.path_lower)).blob.text()) as Log;
       if (!Array.isArray(x.list)) return null;
-      const log = { device: id, name: String(x.name || '다른 기기'), list: x.list };
+      const log = { device: id, name: String(x.name || '다른 기기'), list: x.list, app: x.app, seen: x.seen ?? (Date.parse(e.server_modified ?? '') || 0) };
       got.set(id, { rev: e.rev!, log });
       return log;
     } catch {
