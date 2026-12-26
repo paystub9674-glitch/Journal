@@ -10,6 +10,8 @@ import { clickSuppressed, holdStart, installTouchGuard } from './dnd';
 
 export interface Calendar {
   goTo: (day: string) => void;
+  /** 화면 밖에 있을 때만 보이게 굴린다 */
+  reveal?: (day: string) => void;
 }
 const EMPTY: WeekPlan = { bars: [], days: [[], [], [], [], [], [], []], need: 0 };
 const ICON = { reminder: Bell, event: null, diary: BookHeart };
@@ -38,18 +40,20 @@ interface Metrics {
   base: number;
   wide: boolean;
   font: string;
+  /** 일정 왼쪽에 그리는 색 줄의 너비 */
+  edge: number;
 }
 const GAP = 2;
-function metrics(w: number, h: number, face: string, z: number): Metrics {
+function metrics(w: number, h: number, face: string, z: number, edge: number): Metrics {
   const gutter = w < 560 ? Math.round(18 * Math.min(z, 1.35)) : Math.max(30, Math.round(22 * z));
   const col = (w - gutter - (w < 560 ? 4 : 12)) / 7;
-  const size = col < 64 * z ? 11.5 : col < 110 * z ? 12 : 13;
+  const size = col < 64 * z ? 12.5 : col < 110 * z ? 13.5 : 14.5;
   const real = size * z;
   const unit = Math.round(real * 1.3) + 1 + GAP;
-  const head = Math.round((col < 64 * z ? 23 : 28) * z);
+  const head = Math.round((col < 64 * z ? 25 : 30) * z);
   // 화면이 크면 한 달이 화면을 채우게 줄을 늘린다
   const rows = Math.max(MIN_LINES, Math.floor((h / 6 - head - 5) / unit));
-  return { gutter, col, size, real, unit, head, rows, base: head + rows * unit + 5, wide: col >= 96 * z, font: `${size}px ${face}` };
+  return { gutter, col, size, real, unit, head, rows, base: head + rows * unit + 5, wide: col >= 96 * z, font: `${size}px ${face}`, edge };
 }
 
 let pen: CanvasRenderingContext2D | null | undefined;
@@ -65,10 +69,25 @@ function widthOf(text: string, font: string): number {
   }
   return w;
 }
+/** 줄 맨 앞에 올 수 없어 앞 글자를 데리고 내려가는 부호 */
+const TAIL = /[)\]}〉》」』】’”,.!?%:;…]/;
+/** 글이 몇 줄이 되는지 글자마다 채워 보며 센다. 칸에서는 낱말 가운데에서도 줄이 바뀐다. */
 const linesFor = (m: Metrics) => (x: CalItem) => {
-  const room = m.col - 9;
-  const extra = m.wide ? (x.time ? 38 * (m.real / m.size) : 0) + (x.event ? 0 : 15) : 0;
-  return Math.ceil((widthOf(x.title, m.font) * canvasScale() + extra + 2) / (room - m.real * 0.45));
+  const room = m.col - 11 - m.edge;
+  const scale = canvasScale();
+  let at = m.wide && !x.event ? 15 : 0;
+  if (at + widthOf(x.title, m.font) * scale <= room) return 1;
+  let [lines, was] = [1, 0];
+  for (const c of x.title) {
+    const w = widthOf(c, m.font) * scale;
+    if (at + w > room && c !== ' ') {
+      lines++;
+      at = TAIL.test(c) ? was : 0;
+    }
+    at += w;
+    was = w;
+  }
+  return lines;
 };
 
 export interface MonthsProps {
@@ -92,7 +111,7 @@ export interface MonthsProps {
   openNote: (id: string) => void;
   pick: (day: string) => void;
   remind: (day: string) => void;
-  view: (el: HTMLElement, e: FeedEvent) => void;
+  view: (e: FeedEvent) => void;
   write?: (day: string) => void;
 }
 
@@ -122,7 +141,7 @@ export function Months(p: MonthsProps) {
 
   // 손가락으로 일정을 들면 브라우저가 화면을 굴리려고 손가락을 가로채지 않게 한다
   useEffect(() => installTouchGuard(box.current!), []);
-  const m = useMemo(() => size && metrics(size.w, size.h, getComputedStyle(box.current!).fontFamily, zoom), [size, term, fonts, zoom]);
+  const m = useMemo(() => size && metrics(size.w, size.h, getComputedStyle(box.current!).fontFamily, zoom, term ? 3 : 0), [size, term, fonts, zoom]);
   const plans = useMemo(() => {
     const out = new Map<number, WeekPlan>();
     for (const d of byDay.keys()) {
@@ -172,7 +191,6 @@ export function Months(p: MonthsProps) {
     const near = Math.abs(el.scrollTop - y) < size.h * 4 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollTo({ top: y, behavior: near ? 'smooth' : 'instant' });
   };
-  useImperativeHandle(p.ref, () => ({ goTo }));
   /** 고른 날이 화면 밖이면 보이게 굴린다 */
   const reveal = (key: string) => {
     const el = box.current;
@@ -181,6 +199,7 @@ export function Months(p: MonthsProps) {
     if (track.top(w) < el.scrollTop) el.scrollTo({ top: track.top(w) });
     else if (track.top(w + 1) > el.scrollTop + size.h) el.scrollTo({ top: track.top(w + 1) - size.h });
   };
+  useImperativeHandle(p.ref, () => ({ goTo, reveal }));
   const keys = (e: React.KeyboardEvent) => {
     if (!p.keys || e.ctrlKey || e.altKey || e.metaKey) return;
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
@@ -193,7 +212,9 @@ export function Months(p: MonthsProps) {
       const next = `${new Date(d.getFullYear(), d.getMonth() + (e.key === 'PageDown' ? 2 : 0), 0).toLocaleDateString('sv').slice(0, 7)}-01`;
       p.setDay(next);
       goTo(next);
-    } else if (e.key === 'Home') {
+    } else if (e.key === 'Enter' && e.target === e.currentTarget) p.pick(day);
+    else if (e.code === 'KeyC' && p.write) p.write(day);
+    else if (e.key === 'Home') {
       p.setDay(today);
       goTo(today);
     } else return;
@@ -243,7 +264,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
     const drag = act.current!.canDrag(x);
     const dim = bar && days.slice(b.col, b.col + b.span).every((d) => d.slice(0, 7) !== month);
     return (
-      <button type="button" key={x.key} data-drag-ok title={m.wide ? undefined : `${x.time ? `${x.time} ` : ''}${x.title}`}
+      <button type="button" key={x.key} data-drag-ok title={`${x.time ? `${x.time} ` : ''}${x.title}`}
         className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.event?.wait ? ' wait' : ''}`}
         style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + 1px)`, width: `calc((100% - var(--gut)) / 7 * ${b.span} - 3px)` } : {}) }}
         onPointerDown={(e) => { if (drag) act.current!.grab(e, x); }}
@@ -251,10 +272,10 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
           e.stopPropagation();
           if (clickSuppressed()) return;
           act.current!.setDay(x.date);
-          if (x.event) act.current!.view(e.currentTarget, x.event);
+          if (x.event) act.current!.view(x.event);
           else act.current!.openNote(x.note!.id);
         }}>
-        {m.wide && I && <I size={12} />}{m.wide && x.time && <time>{x.time}</time>}{x.title}
+        {m.wide && I && <I size={12} />}{x.title}
       </button>
     );
   };
@@ -271,9 +292,8 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
         const cls = ['cal-day', t?.cls, first && 'some', i === 5 && 'sat', red && 'red', d === today && 'today', d === day && 'on', d === over && 'over', d.slice(0, 7) !== month && 'other', bars.some((b) => b.col + b.span - 1 > i) && 'join', bars.some((b) => b.col < i) && 'joined'];
         return (
           <div key={d} data-day={d} data-drop={`day:${d}`} className={cls.filter(Boolean).join(' ')} style={t?.style}
-            title={act.current!.phone ? undefined : '길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
+            title={act.current!.phone ? undefined : '누르면 그날의 일정을 봅니다. 길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
             onClick={() => !clickSuppressed() && act.current!.pick(d)}
-            onDoubleClick={() => act.current!.write?.(d)}
             onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); act.current!.remind(d); }); }}>
             <button type="button" className="cal-num" data-drag-ok tabIndex={-1} aria-label={`${dayTitle(d)}, ${bars.length + list.length}건`} aria-pressed={d === day}><span>{n === 1 ? `${Number(d.slice(5, 7))}/1` : n}</span></button>
             {spread(list, rows, fits).map((b) => chip(b, false))}

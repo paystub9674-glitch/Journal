@@ -15,7 +15,13 @@ export async function startMock(port = 0) {
   const state = { failNext: 0, pageSize: 7, token: 'refresh-ok', revoked: 0 };
   const rev = () => (++n).toString(16).padStart(9, '0');
   const entry = (f) => ({ '.tag': 'file', id: `id:${f.path.toLowerCase()}`, name: f.path.split('/').pop(), path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev, size: f.data.length, server_modified: f.at, content_hash: contentHash(f.data) });
+  /** 지운 파일과 고친 파일의 지난 판. 새것이 앞에 온다 */
+  const past = new Map();
+  const died = new Map();
+  const bury = (k) => { past.set(k, [files.get(k), ...(past.get(k) ?? [])]); };
   const put = (path, body) => {
+    if (files.has(path.toLowerCase())) bury(path.toLowerCase());
+    died.delete(path.toLowerCase());
     const f = { path, rev: rev(), at: new Date().toISOString().replace(/\.\d+Z/, 'Z'), data: Buffer.isBuffer(body) ? body : Buffer.from(body) };
     files.set(path.toLowerCase(), f);
     log.push(entry(f));
@@ -27,6 +33,8 @@ export async function startMock(port = 0) {
     let hit = folders.delete(low);
     for (const k of [...files.keys()])
       if (k === low || k.startsWith(`${low}/`)) {
+        bury(k);
+        died.set(k, new Date().toISOString().replace(/\.\d+Z/, 'Z'));
         files.delete(k);
         hit = true;
         if (!onlyTop) log.push({ '.tag': 'deleted', path_lower: k, path_display: k });
@@ -99,14 +107,28 @@ export async function startMock(port = 0) {
         return send(res, 200, { access_token: 'access-1', refresh_token: state.token, expires_in: 14400, account_id: 'dbid:test' });
       }
       if (q.get('refresh_token') !== state.token) return send(res, 400, { error: 'invalid_grant' });
-      return send(res, 200, { access_token: 'access-1', expires_in: 14400 });
+      // 어느 기기의 요청인지 알아볼 수 있게 앱 키를 붙여 준다
+      return send(res, 200, { access_token: state.trace ? `access-1 ${q.get('client_id')}` : 'access-1', expires_in: 14400 });
     }
-    if (req.headers.authorization !== 'Bearer access-1') return err(res, 401, 'expired_access_token/');
+    // 인터넷이 끊긴 것. before: 닿기 전에, after: 드롭박스는 처리했지만 답을 받지 못했다
+    const cut = state.cut?.(url);
+    if (cut === 'before') return req.socket.destroy();
+    if (cut === 'after') {
+      res.writeHead = () => res;
+      res.end = () => req.socket.destroy();
+    }
+    const [, token, who] = (req.headers.authorization ?? '').split(' ');
+    if (token !== 'access-1') return err(res, 401, 'expired_access_token/');
     // 느린 인터넷. 파일마다 따로 기다리므로 한꺼번에 여러 개를 청하면 함께 기다린다.
     if (state.delay) await new Promise((r) => setTimeout(r, typeof state.delay === 'function' ? state.delay(url, req.headers['dropbox-api-arg'] ?? '') : state.delay));
     if (state.failNext > 0) {
       state.failNext--;
       return send(res, 429, { error_summary: 'too_many_requests/' }, { 'Retry-After': '0' });
+    }
+    const note = (r) => state.trace?.(`${who} ${url.split('/').pop()} ${JSON.stringify(arg).slice(0, 300)} → ${r}${cut ? ` (${cut})` : ''}`);
+    if (state.trace) {
+      const end = res.writeHead.bind(res);
+      res.writeHead = (s, h) => (note(s), end(s, h));
     }
     const arg = req.headers['dropbox-api-arg'] ? JSON.parse(req.headers['dropbox-api-arg']) : body.length && url.startsWith('/2/files/') && req.headers['content-type'] === 'application/json' ? JSON.parse(body) : {};
 
@@ -116,11 +138,13 @@ export async function startMock(port = 0) {
     }
     if (url === '/2/files/list_folder' || url === '/2/files/list_folder/continue') {
       if (arg.recursive === false || arg.cursor?.startsWith('C|')) {
-        const [, dir, skip] = arg.cursor ? arg.cursor.split('|') : ['C', arg.path, 0];
-        if (dir && !exists(dir)) return err(res, 409, 'path/not_found/..');
-        const all = children(dir);
+        const [, dir, skip, dead] = arg.cursor ? arg.cursor.split('|') : ['C', arg.path, 0, arg.include_deleted ? 'D' : ''];
+        const low = `${dir.toLowerCase()}/`;
+        // 안의 파일을 모두 지워도 폴더는 남는다
+        if (dir && !exists(dir) && ![...died.keys()].some((k) => k.startsWith(low))) return err(res, 409, 'path/not_found/..');
+        const all = [...children(dir), ...(dead ? [...died.keys()].filter((k) => k.startsWith(low) && !k.slice(low.length).includes('/')).map((k) => ({ '.tag': 'deleted', name: k.slice(low.length), path_lower: k, path_display: k })) : [])];
         const next = Number(skip) + state.pageSize;
-        return send(res, 200, { entries: all.slice(Number(skip), next), cursor: `C|${dir}|${next}`, has_more: all.length > next });
+        return send(res, 200, { entries: all.slice(Number(skip), next), cursor: `C|${dir}|${next}|${dead}`, has_more: all.length > next });
       }
       const [kind, dir, at, skip] = arg.cursor ? arg.cursor.split('|') : ['P', arg.path, log.length, 0];
       if (!arg.cursor && !exists(dir)) return err(res, 409, 'path/not_found/..');
@@ -164,8 +188,19 @@ export async function startMock(port = 0) {
       put(arg.to_path, f.data);
       return send(res, 200, { metadata: {} });
     }
+    if (url === '/2/files/list_revisions') {
+      const k = arg.path.toLowerCase();
+      const list = [...(files.has(k) ? [files.get(k)] : []), ...(past.get(k) ?? [])];
+      if (!list.length || state.expired?.has(k)) return err(res, 409, 'path/not_found/..');
+      return send(res, 200, { is_deleted: died.has(k), ...(died.has(k) ? { server_deleted: died.get(k) } : {}), entries: list.slice(0, arg.limit).map(entry), has_more: list.length > arg.limit });
+    }
+    if (url === '/2/files/restore') {
+      const f = [...past.values()].flat().find((x) => x.rev === arg.rev);
+      if (!f) return err(res, 409, 'invalid_revision/..');
+      return send(res, 200, entry(put(arg.path, f.data)));
+    }
     if (url === '/2/files/download') {
-      const f = files.get(arg.path.toLowerCase());
+      const f = arg.path.startsWith('rev:') ? (state.noRev ? null : [...files.values(), ...[...past.values()].flat()].find((x) => x.rev === arg.path.slice(4))) : files.get(arg.path.toLowerCase());
       if (!f) return err(res, 409, 'path/not_found/..');
       return send(res, 200, f.data, { 'Dropbox-API-Result': JSON.stringify({ rev: f.rev, size: f.data.length }), 'Content-Type': 'application/octet-stream' });
     }
@@ -190,18 +225,20 @@ export async function startMock(port = 0) {
         entries: arg.entries.map((e) => {
           const data = sessions.get(e.cursor.session_id);
           if (!data || data.length !== e.cursor.offset) return { '.tag': 'failure', failure: { '.tag': 'lookup_failed' } };
-          const f = commit(e.commit.path, e.commit.mode, data);
+          const f = commit(e.commit.path, e.commit.mode, data, e.commit.strict_conflict);
           return f ? { '.tag': 'success', rev: f.rev } : { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'conflict', conflict: { '.tag': 'file' } } } };
         })
       });
     }
     if (url === '/2/files/delete_v2') {
+      const cur = files.get(arg.path.toLowerCase());
+      if (arg.parent_rev && cur && cur.rev !== arg.parent_rev) return err(res, 409, 'path_write/conflict/file/..');
       if (!removePath(arg.path)) return err(res, 409, 'path_lookup/not_found/..');
       return send(res, 200, { metadata: {} });
     }
     return err(res, 404, 'unknown');
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, files, calls, state, put, move, removePath, text: (p) => files.get(p.toLowerCase())?.data.toString(), json: (p) => files.has(p) && JSON.parse(files.get(p).data), close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.address().port}`, files, calls, state, put, move, removePath, reset: () => { for (const m of [files, folders, names, past, died, sessions]) m.clear(); log.length = calls.length = 0; }, text: (p) => files.get(p.toLowerCase())?.data.toString(), json: (p) => files.has(p) && JSON.parse(files.get(p).data), close: () => server.close() };
 }
 

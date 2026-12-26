@@ -1,5 +1,5 @@
 // Search 조건, 임의 정렬, 메모 메뉴, 캘린더 보기와 구독, 정리 주기 시험: node test/e2e-plan.mjs [스크린샷 폴더]
-import { addFolder, devices, start } from './e2e-lib.mjs';
+import { addFolder, devices, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('plan', 8819);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
 
@@ -42,7 +42,7 @@ const write = async (title, body) => {
 const close = async () => { await P.locator('.editor-top').getByRole('button', { name: '닫기' }).click(); await P.waitForTimeout(200); };
 const menu = () => P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
 const titles = async (page = P) => (await page.locator('article').evaluateAll((l) => l.map((a) => a.getAttribute('aria-label') ?? a.innerText.split('\n')[0]))).map((t) => t.trim());
-const settings = async (page = P) => { await page.getByRole('button', { name: 'Setting' }).click(); return page.getByRole('dialog', { name: 'Setting' }); };
+const settings = (tab, page = P) => setting(page, tab);
 const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => mock.json(k));
 
 await step('메모 화면 위쪽 메뉴', async () => {
@@ -161,8 +161,7 @@ await step('사용자 지정 정렬', async () => {
 });
 
 await step('캘린더 보기', async () => {
-  const d = await settings();
-  await d.getByRole('heading', { name: '캘린더 함께 보기' }).click();
+  const d = await settings('캘린더');
   await d.getByLabel('iCal 형식의 비공개 주소').fill('https://calendar.google.com/calendar/u/0/r');
   await d.getByRole('button', { name: '구독', exact: true }).click();
   ok('화면 주소를 잘못 넣으면 알려 준다', await d.getByText('캘린더 화면의 주소입니다').count() === 1);
@@ -209,7 +208,7 @@ await step('리마인더 달력', async () => {
 });
 
 await step('정리 주기와 수동 실행', async () => {
-  const d = await settings();
+  const d = await settings('Claude');
   await d.getByRole('heading', { name: '업무위키 정리' }).scrollIntoViewIfNeeded();
   ok('처음에는 매주 금요일이다', await d.getByRole('button', { name: '매주' }).getAttribute('aria-pressed') === 'true' && await d.getByRole('button', { name: '금요일' }).getAttribute('aria-pressed') === 'true');
   await d.getByRole('button', { name: '화요일' }).click();

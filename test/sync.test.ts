@@ -288,6 +288,15 @@ describe('여러 기기 동기화', () => {
     await sa.putSymbols([one('탁자')], 40);
     await a.run();
     expect(file()).toHaveLength(4);
+    // 드롭박스의 파일이 깨졌으면 이 기기의 것으로 고쳐 쓰고, 다른 메모의 동기화도 멈추지 않는다
+    mock.put('/journal/symbols.json', '{깨짐');
+    await b.add(newNote({ id: 'after' }));
+    await b.run();
+    expect(file()).toHaveLength(3);
+    expect(mock.files.has('/journal/notes/after.json')).toBe(true);
+    // 고쳐 쓴 기기가 아직 받지 못했던 것도 다음 기기가 채운다
+    await a.run();
+    expect(file()).toHaveLength(4);
   });
   it('필압을 맞추지 않은 기기는 다른 기기에서 맞춘 값을 쓴다', async () => {
     const tune = (at: number, soft = 0.1) => ({ soft, mid: 0.3, hard: 0.7, wobble: 0.5, at });

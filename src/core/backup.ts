@@ -3,6 +3,7 @@ import { allFeeds, allRecs, allWiki, editFeed, editVersions, getFile, kvGet, kvU
 import { editHand, loadHand, mergeHand, type Hand } from './hand';
 import { loadSymbols, mergeSymbols, updateSymbols, type SymSave } from './symbols';
 import { AuthLostError, DbxError, type Dropbox } from './dropbox';
+import { unbury } from './gone';
 import { bodyOf, snapshot } from './history';
 import { docMarkdown } from './markdown';
 import { mergeMeta } from './merge';
@@ -345,6 +346,8 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   const folders = new Set<string>();
   const tags = new Set<string>();
   const put: Version[] = [];
+  // 지웠던 메모를 되살리는 것이므로 삭제 기록에서 뺀다
+  await unbury(notes.filter((n) => !have.has(n.id)).map((n) => n.id));
   let done = 0;
   for (const n of notes) {
     const cur = have.get(n.id);

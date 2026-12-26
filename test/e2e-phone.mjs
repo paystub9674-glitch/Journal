@@ -1,6 +1,6 @@
 // 휴대폰 앱에서만 되는 것 시험: node test/e2e-phone.mjs [스크린샷 폴더]
 // 공유로 받기, 위젯, 지문, 파일 저장. 휴대폰이 하는 일은 가짜로 바꾸고, 주고받는 값과 그 뒤의 흐름을 본다. 휴대폰 쪽은 Robolectric 시험이 본다.
-import { devices, seed, start, fakeAndroid } from './e2e-lib.mjs';
+import { devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('phone', 8874);
 
 const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
@@ -28,8 +28,7 @@ const noted = (id, over) => {
   return { id, title: '', content: { type: 'doc', content: [{ type: 'paragraph' }] }, text: '', color: 'default', pinned: false, archived: false, archivedAt: null, trashed: false, trashedAt: null, folderId: null, tags: [], reminder: null, snoozeAt: null, firedAt: null, locked: false, enc: null, attachments: [], createdAt: t, editedAt: t, updatedAt: t, ...over };
 };
 const settings = async (what) => {
-  await M.getByRole('button', { name: '메뉴', exact: true }).click();
-  await M.getByRole('button', { name: 'Setting' }).click();
+  await setting(M, { '홈 화면 위젯': '휴대폰', '지문으로 열기': '잠금', 백업: '백업과 가져오기' }[what]);
   await M.getByRole('heading', { name: what, exact: true }).scrollIntoViewIfNeeded();
 };
 const shut = () => M.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();

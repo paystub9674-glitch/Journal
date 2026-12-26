@@ -1,7 +1,7 @@
 // 6.1에서 바뀐 화면: 메모 위쪽 줄, 옆으로 밀기, 토스트, 전체 화면 찾기, 태블릿의 새로 쓰기 단추
 import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
 
-const t = await start('seven', 8981);
+const t = await start('seven', 9071);
 const { mock, ok, step } = t;
 const NOW = Date.parse('2026-12-24T10:00:00+09:00');
 const ago = (h) => new Date(NOW - h * 3600_000).toISOString();

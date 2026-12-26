@@ -123,7 +123,9 @@ await step('Calendar', async () => {
   await link('Calendar');
   ok('본문에 날짜가 적혀 있기만 한 메모는 달력에 나오지 않는다', await P.locator('.cal-item', { hasText: '견적 제출' }).count() === 0);
   await P.getByRole('button', { name: /^12월 28일 .요일/ }).click();
-  await P.getByRole('button', { name: '이날 알림', exact: true }).click();
+  await P.locator('.day-pop').getByRole('button', { name: '이날 알림' }).click();
+  // 새 메모는 열리면서 커서를 본문에 둔다. 그 전에 채우면 글이 본문으로 들어간다
+  await P.locator('.editor .ProseMirror-focused').waitFor();
   await P.getByLabel('제목', { exact: true }).fill('자재 주문');
   await P.waitForTimeout(500);
   await P.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).click();
@@ -132,7 +134,10 @@ await step('Calendar', async () => {
   await P.keyboard.press('Escape');
   await synced(P);
   ok('고른 날 08시에 알림이 울리는 메모를 만든다', await P.locator('.cal-item.reminder', { hasText: '자재 주문' }).count() === 1 && notes().find((n) => n.title === '자재 주문').reminder.at === Date.parse('2026-12-28T08:00:00+09:00'));
+  ok('메모를 닫으면 그날의 목록으로 돌아온다', await P.locator('.day-pop').count() === 1);
   await pc.shot('82-calendar');
+  await P.keyboard.press('Escape');
+  await P.locator('.day-pop').waitFor({ state: 'detached' });
   await synced(P);
 });
 

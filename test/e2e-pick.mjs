@@ -1,6 +1,6 @@
 // Drive에서 여러 파일 고르기, 한꺼번에 다운로드, 옮기기, 삭제(7.1) 시험: node test/e2e-pick.mjs [스크린샷 폴더]
 import { readFileSync } from 'node:fs';
-import { bigText, devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { bigText, devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('pick', 9021);
 
 seed(mock, [{ title: '메모 하나', body: '내용', at: '2026-10-01T09:00:00+09:00' }]);
@@ -168,8 +168,7 @@ for (const [name, z] of [['phone', 1], ['phone-big', 1.5]]) {
 }
 
 await step('터미널 화면', async () => {
-  await P.keyboard.press('Control+,');
-  await P.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '터미널' }).click();
+  await (await setting(P, '일반')).getByRole('button', { name: '터미널' }).click();
   await P.keyboard.press('Escape');
   await openDrive(P);
   await row(P, '자료').locator('.drive-open').click();

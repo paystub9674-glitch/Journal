@@ -1,5 +1,5 @@
 // 6.2: 읽은 글을 고쳐 필기 인식을 가르치기, 필압과 손떨림 맞추기
-import { fakeAndroid, newDrawing, start } from './e2e-lib.mjs';
+import { fakeAndroid, newDrawing, setting, start } from './e2e-lib.mjs';
 import { writer } from './hangul.mjs';
 
 /** hand: 글씨 가르치기, pen: 필압과 손떨림. 적지 않으면 모두 */
@@ -191,7 +191,7 @@ await step('올가미로 읽은 글을 고쳐도 배운다', async () => {
 await step('배운 것 지우기', async () => {
   await t.synced(P);
   await P.keyboard.press('Escape');
-  await P.getByRole('button', { name: 'Setting' }).click();
+  await setting(P, '메모');
   const part = P.locator('.settings section', { hasText: '내 글씨 배우기' });
   await part.scrollIntoViewIfNeeded();
   const n = hand().samples.length;
