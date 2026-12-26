@@ -175,6 +175,20 @@ describe('암호화한 폴더', () => {
     await expect(box.list('/journal', null)).rejects.toBeInstanceOf(SafeLostError);
   });
 
+  it('경로를 받는 드롭박스 호출을 하나도 빠뜨리지 않고 바꾼다', async () => {
+    const { Dropbox } = await import('../src/core/dropbox');
+    const own = Object.getOwnPropertyNames(SafeBox.prototype);
+    // upload는 put을 부르고, revoke는 경로가 없다. 나머지는 드롭박스에 바로 묻는 안쪽 함수다
+    expect(Object.getOwnPropertyNames(Dropbox.prototype).filter((m) => !own.includes(m)).sort()).toEqual(['access', 'revoke', 'rpc', 'send', 'upload']);
+    const box = new SafeBox(auth, raw, place());
+    const e = await box.put('/journal/files/a.png', '그림', { mode: 'add' });
+    expect(await box.meta('/journal/files/a.png')).toMatchObject({ path_lower: '/journal/files/a.png', size: 6 });
+    await expect(box.meta('/journal/files/b.png')).rejects.toMatchObject({ notFound: true });
+    await expect(box.move('/journal/files/a.png', '/밖/a.png')).rejects.toThrow(/암호화/);
+    expect(await box.removeMany([{ path: '/journal/files/a.png', rev: e.rev! }])).toEqual([true]);
+    expect(mock.files.size).toBe(1);
+  });
+
   it('지난 판과 되돌리기도 감싼 채로 다룬다', async () => {
     const box = new SafeBox(auth, raw, place());
     const a = await box.put('/journal/notes/a.json', '{"n":1}', { mode: 'add' });

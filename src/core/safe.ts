@@ -235,6 +235,10 @@ export class SafeBox extends Dropbox {
     const p = this.place.only ? { entries: [], cursor: null } : await this.open(at.p);
     return { entries: [...p.entries, ...s.entries], cursor: JSON.stringify({ s: s.cursor, p: p.cursor } satisfies Cursors) };
   }
+  override async meta(path: string) {
+    const e = await super.meta(this.real(path));
+    return kindOf(path) ? this.back(e) : e;
+  }
   override async children(path: string) {
     const l = await super.children(this.real(path));
     return kindOf(path) ? l.map((e) => this.back(e)) : l;
@@ -262,6 +266,23 @@ export class SafeBox extends Dropbox {
   }
   override removeAt(path: string, rev: string) {
     return super.removeAt(this.real(path), rev);
+  }
+  override removeMany(items: { path: string; rev: string }[]) {
+    return super.removeMany(items.map((x) => ({ ...x, path: this.real(x.path) })));
+  }
+  // 옮기기, 복사, 미리보기는 Drive에서만 쓰고 Drive는 bare로 한다. 감싼 것을 밖으로 옮기면 종류가 달라져 풀리지 않는다.
+  override async move(from: string, to: string): ReturnType<Dropbox['move']> {
+    return super.move(this.outside(from), this.outside(to));
+  }
+  override async copy(from: string, to: string) {
+    return super.copy(this.outside(from), this.outside(to));
+  }
+  override async preview(path: string, w: Watch = {}) {
+    return super.preview(this.outside(path), w);
+  }
+  private outside(path: string) {
+    if (kindOf(path)) throw new Error('암호화한 파일에는 할 수 없습니다');
+    return path;
   }
   override createFolder(path: string) {
     return super.createFolder(this.real(path));

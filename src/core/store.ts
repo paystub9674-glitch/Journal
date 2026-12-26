@@ -1721,6 +1721,14 @@ let running: Promise<void> | null = null;
 let again = false;
 let soon: ReturnType<typeof setTimeout> | undefined;
 
+/** 연결을 바꾸는 일(잇기, 끊기, 암호 넣기, 암호화)은 겹치지 않게 한 번에 하나씩 한다 */
+let linking: Promise<unknown> = Promise.resolve();
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const p = linking.then(fn);
+  linking = p.catch(() => {});
+  return p;
+}
+
 /** 암호화했으면 감싸고 푸는 연결을, 아니면 그냥 연결을 만든다 */
 async function boxFor(auth: Auth): Promise<Dropbox> {
   const s = await loadSafe();
@@ -1746,14 +1754,14 @@ async function showSafe(p: Partial<SafeState> = {}) {
   set({ safe: { ...noSafe, on: !!s, work: !!s?.work, key: s?.where?.key ?? '', root: s?.root ?? '', next: !!(await loadNext()), ...p } });
 }
 /** 다른 탭에서 암호화했거나 연결을 바꿨다 */
-async function resafe() {
+const resafe = () => inTurn(async () => {
   await running;
   const auth = await kvGet<Auth>('auth');
   dbx = auth ? await boxFor(auth) : null;
   await showSafe();
   await reload();
   void syncNow();
-}
+});
 /** 동기화가 끝나기를 기다렸다가, 다른 탭의 동기화도 막고 한다 */
 async function alone<T>(fn: () => Promise<T>): Promise<T> {
   const was = dbx;
@@ -1769,18 +1777,20 @@ async function alone<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** 다른 기기가 암호화한 뒤 이 기기에서 암호나 복구 열쇠를 넣었다. @returns 틀리면 false */
-export async function openSafe(typed: string): Promise<boolean> {
-  const { auth, safe: { need } } = state;
-  if (!auth || !need) return false;
-  const bare = new Dropbox(auth);
-  const file = await bare.download(need.file).catch((e) => { if (e instanceof DbxError && e.status === 409) return bare.download(need.root + VAULT); throw e; });
-  const vault = parseVault(await file.blob.text());
-  const raw = await openWith(vault, typed);
-  if (!raw) return false;
-  const safe: Safe = { raw, root: need.root, vault, where: need };
-  await alone(async () => adopt(safe, await readMoved(boxOf(auth, safe))));
-  await started();
-  return true;
+export function openSafe(typed: string): Promise<boolean> {
+  return inTurn(async () => {
+    const { auth, safe: { need } } = state;
+    if (!auth || !need) return state.safe.on;
+    const bare = new Dropbox(auth);
+    const file = await bare.download(need.file).catch((e) => { if (e instanceof DbxError && e.status === 409) return bare.download(need.root + VAULT); throw e; });
+    const vault = parseVault(await file.blob.text());
+    const raw = await openWith(vault, typed);
+    if (!raw) return false;
+    const safe: Safe = { raw, root: need.root, vault, where: need };
+    await alone(async () => adopt(safe, await readMoved(boxOf(auth, safe))));
+    await started();
+    return true;
+  });
 }
 /** 새 자리로 동기화를 시작한다 */
 async function started() {
@@ -1795,60 +1805,70 @@ async function started() {
 }
 
 /** 암호화를 준비한다. 아직 아무것도 옮기지 않는다. app은 앱 폴더만 보는 연결이다. */
-export async function prepareSafe(app: Auth, password: string, spare: string) {
-  if (!state.auth) throw new Error('드롭박스에 연결되어 있어야 합니다');
-  await prepare(new Dropbox(state.auth), app, password, spare);
-  await showSafe();
+export function prepareSafe(app: Auth, password: string, spare: string) {
+  return inTurn(async () => {
+    if (!state.auth) throw new Error('드롭박스에 연결되어 있어야 합니다');
+    await prepare(new Dropbox(state.auth), app, password, spare);
+    await showSafe();
+  });
 }
 /** 모두 암호화해 옮기고 원래 파일을 지운다. 도중에 끊기면 다시 불러 이어서 한다. */
-export async function startSafe(on?: (s: Step) => void) {
-  const { auth } = state;
-  const next = await loadNext();
-  if (!auth || !next) throw new Error('먼저 암호를 정해 주세요');
-  const step = (s: Step) => { on?.(s); set({ safe: { ...state.safe, step: s } }); };
-  step({ what: '이 기기의 글을 모두 올리는 중', done: 0, all: 0 });
-  await syncNow(true);
-  if (state.sync.status !== 'idle') { await showSafe(); throw new Error(state.sync.message || '먼저 동기화를 마쳐야 합니다. 인터넷 연결을 확인해 주세요'); }
-  try {
-    await alone(async () => {
-      const { safe, map } = await moveAll(new Dropbox(auth), next, step);
-      await adopt(safe, map);
-    });
-  } catch (e) {
-    await showSafe();
-    throw e;
-  }
-  step({ what: '원래 파일을 지우는 중', done: 1, all: 1 });
-  await started();
+export function startSafe(on?: (s: Step) => void) {
+  return inTurn(async () => {
+    const { auth } = state;
+    const next = await loadNext();
+    if (!auth || !next) throw new Error('먼저 암호를 정해 주세요');
+    const step = (s: Step) => { on?.(s); set({ safe: { ...state.safe, step: s } }); };
+    step({ what: '이 기기의 글을 모두 올리는 중', done: 0, all: 0 });
+    await syncNow(true);
+    if (state.sync.status !== 'idle') { await showSafe(); throw new Error(state.sync.message || '먼저 동기화를 마쳐야 합니다. 인터넷 연결을 확인해 주세요'); }
+    try {
+      await alone(async () => {
+        const { safe, map } = await moveAll(new Dropbox(auth), next, step);
+        await adopt(safe, map);
+      });
+    } catch (e) {
+      await showSafe();
+      throw e;
+    }
+    step({ what: '원래 파일을 지우는 중', done: 1, all: 1 });
+    await started();
+  });
 }
 /** 옮기기를 그만둔다. 원래 파일은 그대로다. */
-export async function stopSafe() {
-  if (state.auth) await giveUp(new Dropbox(state.auth));
-  await showSafe();
+export function stopSafe() {
+  return inTurn(async () => {
+    if (state.auth) await giveUp(new Dropbox(state.auth));
+    await showSafe();
+  });
 }
 /** 암호나 복구 열쇠를 새로 정한다. 열쇠를 가진 집의 기기에서만 한다. */
-export async function renewSafe(o: { password: string } | { spare: string }) {
-  const s = await loadSafe();
-  if (!(dbx instanceof SafeBox) || !s || s.work) throw new Error('드롭박스에 연결되어 있어야 합니다');
-  const { text, rev } = await dbx.readVault();
-  const now = parseVault(text);
-  const vault = 'password' in o ? await rewrap(now, s.raw, o.password) : await respare(now, s.raw, o.spare);
-  await dbx.writeVault(JSON.stringify(vault), rev);
+export function renewSafe(o: { password: string } | { spare: string }) {
+  return inTurn(async () => {
+    const s = await loadSafe();
+    if (!(dbx instanceof SafeBox) || !s || s.work) throw new Error('드롭박스에 연결되어 있어야 합니다');
+    const { text, rev } = await dbx.readVault();
+    const now = parseVault(text);
+    const vault = 'password' in o ? await rewrap(now, s.raw, o.password) : await respare(now, s.raw, o.spare);
+    await dbx.writeVault(JSON.stringify(vault), rev);
+  });
 }
 /** 암호화하기 전에, 이 계정의 Journal을 쓰는 기기와 그 버전을 본다 */
 export const safeDevices = () => readLogs(dbx);
 
 /** 이 PC를 회사 PC로 연결한다. app은 앱 폴더만 보는 연결이다. @returns 암호가 틀리면 false */
-export async function connectWork(app: Auth, typed: string): Promise<boolean> {
-  const vault = await workVault(app);
-  const raw = await openWith(vault, typed);
-  if (!raw) return false;
-  // 무엇이든 적기 전에 이 브라우저의 저장소부터 감싼다
-  await turnOnWork(vault, raw);
-  await saveSafe({ raw, root: '', vault, work: true });
-  await setSettings({ hide: state.settings.hide ?? { diary: true, folders: [] } });
-  await connect(app);
-  return true;
+export function connectWork(app: Auth, typed: string): Promise<boolean> {
+  return inTurn(async () => {
+    const vault = await workVault(app);
+    const raw = await openWith(vault, typed);
+    if (!raw) return false;
+    // 무엇이든 적기 전에 이 브라우저의 저장소부터 감싼다
+    await turnOnWork(vault, raw);
+    await saveSafe({ raw, root: '', vault, work: true });
+    await setSettings({ hide: state.settings.hide ?? { diary: true, folders: [] } });
+    await link(app);
+    return true;
+  });
 }
 /** 회사 PC에서 연결을 허용한 뒤, 암호화한 폴더가 맞는지 본다 */
 export async function workVault(app: Auth): Promise<VaultFile> {
@@ -1859,7 +1879,8 @@ export async function workVault(app: Auth): Promise<VaultFile> {
   return parseVault(await d.blob.text());
 }
 
-export async function connect(auth: Auth) {
+export const connect = (auth: Auth) => inTurn(() => link(auth));
+async function link(auth: Auth) {
   await kvSet('auth', auth);
   await moveIn(auth.account);
   // 새로 연결한 계정에 옛 이름의 폴더가 있는지 다시 살핀다
@@ -1871,29 +1892,31 @@ export async function connect(auth: Auth) {
   await syncNow();
 }
 
-export async function disconnect() {
-  clearTimeout(soon);
-  await running;
-  const old = dbx;
-  dbx = null;
-  await kvSet('auth', null);
-  // 인터넷이 없어도 이 기기에서는 바로 끊는다
-  const revoked = await Promise.race([
-    old?.revoke().then(() => true, (e) => e instanceof AuthLostError) ?? true,
-    new Promise<boolean>((r) => setTimeout(r, 8000, false))
-  ]);
-  // 회사 PC에는 아무것도 남기지 않는다
-  if (state.safe.work) return forgetBrowser();
-  await forgetRemote();
-  await saveSafe(null);
-  unfinished = false;
-  await clearDrive(true);
-  await markFilesPending();
-  if (isNative) await nativeAuth(null, null);
-  await showSafe();
-  await Promise.all([reload(), loadWiki()]);
-  set({ auth: null, sync: { status: 'off', at: null, message: '' } });
-  toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 Journal용으로 만든 앱을 해제해 주세요');
+export function disconnect() {
+  return inTurn(async () => {
+    clearTimeout(soon);
+    await running;
+    const old = dbx;
+    dbx = null;
+    await kvSet('auth', null);
+    // 인터넷이 없어도 이 기기에서는 바로 끊는다
+    const revoked = await Promise.race([
+      old?.revoke().then(() => true, (e) => e instanceof AuthLostError) ?? true,
+      new Promise<boolean>((r) => setTimeout(r, 8000, false))
+    ]);
+    // 회사 PC에는 아무것도 남기지 않는다
+    if (state.safe.work) return forgetBrowser();
+    await forgetRemote();
+    await saveSafe(null);
+    unfinished = false;
+    await clearDrive(true);
+    await markFilesPending();
+    if (isNative) await nativeAuth(null, null);
+    await Promise.all([reload(), loadWiki()]);
+    await showSafe();
+    set({ auth: null, sync: { status: 'off', at: null, message: '' } });
+    toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 Journal용으로 만든 앱을 해제해 주세요');
+  });
 }
 
 function syncSoon() {
@@ -2013,7 +2036,7 @@ async function runSync() {
     partial = undefined;
     await Promise.all([reload(), loadWiki()]);
     const message = e instanceof Error ? e.message : String(e);
-    if (e instanceof MovedError && !(await loadSafe())) set({ safe: { ...state.safe, need: e.where } });
+    if (e instanceof MovedError && state.auth && !(await loadSafe())) set({ safe: { ...state.safe, need: e.where } });
     const status = e instanceof MovedError ? 'locked' : e instanceof MovingError ? 'wait' : e instanceof AuthLostError ? 'lost' : e instanceof TypeError ? 'offline' : 'error';
     set({ sync: { ...state.sync, status, message }, first: null });
   }
