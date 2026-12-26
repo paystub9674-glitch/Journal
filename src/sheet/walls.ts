@@ -30,7 +30,7 @@ export const unit = (a: V, b: V): V => {
 };
 const parallel = (u: V, v: V, tol = 0.02) => Math.abs(cross(u, v)) < tol;
 
-export const isWall = (s: Stroke) => s.t === 'pen' && !s.n && !s.x && !s.o && (s.g?.k === 'line' || s.g?.k === 'poly');
+export const isWall = (s: Stroke) => s.t === 'pen' && !s.n && !s.x && !s.o && !s.y && (s.g?.k === 'line' || s.g?.k === 'poly');
 
 /** 벽 위에서 p에 가장 가까운 자리와 거리. t는 a에서 b까지의 비율 */
 export function onWall(p: V, { a, b }: Pick<Wall, 'a' | 'b'>): { at: V; d: number; t: number } {
@@ -88,7 +88,7 @@ export function partsOf(w: Pick<Wall, 'a' | 'b'>, walls: readonly Wall[]): { a: 
 }
 
 /** 두 직선이 만나는 자리 */
-function meet(p: V, u: V, q: V, v: V): V | null {
+export function meet(p: V, u: V, q: V, v: V): V | null {
   const d = cross(u, v);
   if (Math.abs(d) < 1e-6) return null;
   const t = cross(sub(q, p), v) / d;

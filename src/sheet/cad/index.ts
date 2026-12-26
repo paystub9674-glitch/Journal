@@ -4,6 +4,7 @@ import { loadBin } from '../bin';
 import type { Box } from '../ink';
 import { TEXT_LIMIT } from '../../core/model';
 import { stopped, type PageSource } from '../source';
+import type { Found } from './blocks';
 import { paintDrawing, type Drawing } from './drawing';
 import { snapTo, unitOf, UNITS, type Unit } from './snap';
 import CadWorker from './worker?worker&inline';
@@ -11,23 +12,27 @@ import CadWorker from './worker?worker&inline';
 /** 쪽의 긴 변 길이 */
 const LONG = 1600;
 
-async function parse(blob: Blob, type: 'dwg' | 'dxf'): Promise<Drawing> {
+interface Answer { d?: Drawing; found?: Found[]; error?: string }
+async function ask(blob: Blob, type: 'dwg' | 'dxf', blocks = false): Promise<Answer> {
   const [bytes, wasm] = await Promise.all([blob.arrayBuffer(), type === 'dwg' ? loadBin(dwgWasm).then((b) => gunzipSync(b)) : null]);
   const w = new CadWorker();
   try {
-    return await new Promise<Drawing>((ok, no) => {
-      w.onmessage = (e: MessageEvent<{ d?: Drawing; error?: string }>) =>
-        e.data.d ? ok(e.data.d) : no(new Error('도면을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다', { cause: e.data.error }));
+    return await new Promise<Answer>((ok, no) => {
+      w.onmessage = (e: MessageEvent<Answer>) =>
+        e.data.error === undefined ? ok(e.data) : no(new Error('도면을 읽지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다', { cause: e.data.error }));
       w.onerror = (e) => no(new Error('도면을 읽다가 멈췄습니다. 파일이 너무 클 수 있습니다', { cause: e.message }));
-      w.postMessage({ bytes, type, wasm: wasm?.buffer ?? null }, [bytes, ...(wasm ? [wasm.buffer as ArrayBuffer] : [])]);
+      w.postMessage({ bytes, type, wasm: wasm?.buffer ?? null, blocks }, [bytes, ...(wasm ? [wasm.buffer as ArrayBuffer] : [])]);
     });
   } finally {
     w.terminate();
   }
 }
 
+/** 도면 파일에 든 블록을 기호로 바꿔 돌려준다 */
+export const findBlocks = async (blob: Blob, type: 'dwg' | 'dxf'): Promise<Found[]> => (await ask(blob, type, true)).found ?? [];
+
 export async function openCad(blob: Blob, type: 'dwg' | 'dxf', frame?: Drawing['box']): Promise<PageSource> {
-  const d = await parse(blob, type);
+  const d = (await ask(blob, type)).d!;
   const f = frame ?? d.box;
   const s = LONG / Math.max(f[2] - f[0], f[3] - f[1]);
   const px = (q: Drawing['box']): Box => [(q[0] - f[0]) * s, (f[3] - q[3]) * s, (q[2] - f[0]) * s, (f[3] - q[1]) * s];

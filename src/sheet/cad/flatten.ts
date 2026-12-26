@@ -1,6 +1,6 @@
 import {
   AcDbDatabase, AcDbDatabaseConverterManager, acdbHostApplicationServices, AcDbRenderingCache, AcGeMatrix3d, AcGiContext,
-  type AcCmColor, type AcDbEntity, type AcGeArea2d, type AcGeCircArc3d, type AcGeEllipseArc3d, type AcGePoint3dLike, type AcGiEntity,
+  type AcCmColor, type AcDbBlockTableRecord, type AcDbEntity, type AcGeArea2d, type AcGeCircArc3d, type AcGeEllipseArc3d, type AcGePoint3dLike, type AcGiEntity,
   type AcGiMTextData, type AcGiRenderer, type AcGiSubEntityTraits, type AcGiTextStyle
 } from '@mlightcad/data-model';
 import { AcDbLibreDwgMainThreadConverter } from '@mlightcad/libredwg-converter/node';
@@ -231,13 +231,22 @@ class Flattener implements AcGiRenderer<Item> {
 
 const MAX_NUMBERS = 24_000_000;
 
-/** 도면의 모형 공간을 화면에 그릴 목록으로 바꾼다 */
-export async function readDrawing(bytes: ArrayBuffer, type: 'dwg' | 'dxf', measure: Measure): Promise<Drawing> {
+export async function openDb(bytes: ArrayBuffer, type: 'dwg' | 'dxf'): Promise<AcDbDatabase> {
   AcDbDatabaseConverterManager.instance.register('dwg', new AcDbLibreDwgMainThreadConverter());
   const db = new AcDbDatabase();
   acdbHostApplicationServices().workingDatabase = db;
   await db.read(bytes, { minimumChunkSize: 5000, readOnly: true, circleSides: 120 } as Parameters<AcDbDatabase['read']>[1], type);
+  return db;
+}
 
+/** 도면의 모형 공간을 화면에 그릴 목록으로 바꾼다 */
+export async function readDrawing(bytes: ArrayBuffer, type: 'dwg' | 'dxf', measure: Measure): Promise<Drawing> {
+  const db = await openDb(bytes, type);
+  return flatten(db, measure, db.tables.blockTable.modelSpace);
+}
+
+/** 모형 공간이나 블록 하나에 든 객체를 펼친다 */
+export function flatten(db: AcDbDatabase, measure: Measure, space: Pick<AcDbBlockTableRecord, 'newDrawOrderIterator'>): Drawing {
   const r = new Flattener(measure);
   r.ltscale = db.ltscale || 1;
   AcDbRenderingCache.instance.clear();
@@ -318,7 +327,7 @@ export async function readDrawing(bytes: ArrayBuffer, type: 'dwg' | 'dxf', measu
     for (const k of n.kids) walk(k, t, layer, endless);
   };
 
-  for (const e of db.tables.blockTable.modelSpace.newDrawOrderIterator() as Iterable<AcDbEntity>) {
+  for (const e of space.newDrawOrderIterator() as Iterable<AcDbEntity>) {
     try {
       const it = e.worldDraw(r) as Item | undefined;
       if (it) walk(it, null, null, /^(xline|ray)$/i.test(e.type));

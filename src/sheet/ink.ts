@@ -5,6 +5,7 @@ import { NIBS, pencil, type Nib } from './nibs';
 import { isOpen, openEnds, type Open } from './opens';
 import type { RoomTag } from './rooms';
 import { head, outline, type Geo } from './shapes';
+import { corners, frameOf, inSym, isSym, symFills, symLines, symTexts, symWide, type Sym } from './symbols';
 import { isWall, onWall, wallsIn, type V } from './walls';
 
 export interface Stroke {
@@ -28,6 +29,8 @@ export interface Stroke {
   o?: Open;
   /** 방 이름과 천장 높이. x에는 그것을 두 줄로 쓴 글이 들어 있다. */
   r?: RoomTag;
+  /** 종이에 놓은 기호. g는 그것이 놓인 네모다. */
+  y?: Sym;
   /** 쓰기 시작한 시각과 걸린 시간. 글자 인식에 쓴다. */
   at: number;
   ms: number;
@@ -131,6 +134,7 @@ function ticks(o: number[][], r: number): number[][][] {
 
 /** 선으로 긋는 획(형광펜과 도형)의 꺾인 선들 */
 export function trails(s: Stroke): number[][][] {
+  if (isSym(s)) return symLines(s);
   if (s.d) return dimParts(s).lines;
   if (s.g) {
     const o = outline(s.g);
@@ -188,7 +192,14 @@ function shapeOf(s: Stroke, live = false): Shape {
       solid.closePath();
     }
   }
-  const line = s.t === 'mark' || s.g ? s.w : 0;
+  if (isSym(s) && s.y.f) {
+    solid = new Path2D();
+    for (const o of symFills(s)) {
+      o.forEach(([x, y], i) => (i ? solid!.lineTo(x, y) : solid!.moveTo(x, y)));
+      solid.closePath();
+    }
+  }
+  const line = isSym(s) ? symWide(s) : s.t === 'mark' || s.g ? s.w : 0;
   if (line)
     for (const t of trails(s)) {
       if (s.g || t.length < 4) t.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
@@ -277,6 +288,23 @@ function paintRoom(g: CanvasRenderingContext2D, s: Stroke) {
   g.restore();
 }
 
+/** 기호에 든 글 */
+function paintNotes(g: CanvasRenderingContext2D, s: Stroke) {
+  if (!isSym(s) || !s.y.t) return;
+  for (const t of symTexts(s)) {
+    g.save();
+    g.translate(t.x, t.y);
+    g.rotate(t.a);
+    g.scale(t.h / 100, t.h / 100);
+    g.font = `100px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = s.c;
+    g.fillText(t.s, 0, 0);
+    g.restore();
+  }
+}
+
 /** 문이나 창이 놓인 자리의 벽을 덮는다. 벽은 자르지 않으므로 문을 옮기면 그대로 돌아온다. */
 function paintGap(g: CanvasRenderingContext2D, s: Stroke & { o: Open }) {
   const { a, b } = openEnds(s);
@@ -335,6 +363,7 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
       if (core) g.fill(core);
     }
     for (const l of s.n ?? []) paintLabel(g, l, s.c);
+    paintNotes(g, s);
   }
   g.restore();
 }
@@ -390,11 +419,12 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
     const ways = trails(s);
     const touched = ways.some((t) => t.some(([ax, ay], i) => near(x, y, ax, ay, ...((t[i + 1] ?? t[i]) as [number, number])) <= reach))
       || (isOpen(s) && onWall([x, y], openEnds(s)).d <= reach)
+      || (isSym(s) && !!(s.y.f || s.y.t) && inSym(frameOf(s), [x, y], r))
       || !!s.n?.some((l) => near(x, y, l.x - Math.cos(l.a) * halfWide(l), l.y - Math.sin(l.a) * halfWide(l), l.x + Math.cos(l.a) * halfWide(l), l.y + Math.sin(l.a) * halfWide(l)) <= r + l.h / 2);
     if (!touched || hidden(s, [x, y], reach, gaps)) { out.push(s); continue; }
     hit = true;
-    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다. 문과 창도 반만 남기지 않는다.
-    if (whole || s.n || isOpen(s)) continue;
+    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다. 문과 창, 기호도 반만 남기지 않는다.
+    if (whole || s.n || isOpen(s) || isSym(s)) continue;
     // 반듯한 선은 닿은 데만 끊고 남은 쪽은 반듯한 선으로 둔다. 벽에 문 자리를 낼 때 쓴다.
     if (s.t === 'pen' && (s.g?.k === 'line' || s.g?.k === 'poly')) {
       out.push(...cutLine(s, x, y, reach));
@@ -429,7 +459,7 @@ export function hitStroke(list: readonly Stroke[], x: number, y: number, r: numb
     const s = list[i];
     const b = boxOf(s);
     if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue;
-    if (s.x || trails(s).some((t) => t.some(([ax, ay], k) => near(x, y, ax, ay, ...((t[k + 1] ?? t[k]) as [number, number])) <= r + s.w / 2))) return s;
+    if (s.x || (isSym(s) ? inSym(frameOf(s), [x, y], r) : false) || trails(s).some((t) => t.some(([ax, ay], k) => near(x, y, ax, ay, ...((t[k + 1] ?? t[k]) as [number, number])) <= r + s.w / 2))) return s;
   }
   return null;
 }
@@ -674,7 +704,7 @@ export function enclosed(s: Stroke, poly: readonly number[][]): boolean {
   if (s.x) return within(poly, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
   let all = 0;
   let inside = 0;
-  for (const t of trails(s).slice(0, 1))
+  for (const t of isSym(s) ? [[...corners(frameOf(s)), corners(frameOf(s))[0]]] : trails(s).slice(0, 1))
     for (let i = 1; i < t.length; i++) {
       const [ax, ay] = t[i - 1];
       const [bx, by] = t[i];

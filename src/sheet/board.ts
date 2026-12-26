@@ -2,19 +2,20 @@ import { uid } from '../core/model';
 import { buzz } from '../ui/haptic';
 import { dimEnds, redim, type DimKind, type DimStyle } from './dims';
 import { dimsOf, fieldOf, fixDims, hitDim, tied, type Field } from './field';
-import { AREA_ALPHA, boxOf, enclosed, erase, hitStroke, inkBounds, lastUsed, paintInk, paintLabel, paintPattern, place, roomOf, spanOf, tidy, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
+import { AREA_ALPHA, boxOf, enclosed, erase, hitStroke, inkBounds, lastUsed, paintInk, paintLabel, paintPattern, place, roomOf, spanOf, tidy, trails, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
 import { Pad, type PadInfo } from './pad';
 import { areaOf, BLUE, crossed, labels, lengthOf, stroke, type V } from './measure';
 import { Feeler, type Nib } from './nibs';
-import { cycle, hitOpen, isOpen, mirror, openStroke, reopen, seatOn, stretch, turn, usual, type DoorKind, type OpenAt, type OpenKind } from './opens';
+import { cycle, hitOpen, isOpen, mirror, openStroke, paperScale, reopen, seatOn, stretch, turn, usual, type DoorKind, type OpenAt, type OpenKind } from './opens';
 import { hitRoom, RoomPad, type RoomInfo } from './rooms';
 import { drag, outline, recognize, type Geo } from './shapes';
+import { artOf, backOf, besideSym, CORNER, corners, flipped, frameOf, hitSym, inSym, isSym, leans, quarter, refit, resit, rowOf, seatSym, SIZE, sized, sizeOf, symFills, symOf, symStroke, symTexts, together, turned, type Art, type Frame, type Side, type Sym, type SymAt, type SymItem } from './symbols';
 import { Steady, type Tune } from './tune';
 import type { Catch, PageSource, Spot } from './source';
 import { catchWall, cover, dist, hitWall, join, linked, onWall, wallsIn, type Wall } from './walls';
 
-/** measure는 도면의 축척으로 재는 것이고, dim은 종이의 벽에 적는 치수다. door, window, room은 종이에 문과 창, 방 이름을 놓는다. */
-export type Tool = 'hand' | 'pen' | 'mark' | 'erase' | 'lasso' | 'measure' | 'dim' | 'door' | 'window' | 'room';
+/** measure는 도면의 축척으로 재는 것이고, dim은 종이의 벽에 적는 치수다. door, window, room, sym은 종이에 문과 창, 방 이름, 기호를 놓는다. */
+export type Tool = 'hand' | 'pen' | 'mark' | 'erase' | 'lasso' | 'measure' | 'dim' | 'door' | 'window' | 'room' | 'sym';
 /** 자주 쓰는 펜 하나 */
 export interface FavPen { nib: Nib | null; ink: string; size: number }
 export interface PenSettings {
@@ -44,8 +45,11 @@ export interface PenSettings {
   door: DoorKind;
   /** 스케치의 도구줄을 오른쪽에 둔다 */
   right: boolean;
+  /** 놓을 기호와 최근에 쓴 기호들의 이름표 */
+  sym: string;
+  syms: string[];
 }
-export const PEN_DEFAULTS: PenSettings = { tool: 'hand', nib: null, favs: [], ink: '#1d2321', size: 2.5, markInk: '#ffd400', markSize: 16, eraser: 14, whole: true, finger: false, snap: true, area: false, hold: 400, dim: 'tick', dimSize: 16, door: 'swing', right: false };
+export const PEN_DEFAULTS: PenSettings = { tool: 'hand', nib: null, favs: [], ink: '#1d2321', size: 2.5, markInk: '#ffd400', markSize: 16, eraser: 14, whole: true, finger: false, snap: true, area: false, hold: 400, dim: 'tick', dimSize: 16, door: 'swing', right: false, sym: '', syms: [] };
 
 export interface BoardInfo {
   page: number;
@@ -79,13 +83,27 @@ export interface PickInfo {
   dim: boolean;
   /** 문이나 창 하나만 골랐으면 그 종류 */
   open: OpenKind | null;
+  /** 고른 것이 모두 기호면 그 수 */
+  syms: number;
+  /** 치수에 맞춰 크기를 바꿀 수 있는 기호가 있는지 */
+  fit: boolean;
+  /** 기호로 담을 그림이 있는지 */
+  art: boolean;
 }
-export const NO_PICK: PickInfo = { count: 0, words: false, linked: null, dim: false, open: null };
+export const NO_PICK: PickInfo = { count: 0, words: false, linked: null, dim: false, open: null, syms: 0, fit: false, art: false };
 interface Hooks {
   pad: (i: PadInfo | null) => void;
   room: (i: RoomInfo | null) => void;
   /** 벽이 없는 데에 문이나 창을 놓으려 했다 */
   noWall: () => void;
+  /** 놓을 기호를 고르지 않은 채로 종이를 눌렀다 */
+  noSym: () => void;
+  /** 서랍에 적어 둔, 벽에 댈 쪽 */
+  back: (id: string) => Side | undefined;
+  /** 벽에 붙은 기호를 돌렸다. 다음부터 그 쪽을 벽에 댄다. */
+  turned: (id: string, back: Side) => void;
+  /** 종이에 기호를 놓았다 */
+  placed: (id: string) => void;
   pick: (i: PickInfo) => void;
   info: (i: BoardInfo) => void;
   gauge: (i: GaugeInfo) => void;
@@ -122,6 +140,11 @@ const PEN_PX = 16;
 /** 문과 창은 벽에서 이만큼(px) 떨어진 데를 눌러도 그 벽에 놓인다. 옮기는 중에는 더 멀어도 된다. */
 const SEAT_PX = 34;
 const SLIDE_PX = 90;
+/** 기호는 벽과 옆의 기호에 이만큼(px) 가까우면 달라붙는다 */
+const SYM_PX = 20;
+/** 기호의 손잡이. 작은 기호도 HOLD_BOX보다 좁게는 두르지 않고, 돌리는 손잡이와 줄 손잡이는 그 밖으로 이만큼 나와 있다. */
+const HOLD_BOX = 56;
+const HOLD_OUT = 30;
 /** 종이 밖을 이만큼(화면에 대한 비율)까지 볼 수 있고, 조금 벗어난 것은 되돌린다 */
 const BEYOND = 0.6;
 const BACK = 0.14;
@@ -151,6 +174,30 @@ interface Slide {
   keep: boolean;
   timer?: ReturnType<typeof setTimeout>;
 }
+
+/** 기호를 새로 놓거나(new), 옮기거나(move), 모서리를 끌거나(size), 돌리거나(turn), 줄지어 놓는(row) 중 */
+interface Put {
+  pointer: number;
+  touch: boolean;
+  how: 'new' | 'move' | 'size' | 'turn' | 'row';
+  from: { x: number; y: number };
+  /** 이미 놓여 있던 것 */
+  o: SymAt | null;
+  y: Sym;
+  /** 시작할 때의 자리 */
+  base: Frame;
+  back: Side;
+  corner: number;
+  /** 손을 떼면 놓일 모습. 줄지어 놓을 때는 더 놓을 것들이다. */
+  now: Stroke[];
+  /** 달라붙은 데가 바뀌면 떨림으로 알린다 */
+  stuck: string;
+  label: string;
+  moved: boolean;
+  held: boolean;
+}
+/** 기호의 손잡이. 숫자는 모서리의 번호 */
+type Hold = number | 'turn' | 'rowA' | 'rowB' | 'in';
 
 interface Slot { s: number; y: number; h: number; pw: number; ph: number }
 interface Part extends Spot { c: HTMLCanvasElement }
@@ -240,6 +287,11 @@ export class Board {
   private slide: Slide | null = null;
   /** 누르기 전에 미리 보이는 문이나 창 */
   private ghost: Stroke | null = null;
+  /** 서랍에서 골라 둔 기호 */
+  symbol: SymItem | null = null;
+  private laying: Put | null = null;
+  /** 마지막으로 돌리거나 뒤집은 기호. 같은 기호를 이어서 놓으면 그 방향으로 놓는다. */
+  private way: { id: string; a: number; flip: boolean } | null = null;
   /** 방 이름을 놓으려고 누른 자리 */
   private naming: { pointer: number; touch: boolean; from: { x: number; y: number } } | null = null;
   /** 길게 눌러 고른 벽 */
@@ -363,7 +415,7 @@ export class Board {
     return this.o.tool === 'measure';
   }
   private get idle() {
-    return this.measuring || ['lasso', 'dim', 'door', 'window', 'room'].includes(this.o.tool) ? 'crosshair' : '';
+    return this.measuring || ['lasso', 'dim', 'door', 'window', 'room', 'sym'].includes(this.o.tool) ? 'crosshair' : '';
   }
   private get cad() {
     return this.src.kind === 'dwg' || this.src.kind === 'dxf';
@@ -597,7 +649,7 @@ export class Board {
     if (this.measuring) {
       this.drawLive();
       this.tellGauge();
-    } else if (this.picked || this.pad.open || this.rooms.open || this.slide || this.ghost || this.o.tool === 'dim') this.drawLive();
+    } else if (this.picked || this.pad.open || this.rooms.open || this.slide || this.laying || this.ghost || this.o.tool === 'dim') this.drawLive();
   }
   /** 종이는 그림을 만들어 두지 않고 바로 그린다. 쪽 경계에 걸친 획과 무늬가 끊기지 않는다. */
   private drawPaper(g: CanvasRenderingContext2D, seen: number[]) {
@@ -830,6 +882,7 @@ export class Board {
         this.dropEnds();
         this.dropLift();
         this.dropSlide();
+        this.dropPut();
         this.naming = null;
         clearTimeout(this.long);
         clearTimeout(this.tapping);
@@ -839,7 +892,7 @@ export class Board {
       }
       if (this.touches.size > 2) return;
     }
-    if (this.live || this.loop || this.ends || this.lift || this.slide || this.naming) return;
+    if (this.live || this.loop || this.ends || this.lift || this.slide || this.laying || this.naming) return;
     if (this.measuring && (pen || e.button === 0) && !this.aim) return this.aimDown(e, p);
     const write = !this.readOnly && (pen || (e.button === 0 && this.o.tool !== 'hand' && (e.pointerType === 'mouse' || this.o.finger)));
     if (!write) {
@@ -867,6 +920,7 @@ export class Board {
     }
     this.shut();
     if ((this.o.tool === 'door' || this.o.tool === 'window') && !wipe) return this.slideDown(e, p, this.o.tool === 'door' ? this.o.door : 'window');
+    if (this.o.tool === 'sym' && !wipe) return this.putDown(e, p);
     if (this.o.tool === 'lasso' && !wipe) return this.loopDown(e, p);
     this.unpick();
     if (pen && this.o.tool === 'hand') this.hook.tool('pen');
@@ -941,6 +995,7 @@ export class Board {
     if (this.ends?.pointer === e.pointerId) return this.dimMove(p);
     if (this.lift?.pointer === e.pointerId) return this.liftMove(p);
     if (this.slide?.pointer === e.pointerId) return this.slideMove(p);
+    if (this.laying?.pointer === e.pointerId) return this.putMove(p);
     if (this.naming?.pointer === e.pointerId) return;
     const was = this.touches.get(e.pointerId);
     if (!was) {
@@ -952,6 +1007,12 @@ export class Board {
       if ((this.o.tool === 'door' || this.o.tool === 'window') && !this.readOnly && e.pointerType !== 'touch') {
         const at = this.onPaper(p);
         this.ghost = hitOpen(this.fieldNow().opens, at, this.reachOf(PEN_PX)) ? null : this.lay(at, this.o.tool === 'door' ? this.o.door : 'window');
+        this.drawLive();
+      }
+      if (this.o.tool === 'sym' && this.symbol && !this.readOnly && e.pointerType !== 'touch') {
+        const at = this.onPaper(p);
+        const over = (this.oneSym && this.grab(p, false) !== null) || hitSym(this.fieldNow().syms, at, 0);
+        this.ghost = over ? null : symStroke(symOf(this.symbol), this.seat(this.fresh(this.symbol), at, this.symbol, this.backFor(this.symbol)).f);
         this.drawLive();
       }
       return;
@@ -984,6 +1045,7 @@ export class Board {
     this.pan = null;
     if (this.lift) this.dropLift();
     if (this.slide?.touch) this.dropSlide();
+    if (this.laying?.touch) this.dropPut();
     if (this.naming?.touch) this.naming = null;
   }
 
@@ -1018,6 +1080,7 @@ export class Board {
     if (this.ends?.pointer === e.pointerId) return this.dimUp(e);
     if (this.lift?.pointer === e.pointerId) return this.liftUp(e);
     if (this.slide?.pointer === e.pointerId) return this.slideUp(e);
+    if (this.laying?.pointer === e.pointerId) return this.putDone(e);
     if (this.naming?.pointer === e.pointerId) return this.putUp(e);
     clearTimeout(this.long);
     const was = this.touches.get(e.pointerId);
@@ -1058,6 +1121,7 @@ export class Board {
     if (this.ends?.pointer === e.pointerId) this.dropEnds();
     if (this.lift?.pointer === e.pointerId) this.dropLift();
     if (this.slide?.pointer === e.pointerId) this.dropSlide();
+    if (this.laying?.pointer === e.pointerId) this.dropPut();
     if (this.naming?.pointer === e.pointerId) this.naming = null;
     this.trail = [];
     this.up(e);
@@ -1097,7 +1161,13 @@ export class Board {
   private tagAt(at: V) {
     return hitRoom(this.fieldNow().rooms, at, this.reachOf(4));
   }
-  /** 짚은 자리의 방 이름이나 벽, 문, 치수를 고치는 창을 연다. 없으면 열려 있던 것을 닫는다. */
+  /** 짚은 자리의 기호. 벽에 붙은 기호의 안쪽을 짚었으면 벽보다 기호가 먼저다. */
+  private symAt(at: V, r: number): SymAt | null {
+    const { syms, dims } = this.fieldNow();
+    if (!syms.length || hitDim(dims, at, Math.min(r, this.reachOf(6)))) return null;
+    return hitSym(syms, at, 0) ?? (this.pad.hits(at, r) ? null : hitSym(syms, at, r / 2));
+  }
+  /** 짚은 자리의 방 이름이나 벽, 문, 치수를 고치는 창을 열거나, 기호를 고른다. 없으면 열려 있던 것을 닫는다. */
   private poke(at: V, r: number): boolean {
     const tag = this.tagAt(at);
     if (tag) {
@@ -1106,7 +1176,11 @@ export class Board {
       return true;
     }
     this.rooms.close();
-    return this.pad.tap(at, r);
+    const sym = this.symAt(at, r);
+    if (!sym) return this.pad.tap(at, r);
+    this.pad.close();
+    this.pickSyms([sym.s.id]);
+    return true;
   }
   /** 숫자판이나 방 이름 창을 닫는다. 적던 것은 남긴다. */
   shut() {
@@ -1119,7 +1193,7 @@ export class Board {
       clearTimeout(this.tapping);
       const at = this.onPaper(p);
       const r = this.reachOf(e.pointerType === 'touch' ? FINGER_PX : PEN_PX);
-      if (this.tagAt(at) || this.pad.hits(at, r)) {
+      if (this.tagAt(at) || this.symAt(at, r) || this.pad.hits(at, r)) {
         this.tapAt.t = 0;
         this.unpick();
         // 쓰려던 손의 손바닥이 펜보다 먼저 닿은 것일 수 있어 잠깐 기다린다
@@ -1545,7 +1619,7 @@ export class Board {
   };
   redo = () => this.step(this.future, this.past, 'after');
   private step(from: typeof this.past, to: typeof this.past, side: 'before' | 'after') {
-    if (this.live || this.loop || this.ends || this.lift || this.slide || !from.length) return;
+    if (this.live || this.loop || this.ends || this.lift || this.slide || this.laying || !from.length) return;
     // 숫자판을 닫으면서 남긴 것이 있으면 그것이 되돌릴 것이 된다
     this.shut();
     const x = from.pop();
@@ -1670,12 +1744,13 @@ export class Board {
     const r = this.reachOf(pointer === null ? PEN_PX : FINGER_PX);
     const { walls, dims, opens } = this.fieldNow();
     const tag = this.tagAt(at);
-    const w = tag ? null : hitWall(walls, at, r);
+    const y = tag ? null : this.symAt(at, r);
+    const w = tag || y ? null : hitWall(walls, at, r);
     const far = w ? onWall(at, w).d : r;
-    const o = tag ? null : hitOpen(opens, at, Math.min(r, far + 1));
-    const d = tag ? null : hitDim(dims, at, o ? Math.min(o.d, far) : far);
-    const other = tag ? { page: tag.page, id: tag.s.id } : w || d || o ? null : this.strokeAt(at, r);
-    if (!w && !d && !o && !other) return;
+    const o = tag || y ? null : hitOpen(opens, at, Math.min(r, far + 1));
+    const d = tag || y ? null : hitDim(dims, at, o ? Math.min(o.d, far) : far);
+    const other = tag ? { page: tag.page, id: tag.s.id } : w || d || o || y ? null : this.strokeAt(at, r);
+    if (!w && !d && !o && !y && !other) return;
     this.shut();
     this.unpick();
     if (pointer !== null) {
@@ -1686,6 +1761,11 @@ export class Board {
     if (d) {
       if (pointer === null) return this.pick(d.page, new Map([[d.page, new Set([d.s.id])]]));
       this.lift = { pointer, page: d.page, s: d.s, from: p, now: null };
+      return;
+    }
+    if (y) {
+      if (pointer === null) return this.pickSyms([y.s.id]);
+      this.putFrom({ pointer, touch: true, from: p }, y, 'move', true);
       return;
     }
     if (o) {
@@ -1888,6 +1968,306 @@ export class Board {
     this.pad.tap([(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2], this.reachOf(4));
   }
 
+  /* ---------- 기호 ---------- */
+  /** 벽에 댈 쪽. 서랍에 적어 둔 것이 있으면 그것을 쓴다. */
+  private backFor(y: Sym): Side {
+    return this.hook.back(y.id) ?? backOf(y);
+  }
+  /** 이 종이의 축척을 어림한 값 */
+  private get scale() {
+    return paperScale(this.fieldNow().dims);
+  }
+  /** 새로 놓을 기호의 크기와 방향 */
+  private fresh(it: SymItem): Frame {
+    const { scale } = this;
+    const { syms } = this.fieldNow();
+    let same: SymAt | undefined;
+    // 치수로 어림할 수 없으면 같은 기호를 마지막에 놓은 크기를 따른다
+    if (!it.mm || !scale || it.free) for (const o of syms) if (o.s.y.id === it.id && (!same || o.s.at >= same.s.at)) same = o;
+    const f = same && frameOf(same.s);
+    const [w, h] = f ? [f.w, f.h] : sizeOf(it, scale);
+    const way = this.way?.id === it.id ? this.way : null;
+    return { c: [0, 0], a: way?.a ?? 0, w, h, flip: way?.flip ?? false };
+  }
+  /** at에 놓일 자리. 벽이나 옆의 기호에 달라붙는다. */
+  private seat(f: Frame, at: V, y: Sym, back: Side, but?: string): { f: Frame; stuck: string } {
+    const { walls, syms } = this.fieldNow();
+    const near = Math.max(f.w, f.h) * 1.5 + 60;
+    const others = syms.filter((o) => o.s.id !== but).map((o) => frameOf(o.s)).filter((o) => dist(o.c, at) < near + Math.max(o.w, o.h));
+    const reach = this.reachOf(SYM_PX);
+    const on = seatSym(f, at, back, walls, others, reach, y.free);
+    if (on.wall) return { f: on.f, stuck: `${on.wall.id}${on.tight ? '+' : ''}` };
+    const by = besideSym(on.f, others, reach / 2);
+    return by ? { f: by, stuck: '=' } : { f: on.f, stuck: '' };
+  }
+  private putDown(e: PointerEvent, p: { x: number; y: number }) {
+    const touch = e.pointerType === 'touch';
+    const base = { pointer: e.pointerId, touch, from: p };
+    const one = this.oneSym;
+    const on = one && (this.grab(p, touch) as Hold | null);
+    this.ghost = null;
+    if (one && on !== null) return this.putFrom(base, one, on, false);
+    // 여럿을 골라 두었으면 함께 옮긴다
+    if (!one && this.picked && this.grab(p, touch) !== null) return this.loopDown(e, p);
+    const at = this.onPaper(p);
+    const hit = hitSym(this.fieldNow().syms, at, 0);
+    if (hit) return this.putFrom(base, hit, 'move', false);
+    this.unpick();
+    const it = this.symbol;
+    if (!it) return this.hook.noSym();
+    const f = this.fresh(it);
+    const back = this.backFor(it);
+    const y = symOf(it);
+    const s = this.seat(f, at, y, back);
+    this.laying = { ...base, how: 'new', o: null, y, base: f, back, corner: 0, now: [symStroke(y, s.f)], stuck: s.stuck, label: '', moved: false, held: false };
+    this.drawLive();
+  }
+  /** 이미 놓여 있는 기호를 잡는다 */
+  private putFrom(at: Pick<Put, 'pointer' | 'touch' | 'from'>, o: SymAt, on: Hold | 'move', held: boolean) {
+    const f = frameOf(o.s);
+    const lean = leans(f, this.fieldNow().walls);
+    const how = on === 'move' || on === 'in' ? 'move' : on === 'turn' ? 'turn' : typeof on === 'number' ? 'size' : 'row';
+    this.laying = { ...at, how, o, y: o.s.y, base: f, back: lean?.side ?? this.backFor(o.s.y), corner: typeof on === 'number' ? on : 0, now: held ? [o.s] : [], stuck: lean ? lean.wall.id : '', label: '', moved: false, held };
+    this.redraw();
+    this.drawLive();
+  }
+  private putMove(p: { x: number; y: number }) {
+    const l = this.laying!;
+    if (!l.moved && Math.hypot(p.x - l.from.x, p.y - l.from.y) < (l.how === 'new' ? SLOP / 2 : SLOP)) return;
+    l.moved = true;
+    const [at, from] = [this.onPaper(p), this.onPaper(l.from)];
+    const f = l.base;
+    let stuck = '';
+    if (l.how === 'row') {
+      const { list, cols, rows } = rowOf(f, [at[0] - from[0], at[1] - from[1]]);
+      l.now = list.map((x) => symStroke(l.y, x, { c: l.o!.s.c }));
+      l.label = !list.length ? '' : cols > 1 && rows > 1 ? `${cols} × ${rows} = ${cols * rows}개` : `${cols * rows}개`;
+      stuck = l.label;
+    } else {
+      let to: Frame;
+      if (l.how === 'turn') {
+        const turn = Math.atan2(at[1] - f.c[1], at[0] - f.c[0]) - Math.atan2(from[1] - f.c[1], from[0] - f.c[0]);
+        const r = turned(f, f.a + turn, this.fieldNow().walls);
+        to = r.f;
+        stuck = r.stop ? to.a.toFixed(3) : '';
+      } else if (l.how === 'size') {
+        // 잡은 자리와 모서리의 차이만큼은 빼서, 손을 대자마자 크기가 튀지 않게 한다
+        const c = corners(f)[l.corner];
+        to = sized(f, l.corner, [c[0] + at[0] - from[0], c[1] + at[1] - from[1]], leans(f, this.fieldNow().walls)?.side ?? null, !!l.y.free);
+        const { scale } = this;
+        const mm = (n: number) => (Math.round((n * scale!) / 10) * 10).toLocaleString();
+        l.label = scale && (l.y.mm || l.y.free) ? `약 ${mm(to.w)} × ${mm(to.h)}` : '';
+      } else {
+        // 기호의 어디를 잡았든 잡은 데가 손끝을 따라온다
+        const s = this.seat(f, l.o ? [f.c[0] + at[0] - from[0], f.c[1] + at[1] - from[1]] : at, l.y, l.back, l.o?.s.id);
+        to = s.f;
+        stuck = s.stuck;
+      }
+      l.now = [l.o ? resit(l.o.s, to) : symStroke(l.y, to, { id: l.now[0].id })];
+    }
+    if (stuck && stuck !== l.stuck) buzz('back');
+    l.stuck = stuck;
+    this.redraw();
+    this.drawLive();
+  }
+  private putDone(e: PointerEvent) {
+    const l = this.laying!;
+    this.laying = null;
+    this.touches.delete(e.pointerId);
+    if (e.pointerType === 'pen') this.penAt = performance.now();
+    const ids = l.now.map((s) => s.id);
+    if (!l.o) {
+      this.putSyms(l.now);
+      this.hook.placed(l.y.id);
+      this.pickSyms(ids);
+    } else if (l.moved && l.now.length) {
+      this.putSyms(l.now);
+      if (l.how === 'turn') this.keepWay(l.now[0]);
+      this.pickSyms(l.how === 'row' ? [l.o.s.id, ...ids] : ids);
+    } else this.pickSyms([l.o.s.id]);
+    this.redraw();
+    this.drawLive();
+  }
+  private dropPut() {
+    if (!this.laying) return;
+    this.laying = null;
+    this.redraw();
+    this.drawLive();
+  }
+  private keepWay(s: Stroke) {
+    if (!isSym(s)) return;
+    const f = frameOf(s);
+    this.way = { id: s.y.id, a: f.a, flip: f.flip };
+  }
+  /** 기호들을 새로 놓거나 자리를 바꾼다. 좌표는 첫 쪽의 좌표이고, 되돌리기 한 번에 모두 돌아간다. */
+  private putSyms(list: readonly Stroke[]) {
+    const h = this.slots[0].ph;
+    const next = new Map<number, Stroke[]>();
+    const at = (i: number) => next.get(i) ?? next.set(i, [...(this.doc.pages[i] ?? [])]).get(i)!;
+    const had = new Map(this.fieldNow().syms.map((o) => [o.s.id, o.page]));
+    for (const s of list) {
+      const page = Math.max(0, Math.floor(s.p[1] / h));
+      const to = page ? place(s, 1, 0, -page * h) : s;
+      const was = had.get(s.id);
+      if (was === page) {
+        const l = at(page);
+        l[l.findIndex((x) => x.id === s.id)] = to;
+        continue;
+      }
+      if (was !== undefined) next.set(was, at(was).filter((x) => x.id !== s.id));
+      at(page).push(to);
+    }
+    this.commit([...next].map(([page, after]) => ({ page, before: this.doc.pages[page] ?? [], after })));
+    buzz('drop');
+  }
+  private pickSyms(ids: readonly string[]) {
+    const by = new Map<number, Set<string>>();
+    for (const o of this.fieldNow().syms) if (ids.includes(o.s.id)) by.set(o.page, (by.get(o.page) ?? new Set()).add(o.s.id));
+    this.unpick();
+    if (by.size) this.pick([...by.keys()][0], by);
+  }
+  /** 고른 기호들. 첫 쪽의 좌표다. */
+  private get pickedSyms(): SymAt[] {
+    const ids = new Set(this.strokes.filter(isSym).map((s) => s.id));
+    return ids.size ? this.fieldNow().syms.filter((o) => ids.has(o.s.id)) : [];
+  }
+  /** 기호 하나만 골랐으면 그것 */
+  private get oneSym(): SymAt | null {
+    return this.strokes.length === 1 ? this.pickedSyms[0] ?? null : null;
+  }
+  /** 고른 기호를 90도 돌리거나 좌우로 뒤집는다 */
+  symTurn(how: 'turn' | 'flip') {
+    const list = this.pickedSyms;
+    if (!list.length) return;
+    const { walls } = this.fieldNow();
+    let to: Frame[];
+    if (list.length > 1) to = together(list.map((o) => frameOf(o.s)), how);
+    else if (how === 'flip') to = [flipped(frameOf(list[0].s), walls)];
+    else {
+      const r = quarter(frameOf(list[0].s), walls);
+      to = [r.f];
+      if (r.back !== null) this.hook.turned(list[0].s.y.id, r.back);
+    }
+    const out = list.map((o, i) => resit(o.s, to[i]));
+    this.putSyms(out);
+    if (out.length === 1) this.keepWay(out[0]);
+    this.pickSyms(out.map((s) => s.id));
+  }
+  /**
+   * 기호를 적은 치수에 맞는 크기로 바꾼다. all이면 고른 것만이 아니라 종이의 기호 모두
+   * @returns 바뀐 수와 아직 맞지 않는 다른 기호의 수. 어림할 치수가 없으면 null
+   */
+  symFit(all: boolean): { n: number; rest: number } | null {
+    const { scale } = this;
+    if (!scale) return null;
+    const { syms, walls } = this.fieldNow();
+    const ids = this.pickedSyms.map((o) => o.s.id);
+    // 줄지어 놓은 것은 하나만 바꾸면 사이가 벌어지므로 맞붙은 것까지 함께 바꾼다
+    const to = refit(syms, scale, walls, all ? undefined : new Set(ids));
+    if (to.size) {
+      this.putSyms(syms.filter((o) => to.has(o.s.id)).map((o) => resit(o.s, to.get(o.s.id)!)));
+      this.pickSyms(ids);
+    }
+    return { n: to.size, rest: refit(this.fieldNow().syms, scale, walls).size };
+  }
+  /** 크기를 맞출 수 있는 기호가 종이에 있는지 */
+  get anySym() {
+    return this.paper && this.fieldNow().syms.some((o) => o.s.y.mm && !o.s.y.free);
+  }
+  /** 고른 그림을 기호의 모양으로. u는 긴 변이 종이에서 차지하는 길이, guess는 적은 치수로 어림한 실제 가로 길이(mm) */
+  pickArt(): { art: Art; u: number; guess: number | null } | null {
+    const [lines, fills, texts]: [number[][], number[][], ReturnType<typeof symTexts>] = [[], [], []];
+    for (const s of this.strokes) {
+      if (s.d || s.r || s.n || s.t !== 'pen') continue;
+      if (s.x) {
+        const [x0, y0, x1, y1] = boxOf(s);
+        texts.push({ s: s.x.s, x: (x0 + x1) / 2, y: (y0 + y1) / 2, h: s.x.h, a: 0 });
+        continue;
+      }
+      lines.push(...trails(s).map((t) => t.flatMap(([x, y]) => [x, y])));
+      if (!isSym(s)) continue;
+      fills.push(...symFills(s).map((t) => t.flat()));
+      texts.push(...symTexts(s));
+    }
+    const made = artOf(lines, fills, texts);
+    if (!made) return null;
+    const { scale } = this;
+    return { art: made.art, u: +(SIZE / made.k).toFixed(1), guess: scale && Math.round((made.art.w / made.k) * scale / 10) * 10 };
+  }
+
+  /** 기호를 두른 네모와 손잡이가 놓이는 화면의 자리 */
+  private symHolds(o: Stroke & { y: Sym }): { box: [V, V, V, V]; turn: V; turnFrom: V; rows: [V, V]; rowsFrom: [V, V]; a: number } {
+    const f = frameOf(o);
+    const { s } = this.slots[0];
+    const k = s * this.v.k;
+    const [w, h] = [Math.max(HOLD_BOX, f.w * k + 14), Math.max(HOLD_BOX, f.h * k + 14)];
+    const c = this.toScreen(0, f.c);
+    const [u, v] = [Math.cos(f.a), Math.sin(f.a)];
+    const at = (x: number, y: number): V => [c[0] + u * x - v * y, c[1] + v * x + u * y];
+    // 벽에 붙은 기호는 벽의 반대쪽에 돌리는 손잡이를 둔다
+    const lean = leans(f, this.fieldNow().walls);
+    const back = lean?.side ?? this.backFor(o.y);
+    const out: V = [[0, 1], [f.flip ? 1 : -1, 0], [0, -1], [f.flip ? -1 : 1, 0]][back] as V;
+    const side: V = [out[1], -out[0]];
+    const far = (d: V, more = 0): V => at(d[0] * (w / 2 + more), d[1] * (h / 2 + more));
+    const minus: V = [-side[0], -side[1]];
+    return {
+      box: CORNER.map(([x, y]) => at((x * w) / 2, (y * h) / 2)) as [V, V, V, V],
+      turn: far(out, HOLD_OUT), turnFrom: far(out), rows: [far(side, HOLD_OUT), far(minus, HOLD_OUT)], rowsFrom: [far(side), far(minus)],
+      a: f.a + Math.atan2(side[1], side[0])
+    };
+  }
+  private grabSym(o: SymAt, p: { x: number; y: number }, touch: boolean): Hold | null {
+    const h = this.symHolds(o.s);
+    const near = touch ? GRIP_TOUCH : GRIP + 6;
+    const by = ([x, y]: V) => Math.hypot(x - p.x, y - p.y);
+    const all: [Hold, number][] = [...h.box.map((q, i): [Hold, number] => [i, by(q)]), ['turn', by(h.turn)], ['rowA', by(h.rows[0])], ['rowB', by(h.rows[1])]];
+    const [on, d] = all.sort((a, b) => a[1] - b[1])[0];
+    if (d <= near) return on;
+    return inSym(frameOf(o.s), this.onPaper(p), this.reachOf(7)) ? 'in' : null;
+  }
+  private drawSymHolds(g: CanvasRenderingContext2D, o: Stroke & { y: Sym }, line: (path: () => void) => void) {
+    const h = this.symHolds(o);
+    const path = (...l: V[]) => l.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    line(() => { path(...h.box); g.closePath(); });
+    if (this.laying) return;
+    line(() => { path(h.turnFrom, h.turn); for (const i of [0, 1]) path(h.rowsFrom[i], h.rows[i]); });
+    const dot = ([x, y]: V, r: number, fill: string) => {
+      g.beginPath();
+      g.arc(x, y, r, 0, 7);
+      g.fillStyle = fill;
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = fill === BLUE ? '#fff' : BLUE;
+      g.stroke();
+    };
+    for (const q of h.box) dot(q, 6, '#fff');
+    // 돌리는 손잡이에는 도는 화살표, 줄 손잡이에는 바깥쪽 화살표를 그린다
+    dot(h.turn, 12, BLUE);
+    for (const q of h.rows) dot(q, 12, BLUE);
+    g.strokeStyle = g.fillStyle = '#fff';
+    g.lineWidth = 1.8;
+    const [tx, ty] = h.turn;
+    g.beginPath();
+    g.arc(tx, ty, 5, -0.5, 4.2);
+    g.stroke();
+    g.beginPath();
+    path([tx + 1.4, ty - 5.2], [tx + 7.4, ty - 5.4], [tx + 4.8, ty + 0.4]);
+    g.fill();
+    h.rows.forEach(([x, y], i) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(h.a + (i ? Math.PI : 0));
+      g.beginPath();
+      path([-5, 0], [5, 0]);
+      g.moveTo(1.2, -4);
+      g.lineTo(5, 0);
+      g.lineTo(1.2, 4);
+      g.stroke();
+      g.restore();
+    });
+  }
+
   /** 누른 자리에 방 이름을 적는다. 이미 적은 이름을 누르면 고친다. */
   private putUp(e: PointerEvent) {
     const { from } = this.naming!;
@@ -1934,14 +2314,21 @@ export class Board {
       g.stroke();
       g.setLineDash([]);
     }
-    const now = this.lift?.now ?? this.slide?.now ?? this.ghost;
-    if (now) {
+    const one = this.lift?.now ?? this.slide?.now ?? this.ghost;
+    const all = this.laying?.now ?? (one ? [one] : []);
+    if (all.length) {
       const { s, y } = this.slots[0];
       const K = s * this.v.k * d;
       g.setTransform(K, 0, 0, K, -this.v.x * this.v.k * d, (y - this.v.y) * this.v.k * d);
-      if (now === this.ghost) g.globalAlpha = 0.6;
-      paintInk(g, [{ ...now, c: BLUE }]);
+      if (one && one === this.ghost && !this.laying) g.globalAlpha = 0.6;
+      paintInk(g, all.map((now) => ({ ...now, c: BLUE })));
       g.globalAlpha = 1;
+    }
+    if (this.laying?.label) {
+      const f = frameOf(this.laying.how === 'row' ? this.laying.now[this.laying.now.length - 1] : this.laying.now[0]);
+      const top = Math.min(...corners(f).map((c) => this.toScreen(0, c)[1]));
+      const [x] = this.toScreen(0, f.c);
+      this.bubble(g, this.laying.label, x, top - 26);
     }
     const l = this.ends;
     if (l?.to) {
@@ -1953,11 +2340,31 @@ export class Board {
     if (this.mark?.k) catchMark(g, ...this.toScreen(0, this.mark.at), this.mark.k);
   }
 
+  /** 끄는 동안 개수나 크기를 알리는 글 */
+  private bubble(g: CanvasRenderingContext2D, text: string, x: number, y: number) {
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    g.font = '600 15px sans-serif';
+    const w = g.measureText(text).width + 22;
+    const cx = Math.min(Math.max(x, w / 2 + 6), this.vw - w / 2 - 6);
+    const cy = Math.max(20, y);
+    g.beginPath();
+    g.roundRect(cx - w / 2, cy - 15, w, 30, 15);
+    g.fillStyle = BLUE;
+    g.fill();
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, cx, cy + 1);
+    g.textAlign = 'start';
+    g.textBaseline = 'alphabetic';
+  }
+
   /* ---------- 올가미 ---------- */
   /** 옮기는 동안 원래 자리에는 그리지 않을 획 */
   private moving(page: number): ReadonlySet<string> | undefined {
     if (this.lift?.now && this.lift.page === page) return new Set([this.lift.s.id]);
     if (this.slide?.now && this.slide.o?.page === page) return new Set([this.slide.o.s.id]);
+    if (this.laying?.now.length && this.laying.how !== 'row' && this.laying.o?.page === page) return new Set([this.laying.o.s.id]);
     const q = this.picked;
     return q && (q.k !== 1 || q.dx || q.dy) ? q.ids.get(page) : undefined;
   }
@@ -1991,7 +2398,9 @@ export class Board {
   }
   private pickChanged() {
     const l = this.strokes;
-    const info: PickInfo = { count: l.length, words: l.some((s) => s.t === 'pen' && !s.g && !s.x), linked: this.held?.all ?? null, dim: l.length === 1 && !!l[0].d, open: l.length === 1 && isOpen(l[0]) ? l[0].o.k : null };
+    const info: PickInfo = { count: l.length, words: l.some((s) => s.t === 'pen' && !s.g && !s.x), linked: this.held?.all ?? null, dim: l.length === 1 && !!l[0].d, open: l.length === 1 && isOpen(l[0]) ? l[0].o.k : null,
+      syms: l.length && l.every(isSym) ? l.length : 0, fit: l.some((s) => isSym(s) && !!s.y.mm && !s.y.free), art: this.paper && l.some((s) => !s.d && !s.r && !s.n && s.t === 'pen')
+    };
     const key = JSON.stringify(info);
     if (key !== this.lastPick) this.hook.pick(info);
     this.lastPick = key;
@@ -2019,8 +2428,10 @@ export class Board {
     return [[a[0] - 8, a[1] - 8], [b[0] + 8, b[1] + 8]];
   }
   /** 닿은 자리가 모서리면 그 모서리의 번호, 문이나 창의 한쪽 끝이면 'a'나 'b', 안쪽이면 'in', 밖이면 null */
-  private grab(p: { x: number; y: number }, touch: boolean): number | 'a' | 'b' | 'in' | null {
+  private grab(p: { x: number; y: number }, touch: boolean): Hold | 'a' | 'b' | null {
     if (!this.picked) return null;
+    const sym = this.oneSym;
+    if (sym) return this.grabSym(sym, p, touch);
     const [a, b] = this.pickScreen();
     const near = touch ? GRIP_TOUCH : GRIP + 4;
     const one = this.oneOpen;
@@ -2040,6 +2451,8 @@ export class Board {
     const on = this.grab(p, e.pointerType === 'touch');
     const base = { pointer: e.pointerId, from: p, slop: e.pointerType === 'touch' ? SLOP : 0 };
     const one = this.oneOpen;
+    const sym = this.oneSym;
+    if (sym && on !== null) return this.putFrom({ pointer: e.pointerId, touch: e.pointerType === 'touch', from: p }, sym, on as Hold, false);
     if (one && on !== null) return this.slideFrom({ pointer: e.pointerId, touch: e.pointerType === 'touch', from: p }, one, on === 'a' || on === 'b' ? on : 'move', false);
     if (on === null) {
       this.unpick();
@@ -2232,6 +2645,8 @@ export class Board {
     };
     if (l?.k === 'draw') line(() => l.pts.forEach((pt, i) => { const [x, y] = this.toScreen(l.page, pt); if (i) g.lineTo(x, y); else g.moveTo(x, y); }));
     if (!q) return;
+    const sym = this.oneSym;
+    if (sym) return this.laying ? undefined : this.drawSymHolds(g, sym.s, line);
     const [a, b] = this.pickScreen();
     line(() => g.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]));
     const one = this.slide?.now ? null : this.oneOpen;

@@ -253,8 +253,8 @@
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
   .door-kind::before, .door-kind::after { content: none !important; }
-  :is(.sheet-tools, .held, .keypad) .btn.on { background: var(--accent); color: var(--accent-text); }
-  .tray .sep { height: 0; } .tray, .held, .keypad { border: 1px solid var(--line); }
+  :is(.sheet-tools, .held, .keypad) .btn.on, .on > .sym-check { background: var(--accent); color: var(--accent-text); }
+  .tray .sep { height: 0; } .tray, .held, .keypad, .syms { border: 1px solid var(--line); } .sym-now::before, .sym-now::after, .sym-tile::before, .sym-tile::after { content: none !important; }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
 }
 

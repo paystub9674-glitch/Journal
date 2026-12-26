@@ -27,8 +27,10 @@ import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeIte
 import { ranksFor } from './rank';
 import { joinNotes, whyNotJoin } from './join';
 import { formatWhen, makeReminder, moveOnce, moveRest, nextDue, settle } from './reminders';
+import type { SymItem } from '../sheet/symbols';
 import type { Tune } from '../sheet/tune';
 import { editHand, setTune, type Sample } from './hand';
+import { dropSymbols, putSymbols } from './symbols';
 import { editMeta, feedPath, fetchNote, filePath, forgetRemote, loadMeta, notePath, onEdits, queueDelete, queueEdit, ROOT, syncOnce, type Follow } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
 import { isThin } from './thin';
@@ -1093,6 +1095,17 @@ export async function learnHand(samples: Sample[]) {
 }
 export async function clearHand() {
   await editHand((h) => ({ ...h, samples: [], cleared: Date.now() }));
+  syncSoon();
+}
+
+/** 스케치의 기호 서랍에 담거나 고친다 */
+export async function saveSymbols(items: readonly SymItem[]) {
+  if (!items.length) return;
+  await putSymbols(items);
+  syncSoon();
+}
+export async function removeSymbols(ids: readonly string[]) {
+  await dropSymbols(ids);
   syncSoon();
 }
 
