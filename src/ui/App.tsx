@@ -692,8 +692,8 @@ export function App() {
   /** 찾기 칸으로 간다. 이어서 치는 글자를 놓치지 않게 누른 그 자리에서 커서를 넣는다. */
   const focusSearch = () => {
     setDrawer(false);
-    // 눕힌 휴대폰의 찾기 칸은 펼치기 전에는 숨어 있다. 터미널 화면에서는 늘 보인다.
-    if (rail && !term) setFinding(true);
+    // 눕힌 휴대폰이나 Drive에서 파일을 고르는 동안에는 찾는 중이라야 숨어 있던 칸이 나온다. 터미널 화면에서는 늘 보인다.
+    if (!term) setFinding(true);
     if (!intoSearch()) setSeek((n) => n + 1);
   };
   /** 목록의 이전 메모나 다음 메모. 열어 둔 메모가 있으면 바꿔 열고, 없으면 커서만 옮긴다. */
