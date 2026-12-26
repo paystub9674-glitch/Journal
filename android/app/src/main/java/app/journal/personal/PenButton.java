@@ -45,7 +45,7 @@ final class PenButton {
             send(e, MotionEvent.ACTION_DOWN, to);
             return;
         }
-        if (!erasing && !samsung && downTime == e.getDownTime()) to.accept(e);
+        if (!erasing && !samsung && downTime == e.getDownTime() && e.getHistorySize() == 0) to.accept(e);
         else copy(e, action, to);
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) down = erasing = false;
     }
@@ -59,20 +59,16 @@ final class PenButton {
         n.recycle();
     }
 
-    /** 빠르게 그을 때 한 이벤트에 모여 오는 중간 점들까지 옮긴다 */
+    /** 한 이벤트에 모여 온 중간 점들까지 하나씩 보낸다. 웹 화면은 모인 점 가운데 마지막 것만 받는다. */
     private void copy(MotionEvent e, int action, Consumer<MotionEvent> to) {
         MotionEvent.PointerCoords[] at = { new MotionEvent.PointerCoords() };
-        MotionEvent n = null;
         for (int h = 0; h < e.getHistorySize(); h++) {
             e.getHistoricalPointerCoords(0, h, at[0]);
-            if (n == null) n = make(e, action, e.getHistoricalEventTime(h), at);
-            else n.addBatch(e.getHistoricalEventTime(h), at, 0);
+            MotionEvent n = make(e, MotionEvent.ACTION_MOVE, e.getHistoricalEventTime(h), at);
+            to.accept(n);
+            n.recycle();
         }
-        e.getPointerCoords(0, at[0]);
-        if (n == null) n = make(e, action, e.getEventTime(), at);
-        else n.addBatch(e.getEventTime(), at, 0);
-        to.accept(n);
-        n.recycle();
+        send(e, action, to);
     }
 
     private MotionEvent make(MotionEvent e, int action, long time, MotionEvent.PointerCoords[] at) {
