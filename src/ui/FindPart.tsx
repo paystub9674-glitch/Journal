@@ -23,7 +23,7 @@ const Bar = ({ done, all, what }: { done: number; all: number; what: string }) =
 /* ---------- 중복 메모 ---------- */
 /** 중복이거나 중복으로 보이는 메모를 묶어 보여 주고, 무엇을 남길지 고르게 한다 */
 export function TwinPart({ open }: { open: (id: string) => void }) {
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const [found, setFound] = useState<Twins[] | null>(null);
   const [at, setAt] = useState<[number, number] | null>(null);
   const job = useRef<AbortController | null>(null);
@@ -192,7 +192,7 @@ export function LogPart({ open }: { open: (id: string) => void }) {
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
   const [most, setMost] = useState(100);
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const have = useMemo(() => new Set(notes.map((x) => x.id)), [notes]);
   // 창을 열어 둔 채 지우거나 되살린 것도 곧 나타난다
   const first = useRef(true);

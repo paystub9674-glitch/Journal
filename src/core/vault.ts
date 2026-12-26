@@ -26,7 +26,7 @@ async function kek(password: string, salt: Uint8Array<ArrayBuffer>, iter: number
   ]);
 }
 
-async function wrap(password: string, raw: Uint8Array<ArrayBuffer>): Promise<Vault> {
+export async function wrap(password: string, raw: Uint8Array<ArrayBuffer>): Promise<Vault> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await kek(password, salt, ITER), raw);

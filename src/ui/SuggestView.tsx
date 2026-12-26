@@ -23,7 +23,7 @@ const ORDER: SuggestKind[] = ['bell', 'pattern', 'link', 'move'];
 
 export function useSuggestions(): Suggestion[] {
   const files = useStore((s) => s.wiki.files);
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const meta = useStore((s) => s.meta);
   return useMemo(() => openSuggestions(readSuggestions(files, notes).items, notes, meta), [files, notes, meta]);
 }
@@ -63,7 +63,7 @@ function AskedCard({ note, a, openNote }: { note: Note; a: Asked; openNote: (id:
 
 export function SuggestView({ openNote, openSettings }: { openNote: (id: string) => void; openSettings: () => void }) {
   const all = useSuggestions();
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const files = useStore((s) => s.wiki.files);
   const found = useStore((s) => s.wiki.found);
   const waiting = files.filter((f) => isPending(f.path)).length;

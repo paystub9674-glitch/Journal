@@ -1,10 +1,10 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Star, Tag, Trash2, X } from 'lucide-react';
+import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Eye, EyeOff, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Star, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
 import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
-import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setReadOnly, setTrashed, toast, useStore } from '../core/store';
+import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setReadOnly, setTrashed, setUnseen, toast, useStore } from '../core/store';
 import { EventPicker } from '../ui/EventLinks';
 import { ColorMenu, FolderMenu, Keywords, TagMenu } from '../ui/menus';
 import { isPhone } from '../ui/device';
@@ -38,6 +38,7 @@ export const NoteMenu = (p: Props) => (
 export function NoteItems({ note, open, openNote, close }: Props & { close: () => void }) {
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
+  const work = useStore((s) => s.safe.work);
   const [page, setPage] = useState<Page | null>(null);
   const lock = async () => {
     close();
@@ -76,6 +77,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {!inDiary(note) && item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
       {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
+      {!work && !note.locked && item(note.unseen ? <Eye size={18} /> : <EyeOff size={18} />, note.unseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기', () => { close(); void setUnseen([note.id], !note.unseen); })}
       {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
       {open && item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); open.print(); })}
       {open && item(<Search size={18} />, '메모에서 찾기', () => { close(); open.find(); }, phone ? '' : 'Ctrl+F')}

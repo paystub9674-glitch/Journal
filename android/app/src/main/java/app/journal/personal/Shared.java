@@ -262,13 +262,13 @@ final class Shared {
             if (list.isEmpty()) return true;
             boolean sent = false;
             try {
-                String token = SyncWorker.token(Reminders.prefs(c));
+                SyncWorker.Box box = SyncWorker.ready(Reminders.prefs(c));
                 // 드롭박스에 연결하지 않았으면 앱을 열 때 화면이 가져간다
-                if (token == null) return true;
+                if (box == null) return true;
                 for (File d : list) {
                     if (!claim(d)) continue;
                     try {
-                        sent |= send(token, d);
+                        sent |= send(box, d);
                     } finally {
                         release();
                     }
@@ -284,7 +284,7 @@ final class Shared {
         }
     }
 
-    private static boolean send(String token, File d) throws IOException, JSONException {
+    private static boolean send(SyncWorker.Box box, File d) throws IOException, JSONException {
         JSONObject n = read(d);
         if (n == null) return false;
         JSONArray files = n.getJSONArray("attachments");
@@ -292,11 +292,11 @@ final class Shared {
         for (int i = 0; i < files.length(); i++) {
             String id = files.getJSONObject(i).getString("id");
             // 이름이 겹칠 수 없으므로 이미 있으면 전에 올리다 끊긴 것이다
-            SyncWorker.uploadFile(token, FILES + id, new File(d, id)).check();
+            SyncWorker.uploadFile(box, FILES + id, new File(d, id)).check();
         }
-        SyncWorker.Reply r = SyncWorker.upload(token, NOTES + n.getString("id") + ".json", "add", n.toString());
+        SyncWorker.Reply r = SyncWorker.upload(box, NOTES + n.getString("id") + ".json", "add", n.toString());
         // 409는 올리고 나서 끊겼던 것이다. 그 사이 고쳤을 수 있으니 덮지 않는다.
-        if (r.code != 409) r.check();
+        r.added();
         wipe(d);
         return true;
     }
