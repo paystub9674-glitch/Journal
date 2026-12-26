@@ -898,7 +898,7 @@ function Journal() {
     return [
       { name: '새 메모', en: 'new', hint: 'Ctrl+N', run: () => void create('text') },
       { name: '체크리스트', en: 'check', run: () => void create('checklist') },
-      { name: '필기', en: 'draw', run: () => void create('draw') },
+      { name: '스케치', en: 'draw', run: () => void create('draw') },
       { name: '사진', en: 'photo', run: () => void create('photo') },
       ...own,
       ...(picked.size > 1 ? [{ name: '병합', en: 'merge', run: () => void merge() }] : []),
@@ -1044,7 +1044,7 @@ function Journal() {
   /** 오른쪽 아래의 새로 쓰기 단추. 태블릿에서는 늘 두고, 펜으로 그리기도 함께 둔다. */
   const fab = !term && canCreate && !picked.size && (tablet ? view === 'split' || !shown : phone && !shown) && (
     <div className="fab-row">
-      {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 그림" title="펜으로 그리기"><Brush size={20} /></button>}
+      {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 스케치" title="펜으로 그리기"><Brush size={20} /></button>}
       <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모" title="새 메모"><Plus size={26} /></button>
     </div>
   );
@@ -1117,7 +1117,7 @@ function Journal() {
                 {phone ? canCreate && !picked.size && (
                   <>
                     {tool('/체크', '새 체크리스트', () => void create('checklist'))}
-                    {tablet && tool('/필기', '새 그림', () => void create('draw'))}
+                    {tablet && tool('/스케치', '새 스케치', () => void create('draw'))}
                     {newFolder}
                     {tool('/새 메모', '새 메모', () => void create('text'))}
                   </>
@@ -1128,7 +1128,7 @@ function Journal() {
                     {here && !dual ? <span className="term-note" ref={setBar} /> : (
                       <>
                         {tool('/체크', '새 체크리스트', () => void create('checklist'))}
-                        {tablet && tool('/필기', '새 그림', () => void create('draw'))}
+                        {tablet && tool('/스케치', '새 스케치', () => void create('draw'))}
                         {tool('/사진', '새 사진 메모', () => void create('photo'))}
                       </>
                     )}
@@ -1218,7 +1218,7 @@ function Journal() {
       {!dual && shown && hosted(editor(open, shown, active, view === 'split'))}
       {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => smooth('fade', () => setRecord(null))} openNote={openNote} />}
       {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
-      {toUpload && <MoveBox name={toUpload.a.mime === PAPER ? '필기' : toUpload.a.name} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); void toDrive(toUpload, dir); }} />}
+      {toUpload && <MoveBox name={toUpload.a.mime === PAPER ? '스케치' : toUpload.a.name} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); void toDrive(toUpload, dir); }} />}
       <UpdateAsk />
       <SafeAsk />
       {showSettings && <Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} />}

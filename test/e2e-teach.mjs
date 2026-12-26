@@ -34,7 +34,7 @@ let B;
 if (only !== 'pen') {
 await step('태블릿에서 두 줄을 쓰고 읽는다', async () => {
   await answers(['현장 회의심', '현장 회의실', '현잠 회의심'], ['가구 배지', '가구 배치']);
-  await T.locator('.fab-row').getByRole('button', { name: '새 그림' }).tap();
+  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
   await tool(T, '펜').waitFor();
   await T.waitForTimeout(300);
   B = await T.locator('.board').boundingBox();
@@ -64,7 +64,7 @@ await step('자료가 없거나 옛 파일이 없어진 때', async () => {
   await t.synced(N);
   await N.evaluate(() => { window.phone.ink = ''; window.stay = true; });
   // 이 기기에서 처음 보는 필기로 만든다
-  await N.locator('.fab-row').getByRole('button', { name: '새 그림' }).tap();
+  await N.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
   await tool(N, '펜').waitFor();
   await N.waitForTimeout(300);
   const c = await none.ctx.newCDPSession(N);
@@ -130,7 +130,7 @@ await step('배운 대로 읽는다', async () => {
   await t.synced(T);
   await answers(['회의심 예약'], ['도연 배지']);
   await T.getByRole('button', { name: '닫기', exact: true }).first().click();
-  await T.locator('.fab-row').getByRole('button', { name: '새 그림' }).tap();
+  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
   await tool(T, '펜').waitFor();
   await T.waitForTimeout(300);
   await write('회의실 예약', 300, B.y + 90, 7, 80);
@@ -243,12 +243,14 @@ await step('작은 화면과 터미널', async () => {
 
 }
 if (only !== 'hand') {
+/** 켜져 있는 펜을 한 번 더 눌러 설정을 펼친다 */
+const kinds = async () => { while (!(await T.locator('.tray').count())) await tool(T, '펜').tap(); await tool(T, '펜 종류').tap(); };
 await step('필압과 손떨림 맞추기', async () => {
-  await T.locator('.fab-row').getByRole('button', { name: '새 그림' }).tap();
+  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
   await tool(T, '펜').waitFor();
   await T.waitForTimeout(300);
   B = await T.locator('.board').boundingBox();
-  await tool(T, '펜 종류').tap();
+  await kinds();
   await T.getByRole('button', { name: '필압과 손떨림 맞추기' }).tap();
   const save = T.locator('.tune').getByRole('button', { name: '저장' });
   await save.waitFor();
@@ -282,15 +284,15 @@ await step('필압과 손떨림 맞추기', async () => {
   // 같은 힘으로 붓펜과 기본 펜을 써 본다
   const strokes = async () => { await shut(T); const l = Object.values(JSON.parse(mock.text([...mock.files.keys()].filter((k) => k.endsWith('.ink')).at(-1))).pages).flat(); return l; };
   const line = async (y, force) => { await pen('mousePressed', 200, B.y + y, force); for (let i = 1; i <= 80; i++) { await pen('mouseMoved', 200 + i * 1.6, B.y + y + (i % 4 < 2 ? 1.5 : -1.5), force); await T.waitForTimeout(12); } await pen('mouseReleased', 328, B.y + y, 0); };
-  const choose = async (n) => { await tool(T, '펜 종류').tap(); await T.locator('.pen-menu').getByRole('button', { name: n }).tap(); };
+  const choose = async (n) => { await kinds(); await T.locator('.pen-menu').getByRole('button', { name: n }).tap(); await tool(T, '펜').tap(); };
   await choose('붓펜');
   await line(450, 0.4);
   await choose('기본 펜');
   await line(520, 0.4);
   const tuned = await strokes();
   await T.locator('.sheet-open').tap();
-  await tool(T, '펜').tap();
-  await tool(T, '펜 종류').tap();
+  await tool(T, '펜').waitFor();
+  await kinds();
   await T.getByRole('button', { name: '필압과 손떨림 맞추기' }).tap();
   await T.locator('.tune').getByRole('button', { name: '기본값으로' }).tap();
   await choose('붓펜');

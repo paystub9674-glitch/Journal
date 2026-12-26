@@ -1,5 +1,6 @@
 import {
-  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, Download, Eraser, FileDown, Hand, Highlighter, Lasso, Maximize, MoreHorizontal, Pen, Redo2, Ruler, SpellCheck, Trash2, Undo2
+  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, Download, Eraser, FileDown, Hand, Highlighter, Lasso, Maximize, MoreHorizontal, PanelLeft, PanelRight, Pen, Pencil, Redo2, Ruler,
+  RulerDimensionLine, SpellCheck, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { kvDrop, kvGet, kvSet } from '../core/db';
@@ -11,13 +12,16 @@ import { getState, readAttachment, saveInk, saveTune, toast, useStore } from '..
 import { AskSave } from '../ui/AskSave';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
-import { Board, PEN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenSettings, type PickInfo, type Tool } from './board';
+import { Board, NO_PICK, PEN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenSettings, type PickInfo, type Tool } from './board';
 import type { Unit } from './cad/snap';
 import { deriveAll, loadInk } from './derive';
+import { DimTray } from './DimTray';
 import { Gauge, scaleName } from './Gauge';
 import { inkCount, lastUsed, type InkDoc, type Pattern } from './ink';
+import { Keypad } from './Keypad';
 import { sheetKind } from './kind';
 import { PT } from './measure';
+import type { PadInfo } from './pad';
 import { PenTray } from './PenTray';
 import { PenTune } from './PenTune';
 import type { readNow } from './read';
@@ -30,6 +34,8 @@ const MARKS = ['#ffd400', '#7bd15a', '#5cc7f2', '#ff8fb5', '#ffa64d'];
 const SIZES = [1.5, 2.5, 4, 7, 12];
 const MARK_SIZES = [10, 16, 26];
 const RUBS = [8, 14, 28];
+/** 반듯하게 바꾸기까지 멈추는 시간 */
+const HOLDS: [number, string][] = [[250, '0.25초'], [400, '0.4초'], [600, '0.6초']];
 const PATTERNS: [Pattern, string][] = [['blank', '무늬 없음'], ['grid', '모눈'], ['lines', '줄']];
 
 const UNIT_NAMES: Record<Unit, string> = { mm: 'mm', cm: 'cm', m: 'm', in: '인치', ft: '피트' };
@@ -86,7 +92,11 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const [gauge, setGauge] = useState<GaugeInfo>(NO_GAUGE);
   /** 이미 맞춘 축척을 다시 맞추는 중 */
   const [refit, setRefit] = useState(false);
-  const [picked, setPicked] = useState<PickInfo>({ count: 0, words: false });
+  const [picked, setPicked] = useState<PickInfo>(NO_PICK);
+  /** 벽의 치수를 적는 숫자판 */
+  const [pad, setPad] = useState<PadInfo | null>(null);
+  /** 켜져 있는 도구를 한 번 더 눌러 펼친 설정 */
+  const [tray, setTray] = useState(false);
   /** 올가미로 고른 글씨를 읽은 글. null이면 읽는 중 */
   const [words, setWords] = useState<{ text: string | null; from?: Awaited<ReturnType<typeof readNow>> } | undefined>(undefined);
   /** 읽은 글을 고치는 창에 보일 필기 */
@@ -153,7 +163,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
         if (src.frame) ink.frame ??= src.frame;
         const settings: PenSettings = { ...PEN_DEFAULTS, ...pen };
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
-        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
+        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso', 'dim'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
         source.current = src;
         setTune(tuned.tune); setTuneOwn(tuned.own);
         doc.current = ink;
@@ -162,6 +172,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
         board.current = new Board(host.current, src, ink, settings, readOnly, {
           info: setInfo,
           gauge: setGauge,
+          pad: setPad,
           pick: (i) => { setPicked(i); setWords(undefined); },
           tool: (tool) => set({ tool }),
           changed: () => {
@@ -203,6 +214,17 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
       const b = board.current;
       // 위에 뜬 창에서 누른 글쇠는 그 창의 것이다
       if (document.querySelector('.sheet .reads, .sheet .ask-save')) return;
+      if (b?.pad.open && !(e.target as Element).closest?.('input, textarea, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const { pad } = b;
+        const act = /^\d$/.test(e.key) ? () => pad.key(e.key) : e.key === 'Backspace' ? () => pad.back() : e.key === 'Delete' ? () => pad.drop()
+          : e.key === 'Enter' ? () => pad.close() : e.key === 'Tab' ? () => pad.next() : e.key === 'Escape' ? () => { pad.clear(); pad.close(); } : null;
+        if (act) {
+          e.preventDefault();
+          e.stopPropagation();
+          act();
+          return;
+        }
+      }
       if (b && latest.current.tool === 'measure' && b.points && !(e.target as Element).closest?.('input, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         // 단추에 초점이 있을 때의 Enter는 그 단추의 것이다
         const act = e.key === 'Escape' ? () => b.gaugeClear() : e.key === 'Backspace' ? () => b.gaugeBack() : e.key === 'Enter' && !(e.target as Element).closest?.('button') ? () => b.gaugeKeep() : null;
@@ -213,7 +235,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           return;
         }
       }
-      if (b && latest.current.tool === 'lasso' && !(e.target as Element).closest?.('input, textarea, .popover') && !e.altKey) {
+      if (b && (latest.current.tool === 'lasso' || b.strokes.length) && !(e.target as Element).closest?.('input, textarea, .popover') && !e.altKey) {
         const ctrl = e.ctrlKey || e.metaKey;
         const k = e.key.toLowerCase();
         const act = ctrl && k === 'v' && b.canPaste ? () => b.paste() : !b.strokes.length ? null
@@ -244,6 +266,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
 
   /** 닫기. 드롭박스의 파일에 쓴 것이 있으면 저장할지 묻는다. */
   const leave = () => {
+    board.current?.pad.close();
     if (file?.save && ready && JSON.stringify(doc.current!.pages) !== saved.current.ink) return setAsking('ask');
     if (file) void kvDrop(draftKey);
     onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current));
@@ -264,11 +287,12 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const download = () => (file ? file.download() : void openAttachment(a));
 
   const exportIt = async () => {
+    board.current?.pad.close();
     setExporting(true);
     try {
       const { exportPdf } = await import('./export');
       const blob = await exportPdf(source.current!, kind === 'pdf' ? await readRaw() : null, doc.current!);
-      await saveBlob(blob, `${(kind === 'paper' ? note?.title : a.name.replace(/\.[^.]+$/, '')) || '필기'}${kind === 'paper' ? '' : '_필기'}.pdf`);
+      await saveBlob(blob, `${(kind === 'paper' ? note?.title : a.name.replace(/\.[^.]+$/, '')) || '스케치'}${kind === 'paper' ? '' : '_필기'}.pdf`);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'PDF로 만들지 못했습니다');
     } finally {
@@ -315,19 +339,70 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const setUnit = (u: Unit) => board.current?.setScale(unit!.mm[u], [0]);
   const unitNow = unit && gauge.scale !== null ? (Object.keys(unit.mm) as Unit[]).find((u) => Math.abs(unit.mm[u] / gauge.scale! - 1) < 1e-6) : undefined;
 
+  const paper = kind === 'paper';
+  const penOptions = (
+    <>
+      {!mark && <PenTray o={o} set={set} tune={() => setTuning(true)} />}
+      {(mark ? MARKS : INKS).map((c) => (
+        <button type="button" key={c} className={`ink${(mark ? o.markInk : o.ink) === c ? ' on' : ''}`} style={{ background: c }} onClick={() => set(mark ? { markInk: c } : { ink: c })} aria-label={`색 ${c}`} />
+      ))}
+      <span className="sep" />
+      {mark
+        ? MARK_SIZES.map((n) => dot(n * 0.7, o.markSize === n, `굵기 ${n}`, () => set({ markSize: n })))
+        : SIZES.map((n) => dot(n, o.size === n, `굵기 ${n}`, () => set({ size: n })))}
+    </>
+  );
+  const eraseOptions = (
+    <>
+      {RUBS.map((n) => dot(n * 0.7, o.eraser === n, `지우개 크기 ${n}`, () => set({ eraser: n })))}
+      <button type="button" className={`btn ghost${o.whole ? '' : ' on'}`} onClick={() => set({ whole: !o.whole })}>{o.whole ? '획 전체' : '닿은 만큼'}</button>
+    </>
+  );
+  const pickOptions = (
+    <>
+      {picked.linked !== null && (
+        <>
+          <button type="button" className={`btn ghost${picked.linked ? ' on' : ''}`} aria-pressed={picked.linked} onClick={() => board.current?.pickLinked(true)}>이어진 것까지</button>
+          <button type="button" className={`btn ghost${picked.linked ? '' : ' on'}`} aria-pressed={!picked.linked} onClick={() => board.current?.pickLinked(false)}>이것만</button>
+          <span className="sep" />
+        </>
+      )}
+      {picked.dim ? <button type="button" className="btn ghost" onClick={() => board.current?.pickValue()}><Pencil size={17} /> 값 고치기</button>
+        : INKS.map((c) => <button type="button" key={c} className="ink" style={{ background: c }} onClick={() => board.current?.pickColor(c)} aria-label={`고른 필기를 색 ${c}로`} />)}
+      <span className="sep" />
+      {!picked.dim && <button type="button" className="icon" onClick={() => board.current?.pickTwin()} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
+      <button type="button" className="icon" onClick={() => board.current?.pickDelete()} aria-label="고른 필기 지우기" title="지우기"><Trash2 size={19} /></button>
+      {isNative && picked.words && <button type="button" className="icon" onClick={() => void readWords()} aria-label="글자로 바꾸기" title="글자로 바꾸기"><CaseSensitive size={22} /></button>}
+    </>
+  );
+  const lassoOptions = (
+    <>
+      <span className="dim lasso-hint">필기를 둘러싸서 고르세요</span>
+      {board.current?.canPaste && <button type="button" className="icon" onClick={() => board.current?.paste()} aria-label="필기 붙여넣기" title="붙여넣기"><ClipboardPaste size={19} /></button>}
+    </>
+  );
+  /** 도구의 설정이 펼쳐져 있는지 */
+  const over = tray && ['pen', 'mark', 'erase', 'dim'].includes(o.tool);
+  /** 스케치의 세로 도구줄에 놓는 도구. 켜져 있는 것을 한 번 더 누르면 설정이 펼쳐진다. */
+  const R = (t: Tool, I: typeof Pen, label: string, tint?: string) => (
+    <button type="button" className={o.tool === t ? 'on' : ''} aria-label={label} aria-pressed={o.tool === t} title={label} data-close={over && o.tool === t ? '' : undefined} onClick={() => {
+      if (o.tool !== t) set({ tool: t });
+      setTray(o.tool === t && !tray);
+    }}><I size={23} /><span>{label}</span>{tint && <i style={{ background: tint }} />}</button>
+  );
   return (
     <div className="sheet" role="dialog" aria-label={`${a.name} 보기`}>
       <div className="sheet-bar">
         <button type="button" className="icon" onClick={leave} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
-        <b className="sheet-name"><span>{kind === 'paper' ? (note?.title || '필기') : a.name}</span></b>
-        {ready && (!readOnly || kind !== 'paper') && (
+        <b className="sheet-name"><span>{paper ? (note?.title || '스케치') : a.name}</span></b>
+        {ready && !paper && (
           <div className="sheet-tools" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>
             {T('hand', Hand, '이동')}
             {!readOnly && T('pen', Pen, '펜')}
             {!readOnly && T('mark', Highlighter, '형광펜')}
             {!readOnly && T('erase', Eraser, '지우개')}
             {!readOnly && T('lasso', Lasso, '올가미')}
-            {kind !== 'paper' && T('measure', Ruler, '재기')}
+            {T('measure', Ruler, '재기')}
             {o.tool !== 'hand' && <span className="sep" />}
             {measuring ? (
               <>
@@ -348,38 +423,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                   <button type="button" className={`btn ghost${refit ? ' on' : ''}`} title="축척 다시 맞추기" onClick={() => { board.current?.gaugeClear(); setRefit(!refit); }}>{scaleName(kind, gauge.scale)}</button>
                 )}
               </>
-            ) : o.tool === 'lasso' ? (
-              picked.count ? (
-                <>
-                  {INKS.map((c) => <button type="button" key={c} className="ink" style={{ background: c }} onClick={() => board.current?.pickColor(c)} aria-label={`고른 필기를 색 ${c}로`} />)}
-                  <span className="sep" />
-                  <button type="button" className="icon" onClick={() => board.current?.pickTwin()} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>
-                  <button type="button" className="icon" onClick={() => board.current?.pickDelete()} aria-label="고른 필기 지우기" title="지우기"><Trash2 size={19} /></button>
-                  {isNative && picked.words && <button type="button" className="icon" onClick={() => void readWords()} aria-label="글자로 바꾸기" title="글자로 바꾸기"><CaseSensitive size={22} /></button>}
-                </>
-              ) : (
-                <>
-                  <span className="dim lasso-hint">필기를 둘러싸서 고르세요</span>
-                  {board.current?.canPaste && <button type="button" className="icon" onClick={() => board.current?.paste()} aria-label="필기 붙여넣기" title="붙여넣기"><ClipboardPaste size={19} /></button>}
-                </>
-              )
-            ) : o.tool === 'erase' ? (
-              <>
-                {RUBS.map((n) => dot(n * 0.7, o.eraser === n, `지우개 크기 ${n}`, () => set({ eraser: n })))}
-                <button type="button" className={`btn ghost${o.whole ? '' : ' on'}`} onClick={() => set({ whole: !o.whole })}>{o.whole ? '획 전체' : '닿은 만큼'}</button>
-              </>
-            ) : o.tool !== 'hand' && (
-              <>
-                {!mark && <PenTray o={o} set={set} tune={() => setTuning(true)} />}
-                {(mark ? MARKS : INKS).map((c) => (
-                  <button type="button" key={c} className={`ink${(mark ? o.markInk : o.ink) === c ? ' on' : ''}`} style={{ background: c }} onClick={() => set(mark ? { markInk: c } : { ink: c })} aria-label={`색 ${c}`} />
-                ))}
-                <span className="sep" />
-                {mark
-                  ? MARK_SIZES.map((n) => dot(n * 0.7, o.markSize === n, `굵기 ${n}`, () => set({ markSize: n })))
-                  : SIZES.map((n) => dot(n, o.size === n, `굵기 ${n}`, () => set({ size: n })))}
-              </>
-            )}
+            ) : o.tool === 'lasso' ? (picked.count ? pickOptions : lassoOptions) : o.tool === 'erase' ? eraseOptions : o.tool !== 'hand' && penOptions}
           </div>
         )}
         {ready && (
@@ -390,17 +434,21 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
             <PopButton label="더 보기" icon={<MoreHorizontal size={20} />}>
               {(close) => (
                 <div className="menu">
-                  <button type="button" className="menu-item" disabled={exporting} onClick={() => { close(); void exportIt(); }}><FileDown size={17} /> {kind === 'paper' ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
-                  {kind !== 'paper' && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
+                  <button type="button" className="menu-item" disabled={exporting} onClick={() => { close(); void exportIt(); }}><FileDown size={17} /> {paper ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
+                  {!paper && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
                   {!file && !note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
                   {!readOnly && (
                     <>
-                      <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(info.page); }}><Trash2 size={17} /> {kind === 'paper' ? '필기 모두 지우기' : '이 쪽의 필기 모두 지우기'}</button>
+                      <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(info.page); }}><Trash2 size={17} /> {paper ? '필기 모두 지우기' : '이 쪽의 필기 모두 지우기'}</button>
                       <hr />
                       <label className="menu-item"><input type="checkbox" checked={o.snap} onChange={(e) => set({ snap: e.target.checked })} /> 펜을 떼지 않고 기다리면 반듯하게</label>
+                      {paper && o.snap && (
+                        <div className="menu-item menu-pick">멈추는 시간 {HOLDS.map(([ms, name]) => <button type="button" key={ms} className={`btn ghost${o.hold === ms ? ' on' : ''}`} aria-pressed={o.hold === ms} onClick={() => set({ hold: ms })}>{name}</button>)}</div>
+                      )}
                       <label className="menu-item"><input type="checkbox" checked={o.finger} onChange={(e) => set({ finger: e.target.checked })} /> 손가락으로도 쓰기</label>
-                      {kind === 'paper' && (
+                      {paper && (
                         <>
+                          <button type="button" className="menu-item" onClick={() => { close(); set({ right: !o.right }); }}>{o.right ? <PanelLeft size={17} /> : <PanelRight size={17} />} 도구줄을 {o.right ? '왼쪽' : '오른쪽'}으로</button>
                           <hr />
                           {PATTERNS.map(([id, label]) => (
                             <button type="button" key={id} className={`menu-item${doc.current?.bg === id ? ' on' : ''}`} onClick={() => { board.current?.setPattern(id); bump((n) => n + 1); }}>종이: {label}</button>
@@ -415,11 +463,43 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           </div>
         )}
       </div>
-      <div className="board" ref={host}>
-        {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
-        {!ready && state !== 'loading' && kind !== 'paper' && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
-        {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
-        {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
+      <div className={`sheet-body${o.right ? ' right' : ''}`}>
+        {paper && !readOnly && (
+          <div className="kit" role="toolbar" aria-label="스케치 도구" aria-orientation="vertical">
+            {ready && (
+              <>
+                {R('pen', Pen, '펜', o.ink)}
+                {R('mark', Highlighter, '형광펜', o.markInk)}
+                {R('erase', Eraser, '지우개')}
+                {R('lasso', Lasso, '올가미')}
+                {R('dim', RulerDimensionLine, '치수')}
+                {R('hand', Hand, '이동')}
+              </>
+            )}
+          </div>
+        )}
+        <div className="sheet-desk">
+          <div className="board" ref={host} onPointerDown={() => setTray(false)}>
+            {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
+            {!ready && state !== 'loading' && !paper && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
+            {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
+            {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
+          </div>
+          {ready && paper && !readOnly && (
+            <>
+              {over && (
+                <div className={`tray${o.tool === 'dim' ? ' dims' : ''}`} role="group" aria-label="도구 설정">
+                  {o.tool === 'dim' ? <DimTray now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} />
+                    : o.tool === 'erase' ? eraseOptions : penOptions}
+                </div>
+              )}
+              {!pad && (picked.count > 0 || o.tool === 'lasso' || o.tool === 'dim') && !over && (
+                <div className="held" role="group" aria-label="고른 것">{picked.count ? pickOptions : o.tool === 'lasso' ? lassoOptions : <span className="dim lasso-hint">벽을 누르거나, 두 곳 사이를 그으세요</span>}</div>
+              )}
+              {pad && <Keypad info={pad} board={board.current!} />}
+            </>
+          )}
+        </div>
       </div>
       {asking && <AskSave name={a.name} busy={asking === 'busy'} only={file?.onlyBeside} save={(beside) => void saveFile(beside)} close={() => setAsking(false)}
         drop={() => { void kvDrop(draftKey); onClose(false); }} />}

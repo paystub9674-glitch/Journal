@@ -1,0 +1,216 @@
+import { uid } from '../core/model';
+import { dimEnds, dimStroke, dimText, firstRow, normal, redim, sameSpan, upright, type DimKind, type DimStyle } from './dims';
+import { fixDims, hitDim, type Draft, type Field } from './field';
+import { place, type Stroke } from './ink';
+import { cover, hitWall, nextWall, onWall, openSide, partsOf, unit, type V, type Wall } from './walls';
+
+/** 숫자판에 보일 것 */
+export interface PadInfo {
+  /** 재는 벽이 바뀔 때마다 달라진다 */
+  n: number;
+  text: string;
+  /** 새로 적은 값이 있는지 */
+  typed: boolean;
+  /** 이미 적어 둔 치수인지 */
+  has: boolean;
+  /** 벽 전체를 재면 true, 칸막이 사이 한 칸이면 false. 나눌 것이 없으면 null */
+  whole: boolean | null;
+  next: boolean;
+}
+interface Host {
+  pages: () => Record<number, readonly Stroke[]>;
+  field: () => Field;
+  /** 쪽 하나의 높이 */
+  high: () => number;
+  style: () => DimStyle;
+  commit: (d: Draft) => void;
+  changed: (i: PadInfo | null) => void;
+}
+interface Target { a: V; b: V; wall: Wall | null; /** 짚은 자리 */ p: V; id: string; old: { page: number; s: Stroke } | null }
+
+/** 벽을 짚어 치수를 적는 일. 좌표는 모두 첫 쪽의 좌표다. */
+export class Pad {
+  private at: Target | null = null;
+  private typed: string | null = null;
+  private whole = true;
+  private n = 0;
+  /** 적지 않고 '다음 벽'으로 지나온 자리. 다시 돌아오지 않는다. */
+  private passed: { a: V; b: V }[] = [];
+  /** 적는 중인 값을 넣어 본 모습. 저장하면 이대로 남는다. */
+  preview: Draft | null = null;
+
+  constructor(private host: Host) {}
+
+  get open() {
+    return !!this.at;
+  }
+  get typing() {
+    return !!this.typed;
+  }
+  /** 재고 있는 자리 */
+  get span(): { a: V; b: V } | null {
+    return this.at;
+  }
+
+  /** 짚은 자리에 벽이나 치수가 있는지 */
+  hits(p: V, r: number): boolean {
+    const { walls, dims } = this.host.field();
+    return !!hitWall(walls, p, r) || !!hitDim(dims, p, r);
+  }
+  /** 짚은 자리에 치수나 벽이 있으면 숫자판을 연다. 없으면 적던 것을 남기고 닫는다. */
+  tap(p: V, r: number): boolean {
+    this.save();
+    this.passed = [];
+    const { walls, dims } = this.host.field();
+    const w = hitWall(walls, p, r);
+    const d = hitDim(dims, p, w ? onWall(p, w).d : r);
+    if (d) {
+      const { a, b } = dimEnds(d.s);
+      const own = walls.find((x) => cover(a, b, [x]) > 0.3) ?? null;
+      if (own && partsOf(own, walls).length > 1) this.whole = sameSpan2({ a, b }, own);
+      this.aim({ a, b, wall: own, p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], id: d.s.id, old: d });
+    } else if (w) this.onto(w, p);
+    else this.close();
+    return !!(d || w);
+  }
+  /** 두 점 사이를 잰다 */
+  between(a: V, b: V) {
+    this.save();
+    const { walls } = this.host.field();
+    const wall = walls.find((w) => onWall(a, w).d < 1 && onWall(b, w).d < 1) ?? null;
+    this.set(a, b, wall, a);
+  }
+  /** 벽 전체나, 짚은 자리의 한 칸 */
+  private onto(w: Wall, p: V) {
+    const parts = partsOf(w, this.host.field().walls);
+    const q = this.whole || parts.length < 2 ? w : parts.reduce((m, x) => (onWall(p, x).d < onWall(p, m).d ? x : m));
+    this.set(q.a, q.b, w, p);
+  }
+  private set(p: V, q: V, wall: Wall | null, at: V) {
+    const [a, b] = upright(p, q);
+    const old = this.host.field().dims.find((d) => sameSpan(d.s, a, b)) ?? null;
+    this.aim({ a, b, wall, p: at, id: old?.s.id ?? uid(), old });
+  }
+  private aim(t: Target) {
+    this.at = t;
+    this.typed = null;
+    this.preview = null;
+    this.n++;
+    this.tell();
+  }
+
+  /** 벽 전체와 칸막이 사이 한 칸을 오간다. 다음 벽에서도 그대로 쓴다. */
+  setWhole(whole: boolean) {
+    const t = this.at;
+    if (!t?.wall) return;
+    this.save();
+    this.whole = whole;
+    this.onto(t.wall, t.p);
+  }
+  key(d: string) {
+    if (!this.at) return;
+    this.type(((this.typed ?? '') + d).replace(/^0+/, '').slice(0, 6));
+  }
+  back() {
+    if (this.at) this.type(this.typed === null ? '' : this.typed.slice(0, -1));
+  }
+  /** 적던 값을 버린다 */
+  clear() {
+    this.typed = null;
+    this.preview = null;
+    this.tell();
+  }
+  private type(s: string) {
+    this.typed = s;
+    this.preview = s ? this.write(+s) : null;
+    this.tell();
+  }
+  /** 값을 적어 넣은 쪽들 */
+  private write(v: number): Draft {
+    const t = this.at!;
+    const pages = this.host.pages();
+    const h = this.host.high();
+    const put = (page: number, list: readonly Stroke[]) => fixDims(pages, new Map([[page, list]]), h);
+    if (t.old) {
+      const { page } = t.old;
+      return put(page, (pages[page] ?? []).map((s) => (s.id === t.id ? redim(s, { v }) : s)));
+    }
+    const st = this.host.style();
+    const n = normal(t.a, t.b);
+    const o = t.wall ? this.side(t, n) * firstRow(st) : 0;
+    const s = dimStroke(t.a, t.b, { v, k: st.k, o }, st.h, { id: t.id });
+    const page = Math.max(0, Math.floor((t.a[1] + t.b[1]) / 2 / h));
+    return put(page, [...(pages[page] ?? []), page ? place(s, 1, 0, -page * h) : s]);
+  }
+  /** 같은 벽에 적은 치수가 있으면 그쪽에 이어 놓고, 없으면 트인 쪽에 놓는다 */
+  private side({ a, b }: Target, n: V): number {
+    const { walls, dims } = this.host.field();
+    const u = unit(a, b);
+    const kin = dims.find(({ s }) => {
+      const e = dimEnds(s);
+      const v = unit(e.a, e.b);
+      return s.d!.o && Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.02 && Math.abs((e.a[0] - a[0]) * n[0] + (e.a[1] - a[1]) * n[1]) < 1.5
+        && cover(a, b, walls.filter((w) => cover(e.a, e.b, [w]) > 0.05)) > 0.05;
+    });
+    return kin ? Math.sign(kin.s.d!.o) : openSide(a, b, n, walls);
+  }
+
+  /** 적던 값을 남긴다 */
+  save() {
+    const d = this.preview;
+    this.preview = null;
+    this.typed = null;
+    if (d) this.host.commit(d);
+  }
+  close() {
+    this.save();
+    if (!this.at) return;
+    this.at = null;
+    this.tell();
+  }
+  /** 적어 둔 치수를 지운다 */
+  drop() {
+    const t = this.at;
+    this.at = this.typed = this.preview = null;
+    if (t?.old) this.host.commit(new Map([[t.old.page, (this.host.pages()[t.old.page] ?? []).filter((s) => s.id !== t.id)]]));
+    this.tell();
+  }
+  /** 이어진 벽 가운데 아직 치수가 없는 다음 자리 */
+  private following(): { w: Wall; p: V } | null {
+    const t = this.at;
+    if (!t?.wall) return null;
+    const { walls, dims } = this.host.field();
+    const free = (w: Wall) => (this.whole ? [w] : partsOf(w, walls)).filter((q) => !dims.some((d) => sameSpan(d.s, q.a, q.b)) && ![t, ...this.passed].some((x) => sameSpan2(q, x)));
+    const w = free(t.wall).length && !this.whole ? t.wall : nextWall(t.wall, walls, (x) => !free(x).length);
+    const q = w && free(w)[0];
+    return q ? { w, p: [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2] } : null;
+  }
+  next() {
+    const to = this.following();
+    if (this.at) this.passed.push(this.at);
+    this.save();
+    if (to) this.onto(to.w, to.p);
+    else this.close();
+  }
+
+  /** 종이의 치수를 모두 한 모양으로 바꾼다 */
+  restyle(k: DimKind, h: number) {
+    this.save();
+    const pages = this.host.pages();
+    const draft: Draft = new Map();
+    for (const [i, list] of Object.entries(pages)) if (list.some((s) => s.d)) draft.set(+i, list.map((s) => (s.d ? redim(s, { k }, h) : s)));
+    if (draft.size) this.host.commit(fixDims(pages, draft, this.host.high()));
+  }
+
+  private tell() {
+    const t = this.at;
+    if (!t) return this.host.changed(null);
+    const parts = t.wall ? partsOf(t.wall, this.host.field().walls).length : 1;
+    const v = this.typed ?? (t.old ? String(t.old.s.d!.v) : '');
+    this.host.changed({ n: this.n, text: v && dimText(+v), typed: !!this.typed, has: !!t.old, whole: parts > 1 ? sameSpan2(t, t.wall!) : null, next: !!this.following() });
+  }
+}
+const sameSpan2 = (x: { a: V; b: V }, y: { a: V; b: V }) => {
+  const d = (p: V, q: V) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  return (d(x.a, y.a) < 1.5 && d(x.b, y.b) < 1.5) || (d(x.a, y.b) < 1.5 && d(x.b, y.a) < 1.5);
+};

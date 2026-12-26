@@ -227,7 +227,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     try {
       const a = await addPaper(id);
       const ed = editorRef.current;
-      // 새 그림 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
+      // 새 스케치 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
       if (ed?.isEmpty) ed.commands.setContent({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] }, { emitUpdate: true });
       else if (ed) addHere(ed, [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]);
       setSheet(a.id);
@@ -577,7 +577,7 @@ function Related({ note, openNote }: { note: Note; openNote: (id: string) => voi
 
 /** 터미널 화면에서 그림 대신 보여 줄 글 */
 const SHORT: Record<string, string> = {
-  체크리스트: '[ ]', 사진: '사진', '필기와 그림': '필기', '파일 첨부 (PDF·DWG 포함)': '첨부', 굵게: 'B', '제목 크기': '#', 기울임: 'I', 밑줄: 'U', 취소선: 'S', 형광펜: '형광펜',
+  체크리스트: '[ ]', 사진: '사진', 스케치: '스케치', '파일 첨부 (PDF·DWG 포함)': '첨부', 굵게: 'B', '제목 크기': '#', 기울임: 'I', 밑줄: 'U', 취소선: 'S', 형광펜: '형광펜',
   '글머리 목록': '-', '번호 목록': '1.', 인용: '>', 코드: '{}', 구분선: '---', '실행 취소': 'undo', '다시 실행': 'redo', '서식 도구 접기': '/접기'
 };
 function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy: boolean; addFiles: (f: File[]) => Promise<void>; draw: () => void; fold: () => void }) {
@@ -622,7 +622,7 @@ function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy:
       <div className="tool-row">
       {B('체크리스트', <ListChecks size={z} />, () => run().toggleTaskList().run(), s.task)}
       {B('사진', <ImagePlus size={z} />, () => void pickFiles('image/*').then(addFiles), false, busy)}
-      {B('필기와 그림', <Brush size={z} />, draw)}
+      {B('스케치', <Brush size={z} />, draw)}
       {B('파일 첨부 (PDF·DWG 포함)', <Paperclip size={z} />, () => void pickFiles('').then(addFiles), false, busy)}
       <PopButton label="표" t="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
         {(close) => (

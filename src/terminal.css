@@ -254,6 +254,7 @@
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
   .sheet-tools .btn.on { background: var(--accent); color: var(--accent-text); }
+  .tray .sep { height: 0; } .tray, .held, .keypad { border: 1px solid var(--line); }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
 }
 

@@ -49,7 +49,7 @@ const WHITE = '255,255,255 255,255,255';
 // 휴대 기기 흉내에서는 바퀴 값이 화면 배율로 나뉜다
 const wheel = async (dy) => { await P.mouse.move(640, 500); await P.mouse.wheel(0, dy * 1.5); await P.waitForTimeout(150); };
 
-await P.locator('.fab-row').getByRole('button', { name: '새 그림' }).tap();
+await P.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
 await tool('펜').waitFor();
 await P.waitForTimeout(300);
 const b = await P.locator('.board').boundingBox();
@@ -70,7 +70,7 @@ await step('끝없이 이어지는 종이', async () => {
   await shut();
   const d = lastInk();
   const far = Math.max(...Object.keys(d.pages).map(Number));
-  ok('한참 아래에 쓴 것도 그 자리에 남는다', far >= 7 && d.n === far + 1 && d.pages[0].length === 1 && d.pages[1].length === 1, JSON.stringify([far, d.n, Object.entries(d.pages).map(([k, l]) => [k, l.length])]));
+  ok('한참 아래에 쓴 것도 그 자리에 남는다', far >= 7 && d.n === far + 1 + Math.floor(Math.max(...d.pages[far].flatMap((s) => s.p.filter((_, i) => i % 3 === 1))) / 1123) && d.pages[0].length === 1 && d.pages[1].length === 1, JSON.stringify([far, d.n, Object.entries(d.pages).map(([k, l]) => [k, l.length])]));
   ok('경계를 넘은 획은 시작한 쪽에 이어서 적힌다', d.pages[0][0].p.at(-2) > 1123, String(d.pages[0][0].p.at(-2)));
 });
 
@@ -101,15 +101,21 @@ await step('화면에 맞추기', async () => {
   await P.getByRole('button', { name: '필기 모두 지우기' }).tap();
 });
 
+/** 켜져 있는 펜을 한 번 더 눌러 설정을 펼친다 */
+const opts = async () => { while (!(await P.locator('.tray').count())) await tool('펜').tap(); };
+/** 펼친 설정이 쓸 자리를 가리지 않게 접는다 */
+const fold = async () => { if (await P.locator('.tray').count()) await tool('펜').tap(); };
 const NIBS = ['기본 펜', '만년필', '볼펜', '연필', '붓펜'];
-const choose = async (name) => { await tool('펜 종류').tap(); await P.locator('.pen-menu').getByRole('button', { name }).tap(); };
+const choose = async (name) => { await opts(); await tool('펜 종류').tap(); await P.locator('.pen-menu').getByRole('button', { name }).tap(); await fold(); };
 await step('새 펜', async () => {
+  await opts();
   await tool('굵기 7').tap();
   const press = (x) => 0.08 + 0.85 * Math.sin(Math.PI * x) ** 2;
   for (const [i, n] of NIBS.entries()) {
     await choose(n);
     await write(line(160, b.y + 90 + i * 110, 900, b.y + 90 + i * 110, 60, 26), press);
   }
+  await opts();
   await tool('펜 종류').tap();
   await P.waitForTimeout(150);
   await tb.shot('721-nibs');
@@ -126,9 +132,11 @@ await step('새 펜', async () => {
 await step('즐겨찾는 펜', async () => {
   await reopen();
   await choose('붓펜');
+  await opts();
   await tool('색 #1f6fd1').tap();
   await tool('이 펜을 즐겨찾기에 넣기').tap();
   await choose('볼펜');
+  await opts();
   await tool('굵기 2.5').tap();
   await tool('이 펜을 즐겨찾기에 넣기').tap();
   ok('즐겨찾기에 둘이 있다', await P.locator('.pen-fav').count() === 2 && await P.locator('.pen-fav.on').count() === 1);
@@ -139,6 +147,7 @@ await step('즐겨찾는 펜', async () => {
   ok('다시 누르면 빠진다', await P.locator('.pen-fav').count() === 1);
   await shut();
   await reopen();
+  await opts();
   ok('다음에 열어도 남아 있다', await P.locator('.pen-fav').count() === 1);
   await tool('더 보기').tap();
   await P.getByRole('button', { name: '필기 모두 지우기' }).tap();

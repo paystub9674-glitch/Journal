@@ -744,7 +744,7 @@ function WidgetPart() {
   return (
     <section>
       <h3>홈 화면 위젯</h3>
-      <p className="dim">어느 위젯에나 새 메모, 필기, 사진 단추가 있습니다. 잠겨진 메모는 제목만 보입니다.</p>
+      <p className="dim">어느 위젯에나 새 메모, 스케치, 사진 단추가 있습니다. 잠겨진 메모는 제목만 보입니다.</p>
       {WIDGETS.map(([kind, name, what]) => (
         <div className="check-row" key={kind}>
           <span className="grow"><b>{name}</b> <span className="dim">{what}</span></span>

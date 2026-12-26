@@ -1,5 +1,5 @@
 import type { Box, InkDoc } from './ink';
-import { paintPattern } from './ink';
+import { paintPattern, roomOf } from './ink';
 import type { SheetKind } from './kind';
 import type { Unit } from './cad/snap';
 
@@ -53,7 +53,13 @@ function paper(ink: InkDoc): PageSource {
       g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height);
       g.setTransform(at.k, 0, 0, at.k, -at.x * at.k, -at.y * at.k);
-      paintPattern(g, ink.bg ?? 'blank', w, h, p === 0);
+      const [x0, y0, x1] = roomOf(ink);
+      paintPattern(g, ink.bg ?? 'blank', w, h, p === 0 && !y0, x0, x1);
+      // 첫 쪽 위로 넓힌 데
+      if (!p) for (let y = -h; y > y0 - h; y -= h) {
+        g.setTransform(at.k, 0, 0, at.k, -at.x * at.k, (y - at.y) * at.k);
+        paintPattern(g, ink.bg ?? 'blank', w, h, false, x0, x1);
+      }
     },
     text: async () => ({ text: '', scan: false }),
     close() {}

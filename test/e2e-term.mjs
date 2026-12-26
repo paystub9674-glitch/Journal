@@ -206,7 +206,7 @@ if (only !== 'phone') {
     ok('두 메모를 나란히 띄운다', await editor.count() === 2 && await editor.first().getByRole('button', { name: '상단 고정' }).count() === 1);
     await pc.shot('214-term-dual');
     await editor.last().getByRole('button', { name: '닫기' }).click();
-    await cmd('필기');
+    await cmd('스케치');
     await P.locator('.board').waitFor();
     await P.waitForTimeout(500);
     await pc.shot('215-term-paper');

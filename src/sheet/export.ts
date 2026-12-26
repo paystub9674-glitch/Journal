@@ -1,5 +1,6 @@
 import type { Label, Stroke } from './ink';
-import { AREA_ALPHA, boxOf, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, penLoops, trails, type Box, type InkDoc } from './ink';
+import { dimParts } from './dims';
+import { A4, AREA_ALPHA, boxOf, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penLoops, place, roomOf, trails, type Box, type InkDoc } from './ink';
 import type { PageSource } from './source';
 
 /** 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다. */
@@ -16,6 +17,13 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   const keep = !!doc;
   doc ??= await PDFDocument.create();
   const font = Object.values(ink.pages).some((l) => l.some((s) => s.n)) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
+  if (src.kind === 'paper' && ink.size) {
+    const [x0, y0, x1] = roomOf(ink);
+    if (x0 < 0 || y0 < 0 || x1 > ink.size[0]) {
+      await oneSheet(lib, doc, ink, font);
+      return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
+    }
+  }
   const last = src.kind === 'paper' ? Math.max(0, lastUsed(ink)) : src.pages.length - 1;
 
   for (let i = 0; i <= last; i++) {
@@ -52,6 +60,44 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
     await lay(lib, doc, page, list, map, font);
   }
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
+}
+
+/** 종이 가장자리의 여백(pt). 10 mm */
+const EDGE = 28.35;
+/** 그대로 넣었을 때의 이만큼까지 줄어드는 것은 A4에, 더 줄여야 하면 A3에 담는다 */
+const SMALL = 0.6;
+/** A4 폭을 넘긴 종이는 그린 것 전체를 한 장에 맞춘다. 가로와 세로는 그림 모양을 따른다. */
+async function oneSheet(lib: Lib, doc: Doc, ink: InkDoc, font: Font | null) {
+  const [x0, y0, x1, y1] = inkBounds(ink)!;
+  const [w, h] = [x1 - x0, y1 - y0];
+  const [s, l] = [Math.min(...A4) * 0.75, Math.max(...A4) * 0.75];
+  const fit = (a: number, b: number) => Math.min((a - EDGE * 2) / w, (b - EDGE * 2) / h, 0.75);
+  const sizes = ([[s, l], [l, l * Math.SQRT2]] as const).map(([a, b]) => (fit(b, a) > fit(a, b) ? [b, a] : [a, b]) as [number, number]);
+  const [W, H] = fit(...sizes[0]) >= 0.75 * SMALL ? sizes[0] : sizes[1];
+  const k = fit(W, H);
+  const page = doc.addPage([W, H]);
+  const [ox, oy] = [(W - w * k) / 2, (H - h * k) / 2];
+  const map: Spot = (x, y) => [ox + (x - x0) * k, H - oy - (y - y0) * k];
+  if (ink.bg && ink.bg !== 'blank') {
+    // 무늬는 그림으로 깔고 획은 선으로 얹는다
+    const c = document.createElement('canvas');
+    const f = 2200 / Math.max(W, H);
+    c.width = Math.round(W * f);
+    c.height = Math.round(H * f);
+    const g = c.getContext('2d')!;
+    const [left, top, right, end] = [x0 - ox / k, y0 - oy / k, x1 + ox / k, y1 + oy / k];
+    const ph = ink.size![1];
+    for (let i = Math.floor(top / ph); i * ph < end; i++) {
+      g.setTransform(k * f, 0, 0, k * f, -left * k * f, (i * ph - top) * k * f);
+      paintPattern(g, ink.bg, ink.size![0], ph, false, left, right);
+    }
+    const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+    c.width = c.height = 0;
+    if (!blob) throw new Error('PDF로 만들지 못했습니다');
+    page.drawImage(await doc.embedPng(await blob.arrayBuffer()), { x: 0, y: 0, width: W, height: H });
+  }
+  const list = Object.keys(ink.pages).map(Number).sort((a, b) => a - b).flatMap((i) => (i ? ink.pages[i].map((q) => place(q, 1, 0, i * ink.size![1])) : ink.pages[i]));
+  await lay(lib, doc, page, list, map, font);
 }
 
 /** 쪽 좌표(위가 0)를 그 쪽의 PDF 좌표로 */
@@ -126,6 +172,10 @@ function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) 
     for (const t of ways) t.forEach(([x, y], i) => ops.push(i ? lineTo(...map(x, y)) : moveTo(...map(x, y))));
     if (line) ops.push(stroke());
     else ops.push(closePath(), fill());
+    if (s.d) for (const o of dimParts(s).solids) {
+      o.forEach(([x, y], i) => ops.push(...(i ? [lineTo(...map(x, y))] : [setFillingRgbColor(r, g, b), moveTo(...map(x, y))])));
+      ops.push(closePath(), fill());
+    }
     ops.push(popGraphicsState());
   }
   page.pushOperators(...ops);

@@ -114,7 +114,8 @@ describe('필기', () => {
     const box = stroke([0, 0, 0.5], { g: { k: 'poly', p: [0, 0, 100, 0, 100, 100, 0, 100], closed: true }, p: [0, 0, 0.5, 100, 0, 0.5, 100, 100, 0.5, 0, 100, 0.5] });
     expect(erase([box], 50, 50, 5, true)).toHaveLength(1);
     expect(erase([box], 50, 0, 5, true)).toHaveLength(0);
-    expect(erase([box], 50, 0, 5, false).length).toBe(2);
+    // 닫힌 도형은 끊은 자리에서 끊은 자리까지 한 줄로 남는다
+    expect(erase([box], 50, 0, 5, false)).toMatchObject([{ g: { k: 'poly', closed: false } }]);
   });
   it('저장할 때 좌표를 줄이되 끝점은 지킨다', () => {
     const p = Array.from({ length: 300 }, (_, i) => [i / 100, 0.123456789, 0.5]).flat();

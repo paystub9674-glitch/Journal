@@ -308,9 +308,9 @@ export function fakeAndroid() {
   };
 }
 
-/** 새 메모에 필기를 넣는다. 새 그림 단추는 태블릿 앱에만 있다. */
+/** 새 메모에 스케치를 넣는다. 새 스케치 단추는 태블릿 앱에만 있다. */
 export async function newDrawing(page) {
   await page.getByRole('button', { name: '새 메모', exact: true }).click();
-  await page.locator('.editor').getByRole('button', { name: '필기와 그림', exact: true }).click();
+  await page.locator('.editor').getByRole('button', { name: '스케치', exact: true }).click();
   await page.locator('.sheet').waitFor();
 }
