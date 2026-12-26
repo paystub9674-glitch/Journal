@@ -1,5 +1,5 @@
 // Recent, 고정, 읽기 모드, 단축키, 다중 선택, 이전 버전, 프로그램 알림, 캘린더 접기 시험: node test/e2e-inbox.mjs [스크린샷 폴더]
-import { addFolder, devices, LIVE, start } from './e2e-lib.mjs';
+import { addFolder, devices, LIVE, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('inbox', 8823);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
 
@@ -189,7 +189,7 @@ await step('단축키', async () => {
   await P.getByRole('button', { name: 'Setting' }).click();
   await key('Control+n');
   ok('설정이 떠 있으면 움직이지 않는다', await editor.count() === 0 && await P.getByRole('dialog', { name: 'Setting' }).count() === 1);
-  await P.getByRole('dialog', { name: 'Setting' }).getByText('단축키', { exact: true }).scrollIntoViewIfNeeded();
+  await setting(P, '단축키');
   await pc.shot('103-settings-keys');
   await key('Escape');
 });
@@ -237,8 +237,7 @@ await step('프로그램 알림', async () => {
   mock.put('/Journal/alerts/a3.json', JSON.stringify({ source: '백업', title: '백업 실패', body: '또 실패' }));
   await synced(P);
   ok('보관한 뒤에 온 알림은 새 메모다', notes().filter((n) => n.title === '[백업] 백업 실패').length === 2 && (await titles())[0].includes('백업'));
-  await P.getByRole('button', { name: 'Setting' }).click();
-  const s = P.getByRole('dialog', { name: 'Setting' });
+  const s = await setting(P, '알림');
   await s.getByText('PC에서 보내는 방법').click();
   await s.getByRole('button', { name: '시험 알림 보내기' }).scrollIntoViewIfNeeded();
   await pc.shot('107-alert-settings');

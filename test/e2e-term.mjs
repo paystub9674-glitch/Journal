@@ -1,5 +1,5 @@
 // 터미널 화면 시험: node test/e2e-term.mjs [스크린샷 폴더] [pc|phone]
-import { devices, seed, start } from './e2e-lib.mjs';
+import { devices, seed, setting, start } from './e2e-lib.mjs';
 const only = process.argv[3];
 const { mock, ok, step, device, connect, synced, finish } = await start(only === 'phone' ? 'term2' : 'term', only === 'phone' ? 8881 : 8861);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
@@ -234,8 +234,7 @@ if (only !== 'pc') {
   await step('휴대폰', async () => {
     await connect(M);
     await M.locator('article', { hasText: '3층' }).waitFor();
-    await tap(M.getByRole('button', { name: '메뉴' }).first());
-    await tap(M.locator('.drawer').getByText('Setting', { exact: true }));
+    await setting(M, '일반');
     await tap(M.getByRole('button', { name: '터미널' }));
     await ph.shot('230-term-phone-settings');
     await tap(M.getByRole('dialog').getByRole('button', { name: '닫기' }));

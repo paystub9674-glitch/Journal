@@ -1,5 +1,5 @@
 // PC 웹 잠금 시험: node test/e2e-lock.mjs [스크린샷 폴더]
-import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('lock', 8941);
 seed(mock, [
   { title: '비밀 회의', body: '아무도 모르는 이야기', at: '2026-12-02T09:00:00Z' },
@@ -10,7 +10,7 @@ const pc = await device({ viewport: { width: 1280, height: 820 } });
 const P = pc.page;
 const box = (p) => p.getByLabel('브라우저 잠금 암호');
 const open = async (p, pw = PW) => { await box(p).fill(pw); await p.getByRole('button', { name: '열기' }).click(); };
-const settings = async (p) => { await p.getByRole('button', { name: 'Setting' }).click(); await p.getByRole('heading', { name: '브라우저 잠금' }).scrollIntoViewIfNeeded(); };
+const settings = async (p) => { await setting(p, '잠금'); await p.getByRole('heading', { name: '브라우저 잠금' }).scrollIntoViewIfNeeded(); };
 const part = (p) => p.locator('section', { hasText: 'Journal을 열 때 암호를 묻고' });
 /** 저장소에 적힌 그대로 */
 const raw = (p) => p.evaluate(async () => {
@@ -157,8 +157,7 @@ await step('암호를 잊었을 때', async () => {
 
 await step('휴대폰 앱', async () => {
   const m = await device({ ...devices['Galaxy S9+'], viewport: { width: 393, height: 800 }, init: fakeAndroid });
-  await m.page.getByRole('button', { name: '메뉴', exact: true }).tap();
-  await m.page.getByRole('button', { name: 'Setting' }).tap();
+  await setting(m.page, '잠금');
   ok('앱에는 지문 잠금이 있으므로 브라우저 잠금이 없다', await m.page.getByRole('heading', { name: '브라우저 잠금' }).count() === 0 && await m.page.getByRole('heading', { name: '메모 잠금' }).count() === 1);
 });
 await finish();

@@ -13,18 +13,19 @@ import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
 import { filler, LEDGER_KIND, signed } from '../core/diary';
 import { dropDraft, keepDraft } from '../core/draft';
-import { allKeywords, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
+import { allKeywords, docText, folderPath, inDiary, type EventLink, type Ledger, type Note, type WebPage } from '../core/model';
 import { isNative } from '../core/native';
 import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
 import {
-  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk,
+  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
   setContent, setFav, setPinned, setReadOnly, setSettings, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
 import { SheetView } from '../sheet/SheetView';
 import { filesIn, nodeFor } from '../ui/carry';
+import { LinkedEvents } from '../ui/EventLinks';
 import { pickFiles, saveBlob } from '../ui/files';
 import { LedgerForm } from '../ui/Ledger';
 import { FolderMenu, offered, ReminderMenu } from '../ui/menus';
@@ -72,6 +73,8 @@ interface Props {
   inline?: boolean;
   /** 다른 메모를 연다(이어 둔 메모를 눌렀을 때) */
   openNote: (id: string) => void;
+  /** 이어 둔 일정을 캘린더에서 연다 */
+  openEvent: (l: EventLink) => void;
   /** 옆에 다른 메모를 함께 띄운다. 화면이 넓을 때만 준다. */
   onBeside?: () => void;
   phone: boolean;
@@ -117,7 +120,7 @@ function Loaded(p: Props) {
   return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
 }
 
-function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNote, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
+function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNote, openEvent, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
@@ -144,6 +147,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const naming = useRef<string | null>(null);
   /** 저장 중에는 내가 저장한 값이 '새로 도착한 변경'으로 보여 입력을 되돌리는 일을 막는다 */
   const saving = useRef(false);
+  const last = useRef(note);
+  last.current = note;
   const editorRef = useRef<Editor | null>(null);
 
   const put = useCallback(async () => {
@@ -153,8 +158,15 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     since.current = 0;
     const cur = getState().notes.find((n) => n.id === id);
     const ed = editorRef.current;
-    if (!cur || !ed) return;
+    if (!ed) return;
     const doc = ed.getJSON();
+    if (!cur) {
+      // 치는 사이 다른 기기가 지운 메모다. 치던 글을 살린다.
+      if (!last.current.locked) await reviveNote(last.current, { content: doc, text: docText(doc), ...(naming.current !== null ? { title: naming.current } : {}) });
+      return dropDraft(id);
+    }
+    // 치는 사이 다른 기기가 잠갔다. 초안을 남겨 두었다가 잠금을 풀 때 옮겨 적는다.
+    if (cur.locked && !getState().unlocked) return last.current.locked ? undefined : keepDraft({ id, at: Date.now(), content: doc });
     saving.current = true;
     try {
       if (JSON.stringify(cur.locked ? cur.enc : cur.content) !== seen.current) await forkCopy(cur);
@@ -408,7 +420,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} leave={leave} flush={flush} find={again} print={print} past={() => void flush().then(() => setPast(true))} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, print, past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
       {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );
@@ -451,6 +463,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           <WebCards note={note} web={web} open={setPage} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
+          <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
           {term && <div className="tildes" aria-hidden="true">{'~\n'.repeat(80)}</div>}
         </div>
         {term && <Status note={note} />}

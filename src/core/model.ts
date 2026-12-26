@@ -186,6 +186,18 @@ export interface Asked {
   undo?: Partial<Note>;
 }
 
+/** 메모에 이어 둔 캘린더 일정 */
+export interface EventLink {
+  feed: string;
+  uid: string;
+  /** 되풀이되는 일정이면 이은 것이 원래 있던 때 */
+  begin?: number;
+  /** 이을 때의 날과 시각, 이름. 캘린더에서 찾지 못하면 이것을 보여 준다. */
+  date: string;
+  time?: string;
+  title?: string;
+}
+
 export interface Note {
   id: string;
   title: string;
@@ -223,6 +235,8 @@ export interface Note {
   rank?: number;
   /** 이어 둔 메모 */
   related?: string[];
+  /** 이어 둔 캘린더 일정 */
+  events?: EventLink[];
   /** 주소별로 가져온 것 */
   web?: Record<string, WebPage>;
   /** 잠겨진 메모의 웹페이지 파일. 주소와 제목은 암호화된 본문 안에 있다. */

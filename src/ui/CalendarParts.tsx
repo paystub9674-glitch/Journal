@@ -1,14 +1,18 @@
-import { Bell, BellPlus, BookHeart, CalendarDays, CalendarPlus, Search, X } from 'lucide-react';
-import { useDeferredValue, useMemo } from 'react';
+import { ArrowLeft, Bell, BellPlus, BookHeart, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Link2, Search } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { calendarItems, type CalItem } from '../core/calendar';
 import { addDays, dayOf, WEEKDAYS } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import type { Note } from '../core/model';
 import { canEdit } from '../core/phonecal';
 import { formatWhen, moveRest, repeatLabel } from '../core/reminders';
-import { moveBell } from '../core/store';
+import { moveBell, useNotes } from '../core/store';
+import { tiedNotes } from '../core/ties';
 import { useFeedEvents } from '../web/feeds';
 import { clickSuppressed } from './dnd';
+import { typing } from './keys';
+import { Backdrop, useKeep } from './Modal';
 import { dayTitle, tone } from './Months';
 
 const KIND = { reminder: '알림', event: '', diary: '일기' };
@@ -42,16 +46,15 @@ export function MoveMenu({ x, to, close }: { x: CalItem; to: number; close: () =
 }
 
 /* ---------- 고른 날 ---------- */
-export function DayPanel({ day, items, openNote, grab, view, add, remind, close }: {
+export function DayPanel({ day, items, openNote, grab, view, add, remind }: {
   day: string;
   items: CalItem[];
   openNote: (id: string) => void;
   grab: (e: React.PointerEvent, x: CalItem) => void;
-  view: (el: HTMLElement, e: FeedEvent) => void;
+  view: (e: FeedEvent) => void;
   /** 새 일정을 넣을 수 있는 캘린더가 있을 때만 */
   add?: (date: string) => void;
   remind: (date: string) => void;
-  close?: () => void;
 }) {
   return (
     <>
@@ -60,7 +63,6 @@ export function DayPanel({ day, items, openNote, grab, view, add, remind, close 
         <span className="grow" />
         {add && <button type="button" className="btn ghost" onClick={() => add(day)}><CalendarPlus size={17} /> 일정</button>}
         <button type="button" className="btn ghost" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={17} /> {add ? '알림' : '이날 알림'}</button>
-        {close && <button type="button" className="icon small" onClick={close} data-t="x" aria-label="닫기" title="닫기"><X size={18} /></button>}
       </div>
       <div className="cal-list">
         {items.length ? items.map((x) => <Row key={x.key} x={x} openNote={openNote} grab={grab} view={view} />) : <p className="side-empty">예정된 일이 없습니다</p>}
@@ -71,7 +73,7 @@ export function DayPanel({ day, items, openNote, grab, view, add, remind, close 
 
 const canDrag = (x: CalItem) => !!x.bell || (!!x.event && canEdit(x.event.feed));
 
-function Row({ x, openNote, grab, view }: { x: CalItem; openNote: (id: string) => void; grab: (e: React.PointerEvent, x: CalItem) => void; view: (el: HTMLElement, e: FeedEvent) => void }) {
+function Row({ x, openNote, grab, view }: { x: CalItem; openNote: (id: string) => void; grab: (e: React.PointerEvent, x: CalItem) => void; view: (e: FeedEvent) => void }) {
   const I = ICON[x.kind];
   const t = tone(x);
   const text = (
@@ -84,7 +86,7 @@ function Row({ x, openNote, grab, view }: { x: CalItem; openNote: (id: string) =
     return (
       <div className={`cal-row ${t.cls}`} style={t.style}>
         <i className="cal-stripe" />
-        <button type="button" className="cal-open" aria-haspopup="dialog" onClick={(e) => view(e.currentTarget, x.event!)}>{text}</button>
+        <button type="button" className="cal-open" aria-haspopup="dialog" onClick={() => view(x.event!)}>{text}</button>
       </div>
     );
   const id = x.note!.id;
@@ -93,6 +95,106 @@ function Row({ x, openNote, grab, view }: { x: CalItem; openNote: (id: string) =
       <I size={17} className="cal-icon" />
       <button type="button" className="cal-open" data-drag-ok={canDrag(x) || undefined} onPointerDown={(e) => grab(e, x)} onContextMenu={(e) => { if (canDrag(x)) e.preventDefault(); }} onClick={() => !clickSuppressed() && openNote(id)}>{text}</button>
     </div>
+  );
+}
+
+/** 하루 팝업의 왼쪽에 적는 때 */
+function hours(x: CalItem): string {
+  if (x.event && x.nth !== undefined && x.nth > 0) return x.date === x.event.last && x.event.until ? `~ ${x.event.until}` : `${x.nth + 1}일째`;
+  if (!x.time) return x.kind === 'diary' ? '일기' : '하루 종일';
+  return x.event?.until && x.event.date === x.event.last && x.event.until !== x.time ? `${x.time} – ${x.event.until}` : x.time;
+}
+
+/**
+ * 날짜를 누르면 뜨는 그날의 목록. 카드형에서 메모를 열 때와 같은 크기의 창이다.
+ * J와 왼쪽 화살표는 전날, L과 오른쪽 화살표는 다음 날, 위아래 화살표는 고르기, Enter는 열기, C는 새 일정, E는 고른 일정 고치기
+ */
+export function DayPop({ day, today, items, page, keys, go, openNote, view, edit, add, remind, close }: {
+  day: string;
+  today: string;
+  items: CalItem[];
+  /** 휴대폰에서 화면을 다 쓰는지 */
+  page: boolean;
+  /** 위에 다른 창이 없어 단축키를 받는지 */
+  keys: boolean;
+  go: (day: string) => void;
+  openNote: (id: string) => void;
+  view: (e: FeedEvent) => void;
+  edit: (e: FeedEvent) => void;
+  add?: (date: string) => void;
+  remind: (date: string) => void;
+  close: () => void;
+}) {
+  const notes = useNotes();
+  const [at, setAt] = useState<string | null>(null);
+  const box = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const sel = items.findIndex((x) => x.key === at);
+  useKeep(box);
+  const open = (x: CalItem) => { setAt(x.key); if (x.event) view(x.event); else openNote(x.note!.id); };
+  /** 고치기. 리마인더와 일기는 그 메모를 연다. */
+  const change = (x: CalItem) => { setAt(x.key); if (!x.event) openNote(x.note!.id); else if (canEdit(x.event.feed)) edit(x.event); else view(x.event); };
+  useEffect(() => {
+    if (!keys) return;
+    const f = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || typing() || document.querySelector('.popover')) return;
+      // 한글 자판이면 글자가 달라지므로 글쇠의 자리로 본다
+      const step = { KeyJ: -1, ArrowLeft: -1, KeyL: 1, ArrowRight: 1 }[e.code];
+      const move = { ArrowUp: -1, ArrowDown: 1 }[e.code];
+      // 이어서 빠르게 눌러도 앞의 것을 그린 뒤에 다음 것을 받는다
+      if (step) flushSync(() => go(addDays(day, step)));
+      else if (move && items.length) {
+        const next = sel < 0 ? (move > 0 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, sel + move));
+        flushSync(() => setAt(items[next].key));
+        list.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+      } else if (e.code === 'KeyC' && add) add(day);
+      // 하나뿐이면 고르지 않아도 그것을 고친다
+      else if (e.code === 'KeyE' && (items[sel] ?? (items.length === 1 && items[0]))) change(items[sel] ?? items[0]);
+      else if (e.key === 'Enter' && items[sel] && !(document.activeElement as HTMLElement | null)?.closest('button')) open(items[sel]);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  });
+  /** 휴대폰에서는 옆으로 밀어 날을 옮긴다 */
+  const from = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <Backdrop close={close} late>
+      <section ref={box} tabIndex={-1} className={`event-page day-pop${page ? ' full' : ''}`} role="dialog" aria-label={`${dayTitle(day)} 일정`}
+        onTouchStart={(e) => { from.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }}
+        onTouchEnd={(e) => {
+          const [a, b] = [from.current, e.changedTouches[0]];
+          from.current = null;
+          if (a && Math.abs(b.clientX - a.x) > 70 && Math.abs(b.clientY - a.y) < 45) go(addDays(day, b.clientX < a.x ? 1 : -1));
+        }}>
+        <div className="event-top day-top">
+          <button type="button" className="icon" data-t="&lt;" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={22} /></button>
+          <button type="button" className="icon" data-t="[" onClick={() => go(addDays(day, -1))} aria-label="전날" title={page ? '전날' : '전날 (J, ←)'}><ChevronLeft size={22} /></button>
+          <h2 className={day === today ? 'now' : ''}>{dayTitle(day)}{day.slice(0, 4) !== today.slice(0, 4) && <small className="dim"> {day.slice(0, 4)}</small>}</h2>
+          <button type="button" className="icon" data-t="]" onClick={() => go(addDays(day, 1))} aria-label="다음 날" title={page ? '다음 날' : '다음 날 (L, →)'}><ChevronRight size={22} /></button>
+          <span className="grow" />
+          <button type="button" className="icon" data-t="/알림" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={20} /></button>
+          {add && <button type="button" className="icon" data-t="/일정" onClick={() => add(day)} aria-label="새 일정" title={page ? '새 일정' : '새 일정 (C)'}><CalendarPlus size={20} /></button>}
+        </div>
+        <div className="day-list" ref={list}>
+          {items.map((x) => {
+            const t = tone(x);
+            const tied = x.event ? tiedNotes(notes, x.event).length : 0;
+            return (
+              <button type="button" key={x.key} className={`day-row ${x.kind} ${t.cls}${x.key === at ? ' on' : ''}`} style={t.style} aria-current={x.key === at || undefined} onFocus={() => setAt(x.key)} onClick={() => open(x)}>
+                <span className="day-time">{hours(x)}</span>
+                <i className="cal-stripe" />
+                <span className="grow"><b>{x.title}</b>{(x.from || x.event?.where || x.kind === 'reminder') && <span className="dim">{[x.kind === 'reminder' && '리마인더', x.event?.where, x.from].filter(Boolean).join(' · ')}</span>}</span>
+                {tied > 0 && <span className="dim day-tied" title={`이어진 메모 ${tied}개`}><Link2 size={15} />{tied}</span>}
+              </button>
+            );
+          })}
+          {!items.length && <p className="empty">일정이 없습니다</p>}
+        </div>
+        {!page && <p className="dim day-keys"><kbd>J</kbd> 전날 <kbd>L</kbd> 다음 날 <kbd>↑</kbd><kbd>↓</kbd> 고르기 {add && <><kbd>C</kbd> 새 일정 <kbd>E</kbd> 고치기</>}</p>}
+      </section>
+    </Backdrop>
   );
 }
 

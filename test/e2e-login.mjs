@@ -64,7 +64,8 @@ await step('로그인', async () => {
   await pc.shot('341-login-done');
   await P.reload();
   await linked().waitFor();
-  ok('다시 열어도 연결되어 있다', await P.locator('button.sync').count() === 1);
+  // 메모가 보이는 순간부터 로그인 단추가 없어야 한다
+  ok('다시 열어도 연결되어 있다', await P.locator('button.sync').count() === 1 && await P.locator('.link-sync').count() === 0);
 });
 
 await step('코드로 연결', async () => {
