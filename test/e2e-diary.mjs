@@ -115,8 +115,12 @@ await step('드롭박스에도 곧 올라간다', async () => {
   await q.locator('.editor .ProseMirror').click();
   await q.keyboard.type('쓰자마자 닫은 메모');
   await q.waitForTimeout(500);
+  // 화면 파일을 보관하는 일꾼(sw.js)이 바빠도 드롭박스로 보내는 것은 그 일꾼을 거치지 않고 나가야 한다
+  const workers = pc.ctx.serviceWorkers();
+  for (const w of workers) await w.evaluate(() => { const U = self.URL; self.URL = function (...a) { for (const t = Date.now(); Date.now() - t < 100;); return new U(...a); }; self.fast = () => { self.URL = U; }; });
   await kill(q);
   await P.waitForTimeout(700);
+  for (const w of workers) await w.evaluate(() => self.fast());
   ok('창을 닫으면 기다리지 않고 드롭박스로 보낸다', all().some((n) => n.text.includes('쓰자마자 닫은')), all().map((n) => n.title).join());
 });
 
