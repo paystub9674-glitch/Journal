@@ -777,6 +777,8 @@ html[data-theme='dark'] { --sat: #7fb2ec; --sun: #ff8a80; }
 
 /* Drive */
 .drive-bar { flex: 1 1 auto; align-items: center; gap: 2px; } .bar-start > .drive-bar + .search-box { flex: 0 10000 260px; margin: 0; }
+/* 찾기 칸이 오른쪽 끝에 있으므로 조건 창은 왼쪽으로 넓힌다 */
+.bar-start > .drive-bar + .search-box > .finder { left: auto; right: 0; }
 .crumbs { min-width: 0; } .crumbs h1 { display: flex; align-items: center; gap: 2px; }
 .crumbs h1 > * { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crumbs h1 > svg { flex: none; color: var(--dim); } .crumbs h1 > span { flex-shrink: 1; }
 .crumbs button { color: var(--dim); font: inherit; } .crumbs button:hover { color: var(--text); }
@@ -786,8 +788,8 @@ html[data-theme='dark'] { --sat: #7fb2ec; --sun: #ff8a80; }
 /* 마우스를 쓰는 화면에서는 고르는 칸이 늘 보이고, 손가락으로는 길게 눌러 고르기 시작하면 나타난다 */
 .drive-pick { display: none; flex: none; align-self: stretch; place-items: center; width: 40px; padding-left: 8px; cursor: pointer; }
 span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
-/* 고르는 동안에는 메모를 고를 때처럼 고른 것에 할 일만 보인다 */
-.topbar:has(.drive-bar > .head.select) { background: var(--accent-soft); .search-box { display: none; } }
+/* 고르는 동안에는 메모를 고를 때처럼 고른 것에 할 일만 보인다. 그대로 두고 찾거나 물을 때는 찾기 칸을 함께 보인다. */
+.topbar:has(.drive-bar > .head.select) { background: var(--accent-soft); &:not(.typing) .search-box { display: none; } }
 .pick-all { flex: none; white-space: pre; i { font-style: normal; } }
 .choosing .drive-pick { display: grid; } @media (hover: hover) and (pointer: fine) { .drive-pick { display: grid; } }
 .drive-pick ~ .drive-open { padding-left: 8px; } .drive-row.picked { background: var(--accent-soft); outline: 0; } .drive-bar > .head.select { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 2px; min-height: 0; padding: 0; background: none; }
@@ -1132,7 +1134,7 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
   .bar-end .search-box { flex: 0 0 42px; margin: 0; }
   /* 찾는 동안에는 제목 자리까지 찾기 칸이 쓴다 */
   .topbar.small.typing { display: flex; > .bar-title { display: none; } > .bar-end { flex: 1; min-width: 0; } .search-box { flex: 1 1 0; } }
-  .topbar.small:has(.drive-bar > .head.select) { display: flex; > .bar-end { display: none; } }
+  .topbar.small:has(.drive-bar > .head.select) { display: flex; &:not(.typing) > .bar-end { display: none; } }
   .search { margin: 0 4px; }
   .search-box.tight .search { margin: 0; }
   .topbar:has(.drive-bar > .head.select) > .burger, .pick-all i { display: none; } .pick-all { padding-inline: 10px; }

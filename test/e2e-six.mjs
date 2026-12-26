@@ -1,5 +1,5 @@
 // 6.0의 화면: node test/e2e-six.mjs [스크린샷 폴더]
-import { devices, seed, start } from './e2e-lib.mjs';
+import { ASK, devices, FIND, seed, seekFast, start } from './e2e-lib.mjs';
 
 const t = await start('six', 8925);
 const { mock, ok, step } = t;
@@ -194,7 +194,9 @@ await step('휴대폰', async () => {
   await M.getByRole('button', { name: '메뉴', exact: true }).tap();
   await M.waitForTimeout(350);
   await ph.shot('612-drawer');
-  await M.touchscreen.tap(375, 400);
+  const find = await seekFast(M, FIND);
+  ok('서랍을 연 채 찾기 단축키를 눌러도 서랍이 닫히고 바로 찾는다', find === '' && await M.locator('.drawer.open').count() === 0, find);
+  for (let i = 0; i < 3; i++) await M.keyboard.press('Escape');
 });
 
 await step('눕힌 휴대폰', async () => {
@@ -227,6 +229,17 @@ await step('눕힌 휴대폰', async () => {
   await ph.shot('615-lying-found');
   await M.getByRole('button', { name: '찾기', exact: true }).tap();
   ok('다시 누르면 찾기를 끝낸다', await M.locator('.search-box:visible').count() === 0 && await M.locator('article').count() > 1);
+  const slow = [];
+  for (const [what, go, k] of [['찾기', null, FIND], ['묻기', null, ASK], ['캘린더에서 찾기', 'Alt+4', FIND], ['캘린더에서 묻기', 'Alt+4', ASK]]) {
+    if (go) await M.keyboard.press(go);
+    await M.waitForTimeout(200);
+    const bad = await seekFast(M, k);
+    if (bad) slow.push(`${what}: ${bad}`);
+    for (let i = 0; i < 3; i++) await M.keyboard.press('Escape');
+    await M.keyboard.press('Alt+1');
+    await M.waitForTimeout(200);
+  }
+  ok('숨어 있던 찾기 칸도 단축키로 펼쳐 바로 찾는다', slow.length === 0, slow.join(' / '));
   await M.getByRole('button', { name: '목록형' }).tap();
   await M.waitForTimeout(200);
   ok('눕힌 채 목록형으로 바꿔도 메모 창이 뜨지 않는다', await M.locator('.modal').count() === 0);
