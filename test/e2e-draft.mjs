@@ -71,7 +71,8 @@ const color = (x, y) => P.evaluate(([x, y]) => {
   return [...c.getContext('2d').getImageData((x - r.x) * k, (y - r.y) * k, 1, 1).data].slice(0, 3).join();
 }, [x, y]);
 const dims = () => strokes().filter((s) => s.d);
-const walls = () => strokes().filter((s) => s.g && !s.d);
+/** 화면에서 초록으로 보이는 것들. 필기에서 검은 펜으로 그은 선은 뺀다. */
+const walls = () => strokes().filter((s) => s.g && !s.d && (s.o || s.c !== '#1d2321'));
 const back = async (name = '제도펜') => { await P.locator('.sheet-open').tap(); await tool(name).waitFor(); await wait(300); };
 const press = (name) => keypad.getByRole('button', { name }).tap();
 const ends = (s) => s.g.p.map((n) => Math.round(n * 10));
@@ -304,7 +305,7 @@ await step('축척 바꾸기', async () => {
 await step('가구가 많은 도면', async () => {
   // 같은 블록이 열둘이 넘으면 한 번만 그려 두고 찍는다. 찍은 것도 제자리에 같은 모양으로 보여야 한다.
   await tool('블록').tap();
-  if (await P.locator('.syms').isVisible()) await P.locator('.syms .sym-tile', { hasText: '싱크대' }).first().tap();
+  await P.locator('.syms .sym-tile', { hasText: '싱크대' }).first().tap();
   const from = await greenBox(P);
   const at = [Math.max(200, from[0]), Math.min(from[3] + 90, 700)];
   await draw([at, at], false);
@@ -314,6 +315,9 @@ await step('가구가 많은 도면', async () => {
   const box = (s, [k, x, y]) => { const q = s.g.p; const [u, v] = [q.filter((_, i) => !(i % 2)), q.filter((_, i) => i % 2)]; return [Math.min(...u) * k + x, Math.min(...v) * k + y, Math.max(...u) * k + x, Math.max(...v) * k + y]; };
   let [x0, y0, x1, y1] = box(strokes().filter((s) => s.y).at(-1), await planView(P, walls()));
   const [w, cy] = [x1 - x0, (y0 + y1) / 2];
+  // 저절로 열린 서랍은 닫고, 놓아 둔 것을 고른다
+  await tool('블록').tap();
+  await P.locator('.syms').waitFor();
   await tool('블록').tap();
   await draw([[(x0 + x1) / 2, cy], [(x0 + x1) / 2, cy]], false);
   await wait(150);

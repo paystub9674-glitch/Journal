@@ -6,7 +6,7 @@ import { roughMeasure } from '../src/sheet/cad/text';
 import { fieldOf } from '../src/sheet/field';
 import { boxOf, enclosed, erase, hitStroke, place, trails, type Stroke } from '../src/sheet/ink';
 import { BASE, lostBase, shelf } from '../src/sheet/symbase';
-import { artOf, backOf, besideSym, corners, flipped, frameOf, hitSym, isSym, kindOf, KINDS, leans, quarter, refit, resit, rowOf, seatSym, SIZE, sized, sizeOf, symLines, symOf, symStroke, symTexts, thin, together, turned, type Frame, type Side, type SymAt, type SymItem } from '../src/sheet/symbols';
+import { artOf, backOf, besideSym, corners, flipped, frameOf, hitSym, isSym, kindOf, KINDS, leans, lapOf, refit, resit, rowOf, seatSym, spun, SIZE, sized, sizeOf, symLines, symOf, symStroke, symTexts, thin, together, turned, type Frame, type Side, type SymAt, type SymItem } from '../src/sheet/symbols';
 import { dist, isWall, wallsIn, type V } from '../src/sheet/walls';
 
 const H = 1123;
@@ -186,19 +186,22 @@ describe('벽에 붙이기', () => {
 });
 
 describe('돌리기, 뒤집기, 크기', () => {
-  it('벽에 붙은 것을 돌리면 돌린 쪽을 벽에 대고, 네 번이면 제자리다', () => {
+  it('벽에 붙은 것을 45도씩 돌려도 벽에 닿아 있고, 여덟 번이면 제자리다', () => {
     let f = seatSym(frame([0, 0]), [300, 125], 0, ROOM, [], 14).f;
     const first = f;
     const backs: (Side | null)[] = [];
-    for (let i = 0; i < 4; i++) {
-      const r = quarter(f, ROOM);
+    for (let i = 0; i < 8; i++) {
+      const r = spun(f, ROOM);
       f = r.f;
       backs.push(r.back);
-      expect(box(f)[1]).toBe(101);
+      expect(box(f)[1]).toBeCloseTo(101, 1);
     }
-    expect(backs).toEqual([3, 2, 1, 0]);
+    expect(backs).toEqual([null, 3, null, 2, null, 1, null, 0]);
     same(f, first);
-    expect(quarter(frame([300, 250]), ROOM).back).toBeNull();
+    // 벽에서 떨어진 것은 45도의 배수로 맞춘다
+    expect(spun(frame([300, 250]), ROOM)).toMatchObject({ back: null, f: { c: [300, 250] } });
+    expect(spun(frame([300, 250], 80, 40, 0.3), ROOM).f.a).toBeCloseTo(Math.PI / 4);
+    expect(spun(frame([300, 250], 80, 40, Math.PI / 4), ROOM).f.a).toBeCloseTo(Math.PI / 2);
   });
   it('뒤집어도 등은 벽에 그대로 있다', () => {
     for (const back of [0, 1, 2, 3] as Side[]) {
@@ -210,11 +213,12 @@ describe('돌리기, 뒤집기, 크기', () => {
       same(flipped(to, ROOM), f);
     }
   });
-  it('손잡이는 15도마다, 그리고 비스듬한 벽과 나란한 데서 멈춘다', () => {
-    expect(turned(frame([0, 0]), 0.5, []).f.a).toBeCloseTo(Math.PI / 6);
-    expect(turned(frame([0, 0]), 0.65, [])).toMatchObject({ stop: false });
+  it('손잡이는 45도마다, 그리고 비스듬한 벽과 나란한 데서만 멈춘다', () => {
+    for (const [a, to] of [[0.3, 0], [0.5, 45], [1.4, 90], [-2.5, -135], [3.1, 180]]) expect(Math.abs(Math.sin((turned(frame([0, 0]), a, []).a - (to * Math.PI) / 180) / 2))).toBeLessThan(1e-6);
     const slope = wallsIn([wall('s', [0, 0, 300, 60])], 0, 0);
-    expect(turned(frame([150, 60]), 0.17, slope).f.a).toBeCloseTo(Math.atan2(60, 300));
+    expect(turned(frame([150, 60]), 0.17, slope).a).toBeCloseTo(Math.atan2(60, 300));
+    // 멀리 있는 벽은 따르지 않는다
+    expect(turned(frame([150, 400]), 0.17, slope).a).toBeCloseTo(0);
   });
   it('모서리를 끌면 맞은편이 그대로 있고, 벽에 붙은 것은 벽에서 떨어지지 않는다', () => {
     const f = frame([100, 100], 80, 40);
@@ -240,7 +244,11 @@ describe('돌리기, 뒤집기, 크기', () => {
   it('여럿은 모인 모양 그대로 돌고 뒤집힌다', () => {
     const l = [frame([100, 100]), frame([180, 100])];
     const t = together(l, 'turn');
-    expect(t.map((f) => f.c.map(Math.round))).toEqual([[140, 60], [140, 140]]);
+    expect(t.map((f) => f.c.map(Math.round))).toEqual([[112, 72], [168, 128]]);
+    expect(t[0].a).toBeCloseTo(Math.PI / 4);
+    let all: Frame[] = l;
+    for (let i = 0; i < 8; i++) all = together(all, 'turn');
+    l.forEach((f, i) => same(all[i], f));
     const twice = together(together(l, 'flip'), 'flip');
     l.forEach((f, i) => same(twice[i], f));
     expect(together(l, 'flip').map((f) => f.c.map(Math.round))).toEqual([[180, 100], [100, 100]]);
@@ -256,6 +264,19 @@ describe('돌리기, 뒤집기, 크기', () => {
     const s = rowOf(frame([0, 0], 80, 40, Math.PI / 2), [0, 80]).list[0];
     expect(s.c.map((n) => +n.toFixed(3))).toEqual([0, 80]);
     expect(rowOf(f, [1e6, 1e6]).list.length).toBeLessThanOrEqual(300);
+  });
+  it('늘어놓은 것은 바로 앞의 것을 거울에 비춘 모습이고, 끌 수 있다', () => {
+    const f = frame([100, 100]);
+    expect(rowOf(f, [170, 0]).list.map((q) => q.flip)).toEqual([true, false]);
+    expect(rowOf(f, [170, 0], false).list.map((q) => q.flip)).toEqual([false, false]);
+    // 맞닿은 변의 모서리가 서로 만난다
+    const near = (a: Frame, b: Frame) => { const [p, q] = [corners(a), corners(b)]; return p.filter((x) => q.some((y) => dist(x, y) < 0.01)).length; };
+    const down = rowOf(f, [0, 45]).list[0];
+    expect(near(f, down)).toBe(2);
+    // 책상의 앞변(위 모서리들)은 아래로 비치면 맨 아래로 간다
+    expect(corners(down)[0]).toEqual([60, 160].map((n) => expect.closeTo(n, 3)));
+    // 대각선의 것은 두 번 비춘 것이라 반 바퀴 돈 모습이다
+    expect(rowOf(f, [80, 40]).list.map((q) => [q.flip, +Math.abs(q.a).toFixed(2)])).toEqual([[true, 0], [true, 3.14], [false, 3.14]]);
   });
   it('치수에 맞추면 벽에 붙은 채로 커지고, 맞붙은 줄은 맞붙은 채로 커진다', () => {
     // 긴 변 1800mm를 축척 15로 그리면 120이다
@@ -280,6 +301,58 @@ describe('돌리기, 뒤집기, 크기', () => {
     expect(sizeOf(DESK, null)[0]).toBeCloseTo(88, 0);
     expect(sizeOf(DESK, 15)[0]).toBeCloseTo(120);
     expect(sizeOf({ ...DESK, mm: undefined, u: 33 }, 15)[0]).toBeCloseTo(33);
+  });
+});
+
+describe('파티션', () => {
+  /** 위와 왼쪽에 66 mm 파티션이 ㄱ자로 붙은 책상 */
+  const CUBE: SymItem = { id: 'cad:cube', n: '파티션 책상', k: 'desk', at: 1, mm: 1800, ...artOf([[0, 0, 1200, 0, 1200, 1800, 0, 1800, 0, 0], [66, 1800, 66, 66, 1200, 66], [300, 300, 900, 300, 900, 900, 300, 900, 300, 300]])!.art };
+  // 60 mm는 소파의 팔걸이처럼 다른 것일 때가 많다
+  const SCREEN: SymItem = { id: 'std:screen', n: '파티션', k: 'desk', at: 0, mm: 1000, ...artOf([[0, 0, 1000, 0, 1000, 66, 0, 66, 0, 0]])!.art };
+  // 종이 1이 10 mm다
+  const cube = (c: V, a = 0, flip = false) => frameOf(symStroke(symOf(CUBE), frame(c, 120, 180, a, flip)));
+  const screen = (c: V, a = 0) => frameOf(symStroke(symOf(SCREEN), frame(c, 100, 6.6, a)));
+  it('변을 따라 붙은 66 mm 두 줄을 파티션으로 안다', () => {
+    const [up, right, down, left] = lapOf(CUBE)!;
+    expect([up * 1800, left * 1200].map(Math.round)).toEqual([66, 66]);
+    expect([right, down]).toEqual([0, 0]);
+    expect(lapOf(SCREEN)).toEqual([1, 0, 1, 0].map((n) => expect.closeTo(n, 1)));
+    // 실제 크기를 모르거나 두 줄 사이가 다르면 아니다
+    expect(lapOf({ ...CUBE, mm: undefined })).toBeUndefined();
+    expect(lapOf({ ...CUBE, mm: 3000 })).toBeUndefined();
+    expect(lapOf(DESK)).toBeUndefined();
+    for (const s of BASE.filter((q) => !q.id.startsWith('std:part') && !q.id.includes('cube'))) expect(lapOf(s), s.n).toBeUndefined();
+  });
+  it('늘어놓으면 맞닿은 파티션끼리 겹치고, 파티션이 없는 변은 맞댄다', () => {
+    const f = cube([100, 200]);
+    // 위로: 파티션이 겹쳐 1800 + 1800 - 66
+    expect(box(rowOf(f, [0, -100]).list[0])).toEqual([40, -63.4, 160, 116.6]);
+    // 그다음 것은 파티션이 없는 변끼리 맞댄다
+    expect(rowOf(f, [0, -400]).list.map((q) => +q.c[1].toFixed(1))).toEqual([26.6, -153.4]);
+    expect(rowOf(f, [0, 200]).list[0].c[1]).toBeCloseTo(380);
+    expect(rowOf(f, [-100, 0]).list[0].c[0]).toBeCloseTo(-13.4);
+    // 뒤집지 않으면 파티션이 마주 보지 않아 겹치지 않는다
+    expect(rowOf(f, [0, -100], false).list[0].c[1]).toBeCloseTo(20);
+    // 파티션만 늘어놓을 때는 포개지지 않는다
+    expect(rowOf(screen([0, 0]), [0, 7]).list[0].c[1]).toBeCloseTo(6.6);
+  });
+  it('옮기거나 새로 놓을 때도 파티션끼리 겹쳐 붙는다', () => {
+    const f = cube([100, 200]);
+    // 위에서 반 바퀴 돌려 마주 놓는다
+    const over = besideSym({ ...cube([0, 0]), a: Math.PI, flip: true, c: [101, 24] }, [f], 8)!;
+    expect(over.c.map((n) => +n.toFixed(1))).toEqual([100, 26.6]);
+    // 파티션이 없는 변에는 맞댄다
+    expect(besideSym({ ...cube([0, 0]), c: [222, 200] }, [f], 8)!.c[0]).toBeCloseTo(220);
+    // 따로 놓는 파티션은 가까운 쪽으로 겹치거나 맞댄다
+    expect(besideSym(screen([90, 107]), [f], 8)!.c[1]).toBeCloseTo(106.7);
+    expect(besideSym(screen([90, 113]), [f], 8)!.c[1]).toBeCloseTo(113.3);
+  });
+  it('벽을 따라 놓을 때도 옆 책상의 파티션과 겹친다', () => {
+    const at = (p: V, flip: boolean, others: Frame[]) => seatSym({ ...cube([0, 0]), flip }, p, 2, wallsIn([wall('w', [0, 0, 900, 0])], 0, 0), others, 10).f;
+    // 등을 아래(파티션이 없는 변)로 대면 왼쪽의 파티션은 오른쪽으로 간다
+    const first = at([300, 91], false, []);
+    const next = at([410, 91], true, [first]);
+    expect(Math.abs(next.c[0] - first.c[0])).toBeCloseTo(113.4);
   });
 });
 

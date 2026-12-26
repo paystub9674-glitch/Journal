@@ -83,8 +83,58 @@ export interface Frame {
   h: number;
   /** 좌우로 뒤집었다 */
   flip: boolean;
+  /** 파티션이 붙은 변이 있으면 그 두께 */
+  lap?: Lap;
 }
+/** 위, 오른쪽, 아래, 왼쪽 변을 따라 붙은 파티션의 두께. 블록의 높이나 폭에 대한 비율이고, 없으면 0이다. */
+export type Lap = readonly [number, number, number, number];
 export interface SymAt { page: number; s: Stroke & { y: Sym } }
+
+/** 파티션의 두께(mm). 이만큼 떨어진 나란한 두 줄이 변을 따라 이어지면 파티션으로 본다. */
+const THICK = [63, 69] as const;
+const laps = new WeakMap<Art, Lap | null>();
+/** 블록의 변에 붙은 파티션. 책상끼리는 이 두께만큼 겹쳐, 파티션 하나를 사이에 두고 마주 놓는다. */
+export function lapOf(y: Art & { mm?: number }): Lap | undefined {
+  if (!y.mm) return undefined;
+  let r = laps.get(y);
+  if (r === undefined) laps.set(y, (r = findLap(y, SIZE / y.mm)));
+  return r ?? undefined;
+}
+/** @param k 1 mm가 모양의 좌표로 얼마인지 */
+function findLap(y: Art, k: number): Lap | null {
+  const edge: [number, number][][] = [[], [], [], []];
+  const deep: { d: number; at: [number, number] }[][] = [[], [], [], []];
+  for (const l of y.l)
+    for (let i = 2; i < l.length; i += 2) {
+      const [ax, ay, bx, by] = [l[i - 2], l[i - 1], l[i], l[i + 1]];
+      const [level, stand] = [Math.abs(ay - by) < 3 * k, Math.abs(ax - bx) < 3 * k];
+      if (level === stand) continue;
+      const at: [number, number] = level ? [Math.min(ax, bx), Math.max(ax, bx)] : [Math.min(ay, by), Math.max(ay, by)];
+      const d = level ? [ay, null, y.h - ay, null] : [null, y.w - ax, null, ax];
+      d.forEach((n, side) => {
+        if (n === null) return;
+        if (Math.abs(n) < 4 * k) edge[side].push(at);
+        else if (n > THICK[0] * k && n < THICK[1] * k) deep[side].push({ d: n, at });
+      });
+    }
+  const out = [0, 1, 2, 3].map((side) => {
+    const [long, size] = side % 2 ? [y.h, y.w] : [y.w, y.h];
+    if (long < 300 * k || spanned(edge[side]) < long * 0.6 || spanned(deep[side].map((q) => q.at)) < long * 0.6) return 0;
+    // 모양은 정수로 적혀 있어 조금 어긋나므로 1 mm 단위로 되돌린다
+    const mm = Math.round(deep[side].reduce((n, q) => n + q.d, 0) / deep[side].length / k);
+    return Math.min(1, (mm * k) / size);
+  });
+  return out.some(Boolean) ? (out as unknown as Lap) : null;
+}
+/** 겹친 데를 한 번만 세어 이은 길이 */
+function spanned(list: [number, number][]): number {
+  let [sum, end] = [0, -Infinity];
+  for (const [a, b] of [...list].sort((p, q) => p[0] - q[0])) {
+    sum += Math.max(0, b - Math.max(a, end));
+    end = Math.max(end, b);
+  }
+  return sum;
+}
 
 const INK = '#46515b';
 export const isSym = (s: Stroke): s is Stroke & { y: Sym } => !!s.y && s.g?.k === 'poly' && s.g.p.length === 8;
@@ -96,7 +146,8 @@ export function corners({ c, a, w, h, flip }: Frame): [V, V, V, V] {
 export function frameOf(s: Stroke): Frame {
   const p = s.g!.p as number[];
   const [u, v]: V[] = [[p[2] - p[0], p[3] - p[1]], [p[6] - p[0], p[7] - p[1]]];
-  return { c: [(p[0] + p[4]) / 2, (p[1] + p[5]) / 2], a: Math.atan2(-v[0], v[1]), w: Math.hypot(...u), h: Math.hypot(...v), flip: u[0] * v[1] - u[1] * v[0] < 0 };
+  const lap = s.y && lapOf(s.y);
+  return { c: [(p[0] + p[4]) / 2, (p[1] + p[5]) / 2], a: Math.atan2(-v[0], v[1]), w: Math.hypot(...u), h: Math.hypot(...v), flip: u[0] * v[1] - u[1] * v[0] < 0, ...(lap && { lap }) };
 }
 const f3 = (n: number) => +n.toFixed(3);
 /** 작게 놓을수록 가는 선으로 그려야 뭉치지 않는다 */
@@ -206,6 +257,21 @@ export function sideTo(f: Frame, d: V): Side {
   const by = OUT.map(([i, j]) => x * i * (f.flip ? -1 : 1) + y * j);
   return by.indexOf(Math.max(...by)) as Side;
 }
+/** 그쪽 변에 붙은 파티션의 두께. all은 블록 전체가 파티션 하나인 것 */
+const lapTo = (f: Frame, d: V) => {
+  const side = sideTo(f, d);
+  const k = f.lap?.[side] ?? 0;
+  return { k: k * (side % 2 ? f.w : f.h), all: k > 0.9 };
+};
+/**
+ * a의 d 쪽에 b를 댈 때 겹치는 만큼들. 책상의 파티션끼리 맞닿으면 늘 겹치고, 따로 놓는 파티션은 겹치거나 맞댄다.
+ */
+function lapsAt(a: Frame, b: Frame, d: V): number[] {
+  if (!a.lap || !b.lap || Math.abs(Math.sin(2 * (a.a - b.a))) > 0.03) return [0];
+  const [x, y] = [lapTo(a, d), lapTo(b, [-d[0], -d[1]])];
+  const k = Math.min(x.k, y.k);
+  return !k || (x.all && y.all) ? [0] : x.all || y.all ? [0, k] : [k];
+}
 
 export interface Seated { f: Frame; /** 붙은 벽. 붙지 않았으면 null */ wall: Wall | null; /** 벽 모서리나 옆의 블록에도 맞닿았다 */ tight: boolean }
 /**
@@ -268,8 +334,8 @@ export function seatSym(f: Frame, p: V, back: Side, walls: readonly Wall[], othe
     const [lo, hi] = [Math.min(...q.map((c) => c[1])), Math.max(...q.map((c) => c[1]))];
     // 같은 쪽 벽에 붙어 있는 것만
     if (lo < -1 || lo > wall.w / 2 + reach || hi < 0) continue;
-    offer(Math.max(...q.map((c) => c[0])) + r);
-    offer(Math.min(...q.map((c) => c[0])) - r);
+    for (const k of lapsAt(o, { ...f, a }, u)) offer(Math.max(...q.map((c) => c[0])) + r - k);
+    for (const k of lapsAt(o, { ...f, a }, [-u[0], -u[1]])) offer(Math.min(...q.map((c) => c[0])) - r + k);
   }
   // 모서리를 뚫고 나가지 않게 한다
   if (!free || y) for (const [s, g] of stops) if (Math.abs(t - s) < g + r - 0.01 && !(free && Math.abs(t - s) < 0.01)) { t = was >= s ? s + g + r : s - g - r; tight = true; }
@@ -291,62 +357,76 @@ export function besideSym(f: Frame, others: readonly Frame[], reach: number): Fr
     const side = (n: number) => (n < 0 ? -1 : 1);
     // 떨어진 쪽으로 맞대고, 다른 쪽은 끝이나 가운데를 맞춘다
     const flush = gx > gy;
-    if (Math.abs(flush ? gx : gy) > reach) continue;
+    const [u, v] = [Math.cos(o.a), Math.sin(o.a)];
+    const gap = flush ? gx : gy;
+    const lap = lapsAt(o, f, flush ? [side(x) * u, side(x) * v] : [-side(y) * v, side(y) * u]).reduce((m, k) => (Math.abs(gap + k) < Math.abs(gap + m) ? k : m));
+    if (Math.abs(gap + lap) > reach) continue;
     const even = (n: number, a: number, b: number) => [0, (a - b) / 2, (b - a) / 2].map((to) => ({ to, d: Math.abs(to - n) })).sort((p, q) => p.d - q.d)[0];
-    const to: V = flush ? [(side(x) * (o.w + w)) / 2, y] : [x, (side(y) * (o.h + h)) / 2];
+    const to: V = flush ? [side(x) * ((o.w + w) / 2 - lap), y] : [x, side(y) * ((o.h + h) / 2 - lap)];
     const e = flush ? even(y, o.h, h) : even(x, o.w, w);
     if (e.d < reach) to[flush ? 1 : 0] = e.to;
     const d = Math.hypot(to[0] - x, to[1] - y);
     if (best && best.d <= d) continue;
-    const [u, v] = [Math.cos(o.a), Math.sin(o.a)];
     best = { d, f: { ...f, c: [o.c[0] + u * to[0] - v * to[1], o.c[1] + v * to[0] + u * to[1]] } };
   }
   return best?.f ?? null;
 }
 const turnIn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** 등을 대고 있는 벽과 그 쪽 */
-export function leans(f: Frame, walls: readonly Wall[]): { wall: Wall; side: Side } | null {
+/** 가운데에서 n 쪽으로 블록이 닿는 거리 */
+const girth = (f: Frame, n: V) => {
+  const [x, y] = local({ c: [0, 0], a: f.a }, n);
+  return (Math.abs(x) * f.w + Math.abs(y) * f.h) / 2;
+};
+/** 닿아 있는 벽. 비스듬히 놓여 모서리만 닿은 것도 든다. n은 벽에서 블록으로 */
+function rests(f: Frame, walls: readonly Wall[]): { wall: Wall; at: V; n: V } | null {
   for (const wall of walls) {
     const { at, d } = onWall(f.c, wall);
-    if (d < 0.5 || d > Math.max(f.w, f.h) / 2 + wall.w) continue;
-    const to: V = [(at[0] - f.c[0]) / d, (at[1] - f.c[1]) / d];
+    if (d < 0.5 || d > Math.max(f.w, f.h) + wall.w) continue;
+    const n: V = [(f.c[0] - at[0]) / d, (f.c[1] - at[1]) / d];
     const u = unit(wall.a, wall.b);
     // 벽의 끝을 비스듬히 본 것은 기댄 것이 아니다
-    if (Math.abs(to[0] * u[0] + to[1] * u[1]) > 0.02) continue;
-    const side = sideTo(f, to);
-    const [x, y] = local({ c: [0, 0], a: f.a }, to);
-    if (Math.min(Math.abs(x), Math.abs(y)) > 0.03) continue;
-    if (Math.abs(d - (side % 2 ? f.w : f.h) / 2 - wall.w / 2) < 1.2) return { wall, side };
+    if (Math.abs(n[0] * u[0] + n[1] * u[1]) > 0.02) continue;
+    if (Math.abs(d - girth(f, n) - wall.w / 2) < 1.2) return { wall, at, n };
+  }
+  return null;
+}
+/** 변이 그쪽을 똑바로 보고 있는지 */
+const square = (f: Frame, n: V) => Math.min(...local({ c: [0, 0], a: f.a }, n).map(Math.abs)) < 0.03;
+/** 등을 대고 있는 벽과 그 쪽 */
+export function leans(f: Frame, walls: readonly Wall[]): { wall: Wall; side: Side } | null {
+  for (let left = [...walls]; left.length; ) {
+    const on = rests(f, left);
+    if (!on) return null;
+    if (square(f, on.n)) return { wall: on.wall, side: sideTo(f, [-on.n[0], -on.n[1]]) };
+    left = left.slice(left.indexOf(on.wall) + 1);
   }
   return null;
 }
 
-/** 90도 돌린다. 벽에 붙어 있으면 돌린 쪽을 벽에 댄다. */
-export function quarter(f: Frame, walls: readonly Wall[]): { f: Frame; back: Side | null } {
-  const on = leans(f, walls);
-  const next = { ...f, a: turnIn(f.a + Math.PI / 2) };
+/** 블록은 이만큼씩만 돌아간다 */
+export const STEP = Math.PI / 4;
+/** 45도 돌린다. 벽에 닿아 있으면 돌린 뒤에도 벽에 닿는다. back은 돌려서 벽에 댄 쪽이고, 모서리만 닿으면 null이다. */
+export function spun(f: Frame, walls: readonly Wall[]): { f: Frame; back: Side | null } {
+  const on = rests(f, walls);
+  // 비스듬한 벽에 붙은 것이 아니면 45도의 배수로 맞춘다
+  const next = { ...f, a: turnIn(on ? f.a + STEP : (Math.floor(f.a / STEP + 0.02) + 1) * STEP) };
   if (!on) return { f: next, back: null };
-  const { at, d } = onWall(f.c, on.wall);
-  const n: V = [(f.c[0] - at[0]) / d, (f.c[1] - at[1]) / d];
-  const back = sideTo(next, [-n[0], -n[1]]);
-  const y = (back % 2 ? f.w : f.h) / 2 + on.wall.w / 2;
-  return { f: { ...next, c: [at[0] + n[0] * y, at[1] + n[1] * y] }, back };
+  const { at, n, wall } = on;
+  const y = girth(next, n) + wall.w / 2;
+  return { f: { ...next, c: [at[0] + n[0] * y, at[1] + n[1] * y] }, back: square(next, n) ? sideTo(next, [-n[0], -n[1]]) : null };
 }
 /** 좌우로 뒤집는다. 벽에 붙어 있으면 등은 그대로 두고 벽을 따라 뒤집는다. */
 export function flipped(f: Frame, walls: readonly Wall[]): Frame {
   const on = leans(f, walls);
   return on && on.side % 2 ? { ...f, flip: !f.flip, a: turnIn(f.a + Math.PI) } : { ...f, flip: !f.flip };
 }
-/** 손잡이로 돌린다. 15도마다, 그리고 가까운 벽과 나란한 데서 멈춘다. */
-export function turned(f: Frame, a: number, walls: readonly Wall[]): { f: Frame; stop: boolean } {
-  const q = Math.PI / 2;
-  const by = [...walls].map((w) => ({ w, d: onWall(f.c, w).d })).sort((x, y) => x.d - y.d)[0]?.w;
-  const wall = by && Math.atan2(by.b[1] - by.a[1], by.b[0] - by.a[0]);
-  const step = Math.PI / 12;
-  for (const [to, near] of [...(wall === undefined ? [] : [[wall + Math.round((a - wall) / q) * q, 0.07]]), [Math.round(a / step) * step, 0.05]])
-    if (Math.abs(turnIn(a - to)) < near) return { f: { ...f, a: turnIn(to) }, stop: true };
-  return { f: { ...f, a: turnIn(a) }, stop: false };
+/** 손잡이로 돌린다. 45도마다 멈추고, 가까운 벽이 비스듬하면 그 벽과 나란한 데서도 멈춘다. */
+export function turned(f: Frame, a: number, walls: readonly Wall[]): Frame {
+  const near = walls.map((w) => ({ w, d: onWall(f.c, w).d })).filter((x) => x.d < Math.max(f.w, f.h)).sort((x, y) => x.d - y.d)[0]?.w;
+  const by = (from: number, step: number) => from + Math.round((a - from) / step) * step;
+  const all = [by(0, STEP), ...(near ? [by(Math.atan2(near.b[1] - near.a[1], near.b[0] - near.a[0]), STEP * 2)] : [])];
+  return { ...f, a: turnIn(all.sort((x, y) => Math.abs(turnIn(a - x)) - Math.abs(turnIn(a - y)))[0]) };
 }
 
 /** 모서리의 번호(왼쪽 위부터 시계 방향)마다 가운데에서 보는 쪽 */
@@ -374,7 +454,7 @@ export function sized(f: Frame, i: number, p: V, back: Side | null, free: boolea
   const [u, v] = [Math.cos(f.a), Math.sin(f.a)];
   return { ...f, w: f.w * kx, h: f.h * ky, c: [f.c[0] + u * c[0] - v * c[1], f.c[1] + v * c[0] + u * c[1]] };
 }
-/** 여럿을 함께 돌리거나(turn) 뒤집는다. 저마다 도는 것이 아니라 모인 모양 그대로 바뀐다. */
+/** 여럿을 함께 45도 돌리거나(turn) 뒤집는다. 저마다 도는 것이 아니라 모인 모양 그대로 바뀐다. */
 export function together(list: readonly Frame[], how: 'turn' | 'flip'): Frame[] {
   const { a } = list[0];
   const zero = { c: [0, 0] as V, a };
@@ -382,28 +462,45 @@ export function together(list: readonly Frame[], how: 'turn' | 'flip'): Frame[] 
   const mid: V = [avg(pts, 0), avg(pts, 1)];
   const [u, v] = [Math.cos(a), Math.sin(a)];
   return list.map((f) => {
-    const [x, y] = local(zero, f.c);
-    const [dx, dy]: V = how === 'turn' ? [-(y - mid[1]), x - mid[0]] : [-(x - mid[0]), y - mid[1]];
+    const at = local(zero, f.c);
+    const [x, y] = [at[0] - mid[0], at[1] - mid[1]];
+    const [dx, dy]: V = how === 'turn' ? [(x - y) * Math.SQRT1_2, (x + y) * Math.SQRT1_2] : [-x, y];
     const c: V = [u * (mid[0] + dx) - v * (mid[1] + dy), v * (mid[0] + dx) + u * (mid[1] + dy)];
-    return how === 'turn' ? { ...f, c, a: turnIn(f.a + Math.PI / 2) } : { ...f, c, a: turnIn(2 * a - f.a), flip: !f.flip };
+    return how === 'turn' ? { ...f, c, a: turnIn(f.a + STEP) } : { ...f, c, a: turnIn(2 * a - f.a), flip: !f.flip };
   });
 }
 
 /* ---------- 줄지어 놓기와 크기 맞추기 ---------- */
-/** 손잡이를 (dx, dy)만큼 끌었을 때 더 놓을 것들의 자리. 블록의 가로와 세로 방향으로 맞붙여 늘어놓는다. */
-export function rowOf(f: Frame, d: V): { list: Frame[]; cols: number; rows: number } {
+/**
+ * 손잡이를 d만큼 끌었을 때 더 놓을 것들의 자리. 블록의 가로와 세로 방향으로 맞붙여 늘어놓고, 파티션끼리 맞닿으면 겹친다.
+ * @param mirror 하나 걸러 하나씩 앞의 것을 거울에 비춘 모습으로 놓는다
+ */
+export function rowOf(f: Frame, d: V, mirror = true): { list: Frame[]; cols: number; rows: number } {
   const [x, y] = local({ c: [0, 0], a: f.a }, d);
-  const many = (n: number, size: number) => Math.min(60, Math.round(Math.abs(n) / size));
-  const [i1, j1] = [many(x, f.w), many(y, f.h)];
   const [u, v] = [Math.cos(f.a), Math.sin(f.a)];
-  const list: Frame[] = [];
-  for (let j = 0; j <= j1; j++)
-    for (let i = 0; i <= i1; i++) {
-      if (!i && !j) continue;
-      const [dx, dy] = [i * f.w * Math.sign(x), j * f.h * Math.sign(y)];
-      if (list.length < 300) list.push({ ...f, c: [f.c[0] + u * dx - v * dy, f.c[1] + v * dx + u * dy] });
+  /** 그쪽으로 놓일 것들이 처음 것에서 떨어진 거리 */
+  const places = (n: number, size: number, way: V) => {
+    const out = [0];
+    // 하나 걸러 뒤집으면 맞닿는 변이 번갈아 바뀐다
+    const other = mirror ? { ...f, a: f.a + Math.PI } : f;
+    const back: V = [-way[0], -way[1]];
+    for (let i = 1; i <= 60; i++) {
+      const lap = mirror ? Math.min(...lapsAt(f, other, i % 2 ? way : back)) : Math.min(...lapsAt(f, f, way));
+      const step = size - lap;
+      const at = out[i - 1] + step;
+      if (at - step / 2 > Math.abs(n)) break;
+      out.push(at);
     }
-  return { list, cols: i1 + 1, rows: j1 + 1 };
+    return out.map((q) => q * Math.sign(n));
+  };
+  const [xs, ys] = [places(x, f.w, [u * Math.sign(x), v * Math.sign(x)]), places(y, f.h, [-v * Math.sign(y), u * Math.sign(y)])];
+  const list: Frame[] = [];
+  ys.forEach((dy, j) => xs.forEach((dx, i) => {
+    if ((!i && !j) || list.length >= 300) return;
+    const [side, over] = mirror ? [i % 2 > 0, j % 2 > 0] : [false, false];
+    list.push({ ...f, c: [f.c[0] + u * dx - v * dy, f.c[1] + v * dx + u * dy], flip: side === over ? f.flip : !f.flip, a: over ? turnIn(f.a + Math.PI) : f.a });
+  }));
+  return { list, cols: xs.length, rows: ys.length };
 }
 
 /**

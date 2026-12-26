@@ -107,6 +107,23 @@ export function WideCard({ label, now, board, save, close }: { label: string; no
   );
 }
 
+/** 복사한 것을 얼마나 떨어뜨릴지 적는다. 마주 보는 변 사이의 빈 거리다. */
+export function ApartCard({ now, board, save, close }: { /** 지난번에 적은 거리 */ now: number | null; board: Board; save: (mm: number) => void; close: () => void }) {
+  const [far, setFar] = useState('');
+  const mm = far ? +far : now;
+  return (
+    <Panel board={board} n={0} label="복사할 거리 적기">
+      <div className={`keypad-value${far || now === null ? '' : ' old'}`} aria-live="polite" aria-label="복사할 거리"><span className="dim">빈 거리</span><b>{mm === null ? <span className="dim">0</span> : mm.toLocaleString('ko-KR')}</b> <span className="dim">mm</span></div>
+      <Keys to={{ key: (d) => setFar((w) => (w + d).replace(/^0+(?=\d)/, '').slice(0, 6)), back: () => setFar((w) => w.slice(0, -1)) }} />
+      <p className="line-note plain">0을 적으면 맞붙여 놓습니다</p>
+      <div className="keypad-end">
+        <button type="button" className="btn ghost" onClick={close}>취소</button>
+        <button type="button" className="btn" data-close disabled={mm === null} onClick={() => save(mm!)}>쪽 고르기 <ArrowRight size={17} /></button>
+      </div>
+    </Panel>
+  );
+}
+
 /** 방 이름을 고르고 천장 높이를 적는다. 목록에 없는 이름은 펜으로 쓴다. */
 export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board; write: () => void }) {
   const { rooms } = board;

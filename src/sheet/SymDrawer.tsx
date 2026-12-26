@@ -50,7 +50,7 @@ const groups = <T,>(list: readonly T[], of: (t: T) => SymItem) =>
   });
 
 /** 블록을 고르고, 정리하고, 도면에서 가져오는 창 */
-export function SymDrawer({ saved, now, recent, noteId, pick, forget, close }: { saved: SymSave[]; now: string; recent: readonly string[]; noteId: string; pick: (id: string) => void; /** 최근에 쓴 것에서 뺀다 */ forget: (id: string) => void; close: () => void }) {
+export function SymDrawer({ saved, now, recent, noteId, pick, forget, mirror, setMirror, close }: { saved: SymSave[]; now: string; recent: readonly string[]; noteId: string; pick: (id: string) => void; /** 최근에 쓴 것에서 뺀다 */ forget: (id: string) => void; /** 화살표로 늘어놓을 때 번갈아 뒤집는다 */ mirror: boolean; setMirror: (on: boolean) => void; close: () => void }) {
   const [found, setFound] = useState<{ list: Found[]; name: string } | null>(null);
   const [busy, setBusy] = useState('');
   /** 정리하려고 고른 것들. 고르는 중이 아니면 null */
@@ -183,6 +183,7 @@ export function SymDrawer({ saved, now, recent, noteId, pick, forget, close }: {
       {!busy && !marked && !saved.some((s) => s.id.startsWith('cad:')) && (
         <p className="sym-note">AutoCAD 도면(DWG, DXF)에 있는 가구를 가져와 쓸 수 있습니다. 직접 그린 것은 올가미로 고른 다음 '블록으로 담기'를 누르세요.</p>
       )}
+      {!marked && <label className="sym-flip"><input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} /> 화살표로 늘어놓을 때 번갈아 뒤집기</label>}
       {!marked && near.length > 0 && <section><h2>최근에 쓴 것 <small>길게 누르면 여기서 빠집니다</small></h2><div className="sym-grid">{near.map((s) => tile(s, `near ${s.id}`, () => forget(s.id)))}</div></section>}
       {parts.map(({ k, name, l }) => <section key={k} data-kind={k}><h2>{name}</h2><div className="sym-grid">{l.map((s) => tile(s, s.id))}</div></section>)}
       {marked && lost.length > 0 && <p className="sym-note"><button type="button" className="btn ghost" onClick={() => void saveSymbols(lost)}>뺀 기본 블록 {lost.length}개 되살리기</button></p>}

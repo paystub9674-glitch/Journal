@@ -24,7 +24,7 @@ import type { Clash } from './fit';
 import { Gauge, scaleName } from './Gauge';
 import { inkCount, lastUsed, type InkDoc, type Pattern, type Stroke } from './ink';
 import { KitKey } from './Kit';
-import { Keypad, LineCard, MakeCard, RoomCard, WideCard } from './Keypad';
+import { ApartCard, Keypad, LineCard, MakeCard, RoomCard, WideCard } from './Keypad';
 import { sheetKind } from './kind';
 import { CAD_INKS, modeOf, PER, PERS, type Mode } from './look';
 import { PT } from './measure';
@@ -132,6 +132,12 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   const [tray, setTray] = useState<Tool | null>(null);
   /** 블록 서랍이 열려 있는지 */
   const [drawer, setDrawer] = useState(false);
+  /** 서랍에서 골라 이제 놓을 블록. 하나를 놓으면 비고, 다음 것은 다시 서랍에서 고른다. */
+  const [armed, setArmed] = useState<string | null>(null);
+  /** 종이를 누를 때 서랍이 열려 있었다. 그때는 서랍만 닫는다. */
+  const shutting = useRef(false);
+  /** 거리를 정해 복사하는 중 */
+  const [twin, setTwin] = useState<'ask' | 'aim' | null>(null);
   const [cad, setCad] = useState<InkDoc | null>(null);
   /** 어긋난 치수를 고치러 갈 때의 치수들과 고친 뒤에 할 일. 고치는 중이 아니면 null */
   const fixing = useRef<{ was: string; then: () => void } | null>(null);
@@ -179,6 +185,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     setMode(to);
     setTray(null);
     setDrawer(false);
+    setArmed(null);
     setWiding(null);
     latest.current = pens.current[to];
     setO(latest.current);
@@ -190,8 +197,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
 
   useEffect(() => {
     shelved.current = symbols;
-    if (board.current) board.current.symbol = symbols.get(o.sym) ?? null;
-  }, [symbols, o.sym, state]);
+    if (board.current) board.current.symbol = (armed !== null && symbols.get(armed)) || null;
+  }, [symbols, armed, state]);
 
   const save = useCallback(async () => {
     const d = doc.current;
@@ -257,11 +264,11 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           room: setRoom,
           line: setLine,
           noWall: () => toast('반듯한 벽 위를 눌러 주세요'),
-          // 종이를 누르면 서랍을 닫는 것보다 나중에 연다
-          noSym: () => void setTimeout(() => setDrawer(true)),
+          noSym: () => { if (!shutting.current) setDrawer(true); },
+          twin: setTwin,
           back: (id) => shelved.current.get(id)?.back,
           turned: (id, back) => { const s = shelved.current.get(id); if (s && !s.free && s.back !== back) void saveSymbols([{ ...s, back }]); },
-          placed: (id) => { const { syms } = latest.current; if (syms[0] !== id) set({ syms: [id, ...syms.filter((x) => x !== id)].slice(0, 12) }); },
+          placed: (id) => { setArmed(null); const { syms } = latest.current; if (syms[0] !== id) set({ syms: [id, ...syms.filter((x) => x !== id)].slice(0, 12) }); },
           pick: (i) => { setPicked(i); setWords(undefined); setMaking(null); setWiding(null); },
           tool: (tool) => set({ tool }),
           changed: () => {
@@ -477,6 +484,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     }
     board.current?.unpick();
     set({ tool: 'sym', sym: item.id });
+    setArmed(item.id);
     toast('서랍에 담았습니다. 종이를 누르면 놓입니다');
   };
 
@@ -498,8 +506,9 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   const unitNow = unit && gauge.scale !== null ? (Object.keys(unit.mm) as Unit[]).find((u) => Math.abs(unit.mm[u] / gauge.scale! - 1) < 1e-6) : undefined;
 
   const paper = kind === 'paper';
-  const symNow = symbols.get(o.sym);
-  const symPick = <button type="button" className="btn ghost sym-now" onClick={() => setDrawer(true)}>{symNow && <Thumb y={symNow} />}<span>{symNow ? '다른 블록' : '블록 고르기'}</span></button>;
+  const symNow = armed === null ? undefined : symbols.get(armed);
+  /** 서랍에서 고른 블록을 놓을 차례로 삼는다 */
+  const arm = (id: string) => { set({ sym: id }); setArmed(id); board.current?.unpick(); setDrawer(false); };
   const penOptions = (
     <>
       {!mark && o.tool !== 'line' && <PenTray o={o} set={set} tune={() => setTuning(true)} dark={plan} />}
@@ -537,17 +546,16 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
         </>
       ) : picked.syms ? (
         <>
-          <button type="button" className="btn ghost" onClick={() => board.current?.symTurn('turn')}><RotateCw size={18} /> 90° 돌리기</button>
+          <button type="button" className="btn ghost" onClick={() => board.current?.symTurn('turn')}><RotateCw size={18} /> 45° 돌리기</button>
           <button type="button" className="btn ghost" onClick={() => board.current?.symTurn('flip')}><FlipHorizontal2 size={18} /> 뒤집기</button>
           {picked.fit && <button type="button" className="btn ghost" onClick={() => fitSyms(false)}><Scaling size={17} /> 크기 맞추기</button>}
         </>
       ) : picked.dim ? <button type="button" className="btn ghost" onClick={() => board.current?.pickValue()}><Pencil size={17} /> 값 고치기</button>
         : inks.map((c) => <button type="button" key={c} className="ink" style={{ background: c }} onClick={() => board.current?.pickColor(c)} aria-label={`고른 필기를 색 ${c}로`} />)}
       <span className="sep" />
-      {!picked.dim && !picked.open && <button type="button" className="icon" onClick={() => board.current?.pickTwin()} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
+      {!picked.dim && !picked.open && <button type="button" className="icon" onClick={() => { if (!plan || !board.current?.twinAsk()) board.current?.pickTwin(); }} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
       <button type="button" className="icon" onClick={() => board.current?.pickDelete()} aria-label="고른 필기 지우기" title="지우기"><Trash2 size={19} /></button>
       {paper && picked.art && !picked.open && picked.syms !== 1 && <button type="button" className="btn ghost" onClick={() => { const m = board.current?.pickArt() ?? null; if (m) setMaking(m); else toast('블록으로 담을 그림이 없습니다'); }}><PackagePlus size={18} /> 블록으로 담기</button>}
-      {paper && o.tool === 'sym' && symPick}
       {isNative && picked.words && <button type="button" className="icon" onClick={() => void readWords()} aria-label="글자로 바꾸기" title="글자로 바꾸기"><CaseSensitive size={22} /></button>}
     </>
   );
@@ -590,22 +598,24 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     : o.tool === 'room' ? <><span className="dim lasso-hint">{by}이름을 적을 방 안을 누르세요</span>{quit}</>
       : o.tool === 'sym' ? (
         <>
-          {[...new Set([o.sym, ...o.syms])].flatMap((id) => symbols.get(id) ?? []).slice(0, 6).map((s) => (
-            <button type="button" key={s.id} className={`btn ghost sym-now${s.id === o.sym ? ' on' : ''}`} aria-label={s.n} title={s.n} aria-pressed={s.id === o.sym} onClick={() => set({ sym: s.id })}><Thumb y={s} /></button>
-          ))}
-          <button type="button" className="btn ghost" onClick={() => setDrawer(true)}>{symNow ? '서랍 열기' : '블록 고르기'}</button>
-          {symNow && !used((s) => s.y) && <span className="dim lasso-hint">{by}종이를 누르세요</span>}
+          {symNow ? <span className="sym-next"><Thumb y={symNow} /><span className="lasso-hint">{by}놓을 자리를 누르세요</span></span>
+            : o.syms.flatMap((id) => symbols.get(id) ?? []).slice(0, 5).map((s) => (
+              <button type="button" key={s.id} className="btn ghost sym-now" aria-label={s.n} title={s.n} onClick={() => arm(s.id)}><Thumb y={s} /></button>
+            ))}
+          <button type="button" className="btn ghost" onClick={() => setDrawer(true)}>{symNow ? '다른 블록' : '블록 고르기'}</button>
         </>
       )
       : o.tool === 'dim' && !used((s) => s.d) && '벽을 누르거나, 두 곳 사이를 그으세요';
   /** 도구의 설정이 펼쳐져 있는지 */
   const over = !!tray && tray === o.tool;
   /** 종이 위에 숫자판이나 창이 떠 있는지 */
-  const busy = !!(pad || room || making || widing || drawer || (line && !line.waiting));
+  const busy = !!(pad || room || making || widing || drawer || twin === 'ask' || (line && !line.waiting));
   /** 도구를 고른다. 켜져 있는 것을 한 번 더 누르거나 길게(held) 누르면 설정이 펼쳐진다. 펜은 바로 종류를 고를 수 있게 처음부터 펼친다. */
   const take = (t: Tool, held = false) => {
     if (o.tool !== t) set({ tool: t });
     setWiding(null);
+    setArmed(null);
+    board.current?.twinStop();
     setTray(TRAYS.includes(t) && (held || (tray !== t && (t === 'pen' || o.tool === t))) ? t : null);
     setDrawer(t === 'sym' && (held || !drawer));
   };
@@ -736,7 +746,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           </div>
         )}
         <div className="sheet-desk">
-          <div className={`board${plan ? ' plan' : ''}`} ref={host} onPointerDown={() => { setTray(null); setDrawer(false); setWiding(null); }}>
+          <div className={`board${plan ? ' plan' : ''}`} ref={host} onPointerDown={() => { shutting.current = drawer; setTray(null); setDrawer(false); setWiding(null); }}>
             {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
             {!ready && state !== 'loading' && !paper && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
             {exporting && <p className="board-note busy">{exporting === 'png' ? '사진으로' : 'PDF로'} 만드는 중…</p>}
@@ -750,7 +760,15 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
                     : o.tool === 'erase' ? eraseOptions : penOptions}
                 </div>
               )}
-              {!busy && (picked.count > 0 || hint) && !over && (
+              {twin === 'ask' && <ApartCard now={o.apart} board={board.current!} save={(mm) => { set({ apart: mm }); board.current?.twinAim(mm); }} close={() => board.current?.twinStop()} />}
+              {twin === 'aim' && (
+                <div className="held" role="group" aria-label="복사할 쪽 고르기">
+                  <span className="lasso-hint">복사할 쪽을 누르세요</span>
+                  <button type="button" className="btn ghost" onClick={() => board.current?.twinAsk()}>{(o.apart ?? 0).toLocaleString('ko-KR')} mm</button>
+                  <button type="button" className="btn ghost" data-close onClick={() => board.current?.twinStop()}>취소</button>
+                </div>
+              )}
+              {!busy && !twin && (picked.count > 0 || hint) && !over && (
                 <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
               {pad && <Keypad info={pad} board={board.current!} />}
@@ -759,7 +777,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
               {widing && !pad && !room && !line && <WideCard label={widing === 'window' ? '창 너비' : '문 너비'} now={o.wide[widing]} board={board.current!} save={(mm) => { set({ wide: { ...o.wide, [widing]: mm } }); setWiding(null); }} close={() => setWiding(null)} />}
               {plan && info.off > 0 && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><RulerDimensionLine size={18} /> 치수대로 맞추기 <span className="dim">{info.off}곳</span></button>}
               {making && !pad && !room && <MakeCard {...making} sure={plan} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}
-              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={(id) => { set({ sym: id }); board.current?.unpick(); setDrawer(false); }} />}
+              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
             </>
           )}
         </div>
