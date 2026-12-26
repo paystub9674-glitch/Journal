@@ -1,7 +1,7 @@
 // 스케치: 벽 붙이기, 손가락으로 치수 적기, 두 손가락 되돌리기, 길게 눌러 옮기기, 넓어지는 종이
 import { devices, fakeAndroid, start } from './e2e-lib.mjs';
 
-const t = await start('sketch', 9051);
+const t = await start('sketch', 9055);
 const { mock, ok, step } = t;
 // 갤럭시탭 S10 FE를 가로로 든 크기에 가깝다
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });
