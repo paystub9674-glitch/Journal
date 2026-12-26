@@ -4,6 +4,8 @@ import { dimEnds, dimParts, dimStroke, type Dim } from './dims';
 import { NIBS, pencil, type Nib } from './nibs';
 import { isOpen, openEnds, type Open } from './opens';
 import type { RoomTag } from './rooms';
+import { paintPencil } from './pencil';
+import { ribbon } from './ribbon';
 import { head, outline, type Geo } from './shapes';
 import { isWall, onWall, wallsIn, type V } from './walls';
 
@@ -13,10 +15,12 @@ export interface Stroke {
   c: string;
   /** 굵기(쪽 좌표) */
   w: number;
-  /** x, y, 필압이 번갈아 들어간다. 도형이면 윤곽점이다. 새 펜(b)은 필압 자리에 굵기 비율의 절반을 적는다. */
+  /** x, y, 필압이 번갈아 들어간다. 도형이면 윤곽점이다. 새 펜(b)은 필압 자리에 굵기 비율의 절반을, 연필은 심을 눕힌 쪽(pencil.ts)을 적는다. */
   p: number[];
   /** 새 펜의 종류. 없으면 예전부터 있던 펜이다. */
   b?: Nib;
+  /** 획을 그리는 방법. 2면 p를 뼈대로 삼아 펜이 지나간 자리를 그대로 따라 그린다(ribbon.ts, pencil.ts). 없으면 7.3까지의 방법이다. */
+  v?: 2;
   /** 필기를 바꾼 글자. p의 첫 점이 왼쪽 위고 h는 글자 크기다. */
   x?: { s: string; h: number };
   g?: Geo;
@@ -58,6 +62,16 @@ export const inkCount = (d: InkDoc) => Object.values(d.pages).reduce((n, s) => n
 export type Box = [number, number, number, number];
 interface Shape { path: Path2D; box: Box; line: number; core?: Path2D; /** 치수의 화살촉과 점 */ solid?: Path2D }
 const cache = new WeakMap<Stroke, Shape>();
+/** 가장자리를 부드럽게 칠할 때 쓰는 가는 심. K는 만들 때의 배율, inset은 그때 안으로 들인 폭이다. */
+const hearts = new WeakMap<Stroke, { K: number; inset: number; path: Path2D }>();
+/*
+ * 태블릿의 캔버스는 가장자리 농도를 네 단계로만 나누어 비스듬한 선이 톱니처럼 보인다.
+ * 심을 조금 가늘게 칠하고 그 둘레에 옅은 겹을 얹어 삼성 노트의 선처럼 2px쯤에 걸쳐 옅어지게 한다.
+ */
+/** 심을 안으로 들이는 폭(화면 px) */
+const HEART = 0.5;
+/** 둘레에 얹는 겹. 원래 가장자리에서 나가는 폭(화면 px)과 진하기다. */
+const VEIL = [[0.2, 0.6], [0.9, 0.2]] as const;
 const boxes = new WeakMap<Stroke, Box>();
 
 /** 치수 글 폭의 절반쯤 */
@@ -165,6 +179,9 @@ export function penOutline(s: Stroke, live = false, thin = (p: number) => p): nu
   return getStroke(pts, { size: 4 * 1.25, thinning: 0.55, smoothing: 0.5, streamline: 0.35, simulatePressure: false, last: true }).map(([x, y]) => [x / k, y / k]);
 }
 
+/** 펜 획을 칠할 고리들. 서로 겹칠 수 있다. */
+export const penLoops = (s: Stroke): number[][][] => (s.v === 2 ? ribbon(s.p, s.w) : [penOutline(s)]);
+
 /** 매끄럽게 이은 윤곽 */
 function smooth(path: Path2D, o: number[][]) {
   path.moveTo((o[0][0] + o[o.length - 1][0]) / 2, (o[0][1] + o[o.length - 1][1]) / 2);
@@ -198,6 +215,11 @@ function shapeOf(s: Stroke, live = false): Shape {
         path.lineTo(t[t.length - 1][0], t[t.length - 1][1]);
       }
     }
+  else if (s.v === 2)
+    for (const o of ribbon(s.p, s.w)) {
+      o.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+      path.closePath();
+    }
   else {
     const o = penOutline(s, live);
     if (o.length < 3) path.arc(s.p[0], s.p[1], s.b ? Math.max(0.3, s.p[2]) * s.w : s.w / 2, 0, 7);
@@ -210,6 +232,35 @@ function shapeOf(s: Stroke, live = false): Shape {
   }
   cache.set(s, (c = { path, box: boxOf(s), line, core, solid }));
   return c;
+}
+
+/** 배율 K에 맞는 심. 배율이 조금 달라진 정도면 만들어 둔 것을 쓴다. */
+function heartOf(s: Stroke, K: number) {
+  let c = hearts.get(s);
+  if (c && c.K < K * 1.3 && K < c.K * 1.3) return c;
+  c = { K, inset: HEART / K, path: new Path2D() };
+  for (const o of ribbon(s.p, s.w, c.inset)) {
+    o.forEach(([x, y], i) => (i ? c!.path.lineTo(x, y) : c!.path.moveTo(x, y)));
+    c.path.closePath();
+  }
+  hearts.set(s, c);
+  return c;
+}
+
+/** 선을 한 번 긋거나(심), 둘레까지 부드럽게 칠한다. line이 0이면 만년필처럼 굵기가 변하는 획이다. */
+function paintSoft(g: CanvasRenderingContext2D, s: Stroke, K: number, line: number) {
+  g.strokeStyle = g.fillStyle = s.c;
+  const { path, inset } = line ? { path: shapeOf(s).path, inset: 0 } : heartOf(s, K);
+  if (line) {
+    g.lineWidth = Math.max(line * 0.3, line - (HEART * 2) / K);
+    g.stroke(path);
+  } else g.fill(path);
+  for (const [out, a] of VEIL) {
+    g.globalAlpha = a;
+    g.lineWidth = line + (inset + out / K) * 2;
+    g.stroke(path);
+  }
+  g.globalAlpha = 1;
 }
 
 export const MARK_ALPHA = 0.38;
@@ -297,9 +348,10 @@ export const gapWide = (o: Open) => o.w + 1.5;
 /** 문과 창은 벽을 덮으므로 다른 획을 모두 그린 다음에 그린다. 나중에 그은 벽이 문을 가리지 않는다. */
 export const byLayer = (list: readonly Stroke[]): readonly Stroke[] => (list.some(isOpen) ? [...list.filter((s) => !isOpen(s)), ...list.filter(isOpen)] : list);
 
-/** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획과 skip에 든 획은 건너뛴다. */
-export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip }: { live?: boolean; skip?: ReadonlySet<string> } = {}) {
+/** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획과 skip에 든 획은 건너뛴다. soft면 펜의 가장자리를 부드럽게 칠한다. */
+export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip, soft = false, quick = false }: { live?: boolean; skip?: ReadonlySet<string>; soft?: boolean; quick?: boolean } = {}) {
   g.save();
+  const K = g.getTransform().a;
   g.lineCap = g.lineJoin = 'round';
   for (const s of byLayer(list)) {
     const box = boxOf(s);
@@ -312,6 +364,18 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
       continue;
     }
     if (isOpen(s)) paintGap(g, s);
+    if (s.b === 'pencil' && s.v === 2 && s.t === 'pen') {
+      paintPencil(g, s, K, { trails: s.g ? trails(s) : undefined, quick });
+      for (const l of s.n ?? []) paintLabel(g, l, s.c);
+      continue;
+    }
+    // 1.5px보다 가늘게 보이는 획은 겹을 얹으면 뭉개지므로 그냥 칠한다
+    if (soft && s.t === 'pen' && s.b !== 'pencil' && (s.g ? !s.n : s.v === 2) && s.w * K >= 1.5) {
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      paintSoft(g, s, K, s.g ? s.w : 0);
+      continue;
+    }
     const { path, line, core, solid } = shapeOf(s, live);
     g.globalAlpha = s.t === 'mark' ? MARK_ALPHA : 1;
     g.globalCompositeOperation = s.t === 'mark' ? 'multiply' : 'source-over';
@@ -401,6 +465,8 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
       continue;
     }
     // 도형은 점이 듬성듬성하므로 잘게 나눈 뒤 닿은 점을 뺀다
+    // 연필이 적어 둔 심의 방향은 사이 값을 낼 수 없다
+    const hold = s.b === 'pencil' && s.v === 2;
     const lines = s.g ? ways.map((t) => t.flatMap(([px, py]) => [px, py, 0.5])) : [s.p];
     for (const p of lines) {
       let part: number[] = [];
@@ -412,7 +478,7 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
         const n = i ? Math.max(1, Math.min(400, Math.ceil(Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]) / (reach / 2)))) : 1;
         for (let k = 1; k <= n; k++) {
           const f = i ? k / n : 1;
-          const q = i ? [0, 1, 2].map((j) => p[i - 3 + j] + (p[i + j] - p[i - 3 + j]) * f) : [p[0], p[1], p[2]];
+          const q = i ? [0, 1, 2].map((j) => (j === 2 && hold ? p[i + 2] : p[i - 3 + j] + (p[i + j] - p[i - 3 + j]) * f)) : [p[0], p[1], p[2]];
           if (Math.hypot(q[0] - x, q[1] - y) <= reach) cut();
           else part.push(...q);
         }

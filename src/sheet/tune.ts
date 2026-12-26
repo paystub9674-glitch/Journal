@@ -12,7 +12,7 @@ export interface Tune {
   at: number;
 }
 /** 화면에서 잰 점 하나 */
-export interface Dot { x: number; y: number; t: number; f: number }
+export interface Dot { x: number; y: number; t: number; f: number; tilt?: number; way?: number }
 
 /** 살살, 보통, 세게 쓴 것이 이 힘이 되게 한다 */
 const AIM = [0.15, 0.45, 0.9];
