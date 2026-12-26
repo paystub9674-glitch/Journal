@@ -20,10 +20,11 @@ import { log, readLogs, setDeviceName as nameDevice } from './log';
 import {
   barePath, docAttachmentIds, folderOrder, docText, emptyMeta, fileIdsOf, folderPath, folderTree, inDiary, isRoot, NOTES, TODO, isBlank, newNote, noteFiles, PAPER, TRASH_DAYS, trashExpired, uid, webFiles,
   type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type WebPage,
-  type Preset, type SortKey
+  type Preset, type SortKey, type EventLink
 } from './model';
 import { fromTodos, longWhen, onceAt } from './bells';
 import { nameOf } from './calendar';
+import { isTied, retie, tieKey, tieOf } from './ties';
 import { editIcs, feedEvents, type EventEdit, type EventFields, type FeedEvent } from './ics';
 import { canEdit, liveFeeds, presetsOf, shownBy } from './phonecal';
 import { indexItems, isNative, Lock, Native, nativeAlerts, nativeAuth, nativeItems, nativeLearned, widgetData, type Go } from './native';
@@ -1250,6 +1251,21 @@ export const linkNotes = (ids: string[]) =>
 export const unlinkNotes = (a: string, b: string) =>
   Promise.all([[a, b], [b, a]].map(([x, y]) => mutate(x, (n) => ({ ...n, related: n.related?.filter((r) => r !== y) }))));
 
+/** 메모에 캘린더 일정을 잇고 끊는다. 캘린더의 원본은 건드리지 않는다. */
+export const tieEvent = async (id: string, e: FeedEvent) => {
+  // 휴대폰이 캘린더에 옮기면 일정의 번호가 바뀐다. 잠겨진 메모에는 이름을 적지 않으므로 그 뒤에는 알아볼 수 없다.
+  if (e.wait && findNote(id)?.locked) return toast('휴대폰이 이 일정을 캘린더에 옮긴 뒤에 잠겨진 메모와 이을 수 있습니다');
+  await mutate(id, (n) => (n.events?.some((l) => isTied(e, l)) ? n : { ...n, events: [...(n.events ?? []), tieOf(e, n.locked)] }));
+};
+export const untieEvent = (id: string, which: (l: EventLink) => boolean) => mutate(id, (n) => ({ ...n, events: n.events?.filter((l) => !which(l)) }));
+/** 일정의 번호가 바뀌었으면 새 번호로 잇는다. 사용자가 고친 것이 아니므로 고친 때는 그대로 둔다. */
+export const healTie = (id: string, l: EventLink, e: FeedEvent) =>
+  mutate(id, (n) => ({ ...n, events: n.events?.map((x) => (tieKey(x) === tieKey(l) ? tieOf(e, n.locked) : x)) }), false);
+/** 일정을 고친 뒤 이어 둔 메모에 적은 이름과 때를 맞춘다 */
+export async function moveTies(e: FeedEvent, set: EventFields, scope: EventEdit['scope']) {
+  for (const n of state.notes) if (n.events && retie(n.events, e, set, scope) !== n.events) await mutate(n.id, (x) => ({ ...x, events: x.events && retie(x.events, e, set, scope, x.locked) }), false);
+}
+
 export const answer = (id: string) => changeMeta((m) => ({ ...m, answered: [...(m.answered ?? []).filter((x) => x.id !== id), { id, updatedAt: Date.now() }] }));
 
 /** 메모를 차례대로 이어 하나로 만들고 원래 메모는 Deleted로 옮긴다. @returns 새 메모의 id */
@@ -1653,6 +1669,8 @@ export async function setLocked(id: string, locked: boolean) {
     web: locked ? undefined : web,
     lockedFiles: locked ? webFiles(web) : undefined,
     autoKeywords: locked ? undefined : body.autoKeywords,
+    // 이어 둔 일정의 이름도 남기지 않는다. 화면에는 캘린더에서 찾아 적는다.
+    ...(locked && x.events ? { events: x.events.map(({ title: _, ...l }) => l) } : {}),
     editedAt: Date.now()
   }));
   await editVersions(sealed);

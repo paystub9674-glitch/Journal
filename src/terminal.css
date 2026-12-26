@@ -212,8 +212,9 @@
   .cal-view, .cal-toggle { min-height: 26px; padding: 0 1ch; font-size: inherit; } .cal-view.on { color: var(--accent); &::before { content: '*'; } }
   .cal-year h2.now, .cal-mini.now b { color: var(--accent); }
   .cal-mini-grid .has { background: var(--accent-soft); }
-  .cal-sheet { border-top: 1px solid var(--accent); animation: none; }
-  .event-form:not(.event-page) { border: 1px solid var(--accent); background: #000; }
+  .event-page:not(.full) { border: 1px solid var(--accent); background: #000; }
+  .day-top, .day-keys { background: #000; } .day-top h2 { min-width: 0; font-size: inherit; color: var(--accent); }
+  .day-list { gap: 0; padding: 4px 1ch; } .day-row { min-height: 28px; padding: 2px 1ch; } .day-row b { font-size: inherit; } .day-row.on { background: var(--accent-soft); b::before { content: '> '; color: var(--accent); } }
   .event-card, .event-form { h2::before { content: '# '; color: var(--dim); } }
   .event-line { gap: 0; padding: 4px 0; border-top: 0; } .event-name { padding-bottom: 4px; }
   .event-when > .lucide, .event-span .lucide { display: none; } .event-span > div > span + span::before, .event-when > span + span::before { content: '> '; color: var(--dim); }

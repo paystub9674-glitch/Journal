@@ -1,3 +1,4 @@
+import { mergeTies } from './ties';
 import { isBlank, lineText, type Derived, type InkLine, type Meta, type Note, type WebPage } from './model';
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -110,6 +111,8 @@ export function mergeNote(base: Note | null, local: Note, remote: Note, own = fa
   }
 
   for (const k of SETS) if (local[k] || remote[k]) out[k] = mergeSet(base?.[k], local[k], remote[k]);
+
+  if (local.events || remote.events) out.events = mergeTies(base?.events, local.events, remote.events);
 
   let loser: Note | null = null;
   const lc = changed(local, base, CONTENT_CMP);

@@ -13,7 +13,7 @@ import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
 import { filler, LEDGER_KIND, signed } from '../core/diary';
 import { dropDraft, keepDraft } from '../core/draft';
-import { allKeywords, docText, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
+import { allKeywords, docText, folderPath, inDiary, type EventLink, type Ledger, type Note, type WebPage } from '../core/model';
 import { isNative } from '../core/native';
 import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
@@ -25,6 +25,7 @@ import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
 import { SheetView } from '../sheet/SheetView';
 import { filesIn, nodeFor } from '../ui/carry';
+import { LinkedEvents } from '../ui/EventLinks';
 import { pickFiles, saveBlob } from '../ui/files';
 import { LedgerForm } from '../ui/Ledger';
 import { FolderMenu, offered, ReminderMenu } from '../ui/menus';
@@ -72,6 +73,8 @@ interface Props {
   inline?: boolean;
   /** 다른 메모를 연다(이어 둔 메모를 눌렀을 때) */
   openNote: (id: string) => void;
+  /** 이어 둔 일정을 캘린더에서 연다 */
+  openEvent: (l: EventLink) => void;
   /** 옆에 다른 메모를 함께 띄운다. 화면이 넓을 때만 준다. */
   onBeside?: () => void;
   phone: boolean;
@@ -117,7 +120,7 @@ function Loaded(p: Props) {
   return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
 }
 
-function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNote, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
+function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNote, openEvent, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
@@ -460,6 +463,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           <WebCards note={note} web={web} open={setPage} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
+          <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
           {term && <div className="tildes" aria-hidden="true">{'~\n'.repeat(80)}</div>}
         </div>
         {term && <Status note={note} />}

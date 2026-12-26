@@ -1,18 +1,19 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { BookOpenText, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Star, Tag, Trash2, X } from 'lucide-react';
+import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Star, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
 import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
 import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setReadOnly, setTrashed, toast, useStore } from '../core/store';
+import { EventPicker } from '../ui/EventLinks';
 import { ColorMenu, FolderMenu, Keywords, TagMenu } from '../ui/menus';
 import { isPhone } from '../ui/device';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
 import { findState, setFind } from './find';
 
-type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words';
-const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', tag: '태그', lock: '메모 잠금', words: '키워드' };
+type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words' | 'event';
+const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', tag: '태그', lock: '메모 잠금', words: '키워드', event: '일정 잇기' };
 
 interface Props {
   note: Note;
@@ -57,6 +58,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
         {page === 'folder' && <FolderMenu value={folderPath(meta.folders, note.folderId) ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || !isAway(note)) void moveToFolder([note.id], f); }} />}
         {page === 'tag' && <TagMenu notes={[note]} />}
         {page === 'words' && <Keywords note={note} />}
+        {page === 'event' && <EventPicker note={note} />}
         {page === 'lock' && <div className="menu pad"><VaultForm onDone={() => void lock()} /></div>}
       </>
     );
@@ -80,6 +82,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {!open && item(<Star size={18} />, note.fav ? 'Favourite 해제' : 'Favourite', () => { close(); void setFav([note.id], !note.fav); })}
       {!open && item(<BookOpenText size={18} />, note.readOnly ? '읽기 모드 끄기' : '읽기 모드', () => { close(); void setReadOnly(note.id, !note.readOnly); })}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
+      {(note.events?.length || meta.feeds.some((f) => !f.deleted)) && item(<CalendarDays size={18} />, '일정 잇기', () => setPage('event'), note.events?.length ? `${note.events.length}개` : '', true)}
       {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {open && item(<History size={18} />, '이전 버전', () => { close(); open.past(); })}
       {item(<Trash2 size={18} />, '메모 삭제', () => { close(); const drop = () => setTrashed([note.id], true); void (open ? open.leave(drop) : drop()); }, phone || !open ? '' : 'Ctrl+D', false, true)}

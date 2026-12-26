@@ -9,7 +9,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { morningOf, onceAt } from '../core/bells';
 import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, PAPER, placeOf, sortOf, TODO, TRASH_DAYS, type Note, type SortKey } from '../core/model';
+import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, PAPER, placeOf, sortOf, TODO, TRASH_DAYS, type EventLink, type Note, type SortKey } from '../core/model';
+import { tieOf } from '../core/ties';
+import type { FeedEvent } from '../core/ics';
 import { forgetWanted, noteAt, readAddress, showAddress } from '../core/address';
 import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
@@ -27,7 +29,7 @@ import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
 import { sheetKind } from '../sheet/kind';
 import { AskPanel, askClaude } from './Ask';
-import { calendarBack, calendarFind, CalendarView } from './CalendarView';
+import { calendarBack, calendarFind, CalendarView, showEvent } from './CalendarView';
 import { hands, nodeFor, toDrive, type Carry } from './carry';
 import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
@@ -231,6 +233,8 @@ export function App() {
   const showRef = useRef(unfold);
   showRef.current = unfold;
   const openNote = useCallback((id: string) => showRef.current(id), []);
+  const openEvent = useCallback((l: EventLink) => eventRef.current(l), []);
+  const eventRef = useRef<(l: EventLink) => void>(() => {});
   const widgetRef = useRef<(to: Go) => void>(() => {});
   const closePane = (i: number) => {
     setPanes([pair ? panes[1 - i] : null]);
@@ -514,6 +518,18 @@ export function App() {
     show(n.id, { isNew: true, startWith: 'text' });
     if (isNative) setTimeout(() => void Native.showKeyboard(), 400);
   };
+  /** 일정에 이어진 새 메모를 쓴다. 이름은 일정의 것을 따른다. */
+  const writeFor = async (e: FeedEvent) => {
+    const n = await addNote({ title: e.title, events: [tieOf(e)] });
+    show(n.id, { isNew: true, startWith: 'text' });
+    if (isNative) setTimeout(() => void Native.showKeyboard(), 400);
+  };
+  /** 메모에 이어 둔 일정을 누르면 메모를 닫고 캘린더에서 그 일정을 연다 */
+  eventRef.current = (l) => {
+    close();
+    go({ k: 'calendar' });
+    showEvent(l);
+  };
   /** 바깥에서 끌어 놓은 파일을 보고 있는 폴더의 새 메모 하나에 모은다 */
   const takeFiles = async (files: File[], folder?: string) => {
     const here = folder ?? (section.k === 'folder' ? section.id : null);
@@ -789,7 +805,7 @@ export function App() {
       const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
       // 한글 자판이면 글자가 달라지므로 글쇠의 자리로 본다
       const jk = { KeyJ: 1, KeyK: -1 }[e.code];
-      if (jk && !e.shiftKey && !typing() && !document.querySelector('.popover')) {
+      if (jk && !e.shiftKey && !typing() && !document.querySelector('.popover') && !(own && section.k === 'calendar')) {
         e.preventDefault();
         return stepNote(jk);
       }
@@ -806,6 +822,8 @@ export function App() {
     }
     // 글을 치는 중의 Ctrl+A와 Ctrl+Z, 도면이나 저장한 페이지의 Ctrl+F는 원래 하던 일을 한다
     if ((c === 'all' || c === 'undo') && (typing() || busy || (c === 'all' && own) || (c === 'all' && (dual || (!!here && view !== 'split'))))) return;
+    // 일정을 쓰는 중의 Ctrl+S는 그 일정을 저장한다
+    if (c === 'save' && document.querySelector('.event-form')) return;
     if (busy && (c === 'find' || c === 'findAll' || c === 'ask' || c === 'date' || c === 'time')) return;
     e.preventDefault();
     e.stopPropagation();
@@ -976,7 +994,7 @@ export function App() {
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
-    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} onBeside={beside} phone={phone} />
+    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} />
   );
   const burger = (!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={() => (slides ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
   const viewSwitch = !term && !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
@@ -1106,7 +1124,7 @@ export function App() {
           })}
         </main>
       ) : own && section.k === 'calendar' ? (
-        <CalendarView phone={slides} bar={calHead ? calBar : null} openNote={openNote} remind={(d) => void remindOn(d)} busy={!!shown || showSettings !== false}
+        <CalendarView phone={slides} bar={calHead ? calBar : null} openNote={openNote} remind={(d) => void remindOn(d)} writeFor={(e) => void writeFor(e)} busy={!!shown || showSettings !== false}
           findNotes={(text) => { go({ k: 'inbox' }); setQ(text); }} />
       ) : own && section.k === 'suggest' ? (
         <SuggestView openNote={openNote} openSettings={() => setShowSettings(true)} />
