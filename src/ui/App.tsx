@@ -38,6 +38,7 @@ import { clickSuppressed, installTouchGuard, marqueeStart, pickByClick, pressSta
 import { glide, rise, rowOf, smooth, spots, still, type Spots } from './motion';
 import { EditorSlot, hosted } from './EditorHost';
 import { Finder, FilterChips } from './Finder';
+import { HoverTools, PickBadge } from './HoverTools';
 import { commandOf, typing, type Cmd } from './keys';
 import { LedgerView } from './Ledger';
 import { ColorMenu, flatFolders, FolderMenu, TagMenu } from './menus';
@@ -71,6 +72,9 @@ const SORTS: Record<SortKey, string> = { created: '최근 작성순', edited: '�
 const PORTAL = { orange: '#ffa020', blue: '#40a0ff' };
 /** 왼쪽 메뉴를 이보다 좁게 줄이지 않는다(px) */
 const SIDE_MIN = 132;
+/** 이보다 좁게 끌면 이름을 빼고 아이콘만 남긴다 */
+const SIDE_ICONS = 60;
+const onlyIcons = (w?: number) => !!w && w < (SIDE_MIN + SIDE_ICONS) / 2;
 /** Recent에 보여 줄 메모 수 */
 const RECENT = 200;
 /** 고친 날에 따라 나눈다 */
@@ -169,6 +173,9 @@ export function App() {
   const dual = pair && !browse && !searching;
   /** 왼쪽 메뉴가 화면 위로 밀려 나오는지. 눕힌 휴대폰의 캘린더는 온 폭을 쓴다. */
   const slides = phone || (rail && !term && own && section.k === 'calendar' && !dual);
+  /** 왼쪽 메뉴를 가장 좁게 줄여 아이콘만 보이는지. 터미널 화면에는 아이콘이 없다. */
+  const [thin, setThin] = useState<boolean | null>(null);
+  const icons = !slides && !term && (thin ?? onlyIcons(settings.sideW));
   const open = pair ? null : (panes[active] ?? panes[0]);
 
   /** 눕히기 전의 화면. 다시 세우면 이대로 돌려놓는다. */
@@ -312,7 +319,7 @@ export function App() {
   };
   useEffect(() => {
     // 편집기가 Esc를 먼저 처리해 defaultPrevented가 되므로 그 값으로 가리지 않는다. 한글 조합 취소는 제외한다.
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.isTrusted && !e.isComposing && back.current(true);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.isTrusted || 'fromPage' in e) && !e.isComposing && back.current(true);
     window.addEventListener('keydown', esc);
     if (isNative)
       void CapApp.addListener('backButton', () => {
@@ -909,7 +916,7 @@ export function App() {
   const showFolder = section.k !== 'folder' || searching;
 
   const listing = (
-    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
+    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} openNote={openNote} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
       extra={kids.length ? <FolderRows list={kids} go={(id) => go({ k: 'folder', id })} /> : found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
@@ -1008,7 +1015,7 @@ export function App() {
   );
 
   return (
-    <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} style={settings.sideW ? { '--side-user': `${settings.sideW}px` } as React.CSSProperties : undefined}>
+    <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} data-icons={icons || undefined} style={settings.sideW ? { '--side-user': `${term ? Math.max(SIDE_MIN, settings.sideW) : settings.sideW}px` } as React.CSSProperties : undefined}>
       <header className={`topbar${selecting && !joined ? ' picking' : ''}${(topTitle || driveHead || small) && (finding || ask || searching) ? ' typing' : ''}${small ? ' small' : ''}`}>
         {selecting && !joined ? <>{!phone && burger}{selection}{!phone && viewSwitch}</> : small ? (
           <>
@@ -1083,9 +1090,9 @@ export function App() {
 
       {slides && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
-        <Sidebar section={section} go={go} away={slides && !drawer} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
+        <Sidebar section={section} go={go} away={slides && !drawer} icons={icons} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
       </aside>
-      {!slides && showSide && <SideGrip frame={frame} />}
+      {!slides && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={term ? SIDE_MIN : SIDE_ICONS} />}
 
       {dual ? (
         <main className="main dual">
@@ -1165,11 +1172,15 @@ export function App() {
   );
 }
 
-/** 왼쪽 메뉴의 오른쪽 끝. 끌어서 너비를 바꾸고, 두 번 누르면 처음 너비로 돌아간다. */
-function SideGrip({ frame }: { frame: React.RefObject<HTMLDivElement | null> }) {
+/** 왼쪽 메뉴의 오른쪽 끝. 끌어서 너비를 바꾸고, 가장 좁히면 아이콘만 남는다. 두 번 누르면 처음 너비로 돌아간다. */
+function SideGrip({ frame, icons, setIcons, least }: { frame: React.RefObject<HTMLDivElement | null>; icons: boolean; setIcons: (on: boolean) => void; least: number }) {
   const from = useRef<{ x: number; w: number; id: number } | null>(null);
   const now = () => frame.current!.querySelector<HTMLElement>('.side')!.getBoundingClientRect().width;
-  const put = (w: number) => frame.current!.style.setProperty('--side-user', `${Math.round(Math.max(SIDE_MIN, w))}px`);
+  const put = (w: number) => {
+    const small = least < SIDE_MIN && onlyIcons(w);
+    frame.current!.style.setProperty('--side-user', `${small ? SIDE_ICONS : Math.round(Math.max(SIDE_MIN, w))}px`);
+    setIcons(small);
+  };
   // 화면이 좁아 메뉴가 덜 넓어졌으면 보이는 너비를 적어 둔다
   const keep = () => void setSettings({ sideW: Math.round(now()) });
   const end = (e: React.PointerEvent) => {
@@ -1189,12 +1200,13 @@ function SideGrip({ frame }: { frame: React.RefObject<HTMLDivElement | null> }) 
       }}
       onPointerMove={(e) => { if (from.current?.id === e.pointerId) put(from.current.w + e.clientX - from.current.x); }}
       onPointerUp={end} onPointerCancel={end}
-      onDoubleClick={() => { frame.current!.style.removeProperty('--side-user'); void setSettings({ sideW: undefined }); }}
+      onDoubleClick={() => { frame.current!.style.removeProperty('--side-user'); void setSettings({ sideW: undefined }); setIcons(false); }}
       onKeyDown={(e) => {
         const d = { ArrowLeft: -12, ArrowRight: 12 }[e.key];
         if (!d) return;
         e.preventDefault();
-        put(now() + d);
+        // 가장 좁은 너비와 아이콘만 남은 너비 사이는 건너뛴다
+        put(d < 0 && now() <= SIDE_MIN ? SIDE_ICONS : icons && d > 0 ? SIDE_MIN : now() + d);
         keep();
       }} />
   );
@@ -1370,9 +1382,10 @@ interface ListProps {
   resetKey: string;
   /** 메모 위에 먼저 보여 줄 것 */
   extra?: React.ReactNode;
+  openNote: (id: string) => void;
 }
 
-function NoteList({ groups, view, picked, active, term, click, press, showFolder: always, home, movable, resetKey, extra }: ListProps) {
+function NoteList({ groups, view, picked, active, term, click, press, openNote, showFolder: always, home, movable, resetKey, extra }: ListProps) {
   /** 목록형은 카드를 한 줄에 하나씩, 계층형과 터미널 화면은 납작한 줄로 늘어놓는다 */
   const cards = view === 'cards' || (view === 'list' && !term);
   const box = useRef<HTMLDivElement>(null);
@@ -1435,6 +1448,8 @@ function NoteList({ groups, view, picked, active, term, click, press, showFolder
         onPointerDown={(e) => press(e, n)}
         onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
         {term ? <TermRow note={n} showFolder={showFolder} /> : cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}
+        {cards && <PickBadge note={n} on={on} pick={(e) => click({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false, currentTarget: e.currentTarget } as unknown as React.MouseEvent, n.id)} />}
+        {(cards || !term) && <HoverTools note={n} picking={picked.size > 0} openNote={openNote} />}
       </article>
     );
   };

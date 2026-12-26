@@ -417,7 +417,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} leave={leave} flush={flush} find={again} print={print} past={() => void flush().then(() => setPast(true))} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, print, past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
       {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );

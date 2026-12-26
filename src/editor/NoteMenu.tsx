@@ -1,10 +1,10 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Tag, Trash2, X } from 'lucide-react';
+import { BookOpenText, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Star, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
 import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
-import { duplicate, isAway, moveToFolder, setColor, setLocked, setTrashed, toast, useStore } from '../core/store';
+import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setReadOnly, setTrashed, toast, useStore } from '../core/store';
 import { ColorMenu, FolderMenu, Keywords, TagMenu } from '../ui/menus';
 import { isPhone } from '../ui/device';
 import { PopButton } from '../ui/Popover';
@@ -16,32 +16,36 @@ const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', 
 
 interface Props {
   note: Note;
-  /** 저장을 마치고 하고 나서 메모를 닫는다 */
-  leave: (f: () => Promise<unknown>) => Promise<void>;
-  flush: () => Promise<void>;
-  find: () => void;
-  print: () => void;
-  /** 이전 버전을 연다 */
-  past: () => void;
   openNote: (id: string) => void;
+  /** 열어 둔 메모의 메뉴에서만 준다. 목록의 메모에서 연 메뉴에는 열어야 할 수 있는 일이 없다. */
+  open?: {
+    /** 저장을 마치고 하고 나서 메모를 닫는다 */
+    leave: (f: () => Promise<unknown>) => Promise<void>;
+    flush: () => Promise<void>;
+    find: () => void;
+    print: () => void;
+    /** 이전 버전을 연다 */
+    past: () => void;
+  };
 }
 
 export const NoteMenu = (p: Props) => (
-  <PopButton label="메뉴" t="/메뉴" icon={<MoreVertical size={20} />}>{(close) => <Items {...p} close={close} />}</PopButton>
+  <PopButton label="메뉴" t="/메뉴" icon={<MoreVertical size={20} />}>{(close) => <NoteItems {...p} close={close} />}</PopButton>
 );
 
-function Items({ note, leave, flush, find, print, past, openNote, close }: Props & { close: () => void }) {
+/** 메모 하나에 하는 일의 목록 */
+export function NoteItems({ note, open, openNote, close }: Props & { close: () => void }) {
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
   const [page, setPage] = useState<Page | null>(null);
   const lock = async () => {
     close();
-    await flush();
+    await open?.flush();
     await setLocked(note.id, !note.locked).catch((e: Error) => toast(e.message));
   };
   const copy = async () => {
     close();
-    await flush();
+    await open?.flush();
     await duplicate(note.id).then((id) => toast('사본을 만들었습니다', { label: '열기', run: () => openNote(id) }), (e: Error) => toast(e.message));
   };
 
@@ -66,17 +70,19 @@ function Items({ note, leave, flush, find, print, past, openNote, close }: Props
   const path = folderPath(meta.folders, note.folderId);
   return (
     <div className="menu note-menu">
-      {item(<Palette size={18} />, '메모 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
+      {open && item(<Palette size={18} />, '메모 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
       {!inDiary(note) && item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
       {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
-      {item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); print(); })}
-      {item(<Search size={18} />, '메모에서 찾기', () => { close(); find(); }, phone ? '' : 'Ctrl+F')}
+      {open && item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); open.print(); })}
+      {open && item(<Search size={18} />, '메모에서 찾기', () => { close(); open.find(); }, phone ? '' : 'Ctrl+F')}
+      {!open && item(<Star size={18} />, note.fav ? 'Favourite 해제' : 'Favourite', () => { close(); void setFav([note.id], !note.fav); })}
+      {!open && item(<BookOpenText size={18} />, note.readOnly ? '읽기 모드 끄기' : '읽기 모드', () => { close(); void setReadOnly(note.id, !note.readOnly); })}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
       {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
-      {item(<History size={18} />, '이전 버전', () => { close(); past(); })}
-      {item(<Trash2 size={18} />, '메모 삭제', () => { close(); void leave(() => setTrashed([note.id], true)); }, phone ? '' : 'Ctrl+D', false, true)}
+      {open && item(<History size={18} />, '이전 버전', () => { close(); open.past(); })}
+      {item(<Trash2 size={18} />, '메모 삭제', () => { close(); const drop = () => setTrashed([note.id], true); void (open ? open.leave(drop) : drop()); }, phone || !open ? '' : 'Ctrl+D', false, true)}
     </div>
   );
 }

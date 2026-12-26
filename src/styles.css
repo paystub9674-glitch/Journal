@@ -220,6 +220,13 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .side-empty { padding: 4px 10px; font-size: 13px; color: var(--dim); }
 .count { font-size: 13px; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .name-input { width: calc(100% - 8px); margin: 3px 4px; }
+/* 가장 좁게 줄인 메뉴. 이름은 읽어 주는 프로그램만 읽고, 커서를 올리면 나온다. */
+[data-icons] > .side {
+  .side-scroll { padding-inline: 6px; } .side-item, .side-head, .side-head.root { margin: 0; padding: 0 !important; justify-content: center; }
+  :is(.side-link, .side-fold) { justify-content: center; gap: 0; margin: 0; padding: 0; .grow { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+  .side-head:not(.root) { margin-top: 8px; border-top: 1px solid var(--line); border-radius: 0; .side-fold { min-height: 24px; } } .side-head.root { margin-top: 8px; .side-fold { min-height: 40px; } }
+  :is(.count, .twist, .more, .side-head > .icon, .side-empty, .cal-menu, .sync-why) { display: none; }
+}
 .drawer { position: fixed; z-index: 30; inset: 0 auto 0 0; width: min(82vw, 320px * var(--tz)); padding-top: var(--safe-t); background: var(--bg); transform: translateX(-102%); transition: transform 0.26s var(--ease); }
 .drawer.open { transform: none; box-shadow: var(--shadow-lg); }
 .scrim { position: fixed; z-index: 29; inset: 0; background: rgb(0 0 0 / 0.42); opacity: 0; pointer-events: none; transition: opacity 0.26s; }
@@ -276,10 +283,24 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .masonry { display: flex; gap: 12px; align-items: flex-start; }
 .col { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .card, .row { position: relative; background: var(--surface); border: 1px solid var(--line); cursor: default; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.card { border-radius: 12px; padding: 12px 14px; overflow: hidden; }
+.card { border-radius: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
 .card:hover { box-shadow: var(--shadow); }
 /* 윤곽선을 안쪽에 그어 목록의 끝이나 둥근 모서리에서 잘리지 않게 한다 */
 .picked { outline: 2.5px solid var(--accent); outline-offset: -2.5px; }
+/* 맞붙은 줄은 사이에 선을 하나만 긋는다. 줄의 아래 테두리까지 덮고, 바로 위 줄도 골랐으면 위쪽은 긋지 않는다. */
+.row.picked:not(.drive-row) { outline: 0; &::after { content: ''; position: absolute; z-index: 1; inset: 0 0 -1px; border: 2.5px solid var(--accent); pointer-events: none; } &:last-of-type::after { bottom: 0; } & + .row.picked::after { border-top: 0; } }
+
+/* 마우스를 올린 메모에만 나타나는 단추(HoverTools.tsx) */
+.hover-top, .hover-bottom { position: absolute; z-index: 2; display: flex; background: inherit; border-radius: 9px; animation: tools-in 0.12s ease-out; }
+.hover-tools { display: contents; background: inherit; } @keyframes tools-in { from { opacity: 0; } }
+.hover-tools .icon { width: 34px; height: 34px; border-radius: 9px; color: color-mix(in srgb, var(--text) 78%, transparent); &:is(:hover, [aria-expanded='true']) { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); } &.lit { color: var(--ink); } &.filled { color: var(--lit); } }
+.card .hover-top { top: 5px; right: 5px; } .card .hover-bottom { left: 50%; bottom: 5px; gap: 4px; max-width: calc(100% - 8px); transform: translateX(-50%); }
+.card:has(> .hover-tools > .hover-top) .pin-mark { right: 42px; .lucide-pin { display: none; } }
+.row .hover-top { top: 4px; right: 6px; } .row .hover-bottom { right: 6px; bottom: 3px; } .row .hover-tools .icon { width: 30px; height: 28px; border-radius: 8px; }
+.pick-badge { position: absolute; z-index: 3; top: -9px; left: -9px; display: grid; place-items: center; width: 25px; height: 25px; padding: 0; border-radius: 50%; background: var(--text); color: var(--surface); box-shadow: 0 0 0 2px var(--bg); animation: tools-in 0.12s ease-out; }
+.pick-badge:not(.on) { background: color-mix(in srgb, var(--text) 62%, var(--surface)); } .pick-badge:not(.on):hover { background: var(--text); }
+/* 단추가 나타날 때 글을 가리거나 카드가 커지지 않게 아래를 비워 둔다 */
+@media (hover: hover) and (pointer: fine) { .notes .card.card { padding-bottom: 45px; } }
 .dragged { opacity: 0.4; }
 .card.drop-up { box-shadow: 0 -4px 0 -1px var(--accent) !important; }
 .card.drop-down { box-shadow: 0 4px 0 -1px var(--accent) !important; }
@@ -304,7 +325,7 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .mini-file { display: flex; align-items: center; gap: 6px; color: var(--dim); }
 .linky { color: var(--accent); text-decoration: underline; }
 mark { background: #ffe36e; color: #1a1a1a; border-radius: 2px; }
-.thumbs { display: grid; gap: 2px; margin: -12px -14px 10px; }
+.thumbs { display: grid; gap: 2px; margin: -12px -14px 10px; border-radius: 11px 11px 0 0; overflow: hidden; }
 .thumbs.n2 { grid-template-columns: 1fr 1fr; }
 .thumbs.n3 { grid-template-columns: 1fr 1fr 1fr; }
 .thumbs img, .thumb-wait { display: block; width: 100%; max-height: 260px; object-fit: cover; background: var(--hover); }
@@ -509,6 +530,12 @@ button.chip { cursor: pointer; }
 .web-mini img, .web-mini .web-blank { flex: none; width: 62px; height: 50px; object-fit: cover; }
 .web-mini > span:last-child { min-width: 0; padding-right: 8px; }
 .web-mini b, .web-mini .dim { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-inline { min-width: 0; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.web-inline-bar { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 4px; } .web-inline-bar .icon { flex: none; }
+.web-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; text-align: left; > svg { flex: none; color: var(--dim); } }
+.web-inline-page { position: relative; overflow: hidden; height: 60vh; border-top: 1px solid var(--line); background: #fff; } .web-inline-page iframe { display: block; width: 100%; height: 100%; border: 0; transform-origin: 0 0; background: #fff; }
+.editor-scroll:has(> .web-cards > .web-inline) .ProseMirror { min-height: 0; padding-bottom: 0; }
+.web-inline-wait { padding: 14px 18px; border-top: 1px solid var(--line); }
 .page-name { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
 .page-name > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pageview iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
