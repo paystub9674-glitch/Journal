@@ -108,6 +108,29 @@ export async function setting(p, tab) {
   return d;
 }
 
+/** 전체에서 찾기와 Claude에게 묻기의 단축키. seekFast에 넘긴다. */
+export const FIND = { code: 'KeyF', key: 'F', ctrlKey: true, shiftKey: true };
+export const ASK = { code: 'KeyC', key: 'c', altKey: true };
+/**
+ * 단축키를 누르고 바로 이어서 글자를 친다. 다른 곳에 있던 커서가 누른 그 자리나 화면을 그린 직후에 찾기 칸으로 와야 한다.
+ * 기다리지 않고 보므로 setTimeout처럼 조금이라도 미루면 컴퓨터가 빠르든 느리든 늘 걸린다.
+ * @param want 칸에 남아야 하는 글
+ * @returns 잘못된 것. 없으면 빈 글
+ */
+export async function seekFast(p, key, text = '의자abc', want = text) {
+  const on = await p.evaluate(async (k) => {
+    document.activeElement?.blur();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }));
+    // 누른 일로 화면을 그리는 것은 다음 할 일로 넘어가기 전에 끝난다
+    for (let i = 0; i < 5; i++) await null;
+    return !!document.activeElement?.matches('.search input');
+  }, key);
+  if (!on) return '커서가 바로 들어가지 않음';
+  await p.keyboard.type(text);
+  const got = await p.locator('.search input').inputValue();
+  return got === want ? '' : `친 글자가 '${got}'만 남음`;
+}
+
 const para = (t) => ({ type: 'paragraph', ...(t ? { content: [{ type: 'text', text: t }] } : {}) });
 /** 드롭박스에 메모를 미리 넣어 둔다. body의 줄이 '[ ] '나 '[x] '로 시작하면 체크리스트, '# '이면 제목이 된다. */
 export function seed(mock, notes) {

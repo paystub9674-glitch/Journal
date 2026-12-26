@@ -1,5 +1,5 @@
 // 터미널 화면 시험: node test/e2e-term.mjs [스크린샷 폴더] [pc|phone]
-import { devices, pickMode, seed, setting, start } from './e2e-lib.mjs';
+import { devices, FIND, pickMode, seed, seekFast, setting, start } from './e2e-lib.mjs';
 const only = process.argv[3];
 const { mock, ok, step, device, connect, synced, finish } = await start(only === 'phone' ? 'term2' : 'term', only === 'phone' ? 8881 : 8861);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
@@ -141,6 +141,12 @@ if (only !== 'phone') {
     ok('명령을 치는 동안 목록은 그대로다', (await titles()).length === 6);
     await key('Escape');
     ok('Esc로 거둔다', await search.inputValue() === '');
+    const slash = await seekFast(P, { code: 'Slash', key: '/' }, 'cal', '/cal');
+    await key('Escape');
+    const find = await seekFast(P, FIND);
+    ok('/나 Ctrl+Shift+F에 이어 바로 친 글자가 빠지지 않는다', slash === '' && find === '', `${slash} / ${find}`);
+    await key('Escape');
+    await key('Escape');
     await P.evaluate(() => document.activeElement.blur());
     await cmd('전기');
     ok('폴더 이름으로 간다', (await P.locator('.head h1').innerText()) === 'journal:~/Notes/공사/전기$ ls', await P.locator('.head h1').innerText());
@@ -258,6 +264,10 @@ if (only !== 'pc') {
     await ph.shot('234-term-phone-menu');
     await M.keyboard.press('Escape');
     await tap(M.locator('.editor').getByRole('button', { name: '닫기' }));
+    await tap(M.getByRole('button', { name: '메뉴' }).first());
+    const find = await seekFast(M, FIND);
+    ok('서랍을 연 채 단축키를 눌러도 서랍이 닫히고 바로 찾는다', find === '' && await M.locator('.drawer.open').count() === 0, find);
+    await M.getByLabel('Search').fill('');
     await tap(M.getByLabel('Search'));
     await M.keyboard.type('/cal');
     await M.waitForTimeout(200);

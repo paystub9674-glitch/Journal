@@ -115,6 +115,16 @@ export function App() {
   /** 조건을 고르는 창이 열려 있는지. 검색어를 적으면 보이지 않는다. */
   const [finding, setFinding] = useState(false);
   const searchBox = useRef<HTMLDivElement>(null);
+  /** 찾기 칸이 아직 없어 그려진 뒤에 커서를 넣어 달라고 한 횟수 */
+  const [seek, setSeek] = useState(0);
+  /** 찾기 칸에 커서를 넣고, 적혀 있던 말을 새 말로 바로 바꿀 수 있게 모두 고른다. @returns 칸이 없거나 숨어 있으면 false */
+  const intoSearch = () => {
+    const box = searchBox.current?.querySelector('input');
+    box?.focus();
+    if (!box || box !== document.activeElement) return false;
+    box.select();
+    return true;
+  };
   /** 찾기 칸에 'Search'라고 적을 자리도 없는지. 그러면 돋보기만 남긴다. */
   const [tight, setTight] = useState(false);
   /** 고른 메모 안에서만 찾을 때 그 메모들 */
@@ -353,6 +363,9 @@ export function App() {
     ro.observe(el);
     return () => ro.disconnect();
   });
+  // 칸이 없거나 숨어 있을 때 누른 단축키는 칸이 그려진 바로 뒤에 커서를 넣는다. 그새 커서가 들어가 글자를 치고 있으면 건드리지 않는다.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (seek && !searchBox.current?.contains(document.activeElement)) intoSearch(); }, [seek]);
   // 자리의 너비는 안에 든 것과 상관없이 정해지므로(flex: 1 1 0) 옮겨 넣어도 다시 바뀌지 않는다
   useLayoutEffect(() => {
     if (!noteBar) return setFits(false);
@@ -560,6 +573,8 @@ export function App() {
   /** 지금 보고 있는 메모. Claude에게 물을 때 함께 알려 준다. */
   const looking = notes.filter((n) => (picked.size ? picked.has(n.id) : panes.some((p) => p?.id === n.id)));
   const startAsk = () => {
+    // 캘린더의 맨 위 줄에는 찾기 칸이 없다
+    if (calHead) setSection({ k: 'inbox' });
     setFinding(true);
     setAsk(true);
     focusSearch();
@@ -675,13 +690,12 @@ export function App() {
   const here = dual ? panes[active] : shown ? open : null;
   /** 단축키가 연 메모가 아니라 목록에서 고른 메모에 쓰이는지 */
   const chosen = picked.size > 0 && !dual && (view === 'split' || !here);
+  /** 찾기 칸으로 간다. 이어서 치는 글자를 놓치지 않게 누른 그 자리에서 커서를 넣는다. */
   const focusSearch = () => {
     setDrawer(false);
-    setTimeout(() => {
-      const box = searchBox.current?.querySelector('input');
-      box?.focus();
-      box?.select();
-    });
+    // 눕힌 휴대폰이나 Drive에서 파일을 고르는 동안에는 찾는 중이라야 숨어 있던 칸이 나온다. 터미널 화면에서는 늘 보인다.
+    if (!term) setFinding(true);
+    if (!intoSearch()) setSeek((n) => n + 1);
   };
   /** 목록의 이전 메모나 다음 메모. 열어 둔 메모가 있으면 바꿔 열고, 없으면 커서만 옮긴다. */
   const stepNote = (d: number, open = !!here) => {
@@ -817,7 +831,8 @@ export function App() {
       } else if (term && e.key === '/' && !typing()) {
         e.preventDefault();
         setQ('/');
-        setTimeout(() => searchBox.current?.querySelector('input')?.focus());
+        // 터미널 화면에는 찾기 칸이 늘 있다
+        searchBox.current?.querySelector('input')?.focus();
       }
       return;
     }
@@ -974,8 +989,8 @@ export function App() {
   const small = phone && !term && !calHead;
   /** 계층형에서 메모의 위쪽 줄까지 맨 위 한 줄에 놓았는지 */
   const joined = topTitle && view === 'split' && !!noteBar && fits;
-  /** 메모를 고르면 맨 위 줄이 고른 메모에 할 일로 바뀐다 */
-  const selecting = topTitle && picked.size > 0;
+  /** 메모를 고르면 맨 위 줄이 고른 메모에 할 일로 바뀐다. 고른 메모를 두고 Claude에게 묻는 동안에는 찾기 칸을 둔다. */
+  const selecting = topTitle && picked.size > 0 && !ask;
   const selection = <SelectionBar ids={[...picked]} trash={trash} merge={() => void merge()} clear={() => setPicked(new Set())} />;
   const emptyTrash = trash && total > 0 && !searching && (
     <button type="button" className="btn ghost" onClick={() => window.confirm(`Deleted의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>Deleted 비우기</button>
