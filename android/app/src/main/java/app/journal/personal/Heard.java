@@ -249,18 +249,18 @@ final class Heard {
     static boolean run(Context c) {
         synchronized (RUN) {
             try {
-                String token = SyncWorker.token(Reminders.prefs(c));
-                if (token == null) return true;
+                SyncWorker.Box box = SyncWorker.ready(Reminders.prefs(c));
+                if (box == null) return true;
                 boolean wrote = false;
                 // 아직 할 수 없어 남겨 두는 것
                 Set<String> wait = new HashSet<>();
                 for (JSONObject x; (x = next(c, wait)) != null; ) {
-                    String did = x.getString("do").equals("item") ? item(c, token, x) : pay(c, token, x);
+                    String did = x.getString("do").equals("item") ? item(c, box, x) : pay(c, box, x);
                     if (did.equals(LATER)) wait.add(x.getString("id"));
                     else drop(c, x.getString("id"));
                     wrote |= did.equals(DONE);
                 }
-                clean(c, token);
+                clean(c, box);
                 if (wrote) RemindersPlugin.wake();
                 // 남겨 둔 것은 다음 결제를 막지 않게 두었다가 SyncWorker가 부를 때 다시 한다
                 return true;
@@ -287,22 +287,22 @@ final class Heard {
     }
 
     /** 이 글을 이 기기가 맡는다고 적는다. 다른 기기가 먼저 적었으면 false */
-    private static boolean claim(Context c, String token, JSONObject x) throws IOException, JSONException {
+    private static boolean claim(Context c, SyncWorker.Box box, JSONObject x) throws IOException, JSONException {
         String path = DIR + "/" + x.getString("t") + ".json";
         String mine = new JSONObject().put("device", device(c)).put("id", x.getString("id")).put("at", x.getLong("at")).toString();
         // 하다가 끊겨 다시 할 때는 내용이 똑같으므로 드롭박스가 그대로 받아 준다
-        SyncWorker.Reply r = SyncWorker.upload(token, path, "add", mine);
+        SyncWorker.Reply r = SyncWorker.upload(box, path, "add", mine);
         if (r.code != 409) {
             r.check();
             return true;
         }
-        SyncWorker.Reply old = SyncWorker.download(token, path);
+        SyncWorker.Reply old = SyncWorker.download(box, path);
         if (old.code != 409) {
             old.check();
             if (old.body.equals(mine)) return true;
             if (Math.abs(x.getLong("at") - new JSONObject(old.body).optLong("at")) < SAME) return false;
         }
-        SyncWorker.upload(token, path, "overwrite", mine).check();
+        SyncWorker.upload(box, path, "overwrite", mine).check();
         return true;
     }
 
@@ -311,31 +311,31 @@ final class Heard {
     }
 
     /** 가계부에 적고 산 물품을 묻는다. 같은 결제를 다른 앱의 알림이나 다른 기기가 이미 적었으면 묻기만 한다. */
-    private static String pay(Context c, String token, JSONObject x) throws IOException, JSONException, InterruptedException {
+    private static String pay(Context c, SyncWorker.Box box, JSONObject x) throws IOException, JSONException, InterruptedException {
         JSONObject l = x.getJSONObject("ledger");
         boolean named = !l.getString("shop").isEmpty();
-        boolean mine = claim(c, token, x);
+        boolean mine = claim(c, box, x);
         String name = x.optString("p");
         if (name.isEmpty()) {
             name = "p-" + l.getLong("at") / SLOT + "-" + amountKey(l) + "-" + x.getInt("k") + "-" + l.getString("issuer");
-            String twin = twin(token, name);
+            String twin = twin(box, name);
             // 다른 기기가 맡아 적는 중이면 올라올 때까지 잠깐 기다린다
             for (int i = 0; i < 3 && twin == null && !mine; i++) {
                 Thread.sleep(pause);
-                twin = twin(token, name);
-                if (twin == null && exists(token, name)) twin = name;
+                twin = twin(box, name);
+                if (twin == null && exists(box, name)) twin = name;
             }
             if (twin != null) {
-                if (named) fill(c, token, twin, l);
+                if (named) fill(c, box, twin, l);
                 Bought.ask(c, noteId(twin), plain(c, l), x.getLong("at"));
                 return SKIP;
             }
             if (!mine) return SKIP;
             keep(c, x.put("p", name));
         }
-        SyncWorker.Reply r = SyncWorker.upload(token, DIR + "/" + name + ".json", "add", x.getString("id"));
+        SyncWorker.Reply r = SyncWorker.upload(box, DIR + "/" + name + ".json", "add", x.getString("id"));
         // 두 기기가 서로 못 보고 함께 적었으면 이름이 앞서는 쪽만 남는다
-        String twin = r.code == 409 ? name : twin(token, name);
+        String twin = r.code == 409 ? name : twin(box, name);
         if (r.code == 409 || (twin != null && twin.compareTo(name) < 0)) {
             Bought.ask(c, noteId(twin), plain(c, l), x.getLong("at"));
             return SKIP;
@@ -344,9 +344,9 @@ final class Heard {
 
         JSONObject ledger = plain(c, l);
         String all = x.optString("title").isEmpty() || x.getString("text").startsWith(x.optString("title")) ? x.getString("text") : x.getString("title") + "\n" + x.getString("text");
-        SyncWorker.Reply put = SyncWorker.upload(token, NOTES + noteId(name) + ".json", "add", note(noteId(name), titleOf(ledger), all, x).put("ledger", ledger).toString());
+        SyncWorker.Reply put = SyncWorker.upload(box, NOTES + noteId(name) + ".json", "add", note(noteId(name), titleOf(ledger), all, x).put("ledger", ledger).toString());
         // 409는 올리고 나서 끊겼던 것이다. 그 사이 고쳤을 수 있으니 덮지 않는다.
-        if (put.code != 409) put.check();
+        put.added();
         prefs(c).edit().putLong("last", System.currentTimeMillis()).putString("lastApp", x.getString("name")).commit();
         Bought.ask(c, noteId(name), ledger, x.getLong("at"));
         return DONE;
@@ -366,10 +366,10 @@ final class Heard {
         return out;
     }
 
-    private static String item(Context c, String token, JSONObject x) throws IOException, JSONException {
+    private static String item(Context c, SyncWorker.Box box, JSONObject x) throws IOException, JSONException {
         String path = NOTES + x.getString("note") + ".json";
         for (int k = 0; k < 4; k++) {
-            SyncWorker.Reply r = SyncWorker.download(token, path);
+            SyncWorker.Reply r = SyncWorker.download(box, path);
             // 다른 기기가 아직 메모를 올리지 못했을 수 있다. 하루가 지나도 없으면 지운 것이다.
             if (r.code == 409) return System.currentTimeMillis() - x.getLong("at") < DAY ? LATER : SKIP;
             r.check();
@@ -378,7 +378,7 @@ final class Heard {
             l.put("item", x.getString("item"));
             long now = Math.max(System.currentTimeMillis(), n.optLong("updatedAt") + 1);
             n.put("updatedAt", now).put("editedAt", now);
-            SyncWorker.Reply put = SyncWorker.upload(token, path, new JSONObject().put(".tag", "update").put("update", new JSONObject(r.info).getString("rev")), n.toString());
+            SyncWorker.Reply put = SyncWorker.upload(box, path, new JSONObject().put(".tag", "update").put("update", new JSONObject(r.info).getString("rev")), n.toString());
             // 그 사이 다른 기기가 고쳤으면 다시 받아 넣는다
             if (put.code == 409) continue;
             put.check();
@@ -397,9 +397,9 @@ final class Heard {
     }
 
     /** 앞뒤 10분 안에 같은 금액으로 먼저 적힌 것. 카드사를 서로 다르게 알고 있으면 다른 결제다. */
-    private static String twin(String token, String name) throws IOException, JSONException {
+    private static String twin(SyncWorker.Box box, String name) throws IOException, JSONException {
         String[] me = name.split("-");
-        for (JSONObject e : list(token)) {
+        for (JSONObject e : list(box)) {
             String n = e.optString("name").replaceAll("\\.json$", "");
             String[] it = n.split("-");
             if (n.equals(name) || it.length != 6 || !it[0].equals("p")) continue;
@@ -409,15 +409,15 @@ final class Heard {
         return null;
     }
 
-    private static boolean exists(String token, String name) throws IOException, JSONException {
-        for (JSONObject e : list(token)) if (e.optString("name").equals(name + ".json")) return true;
+    private static boolean exists(SyncWorker.Box box, String name) throws IOException, JSONException {
+        for (JSONObject e : list(box)) if (e.optString("name").equals(name + ".json")) return true;
         return false;
     }
 
     /** 먼저 온 알림에 가게 이름이 없었으면 나중 알림의 이름을 넣는다 */
-    private static void fill(Context c, String token, String twin, JSONObject l) throws IOException, JSONException {
+    private static void fill(Context c, SyncWorker.Box box, String twin, JSONObject l) throws IOException, JSONException {
         String path = NOTES + noteId(twin) + ".json";
-        SyncWorker.Reply r = SyncWorker.download(token, path);
+        SyncWorker.Reply r = SyncWorker.download(box, path);
         if (r.code != 200) return;
         JSONObject n = new JSONObject(r.body), had = n.optJSONObject("ledger");
         if (had == null || !had.optString("shop").isEmpty() || !n.optString("title").equals(titleOf(had))) return;
@@ -426,15 +426,15 @@ final class Heard {
         if (now.has("read")) had.put("read", now.getString("read"));
         n.put("title", titleOf(had)).put("updatedAt", Math.max(System.currentTimeMillis(), n.optLong("updatedAt") + 1));
         // 그 사이 다른 기기가 고쳤으면 그쪽을 따른다
-        SyncWorker.upload(token, path, new JSONObject().put(".tag", "update").put("update", new JSONObject(r.info).getString("rev")), n.toString());
+        SyncWorker.upload(box, path, new JSONObject().put(".tag", "update").put("update", new JSONObject(r.info).getString("rev")), n.toString());
     }
 
-    private static List<JSONObject> list(String token) throws IOException, JSONException {
+    private static List<JSONObject> list(SyncWorker.Box box) throws IOException, JSONException {
         List<JSONObject> out = new ArrayList<>();
         String url = "/2/files/list_folder";
         JSONObject arg = new JSONObject().put("path", DIR);
         for (boolean more = true; more; ) {
-            SyncWorker.Reply r = SyncWorker.call(token, url, arg);
+            SyncWorker.Reply r = SyncWorker.call(box, url, arg);
             if (r.code == 409) return out;
             r.check();
             JSONObject page = new JSONObject(r.body);
@@ -448,20 +448,20 @@ final class Heard {
     }
 
     /** 하루에 한 번, 다 쓴 이름을 지운다 */
-    private static void clean(Context c, String token) throws IOException, JSONException {
+    private static void clean(Context c, SyncWorker.Box box) throws IOException, JSONException {
         SharedPreferences p = prefs(c);
         long now = System.currentTimeMillis();
         if (now - p.getLong("cleaned", 0) < DAY) return;
         SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
         JSONArray old = new JSONArray();
-        for (JSONObject e : list(token))
+        for (JSONObject e : list(box))
             try {
                 if (now - f.parse(e.optString("server_modified")).getTime() > 2 * SAME && old.length() < 900) old.put(new JSONObject().put("path", DIR + "/" + e.getString("name")));
             } catch (ParseException x) {
                 // 날짜를 모르는 것은 그대로 둔다
             }
-        if (old.length() > 0) SyncWorker.call(token, "/2/files/delete_batch", new JSONObject().put("entries", old)).check();
+        if (old.length() > 0) SyncWorker.call(box, "/2/files/delete_batch", new JSONObject().put("entries", old)).check();
         p.edit().putLong("cleaned", now).commit();
     }
 

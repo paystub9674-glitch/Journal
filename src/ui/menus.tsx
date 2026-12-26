@@ -87,7 +87,8 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
   const [q, setQ] = useState('');
   /** 새 폴더를 만들 자리 */
   const [into, setInto] = useState(NOTES);
-  const flat = flatFolders(folders);
+  const dark = useStore((s) => s.dark);
+  const flat = flatFolders(folders).filter(({ f }) => !dark.has(f.id));
   // 지금 폴더까지 가는 길만 펼쳐 둔다
   const [open, setOpen] = useState(() => {
     const out = new Set<string>([TODO, NOTES]);

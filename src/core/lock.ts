@@ -2,7 +2,9 @@ import { stopShutting, useKey, whenLocked } from './atrest';
 import { dropLock, readLock, turnAll, wipe, writeLock } from './db';
 import { turnQuick, wipeQuick } from './draft';
 import type { Vault } from './model';
-import { changePassword, makeKey, unwrap } from './vault';
+import { readSpare, type VaultFile } from './keys';
+import { localKey } from './safe';
+import { changePassword, fromB64, makeKey, unwrap } from './vault';
 
 /*
  * PC 웹 잠금. Journal을 열 때 암호를 묻고, 한동안 쓰지 않으면 다시 잠그며, 이 브라우저에 저장하는 것을 모두 암호화한다.
@@ -13,6 +15,8 @@ export interface WebLock extends Vault {
   idle: number;
   /** 예전에 적힌 것까지 모두 감쌌는지. 도중에 꺼졌으면 다음에 열 때 마저 한다. */
   done: boolean;
+  /** 회사 PC. 암호화한 폴더의 암호로 열고, 복구 열쇠로도 열린다. 시간이 지나도 잠그지 않고 열 때마다 묻는다. */
+  work?: { spare: Vault };
 }
 export const IDLE = [5, 15, 30, 60];
 export const PASSWORD_MIN = 8;
@@ -32,9 +36,10 @@ whenLocked(() => void readLock().then((l) => l && reopen()));
 export const loadLock = async () => (lock = (await readLock<WebLock>()) ?? null);
 
 export async function openLock(password: string): Promise<boolean> {
-  const raw = lock && (await unwrap(lock, password));
+  const spare = lock?.work && readSpare(password);
+  const raw = lock && ((await unwrap(lock, password)) ?? (spare ? await unwrap(lock.work!.spare, spare) : null));
   if (!raw) return false;
-  useKey(raw);
+  useKey(lock!.work ? localKey(raw) : raw);
   if (!lock!.done) void finish();
   return true;
 }
@@ -59,6 +64,17 @@ export async function turnOn(password: string, idle: number) {
   tabs?.postMessage('reopen');
   await finish();
   watch();
+}
+/** 회사 PC로 연결할 때. 무엇이든 적기 전에 불러, 처음부터 감싼 것만 남긴다. */
+export async function turnOnWork(v: VaultFile, raw: string) {
+  await put({ ...v.pass, work: { spare: v.spare }, idle: 0, done: false });
+  useKey(localKey(fromB64(raw)));
+  tabs?.postMessage('reopen');
+  await finish();
+}
+/** 집에서 암호를 바꿨다. 다음에 열 때부터 새 암호를 묻는다. */
+export async function followVault(v: VaultFile) {
+  if ((await loadLock())?.work) await put({ ...lock!, ...v.pass, work: { spare: v.spare } });
 }
 export async function turnOff(password: string): Promise<boolean> {
   if (!(await loadLock()) || !(await unwrap(lock!, password))) return false;
@@ -109,7 +125,7 @@ export function watch() {
   if (watching) return;
   watching = true;
   used = Date.now();
-  const idle = () => !!lock && Date.now() - used >= lock.idle * 60_000;
+  const idle = () => !!lock?.idle && Date.now() - used >= lock.idle * 60_000;
   const use = () => {
     // 잠들었다 깨어난 컴퓨터에서 마우스를 먼저 움직여도 지난 시간을 잊지 않는다
     if (idle()) return lockWeb();
