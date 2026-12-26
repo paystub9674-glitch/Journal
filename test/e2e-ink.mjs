@@ -1,7 +1,7 @@
 // 6.1의 필기: 끝없이 이어지는 종이, 폭 맞춤, 새 펜과 즐겨찾기, 올가미
 import { readFileSync } from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
-import { fakeAndroid, start } from './e2e-lib.mjs';
+import { fakeAndroid, newSketch, start } from './e2e-lib.mjs';
 
 const t = await start('ink', 8985);
 const { mock, ok, step } = t;
@@ -49,7 +49,7 @@ const WHITE = '255,255,255 255,255,255';
 // 휴대 기기 흉내에서는 바퀴 값이 화면 배율로 나뉜다
 const wheel = async (dy) => { await P.mouse.move(640, 500); await P.mouse.wheel(0, dy * 1.5); await P.waitForTimeout(150); };
 
-await P.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+await newSketch(P);
 await tool('펜').waitFor();
 await P.waitForTimeout(300);
 const b = await P.locator('.board').boundingBox();

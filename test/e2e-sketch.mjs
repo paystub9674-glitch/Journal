@@ -1,5 +1,5 @@
-// 스케치: 벽 붙이기, 손가락으로 치수 적기, 두 손가락 되돌리기, 길게 눌러 옮기기, 넓어지는 종이
-import { devices, fakeAndroid, start } from './e2e-lib.mjs';
+// 스케치: 벽 붙이기, 손가락으로 치수 적기, 두 손가락 되돌리기, 길게 눌러 옮기기, 끝이 없는 바탕
+import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planView, planZoom, start } from './e2e-lib.mjs';
 
 const t = await start('sketch', 9055);
 const { mock, ok, step } = t;
@@ -51,17 +51,19 @@ const shut = async () => {
   await tool('필기 닫기').tap();
   await wait(400);
   await t.synced(P);
+  see.first(strokes(), [300, 180, 860, 560]);
 };
 const lastInk = () => JSON.parse(mock.text([...mock.files.keys()].filter((k) => k.endsWith('.ink')).at(-1)));
-const strokes = () => Object.values(lastInk().pages).flat();
-const reopen = async () => { await P.locator('.sheet-open').tap(); await tool('펜').waitFor(); await wait(300); };
+const strokes = () => planStrokes(lastInk());
+const reopen = async () => { await P.locator('.sheet-open').tap(); await tool('펜').waitFor(); await wait(300); await see.look(strokes()); };
 
-await P.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
-await tool('펜').waitFor();
+await newSketch(P, '제도');
 await wait(300);
 const b = await P.locator('.board').boundingBox();
-const X = (x) => b.x + x;
-const Y = (y) => b.y + y;
+// 1px이 10 mm쯤 되게 크게 본다
+await planZoom(cdp, b, 5);
+const see = planRuler(P, b);
+const { X, Y, S, far } = see;
 
 const label = async () => (await keypad.locator('.keypad-value').innerText()).replace(/\s+/g, ' ').trim();
 /** 그 자리의 색 */
@@ -71,13 +73,12 @@ const color = (x, y) => P.evaluate(([x, y]) => {
   const k = c.width / r.width;
   return [...c.getContext('2d').getImageData((x - r.x) * k, (y - r.y) * k, 1, 1).data].slice(0, 3).join();
 }, [x, y]);
-const WHITE = '255,255,255';
+const DARK = '33,40,48';
 const dims = () => strokes().filter((s) => s.d);
 const walls = () => strokes().filter((s) => s.g && !s.d);
-// 화면에서 종이 폭 794가 판의 폭에 맞춰져 있다
-const K = b.width / 794;
 
 await step('방과 칸막이', async () => {
+  await tool('펜').tap();
   await draw([[X(300), Y(180)], [X(860), Y(183)], [X(857), Y(560)], [X(303), Y(556)], [X(301), Y(186)]]);
   // 끝이 벽에 조금 못 미치거나 넘게 그어도 벽에 붙는다
   await draw([[X(600), Y(190)], [X(603), Y(566)]]);
@@ -126,18 +127,20 @@ await step('손가락으로 치수 적기', async () => {
 await step('고치고 되돌리기', async () => {
   // 전체 치수의 숫자를 누른다
   const all = dims().find((s) => s.d.v === 5600);
-  await tap([X(all.n[0].x * K), Y(all.n[0].y * K)]);
+  // 숫자는 치수선의 가운데 위에 있다
+  const at = (s) => { const [x0, y0, x1, y1] = s.g.p; const [x, y] = S([(x0 + x1) / 2, (y0 + y1) / 2]); return [x, y - 9]; };
+  await tap(at(all));
   ok('숫자를 누르면 그 치수를 고친다', await label() === '5,600 mm', await label());
   await keypad.getByRole('button', { name: '한 자 지움' }).tap();
   ok('지움을 누르면 비운다', await label() === '길이 mm', await label());
   await type(5700);
-  await tap([X(700), Y(660)]);
+  await tap([X(450), Y(400)]);
   ok('빈 곳을 누르면 남기고 닫는다', await keypad.count() === 0);
   await tap([X(400), Y(400)], [X(500), Y(420)]);
   await shut();
   ok('두 손가락으로 톡 두드리면 되돌린다', dims().some((s) => s.d.v === 5600) && !dims().some((s) => s.d.v === 5700), dims().map((s) => s.d.v).join());
   await reopen();
-  await tap([X(all.n[0].x * K), Y(all.n[0].y * K)]);
+  await tap(at(all));
   await keypad.getByRole('button', { name: '이 치수 지우기' }).tap();
   await wait(100);
   await tap([X(400), Y(400)], [X(500), Y(420)]);
@@ -148,7 +151,7 @@ await step('고치고 되돌리기', async () => {
 });
 
 await step('손바닥은 무시한다', async () => {
-  await draw([[X(200), Y(640)], [X(240), Y(650)], [X(280), Y(640)]], false);
+  await draw([[X(400), Y(440)], [X(440), Y(450)], [X(480), Y(440)]], false);
   // 펜을 뗀 지 0.5초 안에 닿은 것
   await touch('touchStart', [[X(700), Y(180)]]);
   await wait(50);
@@ -193,16 +196,16 @@ await step('치수 도구', async () => {
 await step('길게 눌러 옮기기', async () => {
   const before = walls().map((s) => s.g.p);
   // 칸막이를 길게 누르고 그대로 끈다
-  await slide([X(601), Y(400)], [X(641), Y(430)], 560);
+  await slide([X(601), Y(400)], [X(601) + 60, Y(400) + 45], 560);
   ok('차림표가 뜬다', await tool('이어진 것까지').isVisible());
   await tb.shot('08-held');
   await shut();
   const after = walls().map((s) => s.g.p);
-  const move = (i) => [after[i][0] - before[i][0], after[i][1] - before[i][1]].map((n) => Math.round(n * K));
-  ok('이어진 벽과 치수가 함께 옮겨진다', move(0).join() === move(1).join() && move(0)[0] > 25 && dims().length === 4, JSON.stringify([move(0), move(1), dims().length]));
+  const move = (i) => [after[i][0] - before[i][0], after[i][1] - before[i][1]].map((n) => Math.round(n * see.k));
+  ok('이어진 벽과 치수가 함께 옮겨진다', move(0).join() === move(1).join() && move(0)[0] > 40 && dims().length === 4, JSON.stringify([move(0), move(1), dims().length]));
   await reopen();
   await tool('필기 되돌리기').isDisabled();
-  await slide([X(601) + move(0)[0], Y(420)], [X(601) + move(0)[0], Y(420)], 560);
+  { const [x, y] = S([(walls()[1].g.p[0] + walls()[1].g.p[2]) / 2, (walls()[1].g.p[1] * 2 + walls()[1].g.p[3]) / 3]); await slide([x, y], [x, y], 560); }
   await tool('이것만').tap();
   await tool('고른 필기 지우기').tap();
   await shut();
@@ -212,7 +215,7 @@ await step('길게 눌러 옮기기', async () => {
 
 await step('치수선 옮기기', async () => {
   const d = dims().find((s) => s.d.v === 3750);
-  const [x, y] = [X(((d.g.p[0] + d.g.p[2]) / 2) * K), Y(((d.g.p[1] * 3 + d.g.p[3]) / 4) * K)];
+  const [x, y] = S([(d.g.p[0] + d.g.p[2]) / 2, (d.g.p[1] * 3 + d.g.p[3]) / 4]);
   await slide([x, y], [x + 60, y], 560);
   await tb.shot('09-moved');
   await shut();
@@ -221,31 +224,25 @@ await step('치수선 옮기기', async () => {
   await reopen();
 });
 
-await step('넓어지는 종이', async () => {
-  const mid = Y(700);
-  await slide([X(500), Y(650)], [X(560), Y(400)]);
-  ok('비스듬히 밀어도 좌우로는 움직이지 않는다', await color(X(2), mid) === WHITE && await color(X(b.width - 3), mid) === WHITE, `${await color(X(2), mid)} ${await color(X(b.width - 3), mid)}`);
-  await slide([X(500), Y(300)], [X(560), Y(560)]);
-  await slide([X(500), Y(640)], [X(560), Y(642)]);
-  await wait(250);
-  ok('옆으로 조금 민 것은 제자리로 돌아온다', await color(X(2), mid) === WHITE, await color(X(2), mid));
-  await slide([X(900), Y(690)], [X(420), Y(690)]);
-  await wait(250);
-  const grey = await color(X(b.width - 40), Y(300));
-  ok('많이 밀면 종이 밖이 회색으로 보인다', grey !== WHITE, grey);
-  await tb.shot('10-beyond');
-  await draw([[X(1000), Y(200)], [X(1180), Y(203)], [X(1177), Y(420)], [X(1003), Y(418)], [X(1001), Y(206)]]);
-  await wait(150);
-  ok('거기에 그리면 종이가 넓어진다', await color(X(1190), Y(300)) === WHITE, await color(X(1190), Y(300)));
-  await tb.shot('11-wider');
+await step('끝이 없는 바탕', async () => {
+  await slide([X(500), Y(300)], [X(500) - 260, Y(300) + 180]);
+  ok('어느 쪽으로든 밀어 볼 수 있다', await color(b.x + 3, b.y + 3) === DARK && await color(b.x + b.width - 3, b.y + 3) === DARK);
+  await tb.shot('10-away');
   await tool('화면에 맞추기').tap();
   await wait(200);
-  await tb.shot('12-fit');
+  await tb.shot('11-fit');
   await tool('화면에 맞추기').tap();
   await wait(200);
-  await tb.shot('13-whole');
+  await tb.shot('12-frame');
   await shut();
-  ok('넓힌 데에 그린 것도 첫 쪽에 적힌다', Math.max(...walls().flatMap((s) => s.g.p.filter((_, i) => i % 2 === 0))) > 794);
+  // 용지 밖에도 그릴 수 있다
+  await reopen();
+  await tool('펜').tap();
+  await slide([b.x + 200, b.y + 500], [b.x + 1000, b.y + 500]);
+  await slide([b.x + 200, b.y + 500], [b.x + 1000, b.y + 500]);
+  await draw([[b.x + 200, b.y + 300], [b.x + 400, b.y + 303]]);
+  await shut();
+  ok('A4 테두리의 왼쪽 밖에 그린 것도 남는다', walls().some((s) => !s.g.closed && Math.min(s.g.p[0], s.g.p[2]) < Math.min(...walls()[0].g.p.filter((_, i) => !(i % 2)))), JSON.stringify(walls().map((s) => s.g.p.map(Math.round))));
   await wait(900);
   await tb.shot('14-thumb');
 });
@@ -258,10 +255,9 @@ await step('PC에서 마우스와 자판으로', async () => {
   await W.locator('.sheet-open').click();
   await W.getByRole('button', { name: '이동', exact: true }).click();
   await wait(300);
-  const box = await W.locator('.board').boundingBox();
-  const k = box.width / 794;
+  const [k, x, y] = await planView(W, strokes());
   const p = walls()[0].g.p;
-  const at = [box.x + ((p[4] + p[6]) / 2 + 60) * k, box.y + p[5] * k];
+  const at = [((p[4] + p[6]) / 2 + 60) * k + x, p[5] * k + y];
   await W.mouse.click(...at);
   ok('이동 도구로 벽을 누르면 숫자판이 뜬다', await W.locator('.keypad').isVisible());
   await W.keyboard.type('5610');
@@ -288,18 +284,19 @@ await step('휴대폰', async () => {
   await M.locator('.kit').getByRole('button', { name: '펜', exact: true }).waitFor();
   await wait(300);
   const box = await M.locator('.board').boundingBox();
-  const k = box.width / 794;
+  const [k, x, y] = await planView(M, strokes());
   const p = walls()[0].g.p;
-  await M.touchscreen.tap(box.x + p[2] * k, box.y + ((p[3] + p[5]) / 2 + 20) * k);
+  await M.touchscreen.tap(p[2] * k + x, ((p[3] + p[5]) / 2 + 20) * k + y);
   await wait(500);
   const pad = await M.locator('.keypad').boundingBox();
   await ph.shot('17-phone');
   ok('숫자판이 화면 아래를 채우고 넘치지 않는다', pad.x === 0 && Math.abs(pad.width - box.width) < 1 && pad.y > box.y + 60 && pad.y + pad.height <= box.y + box.height + 1, JSON.stringify([pad, box]));
   await M.locator('.keypad').getByRole('button', { name: '확인' }).tap();
   await M.locator('.kit').getByRole('button', { name: '펜', exact: true }).tap();
+  await M.locator('.kit').getByRole('button', { name: '펜', exact: true }).tap();
   await wait(150);
   await ph.shot('18-phone-tray');
-  ok('설정이 도구줄 위에 펼쳐진다', await M.locator('.tray').isVisible());
+  ok('설정이 펼쳐진다', await M.locator('.tray').isVisible());
 });
 
 await t.finish();

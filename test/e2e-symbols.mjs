@@ -1,6 +1,6 @@
 // 스케치의 기호: 서랍에서 골라 놓기, 벽에 붙이기, 줄지어 놓기, 옮기고 돌리고 늘리기, 직접 그린 것 담기, 도면의 블록 가져오기, 기기 사이에 나누기
 import { writeFileSync } from 'node:fs';
-import { devices, fakeAndroid, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planZoom, start } from './e2e-lib.mjs';
 
 const out = process.argv[2] ?? 'test-shots';
 const t = await start('symbols', 9069, out);
@@ -62,9 +62,10 @@ const shut = async () => {
   await tool('필기 닫기').tap();
   await wait(400);
   await t.synced(P);
+  see.first(strokes(), [300, 180, 860, 560]);
 };
-const reopen = async () => { await P.locator('.sheet-open').tap(); await tool('펜').waitFor(); await wait(300); };
-const strokes = () => Object.values(JSON.parse(mock.text([...mock.files.keys()].filter((k) => k.endsWith('.ink')).at(-1))).pages).flat();
+const reopen = async () => { await P.locator('.sheet-open').tap(); await tool('펜').waitFor(); await wait(300); await see.look(strokes()); measure(); };
+const strokes = () => planStrokes(JSON.parse(mock.text([...mock.files.keys()].filter((k) => k.endsWith('.ink')).at(-1))));
 const syms = () => strokes().filter((s) => s.y);
 const drawer = P.locator('.syms');
 const tile = (name) => drawer.locator('.sym-tile', { hasText: name });
@@ -78,22 +79,19 @@ const drag = async (from, to, hold = 0) => {
   await wait(120);
 };
 
-await P.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
-await tool('펜').waitFor();
+await newSketch(P, '제도');
 await wait(300);
 const b = await P.locator('.board').boundingBox();
-const K = b.width / 794;
-const X = (x) => b.x + x;
-const Y = (y) => b.y + y;
-/** 종이의 좌표를 화면의 자리로 */
-const S = ([x, y]) => [X(x * K), Y(y * K)];
+// 폭이 8 m쯤 되는 방을 그릴 수 있게 크게 본다
+await planZoom(cdp, b, 3.75);
+const see = planRuler(P, b);
+const { X, Y, S, far } = see;
 const color = (x, y) => P.evaluate(([x, y]) => {
   const c = document.querySelector('.board-layer');
   const r = c.getBoundingClientRect();
   const k = c.width / r.width;
   return [...c.getContext('2d').getImageData((x - r.x) * k, (y - r.y) * k, 1, 1).data].slice(0, 3).join();
 }, [x, y]);
-const WHITE = '255,255,255';
 
 /** 고른 기호의 손잡이가 있는 화면의 자리. side는 화면에서 본 방향이다. */
 const grip = (s, side) => {
@@ -107,11 +105,13 @@ const grip = (s, side) => {
 const peek = async () => { await shut(); const l = syms(); await reopen(); return l; };
 const size = (s) => { const [a, b, c, d] = box(s); return [c - a, d - b]; };
 const bar = (name) => held.getByRole('button', { name });
-/** 벽의 안쪽 자리. 벽은 굵기의 절반만큼 안으로 들어와 있다. */
-const [L, T, R, B] = [300 / K, 180 / K, 860 / K, 560 / K];
+/** 방의 네 벽과, 지금 화면의 배율 */
+let [L, T, R, B, K] = [0, 0, 0, 0, 1];
+const measure = () => { [L, T, R, B] = box(strokes().find((s) => s.g?.closed && !s.y)); K = see.k; };
 const near = (a, b, d = 4) => Math.abs(a - b) < d;
 
 await step('기호 놓기', async () => {
+  await tool('펜').tap();
   await draw([[X(300), Y(180)], [X(860), Y(183)], [X(857), Y(560)], [X(303), Y(556)], [X(301), Y(186)]]);
   await tool('기호').tap();
   await drawer.waitFor();
@@ -132,8 +132,9 @@ await step('기호 놓기', async () => {
   const l = await peek();
   ok('세 개가 놓였다', l.length === 3, String(l.length));
   const [a, b, c] = l.map(box);
-  ok('벽 가까이에 놓으면 등이 벽에 붙는다', near(a[1], T) && near(size(l[0])[0], 58.7, 1), `${a.map(Math.round)}`);
-  ok('벽에서 먼 데는 누른 자리에 놓인다', near((b[0] + b[2]) / 2, 600 / K, 1) && near((b[1] + b[3]) / 2, 400 / K, 1), `${b.map(Math.round)}`);
+  ok('벽 가까이에 놓으면 등이 벽에 붙는다', near(a[1], T) && near(size(l[0])[0], 120, 0.5), `${a.map(Math.round)}`);
+  const mid = S([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+  ok('벽에서 먼 데는 누른 자리에 놓인다', near(mid[0], X(600), 3) && near(mid[1], Y(400), 3), `${mid.map(Math.round)} ${Math.round(X(600))},${Math.round(Y(400))}`);
   ok('옆 벽에서는 벽과 나란히 돌아간다', near(c[2], R) && size(l[2])[1] > size(l[2])[0], `${c.map(Math.round)}`);
 });
 
@@ -221,15 +222,16 @@ await step('옮기고, 돌리고, 늘리고, 뒤집기', async () => {
   ok('복사한 것을 지우면 원래대로다', (await peek()).length === l.length);
 });
 
-await step('치수에 맞추기와 손가락', async () => {
-  await tap(X(580), Y(181));
+await step('크기 맞추기와 손가락', async () => {
+  await tap(X(780), Y(181));
   ok('손가락으로 벽을 누르면 숫자판이 열린다', await keypad.isVisible());
-  await type(8000);
   await done();
   await wait(200);
   let l = syms();
-  const small = l.find((s) => near(box(s)[1], T) && box(s)[0] < 440 / K);
-  await tap(...grip(small, 'mid'));
+  const row = l.filter((s) => near(box(s)[1], T));
+  // 앞에서 모서리를 끌어 키워 둔 것
+  const big = l.find((s) => Math.max(...size(s)) > 125);
+  await tap(...grip(big, 'mid'));
   await wait(150);
   ok('손가락으로 기호를 누르면 벽이 아니라 기호를 고른다', await bar('크기 맞추기').isVisible() && !(await keypad.isVisible()));
   await tb.shot('09-finger-pick');
@@ -237,32 +239,24 @@ await step('치수에 맞추기와 손가락', async () => {
   await wait(150);
   await tb.shot('10-fit');
   l = await peek();
-  const scale = 8000 / (557 / K);
-  const row = l.filter((s) => near(box(s)[1], T));
-  const fitted = l.find((s) => s.id === small.id);
-  ok('적은 치수에 맞는 크기가 된다', near(size(fitted)[0], 1200 / scale, 1.5) && near(box(fitted)[1], box(small)[1], 0.2), `${size(fitted).map(Math.round)} ${Math.round(1200 / scale)}`);
-  await sheet.getByRole('button', { name: '더 보기' }).tap();
-  await P.getByRole('button', { name: '기호 크기 모두 맞추기' }).tap();
-  await wait(150);
-  l = await peek();
-  ok('모두 맞추면 다른 기호도 같은 크기가 된다', l.every((s) => near(Math.max(...size(s)), 1200 / scale, 1.5)), l.map((s) => Math.round(Math.max(...size(s)))).join());
-  await tb.shot('11-fit-all');
+  ok('늘려 놓은 것이 실제 크기로 돌아온다', l.every((s) => near(Math.max(...size(s)), 120, 0.5)), l.map((s) => Math.round(Math.max(...size(s)))).join());
   // 손가락으로 길게 눌러 끈다
   const one = l.find((s) => near(box(s)[2], R));
   const at = grip(one, 'mid');
   await slide(at, [at[0] - 150, at[1] + 20], 560);
+  const k = K;
   l = await peek();
   const moved = l.find((s) => s.id === one.id);
-  ok('손가락으로 길게 눌러 끌면 옮겨진다', near(box(moved)[0], box(one)[0] - 150 / K, 6), `${box(one).map(Math.round)} ${box(moved).map(Math.round)}`);
+  ok('손가락으로 길게 눌러 끌면 옮겨진다', near(box(moved)[0], box(one)[0] - 150 / k, 6), `${box(one).map(Math.round)} ${box(moved).map(Math.round)}`);
   ok('벽은 그대로다', strokes().filter((s) => s.g && !s.y && !s.d).length === 1 && row.length === 4);
 });
 
 await step('직접 그린 것을 기호로 담기', async () => {
   await tool('펜').tap();
-  await draw([[X(980), Y(200)], [X(1100), Y(200)], [X(1100), Y(260)], [X(980), Y(260)], [X(981), Y(203)]]);
-  await draw([[X(1000), Y(215)], [X(1080), Y(216)]]);
+  await draw([[X(420), Y(480)], [X(520), Y(480)], [X(520), Y(530)], [X(420), Y(530)], [X(421), Y(483)]]);
+  await draw([[X(437), Y(493)], [X(503), Y(494)]]);
   await tool('올가미').tap();
-  await draw([[X(960), Y(180)], [X(1130), Y(180)], [X(1130), Y(290)], [X(960), Y(290)], [X(960), Y(185)]], false);
+  await draw([[X(405), Y(466)], [X(538), Y(466)], [X(538), Y(545)], [X(405), Y(545)], [X(405), Y(470)]], false);
   await bar('기호로 담기').tap();
   await keypad.waitFor();
   await type(2400);
@@ -270,14 +264,14 @@ await step('직접 그린 것을 기호로 담기', async () => {
   ok('담는 창이 넘치지 않는다', await keypad.evaluate((e) => e.scrollWidth <= e.clientWidth));
   await keypad.getByRole('button', { name: '담기' }).tap();
   await wait(300);
-  await dab(X(520), Y(480));
+  await dab(X(680), Y(480));
   await wait(150);
   await tb.shot('13-made');
   const l = await peek();
   const mine = JSON.parse(mock.text('/journal/symbols.json')).find((s) => s.id.startsWith('own:'));
   ok('서랍에 실제 길이와 함께 담긴다', mine?.k === 'own' && near(mine.mm, 2400, 2), JSON.stringify([mine?.n, mine?.mm]));
   const last = l[l.length - 1];
-  ok('담은 것을 바로 놓을 수 있다', last.y.id === mine.id && near(Math.max(...size(last)), 2400 / (8000 / (557 / K)), 2), String(Math.max(...size(last))));
+  ok('담은 것을 바로 놓을 수 있다', last.y.id === mine.id && near(Math.max(...size(last)), 240, 2), String(Math.max(...size(last))));
 });
 
 await step('도면의 블록 가져오기', async () => {
@@ -301,7 +295,7 @@ await step('도면의 블록 가져오기', async () => {
   await tb.shot('15-imported');
   await drawer.locator('.sym-grid').nth(1).locator('.sym-tile').first().waitFor();
   await tile('시험 책상').first().tap();
-  await dab(X(430), Y(530));
+  await dab(X(760), Y(530));
   await wait(150);
   await tb.shot('16-desk');
   const l = await peek();
@@ -369,7 +363,7 @@ await step('지우개와 내보내기', async () => {
   const n = syms().length;
   const one = syms()[syms().length - 1];
   await tool('지우개').tap();
-  await dab(...S([box(one)[0], (box(one)[1] + box(one)[3]) / 2]));
+  await dab(...S([box(one)[0], box(one)[1] * 0.25 + box(one)[3] * 0.75]));
   ok('지우개로 선을 건드리면 통째로 지워진다', (await peek()).length === n - 1, String(syms().length));
   const send = async (name) => {
     await P.evaluate(() => { window.calls.shared = null; });
@@ -396,7 +390,7 @@ await step('다른 기기', async () => {
   await M.locator('.kit').waitFor();
   await M.waitForTimeout(300);
   await ph.shot('20-phone');
-  ok('휴대폰에서도 도구 열 개가 한 줄에 다 보인다', await M.locator('.kit').evaluate((e) => e.children.length === 10 && e.scrollWidth <= e.clientWidth + 1));
+  ok('휴대폰에서도 도구 열 개가 한 줄에 다 보인다', await M.locator('.kit-line').last().evaluate((e) => e.querySelectorAll('button').length === 10 && e.scrollWidth <= e.clientWidth + 1));
   await M.locator('.kit').getByRole('button', { name: '기호', exact: true }).tap();
   await M.locator('.syms').waitFor();
   await M.waitForTimeout(200);

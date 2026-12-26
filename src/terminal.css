@@ -253,7 +253,8 @@
   .drive-up { min-height: 0; padding: 4px 14px; border: 0; } .drive-open { min-height: 0; padding: 5px 8px 5px 14px; } .drive-row .icon { min-height: 0; } .ask-save, .drive-work { border: 1px solid var(--dim); }
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
-  .door-kind::before, .door-kind::after { content: none !important; }
+  .door-kind::before, .door-kind::after, .ask-sketch > div .btn::before, .ask-sketch > div .btn::after { content: none !important; }
+  .kit button { min-width: 0; min-height: 34px; letter-spacing: -0.06em; font-size: 14px !important; span { font-size: inherit !important; } }
   :is(.sheet-tools, .held, .keypad) .btn.on, .on > .sym-check { background: var(--accent); color: var(--accent-text); }
   .tray .sep { height: 0; } .tray, .held, .keypad, .syms { border: 1px solid var(--line); } .sym-now::before, .sym-now::after, .sym-tile::before, .sym-tile::after { content: none !important; }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
@@ -282,8 +283,6 @@
     .search { margin: 0; height: 44px; }
     .toasts { bottom: calc(112px + var(--safe-b)) !important; }
     .finder { left: 0; right: 0; border-inline: 0; }
-    .kit button { flex: 1 0 auto; padding: 0 5px; }
-    @media (max-width: 440px) { .kit button { flex: 1 1 auto; min-width: 26px; padding: 0 1px; font-size: 12.5px !important; letter-spacing: -0.04em; white-space: nowrap; } }
     .head { padding: 10px 14px 4px; }
     .notes { padding: 0 6px 12px; }
     .t-row {

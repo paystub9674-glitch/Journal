@@ -23,6 +23,8 @@ import {
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
+import { AskSketch } from '../sheet/AskSketch';
+import type { Mode } from '../sheet/look';
 import { SheetView } from '../sheet/SheetView';
 import { filesIn, nodeFor } from '../ui/carry';
 import { LinkedEvents } from '../ui/EventLinks';
@@ -125,6 +127,10 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
   const [sheet, setSheet] = useState<string | null>(null);
+  /** 새 스케치를 필기로 할지 제도로 할지 고르는 중 */
+  const [sketching, setSketching] = useState(false);
+  /** 방금 만든 스케치와 그 쓰임 */
+  const [made, setMade] = useState<{ id: string; mode: Mode } | null>(null);
   /** 펼쳐 놓은 웹페이지의 주소 */
   const [page, setPage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -223,13 +229,15 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     }
   }, [id]);
 
-  const addDrawing = useCallback(async () => {
+  const addDrawing = useCallback(async (mode: Mode) => {
+    setSketching(false);
     try {
       const a = await addPaper(id);
       const ed = editorRef.current;
       // 새 스케치 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
       if (ed?.isEmpty) ed.commands.setContent({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] }, { emitUpdate: true });
       else if (ed) addHere(ed, [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]);
+      setMade({ id: a.id, mode });
       setSheet(a.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : '종이를 만들지 못했습니다');
@@ -311,8 +319,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     if (started.current || !editor) return;
     started.current = true;
     if (startWith === 'photo') void pickFiles('image/*').then(addFiles);
-    if (startWith === 'draw') void addDrawing();
-  }, [startWith, addFiles, addDrawing, editor]);
+    if (startWith === 'draw') setSketching(true);
+  }, [startWith, addFiles, editor]);
 
   const ctx = useMemo<EditorCtx>(
     () => ({
@@ -443,7 +451,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
         {top && !sheet && !page && !past ? createPortal(head, top) : head}
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
-          ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} fold={() => void setSettings({ tools: false })} />
+          ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} />
           : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} data-t="/서식" aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
@@ -474,7 +482,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           </div>
         )}
       </div>
-      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} onClose={closeSheet} />}
+      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} onClose={closeSheet} />}
+      {sketching && createPortal(<AskSketch pick={(m) => void addDrawing(m)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
       {past && <Versions note={note} phone={phone} close={() => setPast(false)} />}
       {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
     </EditorContext.Provider>

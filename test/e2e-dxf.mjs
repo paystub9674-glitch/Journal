@@ -1,6 +1,6 @@
 // 스케치를 AutoCAD 파일로: 맞지 않는 치수 알리기, 고치러 가기, 공유와 드롭박스에 저장
 import { readFileSync, writeFileSync } from 'node:fs';
-import { devices, fakeAndroid, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, greenBox, newSketch, planZoom, start } from './e2e-lib.mjs';
 
 const out = process.argv[2] ?? 'test-shots';
 const t = await start('dxf', 9081, out);
@@ -67,10 +67,11 @@ const shared = async (name) => {
   return { file: s.path.split('/').at(-1), text, n: read(text) };
 };
 
-await P.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
-await tool('펜').waitFor();
+await newSketch(P, '제도');
 await wait(300);
 const b = await P.locator('.board').boundingBox();
+// 1px이 10 mm쯤 되게 크게 본다
+await planZoom(cdp, b, 5);
 const X = (x) => b.x + x;
 const Y = (y) => b.y + y;
 
@@ -78,6 +79,7 @@ await step('치수가 없는 스케치', async () => {
   await tool('더 보기').tap();
   ok('빈 종이에는 보내기가 없다', await P.locator('.popover').getByRole('button', { name: 'AutoCAD(DXF)로 보내기' }).count() === 0);
   await P.keyboard.press('Escape');
+  await tool('펜').tap();
   await draw([[X(300), Y(180)], [X(860), Y(183)], [X(857), Y(560)], [X(303), Y(556)], [X(301), Y(186)]]);
   await draw([[X(600), Y(190)], [X(603), Y(566)]]);
   await tool('문').tap();
@@ -101,7 +103,9 @@ await step('맞지 않는 치수', async () => {
   await tap(X(720), Y(557));
   await type(2500);
   await done();
-  await tap(X(302), Y(360));
+  // 숫자판에 가린 벽을 보이느라 옮겨졌을 수 있으므로 벽을 화면에서 찾는다
+  const [left, top, , low] = await greenBox(P);
+  await tap(left, (top + low) / 2);
   await type(4200);
   await done();
   await open();

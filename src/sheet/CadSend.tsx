@@ -23,6 +23,33 @@ function reason(c: Clash): string {
   return `${c.one.length > 1 || c.two.length > 1 ? `더한 값 ${dimText(one)} ↔ ${dimText(two)}, ` : ''}${dimText(c.gap)} mm 어긋납니다`;
 }
 
+/** 맞지 않는 치수들. 숫자를 누르면 그 치수로 간다. */
+const Clashes = ({ list, fix }: { list: readonly Clash[]; fix?: (id: string) => void }) => (
+  <ul>
+    {list.map((c) => (
+      <li key={[...c.one, ...c.two].map((d) => d.id).join()}>
+        <div className="cad-sum">
+          {[c.one, c.two].map((l, side) => l.map((d, i) => (
+            <span key={d.id}>{i ? <i>+</i> : side ? <i>↔</i> : null}<button type="button" className="btn ghost" disabled={!fix} onClick={() => fix?.(d.id)}>{dimText(d.v)}</button></span>
+          )))}
+        </div>
+        <p>{reason(c)}</p>
+      </li>
+    ))}
+  </ul>
+);
+/** 벽을 치수대로 맞추려는데 치수가 서로 맞지 않을 때 */
+export const ClashNote = ({ list, fix, close }: { list: readonly Clash[]; fix: (id: string) => void; close: () => void }) => (
+  <Backdrop close={close}>
+    <div className="ask-save cad-send" role="dialog" aria-label="맞지 않는 치수">
+      <h2>맞지 않는 치수가 {list.length > 1 ? `${list.length}곳 ` : ''}있습니다</h2>
+      <p className="dim">숫자를 누르면 그 자리로 가서 고칠 수 있습니다. 모두 맞아야 벽을 치수대로 맞춥니다.</p>
+      <Clashes list={list} fix={fix} />
+      <button type="button" className="btn ghost" data-close onClick={close}>닫기</button>
+    </div>
+  </Backdrop>
+);
+
 /**
  * 스케치를 AutoCAD 파일로 보낸다. 치수가 서로 맞지 않으면 어디가 얼마나 어긋나는지 보이고, 고칠 때까지 맞춘 도면은 만들지 않는다.
  * @param fix 그 치수로 가서 고친다. 보기만 하는 종이면 없다.
@@ -63,18 +90,7 @@ export function CadSend({ ink, name, locked, fix, close }: { ink: InkDoc; name: 
       <div className="ask-save cad-send" role="dialog" aria-label="맞지 않는 치수">
         <h2>맞지 않는 치수가 {fit.clash.length > 1 ? `${fit.clash.length}곳 ` : ''}있습니다</h2>
         <p className="dim">{fix ? '숫자를 누르면 그 자리로 가서 고칠 수 있습니다. ' : ''}모두 맞아야 치수대로 맞춘 도면을 만듭니다.</p>
-        <ul>
-          {fit.clash.map((c) => (
-            <li key={[...c.one, ...c.two].map((d) => d.id).join()}>
-              <div className="cad-sum">
-                {[c.one, c.two].map((l, side) => l.map((d, i) => (
-                  <span key={d.id}>{i ? <i>+</i> : side ? <i>↔</i> : null}<button type="button" className="btn ghost" disabled={!fix} onClick={() => fix?.(d.id)}>{dimText(d.v)}</button></span>
-                )))}
-              </div>
-              <p>{reason(c)}</p>
-            </li>
-          ))}
-        </ul>
+        <Clashes list={fit.clash} fix={fix} />
         <button type="button" className="btn ghost" onClick={() => setRaw(true)}>그린 모양(원본)만 보내기</button>
         <button type="button" className="btn ghost" data-close onClick={close}>닫기</button>
       </div>

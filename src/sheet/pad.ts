@@ -1,8 +1,8 @@
 import { uid } from '../core/model';
 import { dimEnds, dimStroke, dimText, firstRow, normal, redim, sameSpan, upright, type DimKind, type DimStyle } from './dims';
-import { fixDims, hitDim, type Draft, type Field } from './field';
+import { fixDims, hitDim, type As, type Draft, type Field } from './field';
 import { place, type Stroke } from './ink';
-import { clearSide, hitOpen } from './opens';
+import { clearSide, hitOpen, openEnds, type OpenAt } from './opens';
 import { cover, dist, hitWall, nextWall, onWall, openSide, partsOf, unit, type V, type Wall } from './walls';
 
 /** 숫자판에 보일 것 */
@@ -26,6 +26,10 @@ interface Host {
   /** 쪽 하나의 높이 */
   high: () => number;
   style: () => DimStyle;
+  /** 화면에 보이는 모습 */
+  as?: As;
+  /** 그 너비로 다시 놓은 문이나 창(첫 쪽의 좌표). 실제 크기로 그리지 않는 종이거나 넓힐 수 없으면 null */
+  widen?: (o: OpenAt, mm: number) => Stroke | null;
   commit: (d: Draft) => void;
   changed: (i: PadInfo | null) => void;
 }
@@ -41,6 +45,8 @@ export class Pad {
   private passed: { a: V; b: V }[] = [];
   /** 적는 중인 값을 넣어 본 모습. 저장하면 이대로 남는다. */
   preview: Draft | null = null;
+  /** 적은 너비로 넓힌 문의 두 끝 */
+  private wider: { a: V; b: V } | null = null;
 
   constructor(private host: Host) {}
 
@@ -50,15 +56,19 @@ export class Pad {
   get typing() {
     return !!this.typed;
   }
+  /** 적고 있는 치수 */
+  get id(): string | null {
+    return this.at?.id ?? null;
+  }
   /** 재고 있는 자리 */
   get span(): { a: V; b: V } | null {
-    return this.at;
+    return (this.preview && this.wider) || this.at;
   }
 
   /** 짚은 자리에 벽이나 문, 치수가 있는지 */
   hits(p: V, r: number): boolean {
     const { walls, dims, opens } = this.host.field();
-    return !!hitWall(walls, p, r) || !!hitDim(dims, p, r) || !!hitOpen(opens, p, r);
+    return !!hitWall(walls, p, r) || !!hitDim(dims, p, r, this.host.as) || !!hitOpen(opens, p, r);
   }
   /** 짚은 자리에 치수나 문, 벽이 있으면 숫자판을 연다. 없으면 적던 것을 남기고 닫는다. */
   tap(p: V, r: number): boolean {
@@ -69,7 +79,7 @@ export class Pad {
     const far = w ? onWall(p, w).d : r;
     // 문은 벽 위에 있으므로 벽과 거의 같은 거리면 문을 짚은 것이다
     const o = hitOpen(opens, p, Math.min(r, far + 1));
-    const d = hitDim(dims, p, o ? Math.min(o.d, far) : far);
+    const d = hitDim(dims, p, o ? Math.min(o.d, far) : far, this.host.as);
     if (d) this.dim(d);
     else if (o) this.set(o.o.a, o.o.b, walls.find((x) => cover(o.o.a, o.o.b, [x]) > 0.3) ?? null, mid(o.o), true);
     else if (w) this.onto(w, p);
@@ -126,6 +136,12 @@ export class Pad {
     this.whole = whole;
     this.onto(t.wall, t.p);
   }
+  /** 값을 바로 적고 닫는다 */
+  enter(v: number) {
+    if (!this.at) return;
+    this.type(String(v));
+    this.close();
+  }
   key(d: string) {
     if (!this.at) return;
     this.type(((this.typed ?? '') + d).replace(/^0+/, '').slice(0, 6));
@@ -149,17 +165,27 @@ export class Pad {
     const t = this.at!;
     const pages = this.host.pages();
     const h = this.host.high();
-    const put = (page: number, list: readonly Stroke[]) => fixDims(pages, new Map([[page, list]]), h);
+    // 문과 창은 적은 너비로 바로 바뀐다. 벽은 치수대로 맞추기를 눌러야 바뀐다.
+    const door = t.open ? this.host.field().opens.find((o) => sameSpan2(o, t)) : undefined;
+    const to = (door && this.host.widen?.(door, v)) ?? null;
+    const [a, b] = to ? upright(openEnds(to).a, openEnds(to).b) : [t.a, t.b];
+    this.wider = to && { a, b };
+    const put = (page: number, change: (l: readonly Stroke[]) => readonly Stroke[]) => {
+      const next: Draft = new Map();
+      if (to && door) next.set(door.page, (pages[door.page] ?? []).map((s) => (s.id === to.id ? (door.page ? place(to, 1, 0, -door.page * h) : to) : s)));
+      return fixDims(pages, next.set(page, change(next.get(page) ?? pages[page] ?? [])), h);
+    };
     if (t.old) {
       const { page } = t.old;
-      return put(page, (pages[page] ?? []).map((s) => (s.id === t.id ? redim(s, { v }) : s)));
+      const down = page * h;
+      return put(page, (l) => l.map((s) => (s.id !== t.id ? s : to ? dimStroke([a[0], a[1] - down], [b[0], b[1] - down], { ...s.d!, v }, s.n![0].h, { id: s.id, c: s.c, w: s.w, at: s.at }) : redim(s, { v }))));
     }
     const st = this.host.style();
     const n = normal(t.a, t.b);
     const o = t.wall ? this.side(t, n) * firstRow(st) : 0;
-    const s = dimStroke(t.a, t.b, { v, k: st.k, o }, st.h, { id: t.id });
-    const page = Math.max(0, Math.floor((t.a[1] + t.b[1]) / 2 / h));
-    return put(page, [...(pages[page] ?? []), page ? place(s, 1, 0, -page * h) : s]);
+    const s = dimStroke(a, b, { v, k: st.k, o }, st.h, { id: t.id });
+    const page = Math.max(0, Math.floor((a[1] + b[1]) / 2 / h));
+    return put(page, (l) => [...l, page ? place(s, 1, 0, -page * h) : s]);
   }
   /** 같은 벽에 적은 치수가 있으면 그쪽에 이어 놓고, 없으면 트인 쪽에 놓는다. 문의 너비는 문짝과 겹치지 않는 쪽이 먼저다. */
   private side({ a, b, open }: Target, n: V): number {

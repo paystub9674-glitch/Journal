@@ -169,8 +169,11 @@ const median = (l: number[]) => l.sort((a, b) => a - b)[Math.floor((l.length - 1
 const sum = (l: readonly { v: number }[]) => l.reduce((n, d) => n + d.v, 0);
 const quarter = (a: number) => a - Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
 
-/** 벽과 치수가 하나도 없으면 null */
-export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>): Fit | null {
+/**
+ * 벽과 치수가 하나도 없으면 null
+ * @param mm 종이 1이 몇 mm인지 정해진 종이(제도)면 그 값. 너비를 적지 않은 문과 창은 놓인 크기 그대로 둔다.
+ */
+export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: number): Fit | null {
   const { walls } = field;
   const dims = field.dims.map(({ s }) => ({ id: s.id, v: s.d!.v, ...dimEnds(s) })).filter((d) => d.v > 0 && dist(d.a, d.b) > TOUCH);
   if (!walls.length || !dims.length) return null;
@@ -436,7 +439,7 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>): Fit | n
       const u = unit(p, q);
       const fixed = [d.i, d.j].map((i) => ([0, 1] as const).some((f) => Q(f, i) !== Q(f, on[w][0]) && ax[f].size(Q(f, i)) > 1));
       if ((fixed[0] && fixed[1]) || l < DOOR) continue;
-      const by = Math.max(DOOR, Math.round(l / DOOR) * DOOR) - l;
+      const by = (mm ? Math.round(dist(pts[d.i], pts[d.j]) * mm) : Math.max(DOOR, Math.round(l / DOOR) * DOOR)) - l;
       const [lo, hi] = fixed[0] ? [0, by] : fixed[1] ? [by, 0] : [Math.round(by / 2), by - Math.round(by / 2)];
       // 옆의 모서리나 다른 문을 넘지 않을 때만
       const others = on[w].filter((i) => i !== d.i && i !== d.j).map((i) => { const v = spot.get(i)!; return (v[0] - p[0]) * u[0] + (v[1] - p[1]) * u[1]; });

@@ -1,7 +1,8 @@
 import type { Attachment, Derived, Note } from '../core/model';
 import { getState, hasFile, readAttachment, readInk, setDerived } from '../core/store';
-import { emptyInk, inkCount, inkOn, lastUsed, newPaper, pageBox, paintInk, type InkDoc } from './ink';
+import { emptyInk, inkBounds, inkCount, inkOn, lastUsed, newPaper, pageBox, paintInk, wholeOf, type Box, type InkDoc } from './ink';
 import { sheetKind } from './kind';
+import { frameOf, modeOf, PAPER, type Look, type Tone } from './look';
 import { openSource, type PageSource } from './source';
 
 export async function loadInk(a: Attachment): Promise<InkDoc> {
@@ -10,8 +11,35 @@ export async function loadInk(a: Attachment): Promise<InkDoc> {
   return raw ? (JSON.parse(raw) as InkDoc) : kind === 'paper' ? newPaper() : emptyInk();
 }
 
-/** 카드에 보일 작은 그림. 필기가 있으면 처음 필기한 쪽을 보여 준다. */
+/**
+ * 제도로 그린 것 전체를 한 장에 담는다. 글자는 그림의 크기에 맞춘다.
+ * @param wide 그림의 폭과 높이(px)는 이 안에 든다
+ * @param css 보일 때의 1px을 그림의 몇 점으로 그리는지
+ */
+function planPicture(ink: InkDoc, [wide, high]: [number, number], css: number, tone: Tone): HTMLCanvasElement {
+  const look = (b: Box): Look => ({ px: css / Math.min(wide / (b[2] - b[0]), high / (b[3] - b[1])), tone });
+  const first = inkBounds(ink) ?? frameOf(ink);
+  // 치수선은 벽에서 화면의 크기만큼 떨어져 있으므로, 어림한 배율로 다시 잰다
+  const l = look(first);
+  const b = inkBounds(ink, l) ?? first;
+  const pad = 14 * l.px;
+  const [x0, y0, w, h] = [b[0] - pad, b[1] - pad, b[2] - b[0] + pad * 2, b[3] - b[1] + pad * 2];
+  const k = Math.min(wide / w, high / h);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k));
+  c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d')!;
+  g.fillStyle = PAPER[tone];
+  g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+  paintInk(g, wholeOf(ink), undefined, { look: { px: css / k, tone } });
+  return c;
+}
+const planned = (src: PageSource, ink: InkDoc) => src.kind === 'paper' && modeOf(ink) === 'plan';
+
+/** 카드에 보일 작은 그림. 필기가 있으면 처음 필기한 쪽을, 제도면 그린 것 전체를 보여 준다. */
 export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
+  if (planned(src, ink)) return planPicture(ink, [640, 640], 1.6, 'dark').toDataURL('image/webp', 0.8);
   const inked = Object.keys(ink.pages).map(Number).filter((i) => src.pages[i]).sort((a, b) => a - b)[0];
   const i = inked ?? 0;
   const { w, h } = src.pages[i];
@@ -46,6 +74,12 @@ export async function bigPages(a: Attachment): Promise<Blob[]> {
   const ink = await loadInk(a);
   const src = await openSource(kind, kind === 'paper' ? null : await readAttachment(a), ink);
   try {
+    if (planned(src, ink)) {
+      const c = planPicture(ink, [2400, 2400], 3, 'black');
+      const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+      c.width = c.height = 0;
+      return b ? [b] : [];
+    }
     const first = Object.keys(ink.pages).map(Number).filter((i) => src.pages[i] && ink.pages[i]?.length).sort((x, y) => x - y)[0];
     const list = kind === 'paper' ? Array.from({ length: Math.max(0, lastUsed(ink)) + 1 }, (_, i) => i) : [first ?? 0];
     const out: Blob[] = [];
@@ -101,7 +135,7 @@ async function derive(note: Note, a: Attachment) {
     else {
       src = await openSource(kind, kind === 'paper' ? null : await readAttachment(a), ink);
       p.thumb = await makeThumb(src, ink);
-      p.pages = kind === 'paper' ? Math.max(1, lastUsed(ink) + 1) : src.pages.length;
+      p.pages = planned(src, ink) ? 1 : kind === 'paper' ? Math.max(1, lastUsed(ink) + 1) : src.pages.length;
       if (kind !== 'image' && kind !== 'paper' && note.derived?.[a.id]?.text === undefined) {
         const t = await src.text();
         p.text = t.text;

@@ -285,9 +285,99 @@ export function fakeAndroid() {
   };
 }
 
+/** 새 스케치에서 필기와 제도 가운데 고른다 */
+export async function pickMode(page, mode = '필기') {
+  await page.getByRole('dialog', { name: '새 스케치 고르기' }).getByRole('button', { name: new RegExp(`^${mode}`) }).click();
+  await page.locator('.kit').waitFor();
+}
+/** 태블릿 앱의 새 스케치 단추로 시작한다 */
+export async function newSketch(page, mode) {
+  await page.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+  await pickMode(page, mode);
+}
 /** 새 메모에 스케치를 넣는다. 새 스케치 단추는 태블릿 앱에만 있다. */
-export async function newDrawing(page) {
+export async function newDrawing(page, mode) {
   await page.getByRole('button', { name: '새 메모', exact: true }).click();
   await page.locator('.editor').getByRole('button', { name: '스케치', exact: true }).click();
-  await page.locator('.sheet').waitFor();
+  await pickMode(page, mode);
+}
+
+/** 저장된 스케치의 획을 한 종이의 좌표로 모은다. 파일에는 1,123마다 쪽을 나누어 적혀 있다. */
+export function planStrokes(ink) {
+  const list = Object.entries(ink.pages).flatMap(([i, l]) => l.map((s) => [i * 1123, s]));
+  for (const [y, s] of list) {
+    s.p = s.p.map((n, i) => (i % 3 === 1 ? n + y : n));
+    if (s.g) s.g.p = s.g.p.map((n, i) => (i % 2 ? n + y : n));
+    for (const n of s.n ?? []) n.y += y;
+  }
+  // 쪽마다 나뉘어 있던 것을 그린 차례로 돌려놓는다
+  return list.map(([, s]) => s).sort((a, b) => a.at - b.at);
+}
+/** 화면에서 초록 선이 차지하는 자리 */
+export const greenBox = (page) => page.evaluate(() => {
+  const c = document.querySelector('.board-layer');
+  const r = c.getBoundingClientRect();
+  const k = c.width / r.width;
+  const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -1, -1];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    if (data[i] < 30 && data[i + 1] > 200 && data[i + 2] < 140) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  }
+  return [(x0 + 0.5) / k + r.x, (y0 + 0.5) / k + r.y, (x1 + 0.5) / k + r.x, (y1 + 0.5) / k + r.y];
+});
+/**
+ * 제도는 열 때마다 그린 것에 맞추어 보인다. 화면에 보이는 초록 선의 자리와 저장된 좌표를 견주어 [배율, 왼쪽, 위]를 구한다.
+ * 화면의 자리 = 종이의 좌표 × 배율 + 왼쪽(위)
+ */
+export async function planView(page, strokes) {
+  const pts = strokes.filter((s) => s.g && !s.d && !s.y && !s.r).map((s) => s.g.p);
+  const [xs, ys] = [0, 1].map((k) => pts.flatMap((p) => p.filter((_, i) => i % 2 === k)));
+  const seen = await greenBox(page);
+  const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  // 선의 굵기만큼 양쪽이 같이 넓게 보이므로 가운데끼리 맞춘다
+  const [w, h] = [box[2] - box[0], box[3] - box[1]];
+  const [W, H] = [seen[2] - seen[0], seen[3] - seen[1]];
+  const k = (W - H) / (w - h) > 0 && Math.abs(w - h) > w / 8 ? (W - H) / (w - h) : W / w;
+  return [k, (seen[0] + seen[2]) / 2 - ((box[0] + box[2]) / 2) * k, (seen[1] + seen[3]) / 2 - ((box[1] + box[3]) / 2) * k];
+}
+/**
+ * 제도 화면의 자. 처음 그은 방의 네 모서리(화면의 자리)를 알려 주면, 닫았다 열어 배율이 바뀐 뒤에도
+ * X와 Y가 처음 화면에서의 자리를 지금 화면의 자리로 바꾸어 준다.
+ */
+export function planRuler(page, b) {
+  let [now, was] = [null, null];
+  const to = (n, i) => (now ? ((n + (i ? b.y : b.x) - was[i + 1]) / was[0]) * now[0] + now[i + 1] : n + (i ? b.y : b.x));
+  const r = {
+    X: (x) => to(x, 0),
+    Y: (y) => to(y, 1),
+    /** 종이의 좌표를 화면의 자리로 */
+    S: ([x, y]) => [x * now[0] + now[1], y * now[0] + now[2]],
+    /** 처음 화면에서의 길이를 지금 화면의 길이로 */
+    far: (n) => (now ? (n / was[0]) * now[0] : n),
+    get k() { return now[0]; },
+    /** 처음 화면에서의 배율 */
+    get k0() { return was[0]; },
+    /** 처음 그은 방의 왼쪽 위와 오른쪽 아래가 처음 화면의 어디였는지. 맨 처음 닫았을 때 부른다. */
+    first(strokes, [x0, y0, x1]) {
+      if (was) return;
+      const g = strokes.find((s) => s.g?.closed && !s.y).g.p;
+      const [l, t, r] = [Math.min(...g.filter((_, i) => !(i % 2))), Math.min(...g.filter((_, i) => i % 2)), Math.max(...g.filter((_, i) => !(i % 2)))];
+      const k = (x1 - x0) / (r - l);
+      was = [k, x0 + b.x - l * k, y0 + b.y - t * k];
+    },
+    /** 다시 연 화면에 자를 맞춘다 */
+    async look(strokes) { now = await planView(page, strokes); }
+  };
+  return r;
+}
+/** 두 손가락을 벌려 화면 가운데를 크게 본다. n은 배율이다. */
+export async function planZoom(cdp, b, n) {
+  const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  const far = Math.min(b.width * 0.47, b.height * 2);
+  const at = (d) => [{ x: x - d, y, id: 0, radiusX: 12, radiusY: 12 }, { x: x + d, y, id: 1, radiusX: 12, radiusY: 12 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(far / n) });
+  for (let i = 1; i <= 16; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(far / n + ((far - far / n) * i) / 16) }); await new Promise((r) => setTimeout(r, 16)); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await new Promise((r) => setTimeout(r, 700));
 }

@@ -18,8 +18,10 @@ export interface Open {
   w: number;
 }
 export const DOOR_KINDS: [DoorKind, string][] = [['swing', '여닫이'], ['double', '양개'], ['slide', '미닫이']];
-/** 흔한 너비(mm). 적은 치수로 종이의 축척을 어림할 수 있을 때 쓴다. */
-const USUAL: Record<OpenKind, number> = { swing: 900, double: 1800, slide: 1800, window: 1800 };
+/** 흔한 너비(mm). 제도에서 처음 놓을 때와, 적은 치수로 종이의 축척을 어림할 수 있을 때 쓴다. */
+export const USUAL: Record<OpenKind, number> = { swing: 900, double: 1800, slide: 1800, window: 1800 };
+/** 바로 고를 수 있는 너비(mm) */
+export const WIDES: Record<OpenKind, readonly number[]> = { swing: [800, 900, 1000, 1060], double: [1600, 1800, 2000], slide: [1600, 1800, 2000], window: [1200, 1500, 1800, 2400] };
 /** 어림할 치수가 없을 때의 너비 */
 const PLAIN: Record<OpenKind, number> = { swing: 44, double: 80, slide: 80, window: 80 };
 /** 문이나 창으로 볼 수 있는 가장 좁은 너비 */

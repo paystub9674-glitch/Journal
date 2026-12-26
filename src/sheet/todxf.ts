@@ -3,6 +3,7 @@ import { Dxf, nameOf, wideOf, type DimLook, type Look, type P, type Space } from
 import { fieldOf, type Field } from './field';
 import { around, fitDims, type Fit, type Seg } from './fit';
 import { boxOf, inkBounds, trails, wholeOf, type InkDoc, type Stroke } from './ink';
+import { isPlan, MM } from './look';
 import { isOpen, type OpenKind } from './opens';
 import { roomText } from './rooms';
 import { outline } from './shapes';
@@ -56,7 +57,7 @@ export interface Checked {
 /** 치수가 서로 맞는지 살핀다. 파일을 만들기 전에 화면에 알려 준다. */
 export function checkCad(ink: InkDoc): Checked {
   const field = fieldOf(ink.pages, ink.size?.[1] ?? 0);
-  const fit = fitDims(field);
+  const fit = fitDims(field, isPlan(ink) ? MM : undefined);
   const ends = fit?.segs.flatMap((s) => [s.p, s.q]) ?? [];
   const size = [0, 1].map((f) => (ends.length ? Math.max(...ends.map((v) => v[f])) - Math.min(...ends.map((v) => v[f])) : 0)) as V;
   return { field, fit, ok: !!fit && !fit.clash.length, loose: new Set(fit?.segs.filter((s) => !s.known).map((s) => `${s.w.id}.${s.w.i}`)).size, size, scale: scaleFor(size) };
@@ -75,7 +76,7 @@ export function toDxf(ink: InkDoc, title: string, checked = checkCad(ink)): stri
   const blocks = new Blocks(file);
 
   const b = inkBounds(ink);
-  const k = fit?.scale ?? guess(field);
+  const k = fit?.scale ?? (isPlan(ink) ? MM : guess(field));
   const scale = ok ? checked.scale : b ? scaleFor([(b[2] - b[0]) * k, (b[3] - b[1]) * k]) : SCALES[0];
   let right = 0;
   let top = 0;

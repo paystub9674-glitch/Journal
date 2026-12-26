@@ -146,13 +146,17 @@ export function dimsOf({ walls, dims, opens }: Field, ids: ReadonlySet<string>):
   }) : [];
 }
 
+/** 화면에 보이는 모습. 숨어 있으면 null */
+export type As = (s: Stroke) => Stroke | null;
 /** 치수의 선이나 숫자를 짚었는지 */
-export function hitDim(dims: Field['dims'], p: V, r: number): Field['dims'][number] | null {
+export function hitDim(dims: Field['dims'], p: V, r: number, as: As = (s) => s): Field['dims'][number] | null {
   let best: Field['dims'][number] | null = null;
   let least = r;
   for (const d of dims) {
-    const e = dimEnds(d.s);
-    const l = d.s.n![0];
+    const s = as(d.s);
+    if (!s) continue;
+    const e = dimEnds(s);
+    const l = s.n![0];
     // 숫자는 글이 놓인 네모 전체를 짚을 수 있다
     const [dx, dy] = [p[0] - l.x, p[1] - l.y];
     const [u, v] = [dx * Math.cos(l.a) + dy * Math.sin(l.a), -dx * Math.sin(l.a) + dy * Math.cos(l.a)];
