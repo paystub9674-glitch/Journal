@@ -1889,6 +1889,12 @@ export class Board {
     this.pad.tap([l.x, l.y + q.page * this.slots[0].ph], l.h);
   }
 
+  /** 그 치수로 가서 숫자판을 연다 */
+  editDim(id: string) {
+    this.unpick();
+    return this.pad.edit(id);
+  }
+
   /** 치수선을 끌면 벽에서 멀어지거나 반대쪽으로 넘어간다 */
   private liftMove(p: { x: number; y: number }) {
     const l = this.lift!;

@@ -70,16 +70,27 @@ export class Pad {
     // 문은 벽 위에 있으므로 벽과 거의 같은 거리면 문을 짚은 것이다
     const o = hitOpen(opens, p, Math.min(r, far + 1));
     const d = hitDim(dims, p, o ? Math.min(o.d, far) : far);
-    if (d) {
-      const { a, b } = dimEnds(d.s);
-      const own = walls.find((x) => cover(a, b, [x]) > 0.3) ?? null;
-      const open = opens.some((x) => sameSpan(d.s, x.a, x.b));
-      if (!open && own && partsOf(own, walls).length > 1) this.whole = sameSpan2({ a, b }, own);
-      this.aim({ a, b, wall: own, open, p: mid({ a, b }), id: d.s.id, old: d });
-    } else if (o) this.set(o.o.a, o.o.b, walls.find((x) => cover(o.o.a, o.o.b, [x]) > 0.3) ?? null, mid(o.o), true);
+    if (d) this.dim(d);
+    else if (o) this.set(o.o.a, o.o.b, walls.find((x) => cover(o.o.a, o.o.b, [x]) > 0.3) ?? null, mid(o.o), true);
     else if (w) this.onto(w, p);
     else this.close();
     return !!(d || o || w);
+  }
+  /** 이미 적은 치수를 고친다. 없는 치수면 false */
+  edit(id: string): boolean {
+    this.save();
+    this.passed = [];
+    const d = this.host.field().dims.find((q) => q.s.id === id);
+    if (d) this.dim(d);
+    return !!d;
+  }
+  private dim(d: Field['dims'][number]) {
+    const { walls, opens } = this.host.field();
+    const { a, b } = dimEnds(d.s);
+    const own = walls.find((x) => cover(a, b, [x]) > 0.3) ?? null;
+    const open = opens.some((x) => sameSpan(d.s, x.a, x.b));
+    if (!open && own && partsOf(own, walls).length > 1) this.whole = sameSpan2({ a, b }, own);
+    this.aim({ a, b, wall: own, open, p: mid({ a, b }), id: d.s.id, old: d });
   }
   /** 두 점 사이를 잰다 */
   between(a: V, b: V) {

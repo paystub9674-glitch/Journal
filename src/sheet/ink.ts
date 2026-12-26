@@ -714,6 +714,9 @@ export function lastUsed(d: InkDoc): number {
   return last;
 }
 
+/** 종이의 모든 획을 첫 쪽의 좌표로 */
+export const wholeOf = (d: InkDoc): Stroke[] => Object.keys(d.pages).map(Number).sort((a, b) => a - b).flatMap((i) => (i ? d.pages[i].map((q) => place(q, 1, 0, i * d.size![1])) : d.pages[i]));
+
 /** 획들이 실제로 차지하는 자리. 종이는 첫 쪽의 좌표로 잰다. 없으면 null */
 export function inkBounds(d: InkDoc): Box | null {
   let r: Box | null = null;

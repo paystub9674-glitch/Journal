@@ -1,5 +1,5 @@
 import {
-  Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, PanelLeft,
+  Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, PanelLeft,
   PackagePlus, PanelRight, Pen, Pencil, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
 import { Board, NO_PICK, PEN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenSettings, type PickInfo, type Tool } from './board';
 import type { Unit } from './cad/snap';
+import { CadSend } from './CadSend';
 import { deriveAll, loadInk } from './derive';
 import { DimTray } from './DimTray';
 import { DoorKinds } from './DoorKinds';
@@ -106,6 +107,9 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const [tray, setTray] = useState(false);
   /** 기호 서랍이 열려 있는지 */
   const [drawer, setDrawer] = useState(false);
+  const [cad, setCad] = useState<InkDoc | null>(null);
+  /** 어긋난 치수를 고치러 갈 때의 치수들. 고치는 중이 아니면 null */
+  const fixing = useRef<string | null>(null);
   /** 직접 그린 것을 기호로 담는 중 */
   const [making, setMaking] = useState<ReturnType<Board['pickArt']>>(null);
   const savedSyms = useSymbols(kind === 'paper' && !readOnly);
@@ -329,6 +333,28 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
     }
   };
 
+  /** AutoCAD로 보내기 전에 치수를 살핀다. 보낼 때까지 이 모습을 쓴다. */
+  const openCad = () => {
+    board.current?.shut();
+    fixing.current = null;
+    setCad({ ...doc.current!, pages: { ...doc.current!.pages } });
+  };
+  /** 적어 둔 치수의 값들. 고쳤는지 견줄 때 쓴다. */
+  const valuesNow = () => JSON.stringify(Object.values(doc.current!.pages).flatMap((l) => l.flatMap((s) => (s.d ? [[s.id, s.d.v]] : []))));
+  const fixDim = (id: string) => {
+    setCad(null);
+    fixing.current = valuesNow();
+    if (!board.current?.editDim(id)) fixing.current = null;
+  };
+  // 어긋난 치수를 고치고 숫자판을 닫으면 다시 살펴 보인다. 고치지 않고 닫았으면 그만둔 것이다.
+  useEffect(() => {
+    if (pad || fixing.current === null) return;
+    const was = fixing.current;
+    fixing.current = null;
+    if (valuesNow() !== was) openCad();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pad]);
+
   const readWords = async () => {
     setWords({ text: null });
     try {
@@ -526,6 +552,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                 <div className="menu">
                   <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('pdf'); }}><FileDown size={17} /> {paper ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
                   {paper && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('png'); }}><ImageDown size={17} /> 사진으로 {isNative ? '보내기' : '저장'}</button>}
+                  {paper && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); openCad(); }}><DraftingCompass size={17} /> AutoCAD(DXF)로 보내기</button>}
                   {!paper && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
                   {!file && !note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
                   {!readOnly && (
@@ -600,6 +627,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           )}
         </div>
       </div>
+      {cad && <CadSend ink={cad} name={note?.title || '스케치'} locked={!!note?.locked} fix={readOnly ? undefined : fixDim} close={() => setCad(null)} />}
       {asking && <AskSave name={a.name} busy={asking === 'busy'} only={file?.onlyBeside} save={(beside) => void saveFile(beside)} close={() => setAsking(false)}
         drop={() => { void kvDrop(draftKey); onClose(false); }} />}
       {tuning && <PenTune nib={o.nib ?? 'fountain'} now={tune} lent={!tuneOwn} close={() => setTuning(false)} save={(t) => { setTune(t); setTuneOwn(true); void saveTune(t); toast(t ? '필압과 손떨림을 맞췄습니다' : '필압과 손떨림을 기본값으로 되돌렸습니다'); }} />}
