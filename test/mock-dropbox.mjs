@@ -111,6 +111,7 @@ export async function startMock(port = 0) {
         if (q.get('code') !== 'good-code' || !q.get('code_verifier') || q.has('redirect_uri')) return send(res, 400, { error: 'invalid_grant', error_description: "code doesn't exist or has expired" });
         return send(res, 200, { access_token: 'access-1', refresh_token: state.token, expires_in: 14400, account_id: 'dbid:test' });
       }
+      if (q.get('refresh_token') === 'refresh-app' && state.appLost) return send(res, 400, { error: 'invalid_grant' });
       if (q.get('refresh_token') === 'refresh-app') return send(res, 200, { access_token: `access-app ${q.get('client_id')}`, expires_in: 14400 });
       if (q.get('refresh_token') !== state.token) return send(res, 400, { error: 'invalid_grant' });
       // 어느 기기의 요청인지 알아볼 수 있게 앱 키를 붙여 준다

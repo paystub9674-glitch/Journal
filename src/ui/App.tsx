@@ -753,7 +753,7 @@ function Journal() {
         if (section.k === 'trash' || section.k === 'calendar') setSection({ k: 'inbox' });
         return focusSearch();
       case 'inbox': case 'reminders': case 'recent': case 'calendar': case 'suggest': case 'diary': case 'ledger':
-        if ((c === 'diary' || c === 'ledger') && s.hide?.diary) return;
+        if (((c === 'diary' || c === 'ledger') && s.hide?.diary) || (c === 'suggest' && work)) return;
         if (here && !dual && view !== 'split') close();
         return go({ k: c });
       case 'prev': case 'next': return stepNote(c === 'next' ? 1 : -1);
@@ -893,7 +893,7 @@ function Journal() {
       { name: '조건으로 찾기', en: 'find', run: () => { setFinding(true); focusSearch(); } },
       { name: '동기화', en: 'sync', hint: 'Ctrl+S', run: () => run('save') },
       place('Inbox', { k: 'inbox' }, 'Alt+1'), place('Reminders', { k: 'reminders' }, 'Alt+2'), { ...place('Favourite', { k: 'favourite' }), en: '별표' }, place('Recent', { k: 'recent' }, 'Alt+3'),
-      { ...place('Calendar', { k: 'calendar' }, 'Alt+4'), en: '캘린더' }, { ...place('Proposal', { k: 'suggest' }, 'Alt+5'), en: '제안' },
+      { ...place('Calendar', { k: 'calendar' }, 'Alt+4'), en: '캘린더' }, ...(work ? [] : [{ ...place('Proposal', { k: 'suggest' }, 'Alt+5'), en: '제안' }]),
       ...flatFolders(meta.folders).filter(({ f }) => !s.dark.has(f.id)).map(({ f }) => place(folderPath(meta.folders, f.id), { k: 'folder', id: f.id })),
       ...meta.tags.filter((t) => !t.deleted).map((t) => place(`#${t.name}`, { k: 'tag', id: t.id })),
       ...(s.hide?.diary ? [] : [place('Diary/일기', { k: 'diary' }, 'Alt+6'), { ...place('Diary/가계부', { k: 'ledger' }, 'Alt+7'), en: 'ledger' }]),

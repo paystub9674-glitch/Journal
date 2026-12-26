@@ -264,7 +264,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openPresets, o
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar', 'calendar')}
       {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openCalSettings} />}
-      {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
+      {!work && item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
       {tree}
 

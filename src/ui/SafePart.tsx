@@ -239,7 +239,7 @@ function MovePart() {
           {logs.map((l) => (
             <li key={l.device}>
               <b>{l.name}</b>
-              <small className="dim">{l.app ? `Journal ${l.app}` : '8.0 이전'} · 마지막으로 쓴 날 {day(l.seen ?? 0)}</small>
+              <small className="dim">{l.app ? `Journal ${l.app}` : '8.0이나 그 전'} · 마지막으로 쓴 날 {day(l.seen ?? 0)}</small>
               {isOld(l.app) && <label className="check-row"><input type="checkbox" checked={skip.includes(l.device)} onChange={(e) => setSkip(e.target.checked ? [...skip, l.device] : skip.filter((x) => x !== l.device))} /><span className="grow">이제 쓰지 않는 기기입니다</span></label>}
             </li>
           ))}
