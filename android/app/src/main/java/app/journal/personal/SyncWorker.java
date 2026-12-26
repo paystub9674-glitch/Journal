@@ -145,11 +145,15 @@ public class SyncWorker extends Worker {
         }
         // PC에서 정리 주기를 바꿨으면 앱을 열지 않아도 따른다
         if (meta) {
-            Reply r = download(box, META);
-            if (r.code != 409) {
-                r.check();
-                JSONObject tidy = new JSONObject(r.body).optJSONObject("tidy");
-                if (tidy != null) Tidy.change(c, tidy);
+            try {
+                Reply r = download(box, META);
+                if (r.code != 409) {
+                    r.check();
+                    JSONObject tidy = new JSONObject(r.body).optJSONObject("tidy");
+                    if (tidy != null) Tidy.change(c, tidy);
+                }
+            } catch (Safe.Broken x) {
+                // 앱 화면이 고친다
             }
         }
         Calendars.take(c, box, edits);

@@ -68,7 +68,8 @@ export async function startMock(port = 0) {
     for (const f of files.values()) {
       if (!f.path.toLowerCase().startsWith(low)) continue;
       const rest = f.path.slice(low.length);
-      if (rest.includes('/')) dirs.set(rest.split('/')[0].toLowerCase(), rest.split('/')[0]);
+      // 드롭박스는 폴더를 처음 만들 때 적은 대문자와 소문자를 그대로 둔다
+      if (rest.includes('/')) { const d = rest.split('/')[0]; if (!dirs.has(d.toLowerCase())) dirs.set(d.toLowerCase(), names.get(low + d.toLowerCase()) ?? d); }
       else out.push(entry(f));
     }
     for (const k of folders) if (k.startsWith(low) && k.length > low.length) { const d = k.slice(low.length).split('/')[0]; if (!dirs.has(d)) dirs.set(d, names.get(low + d) ?? d); }

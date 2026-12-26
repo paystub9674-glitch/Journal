@@ -489,7 +489,12 @@ final class Calendars {
         if (!paths.isEmpty()) for (Cal x : list(c)) if (x.edit) here.add(x.id);
         List<JSONObject> todo = new ArrayList<>();
         for (String path : paths) {
-            SyncWorker.Reply r = SyncWorker.download(box, path);
+            SyncWorker.Reply r;
+            try {
+                r = SyncWorker.download(box, path);
+            } catch (Safe.Broken x) {
+                continue;
+            }
             if (r.code == 409) continue;
             r.check();
             JSONObject e = new JSONObject(r.body).put("path", path);
