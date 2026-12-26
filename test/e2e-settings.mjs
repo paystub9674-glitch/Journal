@@ -163,7 +163,7 @@ await step('알림 연결 값', async () => {
   await d.getByRole('button', { name: '확인', exact: true }).click();
   await d.getByRole('button', { name: '연결 값 복사' }).click();
   const v = await P.evaluate(() => navigator.clipboard.readText());
-  ok("'앱키:토큰' 한 줄이 복사된다", /^testkey:refresh-ok$/.test(v), v);
+  ok("'앱키:토큰' 한 줄이 복사된다", (process.env.LIVE ? /^[a-z0-9]{10,}:refresh-ok$/ : /^testkey:refresh-ok$/).test(v), v);
   ok('화면에는 값이 그대로 보이지 않는다', !(await d.innerText()).includes('refresh-ok'));
   await d.locator('.alert-key').evaluate((e) => e.scrollIntoView());
   await shot(P, 'set-6');
