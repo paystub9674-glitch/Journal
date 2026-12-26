@@ -767,6 +767,8 @@ export class Board {
           cancelAnimationFrame(this.frame);
           this.frame = 0;
           this.stamp(l.page, s);
+          // 모두 다시 그리지 않으므로 되돌리기 단추가 켜지게 따로 알린다
+          this.tell(this.visible());
           this.drawLive();
           return;
         }
