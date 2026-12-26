@@ -105,6 +105,8 @@ export interface SafeState {
   /** 회사 PC를 연결할 때 쓰는 App key와 드롭박스 안의 자리 */
   key: string;
   root: string;
+  /** 암호화하기 전의 원래 파일이 드롭박스에 아직 남아 있다. 동기화할 때마다 이어서 지운다 */
+  left: boolean;
 }
 
 export interface State {
@@ -140,7 +142,7 @@ const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? 
 
 /** 회사 PC에서 처음에 숨기는 것 */
 export const WORK_HIDE: Hide = { diary: true, folders: [] };
-const noSafe: SafeState = { on: false, work: false, need: null, next: false, step: null, key: '', root: '' };
+const noSafe: SafeState = { on: false, work: false, need: null, next: false, step: null, key: '', root: '', left: false };
 let state: State = {
   safe: noSafe,
   ready: false,
@@ -1780,7 +1782,14 @@ async function boxFor(auth: Auth): Promise<Dropbox> {
 }
 async function showSafe(p: Partial<SafeState> = {}) {
   const s = await loadSafe();
-  set({ safe: { ...noSafe, on: !!s, work: !!s?.work, key: s?.where?.key ?? '', root: s?.root ?? '', next: !!(await loadNext()), ...p } });
+  set({ safe: { ...noSafe, on: !!s, work: !!s?.work, key: s?.where?.key ?? '', root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), ...p } });
+}
+const seesLeft = async (s: Safe | null) => !!s && !s.work && !!(await kvGet('plainLeft'));
+/** 동기화하면서 원래 파일을 다 지웠는지 화면에 알린다 */
+async function showLeft() {
+  if (!state.safe.on) return;
+  const left = await seesLeft(await loadSafe());
+  if (left !== state.safe.left) set({ safe: { ...state.safe, left } });
 }
 /** 다른 탭에서 암호화했거나 연결을 바꿨다 */
 const resafe = () => inTurn(async () => {
@@ -2060,6 +2069,7 @@ async function runSync() {
     }
     await settleAll();
     pushNativeSoon();
+    await showLeft();
     set({ sync: { status: 'idle', at: Date.now(), message: '' }, bad: Object.values(await loadBad()) });
     if (alerted.length) onAlerted(alerted.map(findNote).filter((n) => !!n));
     // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
@@ -2071,6 +2081,7 @@ async function runSync() {
     clearTimeout(partial);
     partial = undefined;
     await Promise.all([reload(), loadWiki()]);
+    await showLeft();
     const message = e instanceof Error ? e.message : String(e);
     if (e instanceof MovedError && state.auth && !(await loadSafe())) set({ safe: { ...state.safe, need: e.where } });
     const status = e instanceof MovedError ? 'locked' : e instanceof MovingError ? 'wait' : e instanceof AuthLostError ? 'lost' : e instanceof TypeError ? 'offline' : 'error';

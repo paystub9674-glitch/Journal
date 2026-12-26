@@ -7,7 +7,7 @@ import { lockWeb } from '../core/lock';
 import type { Log } from '../core/log';
 import { lacks, SAFE_KEY, SCOPES } from '../core/login';
 import { isRoot } from '../core/model';
-import { disconnect, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, stopSafe, toast, useStore, WORK_HIDE } from '../core/store';
+import { disconnect, getState, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, stopSafe, syncNow, toast, useStore, WORK_HIDE } from '../core/store';
 import { flatFolders } from './menus';
 import { SafeForm, SAFE_WHY } from './SafeAsk';
 
@@ -215,7 +215,7 @@ function MovePart() {
     setMsg('');
     try {
       await startSafe();
-      toast('모두 암호화해 옮겼습니다. 다른 기기에서 Journal을 열고 암호를 한 번씩 넣어 주세요');
+      toast(getState().safe.left ? '모두 암호화해 옮겼습니다. 원래 파일은 다음 동기화에서 이어서 지웁니다' : '모두 암호화해 옮기고 원래 파일을 지웠습니다. 다른 기기에서 Journal을 열고 암호를 한 번씩 넣어 주세요');
     } catch (e) {
       setMsg(say(e));
     }
@@ -259,7 +259,8 @@ function MovePart() {
 
 /* ---------- 암호화한 뒤 ---------- */
 function SafeOn() {
-  const { root } = useStore((s) => s.safe);
+  const { root, left } = useStore((s) => s.safe);
+  const syncing = useStore((s) => s.sync.status === 'busy');
   const [doing, setDoing] = useState<'pass' | 'spare' | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -279,7 +280,15 @@ function SafeOn() {
   return (
     <section>
       <h3>메모 암호화</h3>
-      <p><Check size={16} className="inline-ok" /> 메모를 암호화해 드롭박스의 <b>{root}</b> 폴더에 저장합니다.</p>
+      <p><Check size={16} className="inline-ok" /> 메모를 암호화해 드롭박스의 <b>{root}</b> 폴더에 저장합니다.{!left && ' 암호화하기 전의 원래 파일은 남아 있지 않습니다.'}</p>
+      {left && (syncing
+        ? <p role="status">암호화하기 전의 원래 파일을 드롭박스에서 지우는 중입니다. 끝날 때까지 이 화면을 켜 두세요.</p>
+        : (
+          <>
+            <p className="warn" role="status">암호화하기 전의 원래 파일이 드롭박스에 아직 남아 있습니다. 동기화할 때마다 이어서 지웁니다.</p>
+            <div className="field-row wrap"><button type="button" className="btn" onClick={() => void syncNow()}>지금 지우기</button></div>
+          </>
+        ))}
       {doing === 'pass' ? <PassStep label="바꾸기" busy={busy} back={() => setDoing(null)} done={(p) => void change(p)} />
         : doing === 'spare' ? <SpareStep back={() => setDoing(null)} done={async (spare) => { await renewSafe({ spare }); setDoing(null); toast('복구 열쇠를 새로 만들었습니다. 예전 종이는 버리세요'); }} />
         : (

@@ -138,8 +138,14 @@ await step('기기 확인', async () => {
 
 await step('옮기기', async () => {
   const d = await setting(P, TAB);
+  // 지우는 데 오래 걸려도 그 사이에 다 지웠다고 하지 않는다
+  mock.state.delay = (url) => (/delete/.test(url) ? 1200 : 0);
   await d.getByRole('button', { name: '암호화 시작' }).click();
-  await d.getByText('폴더에 저장합니다').waitFor({ timeout: 30000 });
+  await d.getByText('원래 파일을 드롭박스에서 지우는 중').waitFor({ timeout: 30000 });
+  ok('지우는 동안에는 다 지웠다고 하지 않는다', await d.getByText('원래 파일은 남아 있지 않습니다').count() === 0);
+  // 화면이 다 지웠다고 말한 때에 정말로 다 지워져 있어야 한다
+  await d.getByText('원래 파일은 남아 있지 않습니다').waitFor({ timeout: 30000 });
+  mock.state.delay = 0;
   await pc.shot('safe-06-on');
   const left = keys().filter((k) => /^\/journal\/(notes|files|history|pack|log)\/|^\/journal\/meta\.json/.test(k));
   ok('원래 파일을 바로 지운다', left.length === 0, left.join());

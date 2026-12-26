@@ -229,6 +229,22 @@ describe('암호화한 폴더로 옮기기', () => {
     expect(work.s().notes).toHaveLength(3);
   }, 60_000);
 
+  it('원래 파일을 지우지 못했으면 다 지웠다고 하지 않고, 다음 동기화에서 마저 지운다', async () => {
+    const pc = await device();
+    await pc.store.addNote({ title: '가' });
+    await pc.store.syncNow();
+    await pc.store.prepareSafe(app, PASS, newSpare());
+    mock.state.cut = (url: string) => (/delete/.test(url) ? 'before' : undefined);
+    await pc.store.startSafe();
+    expect(pc.s().safe).toMatchObject({ on: true, left: true });
+    expect(plain().some((k) => k.startsWith('/journal/notes/'))).toBe(true);
+    mock.state.cut = undefined;
+    await pc.store.syncNow();
+    expect(pc.s().safe.left).toBe(false);
+    expect(plain()).toEqual(FENCED);
+    expect(pc.titles()).toEqual(['가']);
+  }, 60_000);
+
   it('Claude에게 보이지 않게 한 메모는 암호화하지 않는 사본에서 곧바로 빠진다', async () => {
     const pc = await device();
     const [a] = [await pc.store.addNote({ title: '감출 메모', content: doc('감출 내용') }), await pc.store.addNote({ title: '보일 메모', content: doc('보일 내용') })];
