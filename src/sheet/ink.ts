@@ -373,7 +373,10 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
     if (soft && s.t === 'pen' && s.b !== 'pencil' && (s.g ? !s.n : s.v === 2) && s.w * K >= 1.5) {
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';
-      paintSoft(g, s, K, s.g ? s.w : 0);
+      const { line, solid } = s.g ? shapeOf(s, live) : { line: 0, solid: undefined };
+      paintSoft(g, s, K, line);
+      // 치수의 화살촉과 점
+      if (solid) g.fill(solid);
       continue;
     }
     const { path, line, core, solid } = shapeOf(s, live);

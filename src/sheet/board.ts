@@ -596,15 +596,18 @@ export class Board {
     const z = this.v.k * this.dpr;
     const { s: f, y, h } = this.slots[page];
     const [X, Y] = [-this.v.x * z, (y - this.v.y) * z];
-    const top = this.paper ? Math.max(0, -this.v.y * z) : Y;
+    // 종이는 A4 폭을 넘어 넓어지므로 넓어진 데까지 그린다
+    const [x0, y0, x1] = this.paper ? this.room : [0, 0, W];
+    const [left, top] = [X + x0 * z, this.paper ? Math.max(0, (y0 - this.v.y) * z) : Y];
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.beginPath();
-    g.rect(X, top, W * z, this.paper ? this.base.height - top : h * z);
+    g.rect(left, top, (x1 - x0) * z, this.paper ? this.base.height - top : h * z);
     g.clip();
     g.setTransform(f * z, 0, 0, f * z, X, Y);
     paintInk(g, [s], undefined, { soft: this.fine });
     g.restore();
+    this.tell(this.visible());
   }
 
   private draw() {
@@ -1068,9 +1071,11 @@ export class Board {
         const unit = 1 / (this.v.k * this.slots[l.page].s);
         const before = this.doc.pages[l.page] ?? [];
         const s: Stroke = { ...l.s, ms: Math.round(e.timeStamp - l.start), p: tidy(l.s.p, unit * 0.5) };
-        const [ready, n] = [!this.frame, this.slots.length];
+        // 종이가 넓어졌거나, 벽을 덮는 문과 창이 있거나, 치수가 함께 바뀌었으면 새 획만 덧그려서는 맞지 않는다
+        const [ready, n, room] = [!this.frame, this.slots.length, this.room.join()];
         this.commit([{ page: l.page, before, after: [...before, s] }]);
-        if (ready && n === this.slots.length && !this.picked) {
+        const alone = this.past[this.past.length - 1].length === 1 && !Object.values(this.doc.pages).some((list) => list.some((q) => isOpen(q) || q.d));
+        if (ready && n === this.slots.length && room === this.room.join() && alone && !this.picked) {
           cancelAnimationFrame(this.frame);
           this.frame = 0;
           this.stamp(l.page, s);

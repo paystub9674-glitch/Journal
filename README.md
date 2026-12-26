@@ -252,6 +252,7 @@ node test/e2e-seven.mjs      # 메모 위쪽 줄, 밀기, 전체 화면 검색, 
 node test/e2e-ink.mjs        # 스케치의 펜 종류, 즐겨찾기, 올가미
 node test/e2e-sketch.mjs     # 스케치의 벽과 치수, 손 조작, 넓어지는 종이
 node test/e2e-rooms.mjs      # 스케치의 문과 창, 방 이름, PDF와 사진
+node test/e2e-stamp.mjs      # 펜을 뗄 때 새 획만 덧그린 것이 다시 그린 것과 같은지
 node test/e2e-teach.mjs      # 읽은 글 고쳐 가르치기, 필압과 손떨림 맞추기 (둘째 인자 hand나 pen으로 나누어)
 node test/e2e-carry.mjs      # 끌어 놓기 (메모, 첨부, 바깥의 파일)
 node test/e2e-write.mjs      # 서식 없는 복사, PDF, 자판, J와 K, 새 버전, 정렬 공유
