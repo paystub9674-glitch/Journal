@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { readText } from '../core/charset';
 import { kvGet, kvSet } from '../core/db';
 import {
-  addDriveFolder, clearDrive, driveFiles, driveKey, dropKept, fetchDrive, isFixed, isOurs, keptList, listDrive, mimeOf, moveDrive, nameOf, parentOf, previewDrive, removeDrive, renameDrive, saveBeside, saveDrive, sizeText,
+  addDriveFolder, clearDrive, driveFiles, driveKey, dropKept, fetchDrive, isFixed, isOurs, isSealed, keptList, listDrive, mimeOf, moveDrive, nameOf, parentOf, previewDrive, removeDrive, renameDrive, saveBeside, saveDrive, sizeText,
   sortDrive, uploadDrive, wayOf, why, type DriveItem, type DriveSort
 } from '../core/drive';
 import { josa } from '../core/josa';
@@ -355,7 +355,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
           <div className="empty"><p>드롭박스에 연결하면 모든 폴더와 파일을 여기에서 볼 수 있습니다</p><button type="button" className="btn" onClick={openSettings}>드롭박스 연결</button></div>
         ) : (
           <div className={`notes list drive-list${some ? ' choosing' : ''}`}>
-            {ours && <p className="dim pane-note">Journal이 메모를 두는 폴더라 보기만 할 수 있습니다</p>}
+            {ours && <p className="dim pane-note">{isSealed(path) ? '암호화한 메모를 두는 폴더입니다. 여기 있는 파일은 Journal을 거쳐야만 읽을 수 있습니다' : 'Journal이 메모를 두는 폴더라 보기만 할 수 있습니다'}</p>}
             {err && <p className="dim pane-note" role="alert">{err}{items ? '. 전에 본 목록입니다' : ''}</p>}
             {path && <button type="button" className="drive-up" onClick={() => go(parentOf(path))} data-t="cd .."><CornerLeftUp size={19} /><span className="grow">위 폴더로</span><span className="dim">{nameOf(parentOf(path)) || 'Drive'}</span></button>}
             {!items ? !err && <p className="empty">목록을 받는 중…</p> : !items.length ? <p className="empty">비어 있는 폴더입니다</p> : (

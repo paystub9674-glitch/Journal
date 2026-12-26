@@ -14,6 +14,7 @@ import { AuthLostError, DbxError, Dropbox, pool, type Auth } from './dropbox';
 import type { Made, Opened, Progress, Restored } from './backup';
 import { extend, markdownDoc, rewrite } from './fromMarkdown';
 import { bury, dropLost, mark, unbury } from './gone';
+import { darkFolders, isHidden, NO_FOLDERS, visible, type Hide } from './hide';
 import { heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
 import { loadSafe, openWith, parseVault, respare, rewrap, saveSafe, type Safe, type VaultFile, type Where } from './keys';
 import { followVault, forget as forgetBrowser, turnOnWork } from './lock';
@@ -75,7 +76,7 @@ export interface Settings {
   /** PC에서 Claude에게 물을 때 여는 곳 */
   claudeAt: 'app' | 'web';
   /** 이 기기의 화면에서 숨길 것. 메모는 그대로 있고 보이지 않을 뿐이다 */
-  hide?: { diary: boolean; folders: string[] };
+  hide?: Hide;
   /** 이 기기에서 마지막으로 백업한 때 */
   backupAt?: number;
   /** 메모의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
@@ -109,7 +110,13 @@ export interface SafeState {
 export interface State {
   safe: SafeState;
   ready: boolean;
+  /** 모든 메모 */
   notes: Note[];
+  /** 화면에 보일 메모. 회사 PC에서 숨긴 것이 빠진다 */
+  shown: Note[];
+  /** 회사 PC에서 숨길 것과 숨긴 폴더 */
+  hide: Hide | null;
+  dark: ReadonlySet<string>;
   /** 처음 연결해 메모를 받는 중이면 받은 수와 받을 수. 받을 수를 아직 모르면 all은 0 */
   first: { done: number; all: number } | null;
   meta: Meta;
@@ -131,11 +138,16 @@ export interface State {
 /** 저장된 폴더 목록을 To do와 Notes 아래로 맞춰 보여 준다 */
 const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? null, folders: folderTree(m.folders) });
 
+/** 회사 PC에서 처음에 숨기는 것 */
+export const WORK_HIDE: Hide = { diary: true, folders: [] };
 const noSafe: SafeState = { on: false, work: false, need: null, next: false, step: null, key: '', root: '' };
 let state: State = {
   safe: noSafe,
   ready: false,
   notes: [],
+  shown: [],
+  hide: null,
+  dark: NO_FOLDERS,
   first: null,
   meta: shape(emptyMeta()),
   settings: DEFAULTS,
@@ -148,7 +160,15 @@ let state: State = {
 };
 const subs = new Set<() => void>();
 const set = (p: Partial<State>) => {
-  state = { ...state, ...p };
+  const was = state;
+  state = { ...was, ...p };
+  if (p.notes || p.meta || p.settings || p.safe) {
+    const hide = state.safe.work ? (state.settings.hide ?? WORK_HIDE) : null;
+    if (hide !== was.hide || state.meta !== was.meta || state.notes !== was.notes) {
+      const dark = hide === was.hide && state.meta === was.meta ? was.dark : darkFolders(state.meta.folders, hide);
+      state = { ...state, hide, dark, shown: visible(state.notes, hide, dark) };
+    }
+  }
   subs.forEach((f) => f());
 };
 export const getState = () => state;
@@ -159,7 +179,8 @@ export function useStore<T>(sel: (s: State) => T): T {
   );
 }
 
-export const useNotes = () => useStore((s) => s.notes);
+/** 화면에 보일 메모 */
+export const useNotes = () => useStore((s) => s.shown);
 
 /* ---------- 알림 메시지 ---------- */
 export interface Toast {
@@ -632,6 +653,11 @@ export const putAway = (list: string[], archive: boolean | void = false): Promis
 export const takeOut = (ids: string[]) =>
   relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다');
 export const setFav = (ids: string[], fav: boolean) => patchNotes(ids, { fav });
+/** Claude에게 보이지 않게 하거나 다시 보이게 한다 */
+export async function setUnseen(ids: string[], unseen: boolean) {
+  await patchNotes(ids, { unseen });
+  toast(unseen ? 'Claude에게 보이지 않게 했습니다. 드롭박스의 Claude용 사본에서도 뺍니다' : '이제 Claude가 읽을 수 있습니다');
+}
 
 /** 이 기기에서 버린 메모. 버린 뒤에 남은 글자를 마저 적어도 되살리지 않는다. */
 const binnedHere = new Set<string>();
@@ -773,7 +799,8 @@ async function settleAll() {
   const due = ringable().filter((n) => settle(n, now));
   for (const n of due) await mutate(n.id, (x) => settle(x, now) ?? x, false);
   armTimer();
-  if (due.length) onFired(due.map((n) => findNote(n.id)!).filter(Boolean));
+  const loud = due.map((n) => findNote(n.id)).filter((n) => !!n && !isHidden(n, state.hide, state.dark)) as Note[];
+  if (loud.length) onFired(loud);
 }
 
 let nativeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1360,6 +1387,7 @@ export async function acceptAsked(note: string, id: string): Promise<void> {
   const w = n?.asked?.find((a) => a.id === id)?.want;
   if (!n || !w) return;
   if (n.locked) throw new Error('잠겨진 메모는 Claude가 바꿀 수 없습니다');
+  if (n.unseen) throw new Error('Claude에게 보이지 않게 한 메모는 Claude가 바꿀 수 없습니다');
   await clearAsked(note, id);
   if (w.trash) return setTrashed([note], true, 'Claude의 제안을 받아들였습니다');
   beginEditing(note);
@@ -1398,8 +1426,8 @@ async function follow(o: Order): Promise<string[]> {
   const folder = o.do === 'move' ? await ensureFolder(o.folder) : null;
   for (const id of o.notes) {
     const n = findNote(id);
-    if (!n || n.trashed || n.locked) {
-      bad.push(!n ? `id가 ‘${id.slice(0, 40)}’인 메모를 찾지 못했습니다` : `‘${n.title || '제목 없음'}’ 메모는 ${n.locked ? '잠겨 있어' : 'Deleted에 있어'} 바꾸지 않았습니다`);
+    if (!n || n.trashed || n.locked || n.unseen) {
+      bad.push(!n ? `id가 ‘${id.slice(0, 40)}’인 메모를 찾지 못했습니다` : `‘${n.title || '제목 없음'}’ 메모는 ${n.locked ? '잠겨 있어' : n.unseen ? 'Claude에게 보이지 않게 해 두어' : 'Deleted에 있어'} 바꾸지 않았습니다`);
       continue;
     }
     const did = async (what: string, p: Partial<Note>, undo: Partial<Note>) => {
@@ -1613,6 +1641,7 @@ export async function duplicate(id: string): Promise<string> {
     folderId: n.folderId,
     tags: n.tags,
     keywords: n.keywords,
+    ...(n.unseen ? { unseen: true } : {}),
     attachments,
     locked: n.locked,
     ...(body
@@ -1865,7 +1894,7 @@ export function connectWork(app: Auth, typed: string): Promise<boolean> {
     // 무엇이든 적기 전에 이 브라우저의 저장소부터 감싼다
     await turnOnWork(vault, raw);
     await saveSafe({ raw, root: '', vault, work: true });
-    await setSettings({ hide: state.settings.hide ?? { diary: true, folders: [] } });
+    await setSettings({ hide: state.settings.hide ?? WORK_HIDE });
     await link(app);
     return true;
   });
@@ -1877,6 +1906,13 @@ export async function workVault(app: Auth): Promise<VaultFile> {
   const d = await box.download(VAULT).catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
   if (!d) throw new Error('이 드롭박스에는 아직 암호화한 메모가 없습니다. 집의 기기에서 먼저 암호화해 주세요');
   return parseVault(await d.blob.text());
+}
+
+/** 회사 PC의 연결이 풀렸을 때. 암호화한 폴더가 처음 연결한 것과 같아야 한다 */
+export async function relinkWork(app: Auth) {
+  const [vault, safe] = await Promise.all([workVault(app), loadSafe()]);
+  if (vault.id !== safe?.vault.id) throw new Error('처음 연결한 것과 다른 폴더입니다. 같은 드롭박스 계정으로 허용해 주세요');
+  await connect(app);
 }
 
 export const connect = (auth: Auth) => inTurn(() => link(auth));
@@ -2095,6 +2131,13 @@ export const online = () => {
   if (!dbx) throw new Error('드롭박스에 연결되어 있어야 합니다');
   return dbx;
 };
+/** 드롭박스를 있는 그대로 보는 연결. Drive에서 쓴다 */
+export const outside = () => {
+  const d = online();
+  return d instanceof SafeBox ? d.bare : d;
+};
+/** 암호화한 폴더의 자리. 이 기기에서 아직 암호를 넣지 않았어도 안다 */
+export const safeRoot = () => state.safe.root || state.safe.need?.root || '';
 export async function openWiki(f: WikiFile): Promise<string> {
   const text = await (f.text !== null ? f.text : fetchWiki(online(), f));
   if (f.text === null) await loadWiki();

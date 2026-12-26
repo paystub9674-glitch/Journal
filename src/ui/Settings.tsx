@@ -1,7 +1,7 @@
 import { Archive, ArrowLeft, Bell, CalendarDays, Check, Cloud, FileSearch, Keyboard, LockKeyhole, MessageCircleQuestion, NotebookPen, Palette, Smartphone, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { beginAuth, finishAuth } from '../core/dropbox';
-import { APP_KEY, backTo, canLogin, login } from '../core/login';
+import { APP_KEY, backTo, canLogin, login, SCOPES } from '../core/login';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type FinderState, type HeardApp, type HeardState, type NativeStatus } from '../core/native';
@@ -24,8 +24,10 @@ import { ensureNotifications } from './notify';
 import { TidySettings } from './TidySettings';
 import { VaultForm } from './VaultForm';
 import { Backdrop } from './Modal';
+import { SafePart } from './SafePart';
 import { VersionPart } from './UpdatePart';
 import { WebLockPart } from './WebLockSettings';
+import { WorkRelink } from './WorkSetup';
 
 export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe';
 type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
@@ -35,7 +37,7 @@ const TABS: [Tab, string, LucideIcon, string][] = [
   ['notes', '메모', NotebookPen, '웹페이지 저장, 글자 인식'],
   ['cal', '캘린더', CalendarDays, '보여 줄 캘린더와 구독'],
   ['bell', '알림', Bell, '알림 허용, 프로그램 알림'],
-  ['safe', '잠금', LockKeyhole, '메모와 앱 잠금'],
+  ['safe', '잠금과 암호화', LockKeyhole, '드롭박스 암호화, 메모와 앱 잠금'],
   ['find', '찾기와 복구', FileSearch, '중복 메모, 사라진 메모, 기록'],
   ['backup', '백업과 가져오기', Archive, 'zip 백업, 구글 킵, 삼성 노트'],
   ['claude', 'Claude', MessageCircleQuestion, '업무위키 정리, 묻기'],
@@ -53,6 +55,9 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
   const off = useStore((s) => s.sync.status === 'off' || s.sync.status === 'lost');
   const bad = useStore((s) => s.bad.length > 0 || s.sync.status === 'error' || s.sync.status === 'lost');
   const { phone } = useDevice();
+  /** 회사 PC에는 메모 전체를 다루는 것과 Claude에 관한 것이 없다 */
+  const work = useStore((s) => s.safe.work);
+  const tabs = work ? TABS.filter(([k]) => !['find', 'backup', 'claude'].includes(k)) : TABS;
   const [tab, setTab] = useState<Tab | null>(part ?? (off ? 'sync' : null));
   useEffect(() => { if (part) setTab(part); }, [part]);
   const at = tab ?? (phone ? null : 'look');
@@ -67,8 +72,8 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
     const to = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!to) return;
     e.preventDefault();
-    const i = (TABS.findIndex(([k]) => k === at) + to + TABS.length) % TABS.length;
-    setTab(TABS[i][0]);
+    const i = (tabs.findIndex(([k]) => k === at) + to + tabs.length) % tabs.length;
+    setTab(tabs[i][0]);
     (e.currentTarget.children[i] as HTMLElement).focus();
   };
   return (
@@ -82,7 +87,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
         <div className="settings-body">
           {(!phone || !at) && (
             <div className="settings-tabs" role={phone ? undefined : 'tablist'} aria-orientation={phone ? undefined : 'vertical'} aria-label="설정 갈래" onKeyDown={phone ? undefined : move}>
-              {TABS.map(([k, l, Icon, what]) => (
+              {tabs.map(([k, l, Icon, what]) => (
                 <button type="button" key={k} role={phone ? undefined : 'tab'} aria-selected={phone ? undefined : at === k} tabIndex={phone || at === k ? 0 : -1} className={at === k ? 'on' : ''} onClick={() => setTab(k)}>
                   <Icon size={18} /><span className="grow">{l}{phone && <small className="dim">{what}</small>}</span>{k === 'sync' && bad && <i className="dot-bad" aria-label="확인할 것이 있습니다" />}
                 </button>
@@ -107,8 +112,8 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
               {at === 'sync' && <><DropboxPart /><BadPart /><DevicePart /></>}
               {at === 'notes' && <><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
-              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}<AlertPart /></>}
-              {at === 'safe' && <><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
+              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!work && <AlertPart />}</>}
+              {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && !work && <WebLockPart />}{isNative && <FingerPart />}</>}
               {at === 'find' && <><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
               {at === 'backup' && <><BackupPart /><KeepPart /><SamsungPart /></>}
               {at === 'claude' && <><TidySettings /><ClaudePart /></>}
@@ -125,7 +130,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
 /** 읽거나 올리지 못해 건너뛴 파일. 나머지는 계속 동기화한다. */
 function BadPart() {
   const bad = useStore((s) => s.bad);
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const busy = useStore((s) => s.sync.status === 'busy');
   if (!bad.length) return null;
   const nameIt = (path: string) => { const id = /\/notes\/([^/]+)\.json$/.exec(path)?.[1]; const x = id && notes.find((y) => y.id === id); return x ? `메모 ‘${nameOf(x)}’` : id ? '읽을 수 없는 메모 파일' : path.replace(/^\/journal\//, ''); };
@@ -189,8 +194,9 @@ function AlertPart() {
             <ol>
               <li>{web ? <a href="./journal-alert.zip" download>journal-alert.zip</a> : <><b>journal-alert.zip</b>(PC에서 Journal 웹 주소를 열고 이 화면에서 받습니다)</>}을 받아 지우지 않을 폴더에 압축을 풉니다.</li>
               <li>그 폴더의 주소창에 <code>cmd</code>를 입력해 명령 창을 열고 <code>journal-alert -Connect</code>를 실행합니다.</li>
-              <li>앱 키를 물으면 아래 <b>앱 키 복사</b>로 복사한 것을 붙여 넣고, 브라우저에 나온 코드를 붙여 넣습니다.</li>
+              <li>앱 키를 물으면 바로 아래의 <b>앱 키 복사</b>로 복사한 것을 붙여 넣고, 브라우저에 나온 코드를 붙여 넣습니다.</li>
             </ol>
+            <div className="field-row"><button type="button" className="btn ghost" onClick={copy}>앱 키 복사</button></div>
             <p>이제 이 한 줄이면 알림이 옵니다. 배치 파일이나 작업 스케줄러에서는 전체 경로로 적습니다.</p>
             <pre>{'journal-alert "백업 실패" "디스크가 가득 참" -Source 백업'}</pre>
             <p>파이썬 프로그램은 같은 폴더의 <code>journal_alert.py</code>를 옆에 두고 맨 앞에 두 줄을 넣으면, 오류로 멈췄을 때 저절로 보냅니다.</p>
@@ -200,7 +206,6 @@ function AlertPart() {
           <p className="dim">PC에서는 Journal이 열려 있으면 1분 안에 뜨고, 휴대폰에는 앱이 닫혀 있어도 약 15분마다 확인해 알려 드립니다.</p>
           <div className="field-row">
             <button type="button" className="btn" disabled={busy} onClick={test}>{busy ? '보내는 중…' : '시험 알림 보내기'}</button>
-            <button type="button" className="btn ghost" onClick={copy}>앱 키 복사</button>
           </div>
           <AlertKey appKey={appKey} />
         </>
@@ -244,10 +249,12 @@ function AlertKey({ appKey }: { appKey: string }) {
   return (
     <details className="alert-key">
       <summary>GitHub에서 보내는 방법 (전자결재 알림)</summary>
+      <p>GitHub에서 하루 몇 번 저절로 도는 프로그램이 드롭박스에 알림을 넣으려면 <b>연결 값</b>이 필요합니다. 이 값은 GitHub의 <b>Secrets</b>에 넣습니다. Secrets는 프로그램만 꺼내 쓰는 금고라서, 넣은 다음에는 저장소의 주인도 다시 볼 수 없습니다.</p>
       <ol>
-        <li><b>연결 값 만들기</b>를 누르고, 열린 드롭박스 화면에서 <b>허용</b>을 누른 뒤 나온 코드를 아래에 붙여 넣습니다.</li>
-        <li><b>연결 값 복사</b>를 누릅니다.</li>
-        <li>GitHub 저장소의 <b>Settings → Secrets and variables → Actions → New repository secret</b>에서 이름에 <code>JOURNAL_ALERT_KEY</code>를 적고, 복사한 값을 붙여 넣어 저장합니다.</li>
+        <li>아래 <b>연결 값 만들기</b>를 누르고, 열린 드롭박스 화면에서 <b>허용</b>을 누릅니다. 나온 코드를 여기 붙여 넣고 <b>확인</b>을 누릅니다. 이 코드는 GitHub에 넣는 값이 아닙니다.</li>
+        <li>새로 나온 <b>연결 값 복사</b>를 누릅니다. GitHub에 넣는 것은 이 값 하나입니다.</li>
+        <li><a href="https://github.com/" target="_blank" rel="noopener noreferrer">GitHub</a>에서 알림을 보낼 프로그램의 저장소를 누르고, 위쪽의 <b>Settings</b> → 왼쪽의 <b>Secrets and variables</b> → <b>Actions</b> → 초록색 <b>New repository secret</b>을 누릅니다.</li>
+        <li><b>Name</b> 칸에 <code>JOURNAL_ALERT_KEY</code>를 적고, <b>Secret</b> 칸에 복사한 값을 붙여 넣고, <b>Add secret</b>을 누릅니다.</li>
       </ol>
       <p className="dim">비밀값이므로 메모나 채팅에 붙여 넣지 마세요. 이 화면을 닫으면 다시 볼 수 없고, 잃어버리면 새로 만들면 됩니다. 이 연결은 드롭박스에 파일을 쓸 수만 있고 메모를 읽지 못합니다.</p>
       {key ? (
@@ -377,7 +384,6 @@ function FinderPart() {
   );
 }
 
-const SCOPES = ['files.metadata.read', 'files.content.read', 'files.content.write'];
 const PENDING = 'journal-auth';
 
 function DropboxPart() {
@@ -391,6 +397,7 @@ function DropboxPart() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const relink = sync.status === 'lost';
+  const work = useStore((s) => s.safe.work);
 
   if (auth && !relink)
     return (
@@ -400,14 +407,18 @@ function DropboxPart() {
           <Check size={16} className="inline-ok" /> 연결됨
           {sync.at && <span className="dim"> · 마지막 동기화 {new Date(sync.at).toLocaleString('ko-KR')}</span>}
         </p>
+        {work && <p className="dim">암호화한 폴더만 연결했습니다. 연결을 끊으려면 ‘잠금과 암호화’로 가세요.</p>}
         {!isNative && <p className="dim">글은 모두 이 브라우저에 두고, 30일 동안 열지 않은 사진과 파일은 이 브라우저에서만 비웁니다. 드롭박스에는 그대로 있어 다시 열면 받아 옵니다.</p>}
         {sync.status === 'error' && <p className="error">{sync.message}</p>}
         <div className="field-row">
           <button type="button" className="btn" disabled={sync.status === 'busy'} onClick={() => void syncNow()}>{sync.status === 'busy' ? '동기화하는 중…' : '지금 동기화'}</button>
-          <button type="button" className="btn ghost" onClick={() => window.confirm('이 기기의 연결을 끊고 드롭박스 접근 권한을 없앨까요? 이 기기와 드롭박스에 있는 메모는 그대로 남습니다.') && void disconnect()}>연결 끊기</button>
+          {!work && <button type="button" className="btn ghost" onClick={() => window.confirm('이 기기의 연결을 끊고 드롭박스 접근 권한을 없앨까요? 이 기기와 드롭박스에 있는 메모는 그대로 남습니다.') && void disconnect()}>연결 끊기</button>}
         </div>
       </section>
     );
+
+  // 회사 PC를 드롭박스 전체에 연결하지 않게 처음 허용한 앱으로만 다시 잇는다
+  if (work) return <WorkRelink appKey={auth!.appKey} />;
 
   const start = async () => {
     const k = appKey.trim();
@@ -485,6 +496,7 @@ function DropboxPart() {
         </>
       )}
       {msg && <p className="error">{msg}</p>}
+      {canLogin && !auth && <p className="dim">회사 PC라면 여기서 로그인하지 말고 <a href="#work">회사 PC에서 쓰기</a>로 암호화한 메모만 연결하세요.</p>}
     </section>
   );
 }

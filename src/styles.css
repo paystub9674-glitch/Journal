@@ -446,6 +446,18 @@ html[data-keys] {
 .web-lock input { text-align: center; }
 .web-lock .field-row { flex-wrap: wrap; justify-content: center; }
 .vault-form { display: grid; gap: 10px; width: min(320px, 100%); color: var(--text); }
+.vault-form > p { margin: 0; }
+/* 암호화와 회사 PC 연결 */
+.work-setup { display: grid; align-content: center; justify-items: center; gap: 14px; width: min(460px, calc(100% - 40px)); min-height: 100dvh; margin: 0 auto; padding: 28px 0; }
+.work-setup h1 { font-size: 22px; } .work-setup p, .work-setup ol { width: 100%; margin: 0; } .work-setup ol { padding-left: 22px; } .work-setup li + li { margin-top: 10px; }
+.work-setup .field-row { width: 100%; padding: 0; } .work-setup .vault-form { justify-self: center; }
+.qr { display: block; width: min(232px, 70vw); margin: 12px 0 4px; border-radius: 10px; border: 1px solid var(--line); }
+.spare { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; width: 100%; padding: 0 !important; list-style: none; user-select: none; }
+.spare li { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; } .spare small { color: var(--dim); } .spare b { font: 700 20px/1.2 Consolas, 'D2Coding', monospace; letter-spacing: 0.08em; }
+.plain-list { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
+.copy-line { overflow-wrap: anywhere; } .wide-bar { width: 100%; height: 8px; accent-color: var(--accent); }
+.field-row.wrap { flex-wrap: wrap; }
+.safe-ask { width: min(440px, 100%); } .safe-ask .vault-form { width: 100%; } .safe-ask p { margin: 0; }
 
 .ProseMirror { outline: none; min-height: 120px; font-size: 16px; line-height: 1.7; }
 .ProseMirror > * { margin: 0 0 4px; }

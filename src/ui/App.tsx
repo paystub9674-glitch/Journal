@@ -5,6 +5,7 @@ import {
   Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, Columns2, Combine, EllipsisVertical, Folder, FolderPlus, LayoutGrid, Menu as Burger, MessageCircleQuestion, Palette, Pin,
   Plus, Rows3, Search, Star, Tag, Trash2, X
 } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { morningOf, onceAt } from '../core/bells';
 import { editors } from '../editor/current';
@@ -12,7 +13,7 @@ import { NoteEditor, type StartWith } from '../editor/NoteEditor';
 import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, PAPER, placeOf, sortOf, TODO, TRASH_DAYS, type EventLink, type Note, type SortKey } from '../core/model';
 import { tieOf } from '../core/ties';
 import type { FeedEvent } from '../core/ics';
-import { forgetWanted, noteAt, readAddress, showAddress } from '../core/address';
+import { forgetWanted, noteAt, readAddress, showAddress, leaveWork, readWork } from '../core/address';
 import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
 import { filler } from '../core/diary';
@@ -23,7 +24,7 @@ import { isNative, Native, type Go } from '../core/native';
 import { nextDue } from '../core/reminders';
 import {
   addFolder, addNote, attach, deleteForever, getState, isAway, mergeNotes, moveToFolder, onToast, openDiary, placeNotes, putAway, remindNotes, setAlertHandler, setColor, setContent, setFav, setFiredHandler, setGoHandler, setOpenHandler, setPinned, setReadOnly, setSearchHandler, setSettings, setSort,
-  setTrashed, syncNow, takeOut, toast, undoLast, useNotes, useStore, type Toast, type ViewMode
+  setTrashed, setUnseen, syncNow, takeOut, toast, undoLast, useNotes, useStore, type Toast, type ViewMode
 } from '../core/store';
 import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
@@ -55,6 +56,8 @@ import { compareNotes, dropNotes, sectionKey, Sidebar, type Section } from './Si
 import { SuggestView } from './SuggestView';
 import { LoginButton, useSyncTrouble } from './Sync';
 import { clock, CommandList, matchCommands, pathIn, Prompt, TermRow, type Command } from './Terminal';
+import { SafeAsk } from './SafeAsk';
+import { WorkSetup } from './WorkSetup';
 import { UpdateAsk } from './UpdatePart';
 import { RecordPopup, WikiHits, WikiPane, type WikiNav } from './Wiki';
 
@@ -99,10 +102,27 @@ const useMedia = (q: string) => {
   return m;
 };
 
+/** 회사 PC로 쓰려고 연 주소면 연결하는 화면을, 아니면 Journal을 보인다 */
 export function App() {
+  const [asked, setAsked] = useState(readWork);
+  const ready = useStore((s) => s.ready);
+  const work = useStore((s) => s.safe.work);
+  useEffect(() => {
+    const f = () => setAsked(readWork());
+    window.addEventListener('hashchange', f);
+    return () => window.removeEventListener('hashchange', f);
+  }, []);
+  useEffect(() => { if (work) { leaveWork(); setAsked(null); } }, [work]);
+  if (asked === null || work) return <Journal />;
+  return ready ? <WorkSetup given={asked} close={() => setAsked(null)} /> : null;
+}
+
+function Journal() {
   const s = useStore((x) => x);
   const { meta, settings } = s;
-  const { notes } = s;
+  const notes = s.shown;
+  /** 회사 PC에는 암호화한 메모만 있어 Drive, 업무위키, Claude용 사본이 없다 */
+  const work = s.safe.work;
   const { phone, lying, rail, tablet, zoom } = useDevice();
   const frame = useRef<HTMLDivElement>(null);
   const trouble = useSyncTrouble();
@@ -553,12 +573,14 @@ export function App() {
     place: () => (section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? 'Inbox') : 'Inbox')
   } satisfies typeof hands);
   const writeDiary = async (date: string) => {
+    if (s.hide?.diary) return toast('이 PC에서는 일기를 숨겨 두었습니다. Setting의 잠금과 암호화에서 바꿀 수 있습니다');
     const { id, isNew } = await openDiary(date);
     show(id, { isNew });
   };
   /** 지금 보고 있는 메모. Claude에게 물을 때 함께 알려 준다. */
   const looking = notes.filter((n) => (picked.size ? picked.has(n.id) : panes.some((p) => p?.id === n.id)));
   const startAsk = () => {
+    if (work) return toast('회사 PC에서는 쓸 수 없습니다. Claude는 암호화한 메모를 읽지 못합니다');
     setFinding(true);
     setAsk(true);
     focusSearch();
@@ -702,6 +724,8 @@ export function App() {
     toast(
       status === 'offline' ? '이 기기에 저장했습니다. 인터넷에 연결되면 동기화합니다'
       : status === 'lost' ? '이 기기에 저장했습니다. 드롭박스를 다시 연결해 주세요'
+      : status === 'locked' ? '이 기기에 저장했습니다. 암호화한 메모의 암호를 넣으면 이어서 동기화합니다'
+      : status === 'wait' ? '이 기기에 저장했습니다. 다른 기기에서 암호화를 마치면 동기화합니다'
       : status === 'error' ? `이 기기에 저장했지만 동기화하지 못했습니다: ${message}`
       : '저장하고 동기화했습니다'
     );
@@ -729,6 +753,7 @@ export function App() {
         if (section.k === 'trash' || section.k === 'calendar') setSection({ k: 'inbox' });
         return focusSearch();
       case 'inbox': case 'reminders': case 'recent': case 'calendar': case 'suggest': case 'diary': case 'ledger':
+        if ((c === 'diary' || c === 'ledger') && s.hide?.diary) return;
         if (here && !dual && view !== 'split') close();
         return go({ k: c });
       case 'prev': case 'next': return stepNote(c === 'next' ? 1 : -1);
@@ -863,17 +888,17 @@ export function App() {
       { name: '사진', en: 'photo', run: () => void create('photo') },
       ...own,
       ...(picked.size > 1 ? [{ name: '병합', en: 'merge', run: () => void merge() }] : []),
-      { name: 'Claude에게 묻기', en: 'claude', hint: 'Alt+C', run: startAsk },
-      { name: '오늘 일기 쓰기', en: 'diary', run: () => void writeDiary(dayKey(new Date())) },
+      ...(work ? [] : [{ name: 'Claude에게 묻기', en: 'claude', hint: 'Alt+C', run: startAsk }]),
+      ...(s.hide?.diary ? [] : [{ name: '오늘 일기 쓰기', en: 'diary', run: () => void writeDiary(dayKey(new Date())) }]),
       { name: '조건으로 찾기', en: 'find', run: () => { setFinding(true); focusSearch(); } },
       { name: '동기화', en: 'sync', hint: 'Ctrl+S', run: () => run('save') },
       place('Inbox', { k: 'inbox' }, 'Alt+1'), place('Reminders', { k: 'reminders' }, 'Alt+2'), { ...place('Favourite', { k: 'favourite' }), en: '별표' }, place('Recent', { k: 'recent' }, 'Alt+3'),
       { ...place('Calendar', { k: 'calendar' }, 'Alt+4'), en: '캘린더' }, { ...place('Proposal', { k: 'suggest' }, 'Alt+5'), en: '제안' },
-      ...flatFolders(meta.folders).map(({ f }) => place(folderPath(meta.folders, f.id), { k: 'folder', id: f.id })),
+      ...flatFolders(meta.folders).filter(({ f }) => !s.dark.has(f.id)).map(({ f }) => place(folderPath(meta.folders, f.id), { k: 'folder', id: f.id })),
       ...meta.tags.filter((t) => !t.deleted).map((t) => place(`#${t.name}`, { k: 'tag', id: t.id })),
-      place('Diary/일기', { k: 'diary' }, 'Alt+6'), { ...place('Diary/가계부', { k: 'ledger' }, 'Alt+7'), en: 'ledger' },
-      ...TABS.map((t) => place(`Wiki/${t.name}`, { k: 'wiki', id: t.id })),
-      { ...place('Drive', { k: 'drive' }), en: '드롭박스' }, place('Archive', { k: 'archive' }), { ...place('Deleted', { k: 'trash' }), en: 'trash' },
+      ...(s.hide?.diary ? [] : [place('Diary/일기', { k: 'diary' }, 'Alt+6'), { ...place('Diary/가계부', { k: 'ledger' }, 'Alt+7'), en: 'ledger' }]),
+      ...(work ? [] : [...TABS.map((t) => place(`Wiki/${t.name}`, { k: 'wiki', id: t.id })), { ...place('Drive', { k: 'drive' }), en: '드롭박스' }]),
+      place('Archive', { k: 'archive' }), { ...place('Deleted', { k: 'trash' }), en: 'trash' },
       ...(Object.keys(SORTS) as SortKey[]).map((k): Command => ({ name: `정렬 ${SORTS[k]}`, en: `sort ${k}`, run: () => void setSort(sectionKey(section), k) })),
       { name: '왼쪽 목록', en: 'tree', run: () => (slides ? setDrawer(true) : setShowSide(!showSide)) },
       { name: '단축키', en: 'keys', hint: 'Ctrl+/', run: () => setShowSettings('keys') },
@@ -1017,12 +1042,12 @@ export function App() {
         {term ? <b className="gt">{ask ? 'claude>' : '>'}</b> : ask ? <MessageCircleQuestion size={18} /> : <Search size={18} />}
         <input value={q} onChange={(e) => { setQ(e.target.value); setCmdAt(0); }} onFocus={() => !term && setFinding(true)} onClick={() => !term && setFinding(true)} onKeyDown={searchKey} placeholder={placeholder} aria-label="Search" enterKeyHint="search" autoComplete="off" />
         {(searching || slash || ask) && <button type="button" className="icon small" data-t="x" onClick={() => { if (ask) { setAsk(false); setQ(''); } else if (q) setQ(''); else stopSearch(); setFinding(false); }} aria-label={ask ? 'Claude에게 묻기 그만두기' : '찾기 지우기'}><X size={16} /></button>}
-        {term && !ask && !searching && !slash && <button type="button" className="icon small" data-t="/claude" onClick={startAsk} aria-label="Claude에게 묻기" />}
+        {term && !work && !ask && !searching && !slash && <button type="button" className="icon small" data-t="/claude" onClick={startAsk} aria-label="Claude에게 묻기" />}
       </label>
       {ask && <AskPanel q={q} open={looking} pick={setQ} go={() => sendAsk(q)} />}
       {slash && <CommandList list={matches} at={cmdAt} pick={exec} />}
       {finding && !q && !within && !ask && (
-        <Finder meta={meta} filters={filters} ask={startAsk} pick={(f) => {
+        <Finder meta={meta} filters={filters} ask={work ? undefined : startAsk} pick={(f) => {
           setFilters(toggleFilter(filters, f));
           setFinding(false);
           // 휴대폰에서는 자판이 결과를 가리지 않게 내린다
@@ -1181,6 +1206,7 @@ export function App() {
       {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
       {toUpload && <MoveBox name={toUpload.a.mime === PAPER ? '필기' : toUpload.a.name} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); void toDrive(toUpload, dir); }} />}
       <UpdateAsk />
+      <SafeAsk />
       {showSettings && <Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} />}
       <DragGhost />
       <div className="toasts" role="status">
@@ -1353,6 +1379,8 @@ function SelectionBar({ ids, trash, merge, clear }: { ids: string[]; trash: bool
   const allArchived = sel.every(isAway);
   const allPinned = sel.every((n) => n.pinned);
   const allFav = sel.every((n) => n.fav);
+  const allUnseen = sel.every((n) => n.unseen);
+  const work = useStore((s) => s.safe.work);
   return (
     <div className="head select">
       <button type="button" className="icon" onClick={clear} data-t="x" aria-label="선택 끝내기"><X size={20} /></button>
@@ -1371,6 +1399,7 @@ function SelectionBar({ ids, trash, merge, clear }: { ids: string[]; trash: bool
           <PopButton label="색상" icon={<Palette size={19} />}>{(close) => <ColorMenu value={null} onPick={(c) => { close(); act(() => setColor(ids, c))(); }} />}</PopButton>
           <PopButton label="폴더" title="폴더 (Ctrl+M)" icon={<Folder size={19} />}>{(close) => <FolderMenu value={sel.every((n) => n.folderId === sel[0]?.folderId) ? (sel[0]?.folderId ?? null) : ''} onPick={(f) => { close(); act(() => moveToFolder(ids, f))(); }} />}</PopButton>
           <PopButton label="태그" icon={<Tag size={19} />}>{() => <TagMenu notes={sel} />}</PopButton>
+          {!work && <button type="button" className="icon" onClick={act(() => setUnseen(ids, !allUnseen))} data-t="/claude" aria-label={allUnseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기'} title={allUnseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기'}>{allUnseen ? <Eye size={19} /> : <EyeOff size={19} />}</button>}
           <button type="button" className="icon" onClick={act(() => (allArchived ? takeOut(ids) : putAway(ids)))} aria-label={allArchived ? 'Archive에서 꺼내기' : '보관'} title={`${allArchived ? 'Archive에서 꺼내기' : '보관'} (Ctrl+E)`}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
           <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} data-t="/삭제" aria-label="Deleted로" title="Deleted로 (Ctrl+D)"><Trash2 size={19} /></button>
         </>
