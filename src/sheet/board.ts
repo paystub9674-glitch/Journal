@@ -2,7 +2,7 @@ import { uid } from '../core/model';
 import { buzz } from '../ui/haptic';
 import { dimEnds, redim, sameSpan, type DimKind, type DimStyle } from './dims';
 import { alignDims, offDims } from './align';
-import { LinePen, wayOf, type LineInfo } from './draft';
+import { AT_END, LinePen, readWay, wayOf, type LineInfo } from './draft';
 import { dimsOf, fieldOf, fixDims, hitDim, tied, type Field } from './field';
 import type { Clash } from './fit';
 import { AREA_ALPHA, boxOf, enclosed, erase, hitStroke, inkBounds, lastUsed, paintInk, paintLabel, paintPattern, place, roomOf, spanOf, tidy, trails, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
@@ -308,8 +308,8 @@ export class Board {
   readonly rooms: RoomPad;
   /** 제도펜 */
   readonly lines: LinePen;
-  /** 제도펜으로 긋는 중. near면 끝점에서부터 그은 것이라 펜 끝까지가 길이다. */
-  private rule: { pointer: number; touch: boolean; from: { x: number; y: number }; near: boolean; fresh: boolean; moved: boolean; stuck: boolean } | null = null;
+  /** 제도펜으로 긋는 중. near면 끝점에서부터 그은 것이라 펜 끝까지가 길이다. drawn이면 뚜렷이 그어서 그은 방향을 따른다. */
+  private rule: { pointer: number; touch: boolean; from: { x: number; y: number }; near: boolean; fresh: boolean; moved: boolean; drawn: boolean; stuck: boolean } | null = null;
   /** 긋기 전에 미리 보이는 다음 선 */
   private hover: V | null = null;
   /** 종이가 제도의 크기로 그려진 것인지(look.ts) */
@@ -2048,20 +2048,23 @@ export class Board {
     const fresh = !this.lines.open;
     if (fresh) this.lines.start(this.nearWall(p).at);
     const [x, y] = this.toScreen(0, this.lines.from!);
-    this.rule = { pointer: e.pointerId, touch: e.pointerType === 'touch', from: p, near: fresh || Math.hypot(x - p.x, y - p.y) < SEAT_PX, fresh, moved: false, stuck: false };
+    this.rule = { pointer: e.pointerId, touch: e.pointerType === 'touch', from: p, near: fresh || Math.hypot(x - p.x, y - p.y) < AT_END, fresh, moved: false, drawn: false, stuck: false };
     this.drawLive();
   }
-  /** 펜이 그은 방향. 끝점에서 시작했으면 펜 끝까지이고, 다른 데서 그었으면 그은 만큼이다. */
-  private ruleWay(p: { x: number; y: number }): V {
+  /** 펜이 가리키거나 그은 방향(to)과, 길이를 잴 벡터(v). 끝점에서 시작했거나 가리킨 것이면 펜 끝까지이고, 다른 데서 그었으면 그은 만큼이다. */
+  private ruleWay(p: { x: number; y: number }): { v: V; to: V } {
     const l = this.rule!;
-    const [at, from] = [this.onPaper(p), l.near || !l.moved ? this.lines.from! : this.onPaper(l.from)];
-    return [at[0] - from[0], at[1] - from[1]];
+    const r = readWay(l.fresh ? null : this.toScreen(0, this.lines.from!), [l.from.x, l.from.y], [p.x, p.y], l.drawn);
+    l.drawn = r.drawn;
+    const [at, from] = [this.onPaper(p), l.near || !r.drawn ? this.lines.from! : this.onPaper(l.from)];
+    return { v: [at[0] - from[0], at[1] - from[1]], to: r.to };
   }
   private ruleMove(p: { x: number; y: number }) {
     const l = this.rule!;
     if (!l.moved && Math.hypot(p.x - l.from.x, p.y - l.from.y) < SLOP) return;
     l.moved = true;
-    const stuck = this.lines.aim(this.ruleWay(p), this.reachOf(CATCH_PX), false);
+    const { v, to } = this.ruleWay(p);
+    const stuck = this.lines.aim(v, this.reachOf(CATCH_PX), false, to);
     if (stuck && !l.stuck) buzz('back');
     l.stuck = stuck;
   }
@@ -2070,11 +2073,11 @@ export class Board {
     const p = this.at(e);
     this.touches.delete(e.pointerId);
     if (e.pointerType === 'pen') this.penAt = performance.now();
-    const way = this.ruleWay(p);
+    const { v, to } = this.ruleWay(p);
     this.rule = null;
     // 시작점만 찍었으면 다음에 누르거나 긋는 쪽으로 이어진다
-    if (l.moved || (!l.fresh && Math.hypot(...way) > this.reachOf(SLOP))) {
-      this.lines.aim(way, this.reachOf(CATCH_PX), true);
+    if (l.moved || (!l.fresh && Math.hypot(...v) > this.reachOf(SLOP))) {
+      this.lines.aim(v, this.reachOf(CATCH_PX), true, to);
       buzz('drop');
     }
     this.drawLive();

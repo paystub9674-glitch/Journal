@@ -16,9 +16,10 @@ import { dist, isWall, onWall, TOUCH, unit, type V } from './walls';
  */
 
 /* ---------- 도면의 모습 ---------- */
+/** 앱의 제도 화면과 같은 색: 벽과 문은 초록, 치수는 빨강, 가구는 회색 */
 const LAYERS = {
-  벽: { aci: 4, weight: 35 }, 벽_어림: { aci: 8, weight: 25, line: '어림' }, 문창: { aci: 1, weight: 13 }, 가구: { aci: 252, weight: 9 },
-  치수: { aci: 3, weight: 9 }, 글자: { aci: 2, weight: 13 }, 원본: { aci: 9, weight: 13 }
+  벽: { aci: 3, weight: 35 }, 벽_어림: { aci: 3, weight: 25, line: '어림' }, 문창: { aci: 3, weight: 13 }, 가구: { aci: 253, weight: 9 },
+  치수: { aci: 1, weight: 9 }, 글자: { aci: 7, weight: 13 }, 원본: { aci: 9, weight: 13 }
 } as const;
 type LayerName = keyof typeof LAYERS;
 const on = (layer: LayerName): Look => ({ layer });

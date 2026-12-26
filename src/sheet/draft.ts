@@ -13,6 +13,21 @@ const HALF = Math.SQRT1_2;
 /** 오른쪽부터 시계 방향으로 45도씩. 가로세로는 꼭 맞게 떨어져야 하므로 삼각함수로 셈하지 않는다. */
 const WAYS: V[] = [[1, 0], [HALF, HALF], [0, 1], [-HALF, HALF], [-1, 0], [-HALF, -HALF], [0, -1], [HALF, -HALF]];
 export const wayOf = ([x, y]: V): V => WAYS[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8];
+/**
+ * 펜의 움직임에서 방향을 읽는다(화면의 px). 콕 누를 때도 펜은 조금 미끄러지므로, 뚜렷이 그은 것만 그은 방향으로 읽고 나머지는 끝점에서 가리킨 쪽으로 읽는다.
+ * @param end 이어 그릴 끝점. 첫 선이면 null
+ * @returns to는 방향, drawn은 그은 것으로 보았는지
+ */
+export function readWay(end: V | null, from: V, at: V, drawn = false): { to: V; drawn: boolean } {
+  const move: V = [at[0] - from[0], at[1] - from[1]];
+  const long = Math.hypot(...move);
+  // 끝점에 대고 그었으면 짧아도 그은 것이다. 끝점과 펜을 댄 데가 조금 어긋나 있어 가리킨 쪽으로 읽으면 틀린다.
+  if (!end || drawn || long >= (dist(end, from) < AT_END ? DRAWN / 2 : DRAWN)) return { to: move, drawn: true };
+  return { to: [at[0] - end[0], at[1] - end[1]], drawn: false };
+}
+/** 이만큼(px) 움직이면 그은 것이고, 끝점에서 이만큼 안이면 끝점에 댄 것이다 */
+const DRAWN = 40;
+export const AT_END = 34;
 /** 길이를 적지 않고 그은 만큼 둘 때 끊는 단위(mm) */
 const ROUND = 10;
 /** 시작점에서 이만큼(mm) 안에 닿았는데 꼭 맞지 않으면 알린다 */
@@ -100,12 +115,13 @@ export class LinePen {
   }
   /**
    * 방향과 길이를 잡는다.
-   * @param v 끝점에서 펜까지, 또는 펜으로 그은 만큼
+   * @param v 끝점에서 펜까지, 또는 펜으로 그은 만큼. 길이는 이것의 방향 쪽 길이다.
    * @param reach 맞은편 벽이나 시작점과 나란한 자리에 이만큼 가까우면 달라붙는다
+   * @param to 방향을 따로 읽은 것
    * @returns 달라붙었는지
    */
-  aim(v: V, reach: number, done: boolean): boolean {
-    const way = wayOf(v);
+  aim(v: V, reach: number, done: boolean, to = v): boolean {
+    const way = wayOf(to);
     const l = v[0] * way[0] + v[1] * way[1];
     this.way = way;
     this.typed = null;

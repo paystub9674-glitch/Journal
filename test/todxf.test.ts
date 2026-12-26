@@ -88,6 +88,11 @@ describe('DXF 쓰기', () => {
 });
 
 describe('도면으로 내보내기', () => {
+  it('레이어의 색은 앱에서 보이는 색과 같다', () => {
+    const f = read(toDxf(docOf(room()), '방'));
+    const color = Object.fromEntries(f.ents.filter((e) => e.type === 'LAYER' && f.get(e, 2) !== '0' && f.get(e, 62)).map((e) => [f.get(e, 2), f.n(e, 62)]));
+    expect(color).toMatchObject({ 벽: 3, 벽_어림: 3, 문창: 3, 가구: 253, 치수: 1, 글자: 7 });
+  });
   it('벽은 벽마다 선 하나이고, 문이 놓인 자리만 끊는다', () => {
     const d = docOf([...room(), door('swing', [150, 100], [225, 100]), door('window', [250, 320], [350, 320])]);
     const f = read(toDxf(d, '방'));

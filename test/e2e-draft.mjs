@@ -110,6 +110,37 @@ await step('제도펜 되돌리기', async () => {
   await wait(300);
 });
 
+await step('제도펜의 방향', async () => {
+  /** 펜을 누른 채 조금 미끄러졌다 뗀다 */
+  const slip = async (from, to) => {
+    await pen('mousePressed', ...from);
+    for (let k = 1; k <= 4; k++) { await pen('mouseMoved', from[0] + ((to[0] - from[0]) * k) / 4, from[1] + ((to[1] - from[1]) * k) / 4); await wait(12); }
+    await pen('mouseReleased', ...to);
+    await wait(60);
+  };
+  await draw([[X(300), Y(200)], [X(500), Y(203)]], false);
+  await type(2000);
+  await press('다음 선');
+  await wait(400);
+  const [, y0] = await greenBox(P);
+  // 오른쪽 먼 데를 콕 누르다 아래로 미끄러져도 오른쪽이다
+  await slip([X(900), y0 + 4], [X(908), y0 + 17]);
+  await type(2000);
+  await press('다음 선');
+  // 끝점과 상관없는 데서 길게 그으면 그은 쪽이다
+  await draw([[X(300), Y(500)], [X(304), Y(640)]], false);
+  await type(1000);
+  await press('끝내기');
+  await shut();
+  const way = walls().map(ends).map((p) => [p[2] - p[0], p[3] - p[1]].join());
+  ok('콕 누른 쪽으로, 길게 그은 쪽으로 그어진다', way.join(' ') === '2000,0 2000,0 0,1000', way.join(' '));
+  await back();
+  await tool('더 보기').tap();
+  await P.locator('.popover').getByRole('button', { name: '그린 것 모두 지우기' }).tap();
+  await tool('화면에 맞추기').tap();
+  await wait(300);
+});
+
 await step('제도펜으로 방 그리기', async () => {
   await draw([[X(300), Y(200)], [X(500), Y(208)]], false);
   ok('방향을 그으면 길이를 묻는다', /길이 [\d,]+ mm/.test(await label()), await label());

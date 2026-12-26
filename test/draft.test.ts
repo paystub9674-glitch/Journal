@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { alignDims, offDims } from '../src/sheet/align';
 import { dimEnds } from '../src/sheet/dims';
-import { LinePen, wayOf, type LineInfo } from '../src/sheet/draft';
+import { LinePen, readWay, wayOf, type LineInfo } from '../src/sheet/draft';
 import { fieldOf } from '../src/sheet/field';
 import { inkBounds, newPaper, type InkDoc, type Stroke } from '../src/sheet/ink';
 import { CAD_INKS, colorOf, frameOf, isPlan, modeOf, printLook, seen, tall, wire, type Look } from '../src/sheet/look';
@@ -34,6 +34,18 @@ describe('제도펜', () => {
     expect([0, 20, -20, 340].map(deg)).toEqual([[1, 0], [1, 0], [1, 0], [1, 0]]);
     expect([80, 100, 269, 181].map(deg)).toEqual([[0, 1], [0, 1], [0, -1], [-1, 0]]);
     for (const d of [45, 135, 225, 315]) for (const e of [-20, 0, 20]) expect(deg(d + e).map((n) => +n.toFixed(4))).toEqual([d === 45 || d === 315 ? 0.7071 : -0.7071, d < 180 ? 0.7071 : -0.7071]);
+  });
+  it('콕 누르면 끝점에서 가리킨 쪽으로, 뚜렷이 그으면 그은 쪽으로 간다', () => {
+    const end: V = [500, 400];
+    const way = (from: V, at: V) => wayOf(readWay(end, from, at).to).map((n) => +n.toFixed(2));
+    // 오른쪽 먼 데를 누르다가 어느 쪽으로 미끄러져도 오른쪽이다
+    for (let a = 0; a < 360; a += 15) expect(way([700, 405], [700 + 14 * Math.cos((a * Math.PI) / 180), 405 + 14 * Math.sin((a * Math.PI) / 180)])).toEqual([1, 0]);
+    // 끝점에서 조금 어긋난 데서 짧게 그어도 그은 쪽이다
+    for (const [x, y] of [[20, 20], [-20, 20], [20, -20], [-20, -20]]) expect(way([500 + x, 400 + y], [500 + x, 400 + y + 30])).toEqual([0, 1]);
+    // 먼 데서 길게 그으면 그 자리와 상관없이 그은 쪽이다
+    expect(way([700, 700], [640, 698])).toEqual([-1, 0]);
+    // 긋다가 되돌아와도 그은 것으로 본다
+    expect(readWay(end, [700, 700], [690, 700], true)).toEqual({ to: [-10, 0], drawn: true });
   });
   it('적은 길이대로 벽과 치수가 함께 놓이고, 돌아오면 끝난다', () => {
     const p = paper();
