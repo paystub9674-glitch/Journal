@@ -139,6 +139,14 @@ await step('지우기와 실패', async () => {
   await P.keyboard.press('Escape');
   await box.locator('.web-fold').click();
   ok('접어 둘 수 있다', await box.locator('iframe').count() === 0);
+  // 접을 때 없앤 주소를 다시 열면 가끔 빈 채로 멈춘다
+  let shown = 0;
+  for (let i = 0; i < 30; i++) {
+    await box.locator('.web-fold').click();
+    shown += await f.locator('#t').waitFor({ timeout: 4000 }).then(() => 1, () => 0);
+    await box.locator('.web-fold').click();
+  }
+  ok('여러 번 접었다 펼쳐도 페이지가 늘 나온다', shown === 30, String(shown));
   await box.locator('.web-fold').click();
   await f.locator('#t').click();
   await P.keyboard.press('Escape');

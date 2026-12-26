@@ -169,7 +169,9 @@ export function undoLast() {
 
 /* ---------- 탭 사이 공유 ---------- */
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('journal');
-channel?.addEventListener('message', (e) => void (e.data === 'wiki' ? loadWiki() : e.data === 'feeds' ? loadFeeds() : reload()));
+/** 암호를 묻는 화면에서는 아직 시작하지 않았다. 이때 다른 탭의 소식에 저장소를 읽으면 열쇠가 없어 화면이 새로 열리고, 치던 암호가 지워진다. */
+let begun = false;
+channel?.addEventListener('message', (e) => void (!begun ? 0 : e.data === 'wiki' ? loadWiki() : e.data === 'feeds' ? loadFeeds() : reload()));
 const announce = () => channel?.postMessage(1);
 
 async function loadWiki() {
@@ -1959,6 +1961,7 @@ export async function reviveNote(last: Note, typed: Partial<Note>): Promise<void
 }
 
 export async function init() {
+  begun = true;
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
   // 메모를 먼저 보여 주고 동기화는 그 뒤에 시작한다. 그 사이에 연결하지 않은 것처럼 로그인 단추가 스치지 않게 한다
   set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null, ...(auth ? { sync: { status: 'busy', at: null, message: '' } } : {}) });
