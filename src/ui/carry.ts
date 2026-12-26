@@ -81,7 +81,7 @@ async function filesFor({ noteId, a }: Carry): Promise<{ files: File[]; whole: b
     }
     const { exportPdf } = await import('../sheet/export');
     const title = same ? `${a.name.replace(/\.[^.]+$/, '')}_필기` : `${nameOf(findNote(noteId)!).slice(0, 60)} ${kind === 'paper' ? '스케치' : '필기'}`;
-    return { files: [...(same ? [same] : []), new File([await exportPdf(src, raw, ink)], name(`${title}.pdf`), { type: 'application/pdf' })], whole: false };
+    return { files: [...(same ? [same] : []), new File([await exportPdf(src, raw, ink, nameOf(findNote(noteId)!))], name(`${title}.pdf`), { type: 'application/pdf' })], whole: false };
   } finally {
     src.close();
   }

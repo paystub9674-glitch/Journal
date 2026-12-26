@@ -1,10 +1,51 @@
 import type { Label, Stroke } from './ink';
 import { dimParts } from './dims';
-import { A4, AREA_ALPHA, boxOf, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penOutline, place, roomOf, trails, type Box, type InkDoc } from './ink';
+import { A4, AREA_ALPHA, boxOf, byLayer, gapWide, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penOutline, place, roomOf, trails, type Box, type InkDoc } from './ink';
+import { isOpen, openEnds } from './opens';
 import type { PageSource } from './source';
 
-/** 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다. */
-export async function exportPdf(src: PageSource, original: Blob | null, ink: InkDoc): Promise<Blob> {
+/** 벽의 치수나 문, 창, 방 이름이 있는 종이의 PDF 아래에 적을 한 줄. 글만 쓴 종이면 적지 않는다. 날짜는 처음 그린 날이다. */
+function footOf(ink: InkDoc, name: string): string | null {
+  const all = Object.values(ink.pages).flat();
+  if (!all.some((s) => s.d || s.o || s.r)) return null;
+  const day = new Date(Math.min(...all.map((s) => s.at).filter((n) => n > 0)));
+  return [name, ...(Number.isNaN(+day) ? [] : [day.toLocaleDateString('ko-KR')]), '축척 없음, 치수는 mm'].join('  ·  ');
+}
+
+/** 사진의 여백(쪽 좌표)과, 쪽 좌표 1을 몇 점으로 그릴지. 아주 넓게 그렸으면 긴 쪽을 MOST에 맞춘다. */
+const [AROUND, DOTS, MOST] = [28, 3, 4096];
+/** 종이에서 그린 부분만 잘라 사진으로 만든다 */
+export async function exportPhoto(ink: InkDoc): Promise<Blob> {
+  const b = inkBounds(ink);
+  if (!b) throw new Error('종이에 그린 것이 없습니다');
+  const [x0, y0, x1, y1] = [b[0] - AROUND, b[1] - AROUND, b[2] + AROUND, b[3] + AROUND];
+  const k = Math.min(DOTS, MOST / Math.max(x1 - x0, y1 - y0));
+  const c = document.createElement('canvas');
+  c.width = Math.round((x1 - x0) * k);
+  c.height = Math.round((y1 - y0) * k);
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  const [w, h] = ink.size ?? A4;
+  if (ink.bg && ink.bg !== 'blank') for (let i = Math.floor(y0 / h); i * h < y1; i++) {
+    g.setTransform(k, 0, 0, k, -x0 * k, (i * h - y0) * k);
+    paintPattern(g, ink.bg, w, h, false, x0, x1);
+  }
+  g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+  paintInk(g, wholeOf(ink));
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+  c.width = c.height = 0;
+  if (!blob) throw new Error('사진으로 만들지 못했습니다');
+  return blob;
+}
+/** 종이의 모든 획을 첫 쪽의 좌표로 */
+const wholeOf = (ink: InkDoc) => Object.keys(ink.pages).map(Number).sort((a, b) => a - b).flatMap((i) => (i ? ink.pages[i].map((q) => place(q, 1, 0, i * ink.size![1])) : ink.pages[i]));
+
+/**
+ * 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다.
+ * @param title 메모 제목. 도면을 그린 종이면 아래에 제목과 그린 날을 적는다.
+ */
+export async function exportPdf(src: PageSource, original: Blob | null, ink: InkDoc, title = ''): Promise<Blob> {
   const lib = await import('pdf-lib');
   const { PDFDocument } = lib;
   const none = new AbortController().signal;
@@ -15,12 +56,14 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
     if (doc && doc.getPageCount() !== src.pages.length) doc = null;
   }
   const keep = !!doc;
+  const foot = src.kind === 'paper' ? footOf(ink, title || '스케치') : null;
   doc ??= await PDFDocument.create();
   const font = Object.values(ink.pages).some((l) => l.some((s) => s.n)) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
   if (src.kind === 'paper' && ink.size) {
     const [x0, y0, x1] = roomOf(ink);
     if (x0 < 0 || y0 < 0 || x1 > ink.size[0]) {
       await oneSheet(lib, doc, ink, font);
+      if (foot) await footer(doc, foot);
       return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
     }
   }
@@ -59,6 +102,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
     }
     await lay(lib, doc, page, list, map, font);
   }
+  if (foot) await footer(doc, foot);
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
 }
 
@@ -96,8 +140,39 @@ async function oneSheet(lib: Lib, doc: Doc, ink: InkDoc, font: Font | null) {
     if (!blob) throw new Error('PDF로 만들지 못했습니다');
     page.drawImage(await doc.embedPng(await blob.arrayBuffer()), { x: 0, y: 0, width: W, height: H });
   }
-  const list = Object.keys(ink.pages).map(Number).sort((a, b) => a - b).flatMap((i) => (i ? ink.pages[i].map((q) => place(q, 1, 0, i * ink.size![1])) : ink.pages[i]));
-  await lay(lib, doc, page, list, map, font);
+  await lay(lib, doc, page, wholeOf(ink), map, font);
+}
+
+/** 쪽마다 맨 아래 가운데에 작은 글씨 한 줄을 적는다. PDF의 기본 글꼴에는 한글이 없어 그림으로 넣는다. */
+async function footer(doc: Doc, text: string) {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d')!;
+  /** 글자 크기(pt)와 1pt에 찍는 점 */
+  const [size, k] = [8.5, 5];
+  const font = `${size * k}px 'NanumSquareRound', sans-serif`;
+  const pages = doc.getPages();
+  for (const [i, page] of pages.entries()) {
+    const line = pages.length > 1 ? `${text}  ·  ${i + 1}/${pages.length}` : text;
+    g.font = font;
+    const [w, h] = [g.measureText(line).width / k + 6, size * 1.7];
+    c.width = Math.ceil(w * k);
+    c.height = Math.ceil(h * k);
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = 2.4 * k;
+    g.strokeStyle = 'rgb(255 255 255 / 0.9)';
+    g.fillStyle = '#555c59';
+    g.strokeText(line, c.width / 2, c.height / 2);
+    g.fillText(line, c.width / 2, c.height / 2);
+    const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+    if (!blob) throw new Error('PDF로 만들지 못했습니다');
+    // 제목이 아주 길면 종이 폭에 맞춘다
+    const f = Math.min(1, (page.getWidth() - EDGE * 2) / w);
+    page.drawImage(await doc.embedPng(await blob.arrayBuffer()), { x: (page.getWidth() - w * f) / 2, y: 9, width: w * f, height: h * f });
+  }
+  c.width = c.height = 0;
 }
 
 /** 쪽 좌표(위가 0)를 그 쪽의 PDF 좌표로 */
@@ -146,7 +221,8 @@ export type Doc = Awaited<ReturnType<Lib['PDFDocument']['create']>>;
 type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPage']>;
 type Font = Awaited<ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['embedFont']>>;
 
-function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number], font: Font | null) {
+function draw(lib: Lib, page: Page, all: Stroke[], map: (x: number, y: number) => [number, number], font: Font | null) {
+  const list = byLayer(all);
   if (!list.length) return;
   const { PDFName, pushGraphicsState, popGraphicsState, setFillingRgbColor, setStrokingRgbColor, setLineWidth, setLineCap, setLineJoin, moveTo, lineTo, closePath, fill, stroke, setGraphicsState } = lib;
   const gs = PDFName.of('JournalMark');
@@ -160,6 +236,11 @@ function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) 
     const [r, g, b] = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
     ops.push(pushGraphicsState());
     if (s.t === 'mark') ops.push(setGraphicsState(gs));
+    if (isOpen(s)) {
+      // 문이나 창이 놓인 자리의 벽을 희게 덮는다
+      const { a, b } = openEnds(s);
+      ops.push(setStrokingRgbColor(1, 1, 1), setLineWidth(gapWide(s.o) * unit), setLineCap(0), moveTo(...map(...a)), lineTo(...map(...b)), stroke());
+    }
     const line = s.t === 'mark' || s.g;
     const ways = line ? trails(s) : [penOutline(s)];
     if (line) ops.push(setStrokingRgbColor(r, g, b), setLineWidth(s.w * unit), setLineCap(1), setLineJoin(1));

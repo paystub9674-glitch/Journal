@@ -13,6 +13,8 @@ export interface Wall {
   i: number;
   a: V;
   b: V;
+  /** 선의 굵기 */
+  w: number;
 }
 
 /** 이만큼(쪽 좌표) 가까우면 맞닿은 것으로 본다 */
@@ -28,7 +30,7 @@ export const unit = (a: V, b: V): V => {
 };
 const parallel = (u: V, v: V, tol = 0.02) => Math.abs(cross(u, v)) < tol;
 
-export const isWall = (s: Stroke) => s.t === 'pen' && !s.n && !s.x && (s.g?.k === 'line' || s.g?.k === 'poly');
+export const isWall = (s: Stroke) => s.t === 'pen' && !s.n && !s.x && !s.o && (s.g?.k === 'line' || s.g?.k === 'poly');
 
 /** 벽 위에서 p에 가장 가까운 자리와 거리. t는 a에서 b까지의 비율 */
 export function onWall(p: V, { a, b }: Pick<Wall, 'a' | 'b'>): { at: V; d: number; t: number } {
@@ -48,7 +50,7 @@ export function wallsIn(list: readonly Stroke[], page: number, dy = 0): Wall[] {
     const closed = s.g!.k === 'poly' && (s.g as { closed: boolean }).closed;
     return v.flatMap((a, i): Wall[] => {
       const b = v[i + 1] ?? (closed ? v[0] : null);
-      return b && dist(a, b) > TOUCH ? [{ page, id: s.id, i, a, b }] : [];
+      return b && dist(a, b) > TOUCH ? [{ page, id: s.id, i, a, b, w: s.w }] : [];
     });
   });
 }
@@ -235,9 +237,9 @@ function fitRoom(g: Extract<Geo, { k: 'poly' }>, walls: readonly Wall[], r: numb
   return { g: { ...g, p: to.flat() }, marks };
 }
 
-/** 치수를 잴 점이 달라붙을 자리: 모서리, 칸막이가 닿은 곳, 벽 */
-export function catchWall(p: V, walls: readonly Wall[], r: number, prev?: V): { at: V; k: Catch['k'] | null } {
-  const spots = walls.flatMap((w) => [w.a, w.b, ...joints(w, walls).map((t): V => [w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t])]);
+/** 치수를 잴 점이 달라붙을 자리: 모서리, 칸막이가 닿은 곳, 문과 창의 가장자리(more), 벽 */
+export function catchWall(p: V, walls: readonly Wall[], r: number, prev?: V, more: readonly V[] = []): { at: V; k: Catch['k'] | null } {
+  const spots = [...more, ...walls.flatMap((w) => [w.a, w.b, ...joints(w, walls).map((t): V => [w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t])])];
   const c = closest(p, spots, r);
   if (c && !(prev && dist(c.at, prev) < TOUCH)) return { at: c.at, k: 'end' };
   const near = walls.map((w) => ({ w, ...onWall(p, w) })).filter((x) => x.d < r).sort((a, b) => a.d - b.d);

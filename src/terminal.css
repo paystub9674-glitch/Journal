@@ -252,7 +252,8 @@
   .drive-up { min-height: 0; padding: 4px 14px; border: 0; } .drive-open { min-height: 0; padding: 5px 8px 5px 14px; } .drive-row .icon { min-height: 0; } .ask-save, .drive-work { border: 1px solid var(--dim); }
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
-  .sheet-tools .btn.on { background: var(--accent); color: var(--accent-text); }
+  .door-kind::before, .door-kind::after { content: none !important; }
+  :is(.sheet-tools, .held, .keypad) .btn.on { background: var(--accent); color: var(--accent-text); }
   .tray .sep { height: 0; } .tray, .held, .keypad { border: 1px solid var(--line); }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
 }
@@ -280,6 +281,7 @@
     .search { margin: 0; height: 44px; }
     .toasts { bottom: calc(112px + var(--safe-b)) !important; }
     .finder { left: 0; right: 0; border-inline: 0; }
+    .kit button { flex: 1 0 auto; padding: 0 5px; }
     .head { padding: 10px 14px 4px; }
     .notes { padding: 0 6px 12px; }
     .t-row {
