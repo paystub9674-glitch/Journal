@@ -1,7 +1,7 @@
 import { clearDrive, dropDriveFile, driveFiles, getDriveFile, kvDrop, kvGet, kvSet, putDriveFile, touchDriveFile } from './db';
 import { DbxError, type Entry, type Watch } from './dropbox';
 import { josa } from './josa';
-import { online } from './store';
+import { outside, safeRoot } from './store';
 import { ROOT } from './sync';
 import { WIKI } from './wiki';
 
@@ -30,10 +30,12 @@ export const driveKey = (path: string) => path.normalize('NFC').toLowerCase();
 export const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'));
 export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const inside = (path: string, dir: string) => driveKey(path) === driveKey(dir) || driveKey(path).startsWith(`${driveKey(dir)}/`);
+/** 암호화한 메모를 두는 폴더. 앱을 거치지 않으면 읽을 수 없다. */
+export const isSealed = (path: string) => !!safeRoot() && inside(path, safeRoot());
 /** 이 앱이 메모를 두는 폴더. 손대면 메모가 망가지므로 보기만 한다. */
-export const isOurs = (path: string) => inside(path, ROOT);
+export const isOurs = (path: string) => inside(path, ROOT) || isSealed(path);
 /** 이름을 바꾸거나 옮기거나 지우면 안 되는 것 */
-export const isFixed = (path: string) => isOurs(path) || driveKey(path) === driveKey(WIKI);
+export const isFixed = (path: string) => isOurs(path) || (!!safeRoot() && inside(safeRoot(), path)) || driveKey(path) === driveKey(WIKI);
 
 const toItem = (e: Entry & { is_downloadable?: boolean }, dir: string): DriveItem => {
   const name = e.name ?? nameOf(e.path_display ?? e.path_lower);
@@ -45,7 +47,7 @@ export const why = (e: unknown) => (e instanceof TypeError ? '인터넷에 연�
 export const keptList = (path: string) => kvGet<DriveItem[]>(LIST + driveKey(path));
 export async function listDrive(path: string): Promise<DriveItem[]> {
   try {
-    const items = (await online().children(path)).filter((e) => e['.tag'] !== 'deleted').map((e) => toItem(e, path));
+    const items = (await outside().children(path)).filter((e) => e['.tag'] !== 'deleted').map((e) => toItem(e, path));
     await kvSet(LIST + driveKey(path), items);
     return items;
   } catch (e) {
@@ -62,11 +64,11 @@ export async function fetchDrive(item: DriveItem, w: Watch = {}): Promise<{ blob
     void touchDriveFile(key);
     return { blob: have.blob, rev: have.rev };
   }
-  const got = await online().download(item.path, w);
+  const got = await outside().download(item.path, w);
   await keep(item.path, got.blob, got.rev);
   return got;
 }
-export const previewDrive = (item: DriveItem, w: Watch = {}) => online().preview(item.path, w).catch((e) => {
+export const previewDrive = (item: DriveItem, w: Watch = {}) => outside().preview(item.path, w).catch((e) => {
   if (e instanceof DbxError && !e.notFound) throw new Error('드롭박스가 이 파일의 미리보기를 만들지 못했습니다. 다운로드해서 여세요');
   throw e;
 });
@@ -84,7 +86,7 @@ const split = (name: string): [string, string] => {
 export async function saveDrive(path: string, body: Blob, rev: string): Promise<{ item: DriveItem; beside: boolean }> {
   if (isOurs(path)) throw new Error('Journal이 쓰는 폴더의 파일은 고칠 수 없습니다');
   try {
-    const item = toItem(await online().put(path, body, { mode: { '.tag': 'update', update: rev }, strict: true }), parentOf(path));
+    const item = toItem(await outside().put(path, body, { mode: { '.tag': 'update', update: rev }, strict: true }), parentOf(path));
     await keep(path, body, item.rev);
     return { item, beside: false };
   } catch (e) {
@@ -95,7 +97,7 @@ export async function saveDrive(path: string, body: Blob, rev: string): Promise<
 export async function saveBeside(path: string, body: Blob, mark: string): Promise<DriveItem> {
   if (isOurs(path)) throw new Error('Journal이 쓰는 폴더에는 저장할 수 없습니다');
   const [name, ext] = split(nameOf(path));
-  const item = toItem(await online().put(`${parentOf(path)}/${name}${mark}${ext}`, body, { mode: 'add', rename: true }), parentOf(path));
+  const item = toItem(await outside().put(`${parentOf(path)}/${name}${mark}${ext}`, body, { mode: 'add', rename: true }), parentOf(path));
   await keep(item.path, body, item.rev);
   return item;
 }
@@ -111,7 +113,7 @@ export function cleanName(raw: string): string {
 const moveTo = async (item: DriveItem, to: string) => {
   if (isFixed(item.path)) throw new Error('앱이 쓰는 폴더라 옮기거나 이름을 바꿀 수 없습니다');
   if (isOurs(to)) throw new Error('Journal이 쓰는 폴더에는 넣을 수 없습니다');
-  const r = await online().move(item.path, to);
+  const r = await outside().move(item.path, to);
   if (r === 'both') throw new Error('같은 이름이 이미 있습니다');
   if (r === 'none') throw new Error('드롭박스에서 옮겨졌거나 지워졌습니다');
   await forget(item.path);
@@ -128,17 +130,17 @@ export async function moveDrive(item: DriveItem, dir: string) {
 }
 export async function removeDrive(item: DriveItem) {
   if (isFixed(item.path)) throw new Error('앱이 쓰는 폴더라 지울 수 없습니다');
-  await online().remove(item.path);
+  await outside().remove(item.path);
   await forget(item.path);
 }
 export async function addDriveFolder(dir: string, raw: string) {
   if (isOurs(dir)) throw new Error('Journal이 쓰는 폴더에는 만들 수 없습니다');
-  if (!(await online().createFolder(`${dir}/${cleanName(raw)}`))) throw new Error('같은 이름이 이미 있습니다');
+  if (!(await outside().createFolder(`${dir}/${cleanName(raw)}`))) throw new Error('같은 이름이 이미 있습니다');
 }
 export async function uploadDrive(dir: string, file: File): Promise<DriveItem> {
   if (isOurs(dir)) throw new Error('Journal이 쓰는 폴더에는 올릴 수 없습니다');
   if (file.size > UPLOAD_MAX) throw new Error(`‘${file.name}’${josa(file.name, '은')} 150MB보다 커서 올릴 수 없습니다. 드롭박스 앱에서 올려 주세요`);
-  return toItem(await online().put(`${dir}/${cleanName(file.name)}`, file, { mode: 'add', rename: true }), dir);
+  return toItem(await outside().put(`${dir}/${cleanName(file.name)}`, file, { mode: 'add', rename: true }), dir);
 }
 
 /** 없어진 것의 받아 둔 파일과 목록을 지운다 */

@@ -1,0 +1,305 @@
+import { gcm } from '@noble/ciphers/aes.js';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { Dropbox, DbxError, type Auth, type Entry, type Watch, type WriteMode } from './dropbox';
+import type { Where } from './keys';
+
+/*
+ * 종단간 암호화. 드롭박스에 올리기 전에 이 기기에서 AES-256-GCM으로 감싸고, 받은 다음 이 기기에서 푼다.
+ * 나머지 코드는 전과 같이 /journal/notes/… 같은 경로를 쓴다. 여기서 암호화한 폴더(드롭박스가 앱마다 따로 주는 앱 폴더)의 경로로 바꾼다.
+ *
+ *   파일 하나 = 'JNS1' + iv 12바이트 + 암호문 + 확인값 16바이트
+ *   함께 확인하는 값(AAD)은 그 파일의 종류(notes, files, meta.json …)다. 다른 종류의 파일로 바꿔치기하면 풀리지 않는다.
+ *   iv는 열쇠와 내용으로 만든다. 같은 내용은 언제 올려도 같은 파일이 되어, 올리고 답을 받지 못해 다시 올려도 드롭박스가 같은 것으로 본다.
+ *
+ * 안드로이드의 Safe.java가 똑같이 한다. 한쪽을 고치면 다른 쪽도 고친다.
+ */
+const HOME = '/journal';
+/** 감싸지 않는 것. 다른 프로그램이나 Claude가 읽고 쓰는 자리다 */
+const PLAIN = new Set(['alerts', 'claude', 'app', 'where.json']);
+export const WHERE = `${HOME}/where.json`;
+/** 옮길 때 드롭박스의 판 번호가 어떻게 바뀌었는지 */
+export const MOVED = `${HOME}/moved.json`;
+/** 암호화한 폴더 안에서 열쇠를 감싸 둔 파일. 이것만은 감싸지 않는다 */
+export const VAULT = '/vault.json';
+const MAGIC = new TextEncoder().encode('JNS1');
+export const OVER = 32;
+
+const low = (p: string) => p.toLowerCase();
+/** 감싸서 두는 파일의 종류. 감싸지 않는 자리면 null */
+export function kindOf(path: string): string | null {
+  const m = /^\/journal\/([^/]+)/.exec(low(path));
+  if (!m || PLAIN.has(m[1])) return null;
+  return m[1] === 'found' ? 'notes' : m[1];
+}
+
+/** 받았지만 이 열쇠로 풀리지 않는다. 드롭박스에서 깨졌거나 바꿔치기한 것이다 */
+export class SealError extends Error {
+  constructor(readonly rev: string | null) {
+    super('암호화한 파일이 깨져 있어 풀 수 없습니다');
+  }
+}
+/** 암호화한 폴더가 있던 자리에 없다. 메모가 지워진 것으로 보면 안 된다 */
+export class SafeLostError extends Error {}
+
+/* ---------- 감싸고 풀기 ---------- */
+const enc = new TextEncoder();
+const part = (raw: Uint8Array, name: string) => hmac(sha256, raw, enc.encode(name)) as Uint8Array<ArrayBuffer>;
+export interface Keys {
+  seal: Uint8Array<ArrayBuffer>;
+  iv: Uint8Array<ArrayBuffer>;
+  fastSeal: Promise<CryptoKey>;
+  fastIv: Promise<CryptoKey>;
+}
+export function keysOf(raw: Uint8Array): Keys {
+  const [seal, iv] = [part(raw, 'journal seal 1'), part(raw, 'journal iv 1')];
+  return {
+    seal,
+    iv,
+    fastSeal: crypto.subtle.importKey('raw', seal, 'AES-GCM', false, ['encrypt', 'decrypt']),
+    fastIv: crypto.subtle.importKey('raw', iv, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  };
+}
+/** 회사 PC의 브라우저에 남기는 것을 감싸는 열쇠 */
+export const localKey = (raw: Uint8Array) => part(raw, 'journal local 1');
+
+const join = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) out.set(p, at), (at += p.length);
+  return out;
+};
+const told = (kind: string, body: Uint8Array) => join(enc.encode(kind), new Uint8Array(1), body);
+const bytes = async (b: Blob | string) => (typeof b === 'string' ? enc.encode(b) : new Uint8Array(await b.arrayBuffer()));
+
+export async function seal(k: Keys, kind: string, body: Blob | string): Promise<Blob> {
+  const b = await bytes(body);
+  const iv = new Uint8Array(await crypto.subtle.sign('HMAC', await k.fastIv, told(kind, b))).slice(0, 12);
+  return new Blob([MAGIC, iv, await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(kind) }, await k.fastSeal, b)]);
+}
+/** 기다리지 않고 감싼다. 창이 닫히는 중에만 쓴다. */
+export function sealNow(k: Keys, kind: string, body: string): Uint8Array<ArrayBuffer> {
+  const b = enc.encode(body);
+  const iv = hmac(sha256, k.iv, told(kind, b)).slice(0, 12);
+  return join(MAGIC, iv, gcm(k.seal, iv, enc.encode(kind)).encrypt(b));
+}
+export async function unseal(k: Keys, kind: string, b: Blob, rev: string | null = null): Promise<Blob> {
+  const buf = new Uint8Array(await b.arrayBuffer());
+  if (buf.length < OVER || MAGIC.some((x, i) => buf[i] !== x)) throw new SealError(rev);
+  try {
+    return new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(4, 16), additionalData: enc.encode(kind) }, await k.fastSeal, buf.subarray(16))]);
+  } catch {
+    throw new SealError(rev);
+  }
+}
+
+/* ---------- 드롭박스 ---------- */
+export interface Place {
+  /** 암호화한 폴더의 경로. 앱 폴더만 볼 수 있는 연결이면 빈 글이다 */
+  root: string;
+  /** 회사 PC처럼 암호화한 폴더만 볼 수 있다 */
+  only: boolean;
+  /** 그 폴더의 이름표. 열쇠 파일에 적혀 있다 */
+  id: string;
+  /** 열쇠 파일의 내용. 그 파일만 지워졌으면 다시 올린다 */
+  vault: string;
+  /** 다른 기기가 찾아올 수 있게 적어 둔 것. 없어지면 다시 적는다 */
+  where?: Where;
+}
+interface Cursors { s: string | null; p: string | null }
+
+/** 감싸는 일과 경로를 바꾸는 일을 대신 하는 드롭박스 연결 */
+export class SafeBox extends Dropbox {
+  private readonly keys: Keys;
+  private base: string;
+  /** 암호화하기 전의 자리에 남아 있거나 옛 버전이 새로 올린 것을 보았다 */
+  left = false;
+  /** 열쇠 파일이 바뀌었다(다른 기기에서 암호를 바꿨다) */
+  onVault: (text: string) => void | Promise<void> = () => {};
+  /** 사용자가 폴더의 이름을 바꾸거나 옮겼다 */
+  onMoved: (root: string) => void | Promise<void> = () => {};
+
+  constructor(auth: Auth, raw: Uint8Array, readonly place: Place) {
+    super(auth);
+    this.keys = keysOf(raw);
+    this.base = place.root;
+  }
+
+  /** 감싸지 않고 있는 그대로 보는 연결. 옮길 때와 Drive에서 쓴다 */
+  get bare(): Dropbox {
+    return (this.outer ??= new Dropbox(this.auth));
+  }
+  private outer: Dropbox | null = null;
+  readVault = async () => {
+    const d = await super.download(this.base + VAULT);
+    return { text: await d.blob.text(), rev: d.rev };
+  };
+  async writeVault(text: string, rev: string) {
+    await super.put(this.base + VAULT, text, { mode: { '.tag': 'update', update: rev }, strict: true });
+    this.place.vault = text;
+    await this.onVault(text);
+  }
+
+  private real(path: string): string {
+    return kindOf(path) ? this.base + path.slice(HOME.length) : path;
+  }
+  private back(e: Entry): Entry {
+    const p = HOME + e.path_lower.slice(this.base.length);
+    return { ...e, path_lower: p, path_display: p, ...(e.size === undefined ? {} : { size: Math.max(0, e.size - OVER) }) };
+  }
+  private async pull(cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
+    for (let again = false; ; again = true)
+      try {
+        const r = await super.list(this.base, cursor);
+        // 드롭박스에서 폴더째 지우면 빈 목록이 아니라 폴더가 지워졌다고만 알려 준다
+        if (this.base && r.entries.some((e) => e['.tag'] === 'deleted' && low(this.base).startsWith(e.path_lower))) throw new DbxError(409, 'path/not_found/');
+        const mine = r.entries.filter((e) => e.path_lower.startsWith(`${low(this.base)}/`));
+        const v = mine.findLast((e) => e.path_lower === low(this.base) + VAULT);
+        if (v?.['.tag'] === 'file') await this.check(v.path_lower);
+        else if (v || !cursor) throw new DbxError(409, 'path/not_found/');
+        return { entries: mine.filter((e) => e !== v && e.path_lower !== low(this.base) + VAULT).map((e) => this.back(e)), cursor: r.cursor };
+      } catch (e) {
+        if (!(e instanceof DbxError && e.notFound)) throw e;
+        if (again || !((await this.follow()) || (await this.mend()))) throw new SafeLostError('드롭박스에서 암호화한 폴더를 찾지 못했습니다. 드롭박스 홈페이지에서 그 폴더를 지웠거나 옮겼다면 되돌려 주세요. 이 기기의 메모는 그대로 있습니다');
+        cursor = null;
+      }
+  }
+  /** 같은 열쇠의 폴더인지 확인한다. 다른 폴더에 섞어 올리면 서로 풀지 못한다. */
+  private async check(path: string) {
+    const text = await (await super.download(path)).blob.text();
+    let id: unknown;
+    try {
+      id = JSON.parse(text).id;
+    } catch {
+      /* 아래에서 알린다 */
+    }
+    if (id !== this.place.id) throw new SafeLostError('드롭박스의 암호화한 폴더가 이 기기가 쓰던 것과 다릅니다. 이 기기의 메모는 그대로 있습니다');
+    if (text === this.place.vault) return;
+    this.place.vault = text;
+    await this.onVault(text);
+  }
+  /** 이름을 바꾸거나 옮긴 폴더를 열쇠 파일의 고유 번호로 찾는다 */
+  private async follow(): Promise<boolean> {
+    if (this.place.only || !this.place.where) return false;
+    const e = await this.meta(this.place.where.file).catch((x) => { if (x instanceof DbxError && x.status === 409) return null; throw x; });
+    if (!e?.path_display?.toLowerCase().endsWith(VAULT)) return false;
+    const root = e.path_display.slice(0, -VAULT.length);
+    if (low(root) === low(this.base)) return false;
+    this.base = root;
+    this.place.where = { ...this.place.where, root };
+    await this.point();
+    await this.onMoved(root);
+    return true;
+  }
+  /** 열쇠 파일만 지워졌으면 다시 올린다. 내용은 암호와 복구 열쇠로 감싼 것이라 누가 보아도 된다. */
+  private async mend(): Promise<boolean> {
+    const l = await super.children(this.base).catch((x) => { if (x instanceof DbxError && x.notFound) return []; throw x; });
+    if (!l.some((e) => e.path_lower === `${low(this.base)}/notes`) || l.some((e) => e.path_lower === low(this.base) + VAULT)) return false;
+    const e = await super.put(this.base + VAULT, this.place.vault, { mode: 'add' });
+    if (this.place.where) {
+      this.place.where = { ...this.place.where, file: e.id! };
+      await this.point();
+      await this.onMoved(this.base);
+    }
+    return true;
+  }
+  /** 어디에 암호화해 두었는지 다른 기기에 알리는 파일을 적는다 */
+  private point = () => super.put(WHERE, JSON.stringify(this.place.where), { mode: 'overwrite' });
+
+  /** 암호화하지 않은 자리에서는 정해 둔 것만 본다 */
+  private async open(cursor: string | null): Promise<{ entries: Entry[]; cursor: string | null }> {
+    let r: { entries: Entry[]; cursor: string };
+    try {
+      r = await super.list(HOME, cursor);
+    } catch (e) {
+      if (!(e instanceof DbxError && e.notFound)) throw e;
+      await super.createFolder('/Journal');
+      await this.point();
+      return { entries: [], cursor: null };
+    }
+    const sign = r.entries.findLast((e) => e.path_lower === WHERE);
+    if (this.place.where && (sign ? sign['.tag'] !== 'file' : !cursor)) await this.point();
+    const mine: Entry[] = [];
+    for (const e of r.entries) {
+      if (!kindOf(e.path_lower)) mine.push(e);
+      // 막아 둔 파일은 폴더 이름 자리에 있다
+      else if (e['.tag'] === 'file' && !isFence(e.path_lower)) this.left = true;
+    }
+    return { entries: mine, cursor: r.cursor };
+  }
+
+  override async list(path: string, cursor: string | null) {
+    if (low(path) !== HOME) return super.list(path, cursor);
+    const at: Cursors = cursor?.startsWith('{') ? JSON.parse(cursor) : { s: null, p: null };
+    const s = await this.pull(at.s);
+    const p = this.place.only ? { entries: [], cursor: null } : await this.open(at.p);
+    return { entries: [...p.entries, ...s.entries], cursor: JSON.stringify({ s: s.cursor, p: p.cursor } satisfies Cursors) };
+  }
+  override async meta(path: string) {
+    const e = await super.meta(this.real(path));
+    return kindOf(path) ? this.back(e) : e;
+  }
+  override async children(path: string) {
+    const l = await super.children(this.real(path));
+    return kindOf(path) ? l.map((e) => this.back(e)) : l;
+  }
+  override async download(path: string, w: Watch = {}) {
+    // 지난 판은 사라진 메모를 찾을 때만 읽는다
+    const kind = path.startsWith('rev:') ? 'notes' : kindOf(path);
+    const d = await super.download(this.real(path), w);
+    return kind ? { blob: await unseal(this.keys, kind, d.blob, d.rev), rev: d.rev } : d;
+  }
+  override async put(path: string, body: Blob | string, o: { mode: WriteMode; strict?: boolean; rename?: boolean }) {
+    const kind = kindOf(path);
+    if (!kind) return super.put(path, body, o);
+    return this.back(await super.put(this.real(path), await seal(this.keys, kind, body), o));
+  }
+  override parting(path: string, body: string | Uint8Array<ArrayBuffer>, mode: WriteMode) {
+    const kind = kindOf(path);
+    super.parting(this.real(path), kind ? sealNow(this.keys, kind, body as string) : body, mode);
+  }
+  override async uploadMany(items: { path: string; body: string | Blob; mode: WriteMode; strict?: boolean }[]) {
+    return super.uploadMany(await Promise.all(items.map(async (it) => ({ ...it, path: this.real(it.path), body: kindOf(it.path) ? await seal(this.keys, kindOf(it.path)!, it.body) : it.body }))));
+  }
+  override remove(path: string) {
+    return super.remove(this.real(path));
+  }
+  override removeAt(path: string, rev: string) {
+    return super.removeAt(this.real(path), rev);
+  }
+  override removeMany(items: { path: string; rev: string }[]) {
+    return super.removeMany(items.map((x) => ({ ...x, path: this.real(x.path) })));
+  }
+  // 옮기기, 복사, 미리보기는 Drive에서만 쓰고 Drive는 bare로 한다. 감싼 것을 밖으로 옮기면 종류가 달라져 풀리지 않는다.
+  override async move(from: string, to: string): ReturnType<Dropbox['move']> {
+    return super.move(this.outside(from), this.outside(to));
+  }
+  override async copy(from: string, to: string) {
+    return super.copy(this.outside(from), this.outside(to));
+  }
+  override async preview(path: string, w: Watch = {}) {
+    return super.preview(this.outside(path), w);
+  }
+  private outside(path: string) {
+    if (kindOf(path)) throw new Error('암호화한 파일에는 할 수 없습니다');
+    return path;
+  }
+  override createFolder(path: string) {
+    return super.createFolder(this.real(path));
+  }
+  override async deleted(path: string) {
+    const l = await super.deleted(this.real(path));
+    return kindOf(path) ? l.map((e) => this.back(e)) : l;
+  }
+  override async revisions(path: string, limit = 10) {
+    return super.revisions(this.real(path), limit);
+  }
+  override async restore(path: string, rev: string) {
+    return this.back(await super.restore(this.real(path), rev));
+  }
+}
+
+/* ---------- 옛 자리 막기 ---------- */
+/** 암호화하기 전의 폴더 자리에 같은 이름의 파일을 둔다. 옛 버전이 그 아래에 암호화하지 않은 글을 올리지 못하고, 올리지 못한 글은 그 기기에 남는다. */
+export const FENCES = ['notes', 'files', 'history'].map((x) => `${HOME}/${x}`);
+export const isFence = (path: string) => FENCES.includes(low(path));

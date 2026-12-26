@@ -11,6 +11,12 @@ import { isNative } from './native';
  */
 const BUILT = 'ztwhuw2ugtlrafi';
 export const APP_KEY: string = import.meta.env?.VITE_DBX_KEY ?? BUILT;
+/** 암호화한 폴더만 보는 드롭박스 앱(App folder)의 App key. 이것도 비밀값이 아니다. 비어 있으면 화면에서 직접 적는다. */
+export const SAFE_KEY: string = import.meta.env?.VITE_SAFE_KEY ?? '';
+/** 연결을 허용할 때 드롭박스 앱이 가져야 하는 권한 */
+export const SCOPES = ['files.metadata.read', 'files.content.read', 'files.content.write'];
+/** 허용한 권한 가운데 빠진 것. 드롭박스가 알려 주지 않았으면 있는 것으로 본다 */
+export const lacks = (scope: string) => (scope ? SCOPES.filter((x) => !scope.split(' ').includes(x)) : []);
 
 /** 파일로 연 PC판과 휴대폰 앱은 돌아올 주소가 없어 코드를 옮겨 적는다 */
 export const canLogin = !isNative && typeof location !== 'undefined' && location.protocol.startsWith('http');

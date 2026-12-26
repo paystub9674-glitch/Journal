@@ -72,7 +72,7 @@ export function PullSync() {
         buzz('drop');
         await wait(520);
       } else
-        toast(status === 'off' ? '드롭박스에 연결하면 다른 기기와 동기화합니다' : status === 'offline' ? '인터넷에 연결되어 있지 않습니다. 연결되면 동기화합니다' : status === 'lost' ? '드롭박스를 다시 연결해 주세요' : `동기화하지 못했습니다: ${message}`);
+        toast(status === 'off' ? '드롭박스에 연결하면 다른 기기와 동기화합니다' : status === 'offline' ? '인터넷에 연결되어 있지 않습니다. 연결되면 동기화합니다' : status === 'lost' ? '드롭박스를 다시 연결해 주세요' : status === 'locked' ? '암호화한 메모의 암호를 넣으면 이어서 동기화합니다' : status === 'wait' ? '다른 기기에서 암호화하고 있습니다. 끝나면 동기화합니다' : `동기화하지 못했습니다: ${message}`);
       put(0, true);
       await wait(240);
       setPhase('pull');

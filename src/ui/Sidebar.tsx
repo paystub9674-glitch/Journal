@@ -77,7 +77,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openPresets, o
   away: boolean;
   /** 가장 좁게 줄여 아이콘만 보이는지 */
   icons: boolean;
-  openSettings: (part?: 'sync') => void;
+  openSettings: (part?: 'sync' | 'safe') => void;
   openPresets: () => void;
   openCalSettings: () => void;
 }) {
@@ -128,7 +128,10 @@ export function Sidebar({ section, go, away, icons, openSettings, openPresets, o
     return () => clearTimeout(t);
   }, [over, near, edge, dragging]);
 
-  const folders = useMemo(() => flatFolders(meta.folders), [meta.folders]);
+  const dark = useStore((s) => s.dark);
+  const hide = useStore((s) => s.hide);
+  const work = useStore((s) => s.safe.work);
+  const folders = useMemo(() => flatFolders(meta.folders).filter(({ f }) => !dark.has(f.id)), [meta.folders, dark]);
   const count = useMemo(() => {
     const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0, favourite: 0 };
     const live = new Set(folders.map(({ f }) => f.id));
@@ -261,7 +264,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openPresets, o
       {item({ k: 'recent' }, <Clock size={19} />, 'Recent')}
       {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar', 'calendar')}
       {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openCalSettings} />}
-      {item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
+      {!work && item({ k: 'suggest' }, <Sparkles size={19} />, 'Proposal', undefined, suggestions)}
 
       {tree}
 
@@ -289,18 +292,18 @@ export function Sidebar({ section, go, away, icons, openSettings, openPresets, o
       )}
       {adding && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(false); if (v) void addTag(v); }} />}
 
-      {group('diary', 'Diary')}
-      {groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined, 0, 1)}
-      {groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined, 0, 1)}
+      {!hide?.diary && group('diary', 'Diary')}
+      {!hide?.diary && groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined, 0, 1)}
+      {!hide?.diary && groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined, 0, 1)}
 
-      {group('wiki', 'Wiki', waiting)}
-      {groupOpen('wiki') && TABS.map((t) => {
+      {!work && group('wiki', 'Wiki', waiting)}
+      {!work && groupOpen('wiki') && TABS.map((t) => {
         const I = WIKI_ICONS[t.id];
         return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, t.id === 'records' ? waiting : 0, 1);
       })}
 
       <hr />
-      {item({ k: 'drive' }, <HardDrive size={19} />, 'Drive', 'drive')}
+      {!work && item({ k: 'drive' }, <HardDrive size={19} />, 'Drive', 'drive')}
       {item({ k: 'archive' }, <Archive size={19} />, 'Archive', 'archive', count.archive)}
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
       <SyncItem openSettings={openSettings} />

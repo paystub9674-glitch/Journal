@@ -355,7 +355,7 @@ describe('앱 이름이 바뀌기 전의 드롭박스 폴더', () => {
     await phone.sync.queueDelete([`/리메모/notes/${b.id}.json`]);
     await pc.run();
     expect(keys('/리메모')).toEqual([]);
-    expect(keys('/journal/').filter((k) => !k.startsWith('/journal/claude/'))).toHaveLength(5);
+    expect(keys('/journal/').filter((k) => !/^\/journal\/(claude|log)\//.test(k))).toHaveLength(5);
     await phone.run();
     await pc.run();
     for (const d of [pc, phone]) expect((await d.all()).map((n) => n.title).sort()).toEqual(['가-휴대폰', '다']);
