@@ -9,10 +9,10 @@ import type { Sym } from './symbols';
 const SIDE = 1024;
 /** 이보다 크게 보이는 것은 화면에 몇 개 없으므로 그대로 그린다(화소) */
 const BIG = 256;
-/** 한 화면에 기호가 이만큼 있을 때부터 찍는다 */
+/** 한 화면에 블록이 이만큼 있을 때부터 찍는다 */
 const FEW = 12;
 
-interface Stamp { x: number; y: number; w: number; h: number; /** 도장의 왼쪽 위에서 기호의 첫 모서리까지 */ ox: number; oy: number }
+interface Stamp { x: number; y: number; w: number; h: number; /** 도장의 왼쪽 위에서 블록의 첫 모서리까지 */ ox: number; oy: number }
 type Drawn = Stroke & { y: Sym };
 type Draw = (g: CanvasRenderingContext2D, s: Drawn) => void;
 
@@ -48,7 +48,7 @@ export class Stamps {
     const out = new Map<Stroke, Stamp>();
     const pad = Math.ceil(look.px * K) * 2 + 2;
     for (const s of list) {
-      // 글이 든 기호는 글꼴이 늦게 올 수 있어 찍지 않는다
+      // 글이 든 블록은 글꼴이 늦게 올 수 있어 찍지 않는다
       if (s.y.t) continue;
       const p = s.g!.p as number[];
       const b = boxOf(s);

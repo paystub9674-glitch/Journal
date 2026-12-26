@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { DIM_KINDS, DIM_SIZES, dimStroke, type DimKind, type DimStyle } from './dims';
-import { paintInk } from './ink';
+import { paintInk, type Stroke } from './ink';
+import { CAD_INKS, colorOf, PAPER, tinted } from './look';
 
 const [W, H] = [112, 40];
 /** 그 모양으로 그어 본 치수선 */
-function Sample({ kind }: { kind: DimKind }) {
+function Sample({ kind, dark }: { kind: DimKind; dark: boolean }) {
   const c = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const g = c.current?.getContext('2d');
@@ -14,22 +15,23 @@ function Sample({ kind }: { kind: DimKind }) {
     c.current!.height = H * k;
     g.setTransform(k, 0, 0, k, 0, 0);
     const [y, h] = [36, 11];
-    paintInk(g, [
+    const drawn: Stroke[] = [
       { id: 'wall', t: 'pen', c: '#1d2321', w: 2.2, p: [14, y, 0.5, W - 14, y, 0.5], g: { k: 'line', p: [14, y, W - 14, y] }, at: 0, ms: 0 },
       dimStroke([14, y], [W - 14, y], { v: 3600, k: kind, o: kind === 'near' ? h * 0.65 : h * 1.5 }, h, { id: 'dim' })
-    ]);
-  }, [kind]);
-  return <canvas className="pen-sample" ref={c} style={{ width: W, height: H }} />;
+    ];
+    paintInk(g, dark ? drawn.map((s) => tinted(s, s.d ? colorOf(s, 'dark') : CAD_INKS[0])) : drawn, undefined, { back: dark ? PAPER.dark : undefined });
+  }, [kind, dark]);
+  return <canvas className="pen-sample" ref={c} style={{ width: W, height: H, ...(dark && { background: PAPER.dark }) }} />;
 }
 
 /** 치수선의 모양과 글자 크기. 바꾸면 이 종이의 치수가 모두 바뀐다. */
-export function DimTray({ now, set }: { now: DimStyle; set: (s: DimStyle) => void }) {
+export function DimTray({ now, set, dark = false }: { now: DimStyle; set: (s: DimStyle) => void; dark?: boolean }) {
   return (
     <>
       <b>치수선 모양</b>
       <div className="dim-kinds">
         {DIM_KINDS.map(([k, name]) => (
-          <button type="button" key={k} className={now.k === k ? 'on' : ''} aria-pressed={now.k === k} onClick={() => set({ ...now, k })}><Sample kind={k} /><span>{name}</span></button>
+          <button type="button" key={k} className={now.k === k ? 'on' : ''} aria-pressed={now.k === k} onClick={() => set({ ...now, k })}><Sample kind={k} dark={dark} /><span>{name}</span></button>
         ))}
       </div>
       <b>글자 크기</b>

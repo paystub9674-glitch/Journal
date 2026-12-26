@@ -8,7 +8,7 @@ import { isOpen, openEnds } from './opens';
 import type { PageSource } from './source';
 import { isSym, symFills, symWide } from './symbols';
 
-/** 벽의 치수나 문, 창, 방 이름, 기호가 있는 종이의 PDF 아래에 적을 한 줄. 글만 쓴 종이면 적지 않는다. 날짜는 처음 그린 날이다. */
+/** 벽의 치수나 문, 창, 방 이름, 블록이 있는 종이의 PDF 아래에 적을 한 줄. 글만 쓴 종이면 적지 않는다. 날짜는 처음 그린 날이다. */
 function footOf(ink: InkDoc, name: string, scale = '축척 없음'): string | null {
   const all = Object.values(ink.pages).flat();
   if (!all.some((s) => s.d || s.o || s.r || s.y)) return null;
@@ -245,7 +245,7 @@ export async function lay(lib: Lib, doc: Doc, page: Page, all: Stroke[], map: Sp
 
 export const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
-/** 연필의 결과 한글은 PDF의 선으로 옮길 수 없어 그림으로 얹는다. 기호는 글만 그림이고 선은 선이다. */
+/** 연필의 결과 한글은 PDF의 선으로 옮길 수 없어 그림으로 얹는다. 블록은 글만 그림이고 선은 선이다. */
 const asPicture = (s: Stroke) => !!s.x || s.b === 'pencil';
 async function stamp(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number], look?: Look) {
   if (!list.length) return;

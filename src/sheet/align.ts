@@ -80,7 +80,7 @@ export function alignDims(pages: Record<number, readonly Stroke[]>, h: number): 
   const draft = new Map<number, Stroke[]>();
   for (const [i, list] of Object.entries(pages)) if (list.length) draft.set(+i, []);
   for (const [i, list] of Object.entries(pages)) for (const s of list) {
-    // field에 든 기호는 첫 쪽의 좌표로 옮긴 새 획이다
+    // field에 든 블록은 첫 쪽의 좌표로 옮긴 새 획이다
     const own = isSym(s) ? field.syms.find((o) => o.s.id === s.id)!.s : +i ? place(s, 1, 0, +i * h) : s;
     const out = change(own);
     const page = Math.max(0, Math.floor(out.p[1] / h));

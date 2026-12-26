@@ -243,8 +243,8 @@ await step('작은 화면과 터미널', async () => {
 
 }
 if (only !== 'hand') {
-/** 켜져 있는 펜을 한 번 더 눌러 설정을 펼친다 */
-const kinds = async () => { while (!(await T.locator('.tray').count())) await tool(T, '펜').tap(); await tool(T, '펜 종류').tap(); };
+/** 펜을 눌러 설정을 펼친다 */
+const kinds = async () => { while (!(await T.locator('.tray').count())) await tool(T, '펜').tap(); };
 await step('필압과 손떨림 맞추기', async () => {
   await newSketch(T);
   await tool(T, '펜').waitFor();
@@ -284,7 +284,7 @@ await step('필압과 손떨림 맞추기', async () => {
   // 같은 힘으로 붓펜과 기본 펜을 써 본다
   const strokes = async () => { await shut(T); const l = Object.values(JSON.parse(mock.text([...mock.files.keys()].filter((k) => k.endsWith('.ink')).at(-1))).pages).flat(); return l; };
   const line = async (y, force) => { await pen('mousePressed', 200, B.y + y, force); for (let i = 1; i <= 80; i++) { await pen('mouseMoved', 200 + i * 1.6, B.y + y + (i % 4 < 2 ? 1.5 : -1.5), force); await T.waitForTimeout(12); } await pen('mouseReleased', 328, B.y + y, 0); };
-  const choose = async (n) => { await kinds(); await T.locator('.pen-menu').getByRole('button', { name: n }).tap(); await tool(T, '펜').tap(); };
+  const choose = async (n) => { await kinds(); await T.locator('.pen-kinds button', { hasText: n }).tap(); await tool(T, '펜').tap(); };
   await choose('붓펜');
   await line(450, 0.4);
   await choose('기본 펜');

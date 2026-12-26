@@ -5,7 +5,7 @@ import type { Attachment } from '../core/model';
 import { isNative } from '../core/native';
 import { getState, readAttachment, removeSymbols, saveSymbols, toast } from '../core/store';
 import { pickFiles } from '../ui/files';
-import { buzz } from '../ui/haptic';
+import { useHold } from '../ui/hold';
 import { PopButton } from '../ui/Popover';
 import type { Found } from './cad/blocks';
 import { sheetKind } from './kind';
@@ -26,7 +26,7 @@ export function useSymbols(on: boolean): SymSave[] | null {
   return list;
 }
 
-/** 기호의 작은 그림 */
+/** 블록의 작은 그림 */
 export const Thumb = memo(function Thumb({ y }: { y: Art }) {
   const d = (list: number[][], close = '') => list.map((l) => { let s = ''; for (let i = 0; i < l.length; i += 2) s += `${i ? 'L' : 'M'}${l[i]} ${l[i + 1]}`; return s + close; }).join('');
   const m = SIZE * 0.05;
@@ -48,10 +48,9 @@ const groups = <T,>(list: readonly T[], of: (t: T) => SymItem) =>
     const l = list.filter((x) => (KINDS.some(([id]) => id === of(x).k) ? of(x).k : 'etc') === k);
     return l.length ? [{ k, name, l }] : [];
   });
-const LONG = 480;
 
-/** 기호를 고르고, 정리하고, 도면에서 가져오는 창 */
-export function SymDrawer({ saved, now, recent, noteId, pick, close }: { saved: SymSave[]; now: string; recent: readonly string[]; noteId: string; pick: (id: string) => void; close: () => void }) {
+/** 블록을 고르고, 정리하고, 도면에서 가져오는 창 */
+export function SymDrawer({ saved, now, recent, noteId, pick, forget, close }: { saved: SymSave[]; now: string; recent: readonly string[]; noteId: string; pick: (id: string) => void; /** 최근에 쓴 것에서 뺀다 */ forget: (id: string) => void; close: () => void }) {
   const [found, setFound] = useState<{ list: Found[]; name: string } | null>(null);
   const [busy, setBusy] = useState('');
   /** 정리하려고 고른 것들. 고르는 중이 아니면 null */
@@ -122,13 +121,13 @@ export function SymDrawer({ saved, now, recent, noteId, pick, close }: { saved: 
   };
   const move = (k: KindId) => {
     void saveSymbols(items.map((s) => ({ ...s, k })));
-    toast(`기호 ${items.length}개의 종류를 바꿨습니다: ${kindName(k)}`);
+    toast(`블록 ${items.length}개의 종류를 바꿨습니다: ${kindName(k)}`);
     setMarked(null);
   };
   const drop = () => {
     const was = items;
     void removeSymbols(was.map((s) => s.id));
-    toast(`기호 ${was.length}개를 뺐습니다. 이미 그린 것은 그대로입니다`, { label: '되돌리기', run: () => void saveSymbols(was) });
+    toast(`블록 ${was.length}개를 뺐습니다. 이미 그린 것은 그대로입니다`, { label: '되돌리기', run: () => void saveSymbols(was) });
     setMarked(null);
   };
   const rename = () => {
@@ -138,11 +137,12 @@ export function SymDrawer({ saved, now, recent, noteId, pick, close }: { saved: 
     setMarked(null);
   };
   const lost = lostBase(saved);
-  const tile = (s: SymItem, key: string) => (
-    <Tile key={key} s={s} on={marked ? marked.has(s.id) : now === s.id} check={!!marked} press={() => (marked ? mark(s.id) : pick(s.id))} long={() => { if (!marked) { buzz('lift'); setMarked(new Set([s.id])); } }} />
+  /** 최근에 쓴 것을 길게 누르면 그 목록에서만 빠지고, 나머지는 정리를 시작한다 */
+  const tile = (s: SymItem, key: string, long = () => setMarked(new Set([s.id]))) => (
+    <Tile key={key} s={s} on={marked ? marked.has(s.id) : now === s.id} check={!!marked} press={() => (marked ? mark(s.id) : pick(s.id))} long={marked ? undefined : long} />
   );
   return (
-    <Frame label="기호 서랍" title={marked ? `${marked.size}개 고름` : '기호'} close={marked ? () => { setMarked(null); setNaming(null); } : close} body={body}
+    <Frame label="블록 서랍" title={marked ? `${marked.size}개 고름` : '블록'} close={marked ? () => { setMarked(null); setNaming(null); } : close} body={body}
       head={!marked && (
         <>
           <PopButton label="도면에서 가져오기" className="btn ghost" t="도면에서" icon={<><FileInput size={18} /> 도면에서</>} disabled={!!busy}>
@@ -165,7 +165,7 @@ export function SymDrawer({ saved, now, recent, noteId, pick, close }: { saved: 
         <div className="sym-foot">
           {naming !== null && items.length === 1 ? (
             <form onSubmit={(e) => { e.preventDefault(); rename(); }}>
-              <input type="text" aria-label="기호 이름" value={naming} maxLength={60} autoFocus onChange={(e) => setNaming(e.target.value)} />
+              <input type="text" aria-label="블록 이름" value={naming} maxLength={60} autoFocus onChange={(e) => setNaming(e.target.value)} />
               <button type="submit" className="btn">확인</button>
             </form>
           ) : (
@@ -181,11 +181,11 @@ export function SymDrawer({ saved, now, recent, noteId, pick, close }: { saved: 
       )}>
       {busy && <p className="sym-note" role="status">{busy}</p>}
       {!busy && !marked && !saved.some((s) => s.id.startsWith('cad:')) && (
-        <p className="sym-note">AutoCAD 도면(DWG, DXF)에 있는 가구를 가져와 쓸 수 있습니다. 직접 그린 것은 올가미로 고른 다음 '기호로 담기'를 누르세요.</p>
+        <p className="sym-note">AutoCAD 도면(DWG, DXF)에 있는 가구를 가져와 쓸 수 있습니다. 직접 그린 것은 올가미로 고른 다음 '블록으로 담기'를 누르세요.</p>
       )}
-      {!marked && near.length > 0 && <section><h2>최근에 쓴 것</h2><div className="sym-grid">{near.map((s) => tile(s, `near ${s.id}`))}</div></section>}
+      {!marked && near.length > 0 && <section><h2>최근에 쓴 것 <small>길게 누르면 여기서 빠집니다</small></h2><div className="sym-grid">{near.map((s) => tile(s, `near ${s.id}`, () => forget(s.id)))}</div></section>}
       {parts.map(({ k, name, l }) => <section key={k} data-kind={k}><h2>{name}</h2><div className="sym-grid">{l.map((s) => tile(s, s.id))}</div></section>)}
-      {marked && lost.length > 0 && <p className="sym-note"><button type="button" className="btn ghost" onClick={() => void saveSymbols(lost)}>뺀 기본 기호 {lost.length}개 되살리기</button></p>}
+      {marked && lost.length > 0 && <p className="sym-note"><button type="button" className="btn ghost" onClick={() => void saveSymbols(lost)}>뺀 기본 블록 {lost.length}개 되살리기</button></p>}
     </Frame>
   );
 }
@@ -203,16 +203,8 @@ function Frame({ label, title, head, jump, foot, close, body, children }: { labe
 
 /** 서랍의 한 칸. 길게 누르면 정리를 시작한다. */
 function Tile({ s, on, check, press, long, note }: { s: SymItem; on: boolean; check: boolean; press: () => void; long?: () => void; note?: string[] }) {
-  const at = useRef<{ x: number; y: number; t: ReturnType<typeof setTimeout> } | null>(null);
-  const held = useRef(false);
-  const stop = () => { clearTimeout(at.current?.t); at.current = null; };
-  useEffect(() => stop, []);
   return (
-    <button type="button" className={`sym-tile${on ? ' on' : ''}`} aria-pressed={on} title={s.n}
-      onPointerDown={(e) => { held.current = false; if (long && e.button === 0) at.current = { x: e.clientX, y: e.clientY, t: setTimeout(() => { held.current = true; long(); }, LONG) }; }}
-      onPointerMove={(e) => { if (at.current && Math.hypot(e.clientX - at.current.x, e.clientY - at.current.y) > 9) stop(); }}
-      onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop} onContextMenu={(e) => e.preventDefault()}
-      onClick={() => { if (held.current) held.current = false; else press(); }}>
+    <button type="button" className={`sym-tile${on ? ' on' : ''}`} aria-pressed={on} title={s.n} {...useHold(press, long)}>
       {check && <span className="sym-check" aria-hidden>{on && <Check size={14} strokeWidth={3} />}</span>}
       <Thumb y={s} />
       <span className="sym-name">{s.n}</span>
@@ -251,15 +243,15 @@ function SymPick({ found, saved, back, done }: { found: { list: Found[]; name: s
     try {
       const list = rows.filter((r) => on.has(r.item.id)).map((r) => r.item);
       await saveSymbols(list);
-      toast(`기호 ${list.length}개를 담았습니다`);
+      toast(`블록 ${list.length}개를 담았습니다`);
       done();
     } catch {
       setBusy(false);
-      toast('기호를 담지 못했습니다. 기기의 저장 공간을 확인해 주세요');
+      toast('블록을 담지 못했습니다. 기기의 저장 공간을 확인해 주세요');
     }
   };
   return (
-    <Frame label="가져올 기호 고르기" title={found.name} close={back} foot={
+    <Frame label="가져올 블록 고르기" title={found.name} close={back} foot={
       <div className="sym-foot"><button type="button" className="btn ghost" onClick={back}>취소</button><button type="button" className="btn" disabled={!on.size || busy} onClick={() => void save()}>{on.size}개 담기</button></div>
     }>
       <p className="sym-note">블록 {rows.length}개를 찾았습니다. 도면에 놓인 가구만 골라 두었습니다.</p>

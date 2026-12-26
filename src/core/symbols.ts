@@ -2,12 +2,12 @@ import type { SymItem } from '../sheet/symbols';
 import { kvGet, kvUpdate } from './db';
 
 /*
- * 스케치의 기호 서랍. 도면에서 가져온 블록과 직접 그려 담은 기호를 모든 기기가 함께 쓴다.
- * 드롭박스에는 /Journal/symbols.json 하나로 두고, 기호마다 나중에 고친 것을 남긴다.
- * 종이에 놓은 기호에는 모양이 함께 적혀 있어서, 서랍에서 빼거나 고쳐도 이미 그린 것은 바뀌지 않는다.
+ * 스케치의 블록 서랍. 도면에서 가져온 블록과 직접 그려 담은 블록을 모든 기기가 함께 쓴다.
+ * 드롭박스에는 /Journal/symbols.json 하나로 두고, 블록마다 나중에 고친 것을 남긴다.
+ * 종이에 놓은 블록에는 모양이 함께 적혀 있어서, 서랍에서 빼거나 고쳐도 이미 그린 것은 바뀌지 않는다.
  */
 
-/** 뺀 기호는 다른 기기에서도 빠지도록 이름표와 뺀 시각만 남긴다 */
+/** 뺀 블록은 다른 기기에서도 빠지도록 이름표와 뺀 시각만 남긴다 */
 export interface Dropped { id: string; at: number; gone: true }
 export type SymSave = SymItem | Dropped;
 export interface SymRec {
@@ -17,7 +17,7 @@ export interface SymRec {
 }
 
 export const gone = (s: SymSave): s is Dropped => 'gone' in s;
-/** 기호마다 나중 것. 시각이 같으면 어느 기기에서 해도 같은 것을 고른다. */
+/** 블록마다 나중 것. 시각이 같으면 어느 기기에서 해도 같은 것을 고른다. */
 export function mergeSymbols(a: readonly SymSave[], b: readonly SymSave[]): SymSave[] {
   const out = new Map<string, SymSave>();
   for (const s of [...a, ...b]) {

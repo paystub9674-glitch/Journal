@@ -3,7 +3,7 @@ import type { Stroke } from './ink';
 import { dist, hitWall, meet, onWall, unit, type V, type Wall } from './walls';
 
 /*
- * 종이에 놓는 기호(가구, 설비, 직접 그린 것).
+ * 종이에 놓는 블록(가구, 설비, 직접 그린 것).
  * 모양은 긴 변을 SIZE로 맞춘 꺾인 선들이고, 놓인 자리는 g의 네 모서리(왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래)가 정한다.
  * 이 기능이 없는 옛 앱에서는 같은 자리에 네모로 보이고, 옛 앱에서 옮기거나 늘려도 모양이 그 네모를 따라간다.
  */
@@ -19,7 +19,7 @@ export interface Art {
   /** 글: 내용, 가운데 x, y, 글자 높이, 기울기 */
   t?: [string, number, number, number, number][];
 }
-/** 놓인 기호 */
+/** 놓인 블록 */
 export interface Sym extends Art {
   /** 서랍에서의 이름표. 크기를 다시 맞추거나 방향을 기억할 때 쓴다. */
   id: string;
@@ -32,10 +32,10 @@ export interface Sym extends Art {
   /** 가로와 세로를 따로 늘릴 수 있다 */
   free?: true;
 }
-/** 서랍에 든 기호 하나 */
+/** 서랍에 든 블록 하나 */
 export interface SymItem extends Sym {
   k: KindId;
-  /** 실제 크기를 모르는 기호의 긴 변이 종이에서 차지하는 길이 */
+  /** 실제 크기를 모르는 블록의 긴 변이 종이에서 차지하는 길이 */
   u?: number;
   /** 벽에 댈 쪽. 없으면 모양을 보고 정한다. */
   back?: Side;
@@ -133,7 +133,7 @@ const ways = (s: Stroke & { y: Sym }, list: readonly number[][]): V[][] => {
 };
 export const symLines = (s: Stroke & { y: Sym }) => ways(s, s.y.l);
 export const symFills = (s: Stroke & { y: Sym }) => ways(s, s.y.f ?? []);
-/** 글마다 놓일 자리와 높이, 기울기. 뒤집은 기호에서도 글은 바로 쓴다. */
+/** 글마다 놓일 자리와 높이, 기울기. 뒤집은 블록에서도 글은 바로 쓴다. */
 export function symTexts(s: Stroke & { y: Sym }): { s: string; x: number; y: number; h: number; a: number }[] {
   const f = frameOf(s);
   const to = onSheet(s);
@@ -147,12 +147,12 @@ export function symTexts(s: Stroke & { y: Sym }): { s: string; x: number; y: num
   });
 }
 
-/** 기호의 네모 안이나 그 둘레 r 안인지 */
+/** 블록의 네모 안이나 그 둘레 r 안인지 */
 export function inSym(f: Frame, p: V, r = 0): boolean {
   const [x, y] = local(f, p);
   return Math.abs(x) <= f.w / 2 + r && Math.abs(y) <= f.h / 2 + r;
 }
-/** 가운데에서 기호의 오른쪽과 아래쪽으로 얼마나 떨어져 있는지. 뒤집기는 셈하지 않는다. */
+/** 가운데에서 블록의 오른쪽과 아래쪽으로 얼마나 떨어져 있는지. 뒤집기는 셈하지 않는다. */
 export function local(f: Pick<Frame, 'c' | 'a'>, p: V): V {
   const [dx, dy, x, y] = [p[0] - f.c[0], p[1] - f.c[1], Math.cos(f.a), Math.sin(f.a)];
   return [dx * x + dy * y, -dx * y + dy * x];
@@ -175,7 +175,7 @@ export const PLAIN_SCALE = 900 / 44;
 const PRINT = 210 / 794;
 /**
  * 새로 놓을 때의 폭과 높이
- * @param per 제도의 출력 축척. 콘센트처럼 실제 크기가 없는 기호는 인쇄했을 때 늘 같은 크기로 보이게 놓는다.
+ * @param per 제도의 출력 축척. 콘센트처럼 실제 크기가 없는 블록은 인쇄했을 때 늘 같은 크기로 보이게 놓는다.
  */
 export function sizeOf(it: SymItem, scale: number | null, per?: number): V {
   const long = Math.min(4000, Math.max(4, it.mm ? it.mm / (scale ?? PLAIN_SCALE) : (it.u ?? 40) * (per && scale ? (PRINT * per) / scale : 1)));
@@ -207,9 +207,9 @@ export function sideTo(f: Frame, d: V): Side {
   return by.indexOf(Math.max(...by)) as Side;
 }
 
-export interface Seated { f: Frame; /** 붙은 벽. 붙지 않았으면 null */ wall: Wall | null; /** 벽 모서리나 옆의 기호에도 맞닿았다 */ tight: boolean }
+export interface Seated { f: Frame; /** 붙은 벽. 붙지 않았으면 null */ wall: Wall | null; /** 벽 모서리나 옆의 블록에도 맞닿았다 */ tight: boolean }
 /**
- * p에 가운데가 오게 놓되, 벽 가까이면 등을 벽에 붙이고 방향을 맞춘다. 모서리나 옆의 기호가 가까우면 거기에도 맞댄다.
+ * p에 가운데가 오게 놓되, 벽 가까이면 등을 벽에 붙이고 방향을 맞춘다. 모서리나 옆의 블록이 가까우면 거기에도 맞댄다.
  * @param reach 이만큼 떨어진 데까지 달라붙는다
  */
 export function seatSym(f: Frame, p: V, back: Side, walls: readonly Wall[], others: readonly Frame[], reach: number, free = false): Seated {
@@ -253,7 +253,7 @@ export function seatSym(f: Frame, p: V, back: Side, walls: readonly Wall[], othe
     if (Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.3) continue;
     const x = meet(wall.a, u, o.a, v);
     if (!x || onWall(x, o).d > 1.5 || onWall(x, wall).d > 1.5) continue;
-    // 기호가 놓일 쪽으로 뻗은 벽만 걸린다
+    // 블록이 놓일 쪽으로 뻗은 벽만 걸린다
     if (Math.max(...[o.a, o.b].map((q) => (q[0] - x[0]) * n[0] + (q[1] - x[1]) * n[1])) < 2) continue;
     stops.push([(x[0] - wall.a[0]) * u[0] + (x[1] - wall.a[1]) * u[1], o.w / 2]);
   }
@@ -276,7 +276,7 @@ export function seatSym(f: Frame, p: V, back: Side, walls: readonly Wall[], othe
   return { f: { ...f, a: turnIn(a), c: [wall.a[0] + u[0] * t + n[0] * y, wall.a[1] + u[1] * t + n[1] * y] }, wall, tight };
 }
 /**
- * 벽에서 떨어진 데서는 나란한 기호와 변을 맞댄다. 옆으로 나란히 놓을 때 끝을 맞추기도 한다.
+ * 벽에서 떨어진 데서는 나란한 블록과 변을 맞댄다. 옆으로 나란히 놓을 때 끝을 맞추기도 한다.
  * @returns 맞춘 자리. 가까운 것이 없으면 null
  */
 export function besideSym(f: Frame, others: readonly Frame[], reach: number): Frame | null {
@@ -390,7 +390,7 @@ export function together(list: readonly Frame[], how: 'turn' | 'flip'): Frame[] 
 }
 
 /* ---------- 줄지어 놓기와 크기 맞추기 ---------- */
-/** 손잡이를 (dx, dy)만큼 끌었을 때 더 놓을 것들의 자리. 기호의 가로와 세로 방향으로 맞붙여 늘어놓는다. */
+/** 손잡이를 (dx, dy)만큼 끌었을 때 더 놓을 것들의 자리. 블록의 가로와 세로 방향으로 맞붙여 늘어놓는다. */
 export function rowOf(f: Frame, d: V): { list: Frame[]; cols: number; rows: number } {
   const [x, y] = local({ c: [0, 0], a: f.a }, d);
   const many = (n: number, size: number) => Math.min(60, Math.round(Math.abs(n) / size));
@@ -454,20 +454,20 @@ export function touch(a: Frame, b: Frame): boolean {
 /* ---------- 모양 만들기 ---------- */
 /** 처음 솎을 때 벗어나도 되는 거리. 긴 변이 2 m인 가구에서 3 mm쯤이다. */
 const LOOSE = 6;
-/** 기호 하나에 담는 숫자의 수. 넘으면 더 솎는다. */
+/** 블록 하나에 담는 숫자의 수. 넘으면 더 솎는다. */
 const MOST = 3200;
 /** 칠한 면이 이보다 넓으면 테두리만 그린다. 색을 옅게 깐 가구가 새까맣게 되지 않는다. */
 const DARK = 0.12;
 
 /**
- * 선과 면, 글로 기호의 모양을 만든다. 좌표는 y가 아래로 가는 임의의 단위다. 그려진 것이 없으면 null
+ * 선과 면, 글로 블록의 모양을 만든다. 좌표는 y가 아래로 가는 임의의 단위다. 그려진 것이 없으면 null
  * @returns 모양과, 받은 좌표에서 모양의 좌표로 옮기는 값
  */
 export function artOf(lines: readonly number[][], fills: readonly number[][] = [], texts: readonly { s: string; x: number; y: number; h: number; a: number }[] = []): { art: Art; x: number; y: number; k: number } | null {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
   for (const l of [...lines, ...fills]) for (let i = 0; i + 1 < l.length; i += 2) grow(l[i], l[i + 1]);
-  // 글만 있는 블록은 기호가 아니다
+  // 글만 있는 것은 서랍에 담지 않는다
   const long = Math.max(x1 - x0, y1 - y0);
   if (!(long > 0) || !Number.isFinite(long)) return null;
   const k = SIZE / long;

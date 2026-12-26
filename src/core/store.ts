@@ -1238,7 +1238,7 @@ export async function clearHand() {
   syncSoon();
 }
 
-/** 스케치의 기호 서랍에 담거나 고친다 */
+/** 스케치의 블록 서랍에 담거나 고친다 */
 export async function saveSymbols(items: readonly SymItem[]) {
   if (!items.length) return;
   await putSymbols(items);

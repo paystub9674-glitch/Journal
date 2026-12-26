@@ -53,7 +53,7 @@ function usage(db: AcDbDatabase): Map<string, { n: number; scale: number }> {
   }));
 }
 
-/** 펼친 도면의 선과 면, 글을 기호의 좌표(y가 아래로)로 */
+/** 펼친 도면의 선과 면, 글을 블록의 좌표(y가 아래로)로 */
 function partsOf(d: Drawing) {
   const lines: number[][] = [];
   const fills: number[][] = [];
@@ -91,7 +91,7 @@ function partsOf(d: Drawing) {
   return { lines, fills, texts };
 }
 
-/** 도면에 든 블록을 기호로 바꾼다. 많이 쓴 것부터 */
+/** 도면에 든 블록을 서랍에 담을 모습으로 바꾼다. 많이 쓴 것부터 */
 export async function readBlocks(bytes: ArrayBuffer, type: 'dwg' | 'dxf', measure: Measure): Promise<Found[]> {
   const db = await openDb(bytes, type);
   const uses = usage(db);

@@ -21,7 +21,7 @@ import { Steady, type Tune } from './tune';
 import type { Catch, PageSource, Spot } from './source';
 import { catchWall, cover, dist, hitWall, join, linked, onWall, wallsIn, type Wall } from './walls';
 
-/** measure는 도면의 축척으로 재는 것이고, dim은 종이의 벽에 적는 치수다. line은 제도펜이고, door, window, room, sym은 종이에 문과 창, 방 이름, 기호를 놓는다. */
+/** measure는 도면의 축척으로 재는 것이고, dim은 종이의 벽에 적는 치수다. line은 제도펜이고, door, window, room, sym은 종이에 문과 창, 방 이름, 블록을 놓는다. */
 export type Tool = 'hand' | 'line' | 'pen' | 'mark' | 'erase' | 'lasso' | 'measure' | 'dim' | 'door' | 'window' | 'room' | 'sym';
 /** 자주 쓰는 펜 하나 */
 export interface FavPen { nib: Nib | null; ink: string; size: number }
@@ -54,7 +54,7 @@ export interface PenSettings {
   wide: Record<OpenKind, number>;
   /** 스케치의 도구줄을 오른쪽에 둔다 */
   right: boolean;
-  /** 놓을 기호와 최근에 쓴 기호들의 이름표 */
+  /** 놓을 블록과 최근에 쓴 블록들의 이름표 */
   sym: string;
   syms: string[];
 }
@@ -100,11 +100,11 @@ export interface PickInfo {
   open: OpenKind | null;
   /** 그 너비(mm). 실제 크기로 그리는 제도에서만 안다. */
   wide: number | null;
-  /** 고른 것이 모두 기호면 그 수 */
+  /** 고른 것이 모두 블록이면 그 수 */
   syms: number;
-  /** 치수에 맞춰 크기를 바꿀 수 있는 기호가 있는지 */
+  /** 치수에 맞춰 크기를 바꿀 수 있는 블록이 있는지 */
   fit: boolean;
-  /** 기호로 담을 그림이 있는지 */
+  /** 블록으로 담을 그림이 있는지 */
   art: boolean;
 }
 export const NO_PICK: PickInfo = { count: 0, words: false, linked: null, dim: false, open: null, wide: null, syms: 0, fit: false, art: false };
@@ -114,13 +114,13 @@ interface Hooks {
   line: (i: LineInfo | null) => void;
   /** 벽이 없는 데에 문이나 창을 놓으려 했다 */
   noWall: () => void;
-  /** 놓을 기호를 고르지 않은 채로 종이를 눌렀다 */
+  /** 놓을 블록을 고르지 않은 채로 종이를 눌렀다 */
   noSym: () => void;
   /** 서랍에 적어 둔, 벽에 댈 쪽 */
   back: (id: string) => Side | undefined;
-  /** 벽에 붙은 기호를 돌렸다. 다음부터 그 쪽을 벽에 댄다. */
+  /** 벽에 붙은 블록을 돌렸다. 다음부터 그 쪽을 벽에 댄다. */
   turned: (id: string, back: Side) => void;
-  /** 종이에 기호를 놓았다 */
+  /** 종이에 블록을 놓았다 */
   placed: (id: string) => void;
   pick: (i: PickInfo) => void;
   info: (i: BoardInfo) => void;
@@ -164,9 +164,9 @@ const PEN_PX = 16;
 /** 문과 창은 벽에서 이만큼(px) 떨어진 데를 눌러도 그 벽에 놓인다. 옮기는 중에는 더 멀어도 된다. */
 const SEAT_PX = 34;
 const SLIDE_PX = 90;
-/** 기호는 벽과 옆의 기호에 이만큼(px) 가까우면 달라붙는다 */
+/** 블록은 벽과 옆의 블록에 이만큼(px) 가까우면 달라붙는다 */
 const SYM_PX = 20;
-/** 기호의 손잡이. 작은 기호도 HOLD_BOX보다 좁게는 두르지 않고, 돌리는 손잡이와 줄 손잡이는 그 밖으로 이만큼 나와 있다. */
+/** 블록의 손잡이. 작은 블록도 HOLD_BOX보다 좁게는 두르지 않고, 돌리는 손잡이와 줄 손잡이는 그 밖으로 이만큼 나와 있다. */
 const HOLD_BOX = 56;
 const HOLD_OUT = 30;
 /** 필기에서 종이 밖을 이만큼(화면에 대한 비율)까지 끌 수 있고, 손을 떼면 되돌린다 */
@@ -204,7 +204,7 @@ interface Slide {
   timer?: ReturnType<typeof setTimeout>;
 }
 
-/** 기호를 새로 놓거나(new), 옮기거나(move), 모서리를 끌거나(size), 돌리거나(turn), 줄지어 놓는(row) 중 */
+/** 블록을 새로 놓거나(new), 옮기거나(move), 모서리를 끌거나(size), 돌리거나(turn), 줄지어 놓는(row) 중 */
 interface Put {
   pointer: number;
   touch: boolean;
@@ -225,7 +225,7 @@ interface Put {
   moved: boolean;
   held: boolean;
 }
-/** 기호의 손잡이. 숫자는 모서리의 번호 */
+/** 블록의 손잡이. 숫자는 모서리의 번호 */
 type Hold = number | 'turn' | 'rowA' | 'rowB' | 'in';
 
 interface Slot { s: number; y: number; h: number; pw: number; ph: number }
@@ -335,10 +335,10 @@ export class Board {
   private slide: Slide | null = null;
   /** 누르기 전에 미리 보이는 문이나 창 */
   private ghost: Stroke | null = null;
-  /** 서랍에서 골라 둔 기호 */
+  /** 서랍에서 골라 둔 블록 */
   symbol: SymItem | null = null;
   private laying: Put | null = null;
-  /** 마지막으로 돌리거나 뒤집은 기호. 같은 기호를 이어서 놓으면 그 방향으로 놓는다. */
+  /** 마지막으로 돌리거나 뒤집은 블록. 같은 블록을 이어서 놓으면 그 방향으로 놓는다. */
   private way: { id: string; a: number; flip: boolean } | null = null;
   /** 방 이름을 놓으려고 누른 자리 */
   private naming: { pointer: number; touch: boolean; from: { x: number; y: number } } | null = null;
@@ -1341,13 +1341,13 @@ export class Board {
   private tagAt(at: V) {
     return hitRoom(this.fieldNow().rooms, at, this.reachOf(4), (s) => this.as(s));
   }
-  /** 짚은 자리의 기호. 벽에 붙은 기호의 안쪽을 짚었으면 벽보다 기호가 먼저다. */
+  /** 짚은 자리의 블록. 벽에 붙은 블록의 안쪽을 짚었으면 벽보다 블록이 먼저다. */
   private symAt(at: V, r: number): SymAt | null {
     const { syms, dims } = this.fieldNow();
     if (!syms.length || hitDim(dims, at, Math.min(r, this.reachOf(6)), (s) => this.as(s))) return null;
     return hitSym(syms, at, 0) ?? (this.pad.hits(at, r) ? null : hitSym(syms, at, r / 2));
   }
-  /** 짚은 자리의 방 이름이나 벽, 문, 치수를 고치는 창을 열거나, 기호를 고른다. 없으면 열려 있던 것을 닫는다. */
+  /** 짚은 자리의 방 이름이나 벽, 문, 치수를 고치는 창을 열거나, 블록을 고른다. 없으면 열려 있던 것을 닫는다. */
   private poke(at: V, r: number): boolean {
     this.lines.close();
     const tag = this.tagAt(at);
@@ -2302,7 +2302,7 @@ export class Board {
     this.pad.tap([(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2], this.reachOf(4));
   }
 
-  /* ---------- 기호 ---------- */
+  /* ---------- 블록 ---------- */
   /** 벽에 댈 쪽. 서랍에 적어 둔 것이 있으면 그것을 쓴다. */
   private backFor(y: Sym): Side {
     return this.hook.back(y.id) ?? backOf(y);
@@ -2311,19 +2311,19 @@ export class Board {
   private get scale() {
     return this.sized ? MM : paperScale(this.fieldNow().dims);
   }
-  /** 새로 놓을 기호의 크기와 방향 */
+  /** 새로 놓을 블록의 크기와 방향 */
   private fresh(it: SymItem): Frame {
     const { scale } = this;
     const { syms } = this.fieldNow();
     let same: SymAt | undefined;
-    // 치수로 어림할 수 없으면 같은 기호를 마지막에 놓은 크기를 따른다
+    // 치수로 어림할 수 없으면 같은 블록을 마지막에 놓은 크기를 따른다
     if (!it.mm || !scale || it.free) for (const o of syms) if (o.s.y.id === it.id && (!same || o.s.at >= same.s.at)) same = o;
     const f = same && frameOf(same.s);
     const [w, h] = f ? [f.w, f.h] : sizeOf(it, scale, this.sized ? this.doc.per ?? PER : undefined);
     const way = this.way?.id === it.id ? this.way : null;
     return { c: [0, 0], a: way?.a ?? 0, w, h, flip: way?.flip ?? false };
   }
-  /** at에 놓일 자리. 벽이나 옆의 기호에 달라붙는다. */
+  /** at에 놓일 자리. 벽이나 옆의 블록에 달라붙는다. */
   private seat(f: Frame, at: V, y: Sym, back: Side, but?: string): { f: Frame; stuck: string } {
     const { walls, syms } = this.fieldNow();
     const near = Math.max(f.w, f.h) * 1.5 + 60;
@@ -2356,7 +2356,7 @@ export class Board {
     this.laying = { ...base, how: 'new', o: null, y, base: f, back, corner: 0, now: [symStroke(y, s.f)], stuck: s.stuck, label: '', moved: false, held: false };
     this.drawLive();
   }
-  /** 이미 놓여 있는 기호를 잡는다 */
+  /** 이미 놓여 있는 블록을 잡는다 */
   private putFrom(at: Pick<Put, 'pointer' | 'touch' | 'from'>, o: SymAt, on: Hold | 'move', held: boolean) {
     const f = frameOf(o.s);
     const lean = leans(f, this.fieldNow().walls);
@@ -2392,7 +2392,7 @@ export class Board {
         const mm = (n: number) => (Math.round((n * scale!) / 10) * 10).toLocaleString();
         l.label = scale && (l.y.mm || l.y.free || this.sized) ? `${this.sized ? '' : '약 '}${mm(to.w)} × ${mm(to.h)}` : '';
       } else {
-        // 기호의 어디를 잡았든 잡은 데가 손끝을 따라온다
+        // 블록의 어디를 잡았든 잡은 데가 손끝을 따라온다
         const s = this.seat(f, l.o ? [f.c[0] + at[0] - from[0], f.c[1] + at[1] - from[1]] : at, l.y, l.back, l.o?.s.id);
         to = s.f;
         stuck = s.stuck;
@@ -2433,7 +2433,7 @@ export class Board {
     const f = frameOf(s);
     this.way = { id: s.y.id, a: f.a, flip: f.flip };
   }
-  /** 기호들을 새로 놓거나 자리를 바꾼다. 좌표는 첫 쪽의 좌표이고, 되돌리기 한 번에 모두 돌아간다. */
+  /** 블록들을 새로 놓거나 자리를 바꾼다. 좌표는 첫 쪽의 좌표이고, 되돌리기 한 번에 모두 돌아간다. */
   private putSyms(list: readonly Stroke[]) {
     const h = this.slots[0].ph;
     const next = new Map<number, Stroke[]>();
@@ -2460,16 +2460,16 @@ export class Board {
     this.unpick();
     if (by.size) this.pick([...by.keys()][0], by);
   }
-  /** 고른 기호들. 첫 쪽의 좌표다. */
+  /** 고른 블록들. 첫 쪽의 좌표다. */
   private get pickedSyms(): SymAt[] {
     const ids = new Set(this.strokes.filter(isSym).map((s) => s.id));
     return ids.size ? this.fieldNow().syms.filter((o) => ids.has(o.s.id)) : [];
   }
-  /** 기호 하나만 골랐으면 그것 */
+  /** 블록 하나만 골랐으면 그것 */
   private get oneSym(): SymAt | null {
     return this.strokes.length === 1 ? this.pickedSyms[0] ?? null : null;
   }
-  /** 고른 기호를 90도 돌리거나 좌우로 뒤집는다 */
+  /** 고른 블록을 90도 돌리거나 좌우로 뒤집는다 */
   symTurn(how: 'turn' | 'flip') {
     const list = this.pickedSyms;
     if (!list.length) return;
@@ -2488,8 +2488,8 @@ export class Board {
     this.pickSyms(out.map((s) => s.id));
   }
   /**
-   * 기호를 적은 치수에 맞는 크기로 바꾼다. all이면 고른 것만이 아니라 종이의 기호 모두
-   * @returns 바뀐 수와 아직 맞지 않는 다른 기호의 수. 어림할 치수가 없으면 null
+   * 블록을 적은 치수에 맞는 크기로 바꾼다. all이면 고른 것만이 아니라 종이의 블록 모두
+   * @returns 바뀐 수와 아직 맞지 않는 다른 블록의 수. 어림할 치수가 없으면 null
    */
   symFit(all: boolean): { n: number; rest: number } | null {
     const { scale } = this;
@@ -2504,11 +2504,11 @@ export class Board {
     }
     return { n: to.size, rest: refit(this.fieldNow().syms, scale, walls).size };
   }
-  /** 크기를 맞출 수 있는 기호가 종이에 있는지 */
+  /** 크기를 맞출 수 있는 블록이 종이에 있는지 */
   get anySym() {
     return this.paper && this.fieldNow().syms.some((o) => o.s.y.mm && !o.s.y.free);
   }
-  /** 고른 그림을 기호의 모양으로. u는 긴 변이 종이에서 차지하는 길이, guess는 적은 치수로 어림한 실제 가로 길이(mm) */
+  /** 고른 그림을 블록의 모양으로. u는 긴 변이 종이에서 차지하는 길이, guess는 적은 치수로 어림한 실제 가로 길이(mm) */
   pickArt(): { art: Art; u: number; guess: number | null } | null {
     const [lines, fills, texts]: [number[][], number[][], ReturnType<typeof symTexts>] = [[], [], []];
     for (const s of this.strokes) {
@@ -2529,7 +2529,7 @@ export class Board {
     return { art: made.art, u: +(SIZE / made.k).toFixed(1), guess: scale && Math.round((made.art.w / made.k) * scale / 10) * 10 };
   }
 
-  /** 기호를 두른 네모와 손잡이가 놓이는 화면의 자리 */
+  /** 블록을 두른 네모와 손잡이가 놓이는 화면의 자리 */
   private symHolds(o: Stroke & { y: Sym }): { box: [V, V, V, V]; turn: V; turnFrom: V; rows: [V, V]; rowsFrom: [V, V]; a: number } {
     const f = frameOf(o);
     const { s } = this.slots[0];
@@ -2538,7 +2538,7 @@ export class Board {
     const c = this.toScreen(0, f.c);
     const [u, v] = [Math.cos(f.a), Math.sin(f.a)];
     const at = (x: number, y: number): V => [c[0] + u * x - v * y, c[1] + v * x + u * y];
-    // 벽에 붙은 기호는 벽의 반대쪽에 돌리는 손잡이를 둔다
+    // 벽에 붙은 블록은 벽의 반대쪽에 돌리는 손잡이를 둔다
     const lean = leans(f, this.fieldNow().walls);
     const back = lean?.side ?? this.backFor(o.y);
     const out: V = [[0, 1], [f.flip ? 1 : -1, 0], [0, -1], [f.flip ? -1 : 1, 0]][back] as V;

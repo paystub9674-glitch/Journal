@@ -2,7 +2,7 @@ import { gone, type SymSave } from '../core/symbols';
 import { artOf, type KindId, type Side, type SymItem } from './symbols';
 
 /*
- * 처음부터 서랍에 들어 있는 기호. 좌표는 mm로 적고, 실제 크기가 뜻이 없는 전기와 소방 표시는 종이에서의 크기(u)를 정해 둔다.
+ * 처음부터 서랍에 들어 있는 블록. 좌표는 mm로 적고, 실제 크기가 뜻이 없는 전기와 소방 표시는 종이에서의 크기(u)를 정해 둔다.
  */
 const line = (...p: number[]) => p;
 const box = (x: number, y: number, w: number, h: number) => [x, y, x + w, y, x + w, y + h, x, y + h, x, y];
@@ -50,12 +50,12 @@ export const BASE: readonly SymItem[] = [
   make('aircon', 'fire', '천장형 에어컨', { l: [soft(0, 0, 950, 950, 60), box(260, 260, 430, 430), box(260, 90, 430, 70), box(260, 790, 430, 70), box(90, 260, 70, 430), box(790, 260, 70, 430)] })
 ];
 
-/** 서랍에 보일 기호. 처음부터 든 것도 고치거나 뺄 수 있다. */
+/** 서랍에 보일 블록. 처음부터 든 것도 고치거나 뺄 수 있다. */
 export function shelf(list: readonly SymSave[]): SymItem[] {
   const had = new Set(list.map((s) => s.id));
   return [...list.filter((s): s is SymItem => !gone(s)), ...BASE.filter((s) => !had.has(s.id))];
 }
-/** 처음부터 든 기호 가운데 뺀 것 */
+/** 처음부터 든 블록 가운데 뺀 것 */
 export function lostBase(list: readonly SymSave[]): SymItem[] {
   const out = new Set(list.filter(gone).map((s) => s.id));
   return BASE.filter((s) => out.has(s.id));

@@ -1,5 +1,4 @@
 import { App as CapApp } from '@capacitor/app';
-import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { JSONContent } from '@tiptap/core';
 import {
   Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, Columns2, Combine, EllipsisVertical, Folder, FolderPlus, LayoutGrid, Menu as Burger, MessageCircleQuestion, Palette, Pin,
@@ -29,6 +28,7 @@ import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
 import { sheetKind } from '../sheet/kind';
 import { AskPanel, askClaude } from './Ask';
+import { setBars, useMedia } from './bars';
 import { calendarBack, calendarFind, CalendarView, showEvent } from './CalendarView';
 import { hands, nodeFor, toDrive, type Carry } from './carry';
 import { useDevice } from './device';
@@ -67,8 +67,6 @@ const VIEWS: [ViewMode, typeof LayoutGrid, string][] = [
   ['split', Columns2, '계층형']
 ];
 interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boolean }
-/** 화면 테마마다 상태 표시줄에 쓰는 색 */
-const BARS = { light: '#f4f4f4', dark: '#181818', terminal: '#000000' };
 /** 목록 말고 따로 만든 화면 */
 const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger', 'drive'];
 const SORTS: Record<SortKey, string> = { created: '최근 작성순', edited: '최근 수정순', title: '제목순', manual: '사용자 지정' };
@@ -90,17 +88,6 @@ function recentGroups(list: Note[]): { title: string; notes: Note[] }[] {
   for (const n of list) out[steps.findIndex(([from]) => dayKey(new Date(n.editedAt)) >= from)].notes.push(n);
   return out.filter((g) => g.notes.length);
 }
-
-const useMedia = (q: string) => {
-  const [m, setM] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const l = matchMedia(q);
-    const f = () => setM(l.matches);
-    l.addEventListener('change', f);
-    return () => l.removeEventListener('change', f);
-  }, [q]);
-  return m;
-};
 
 /** 회사 PC로 쓰려고 연 주소면 연결하는 화면을, 아니면 Journal을 보인다 */
 export function App() {
@@ -303,8 +290,7 @@ function Journal() {
       document.documentElement.dataset.theme = look;
       // 잠금 화면은 설정을 읽기 전에 나오므로 따로 적어 둔다
       if (!isNative) localStorage.setItem('look', look);
-      document.querySelector('meta[name=theme-color]')?.setAttribute('content', BARS[look]);
-      if (isNative) void SystemBars.setStyle({ style: look === 'light' ? SystemBarsStyle.Light : SystemBarsStyle.Dark });
+      setBars(look);
     };
     f();
     dark.addEventListener('change', f);

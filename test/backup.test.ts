@@ -176,7 +176,7 @@ describe('되살리기', () => {
     await d.backup.restoreBackup(await d.backup.openBackup(file, PW), null, () => {});
     expect((await hand.loadHand()).hand).toMatchObject({ samples: [{ text: '회의실', at: 101 }], cleared: 100 });
   });
-  it('기호 서랍도 담고, 그 뒤에 뺀 기호도 되살린다', async () => {
+  it('블록 서랍도 담고, 그 뒤에 뺀 블록도 되살린다', async () => {
     const d = await device();
     await filled(d);
     const sym = await import('../src/core/symbols');

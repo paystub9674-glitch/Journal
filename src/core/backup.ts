@@ -403,7 +403,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
     await editHand((h) => mergeHand(h, { samples: samples.map((s) => (s.at > h.cleared ? s : { ...s, at: h.cleared + 1 })), cleared: 0, tunes }));
   }
   const symbols = await b.read('data/symbols.json');
-  // 백업에 있던 기호는 그 뒤에 뺐더라도 되살린다
+  // 백업에 있던 블록은 그 뒤에 뺐더라도 되살린다
   if (symbols) {
     const list = (JSON.parse(await symbols.text()) as SymSave[]).filter((s) => !('gone' in s));
     await updateSymbols((r) => {

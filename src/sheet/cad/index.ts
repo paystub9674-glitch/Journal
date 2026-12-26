@@ -28,7 +28,7 @@ async function ask(blob: Blob, type: 'dwg' | 'dxf', blocks = false): Promise<Ans
   }
 }
 
-/** 도면 파일에 든 블록을 기호로 바꿔 돌려준다 */
+/** 도면 파일에 든 블록을 서랍에 담을 모습으로 바꿔 돌려준다 */
 export const findBlocks = async (blob: Blob, type: 'dwg' | 'dxf'): Promise<Found[]> => (await ask(blob, type, true)).found ?? [];
 
 export async function openCad(blob: Blob, type: 'dwg' | 'dxf', frame?: Drawing['box']): Promise<PageSource> {

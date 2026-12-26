@@ -1,6 +1,6 @@
 // 스케치를 AutoCAD 파일로: 맞지 않는 치수 알리기, 고치러 가기, 공유와 드롭박스에 저장
 import { readFileSync, writeFileSync } from 'node:fs';
-import { devices, fakeAndroid, greenBox, newSketch, planZoom, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, greenBox, newSketch, planZoom, start, takePen } from './e2e-lib.mjs';
 
 const out = process.argv[2] ?? 'test-shots';
 const t = await start('dxf', 9081, out);
@@ -79,7 +79,7 @@ await step('치수가 없는 스케치', async () => {
   await tool('더 보기').tap();
   ok('빈 종이에는 보내기가 없다', await P.locator('.popover').getByRole('button', { name: 'AutoCAD(DXF)로 보내기' }).count() === 0);
   await P.keyboard.press('Escape');
-  await tool('펜').tap();
+  await takePen(P);
   await draw([[X(300), Y(180)], [X(860), Y(183)], [X(857), Y(560)], [X(303), Y(556)], [X(301), Y(186)]]);
   await draw([[X(600), Y(190)], [X(603), Y(566)]]);
   await tool('문').tap();

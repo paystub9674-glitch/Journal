@@ -15,7 +15,7 @@ export interface Field {
   opens: OpenAt[];
   /** 방 이름 */
   rooms: { page: number; s: Stroke }[];
-  /** 놓은 기호 */
+  /** 놓은 블록 */
   syms: SymAt[];
 }
 type Pages = Record<number, readonly Stroke[]>;

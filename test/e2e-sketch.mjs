@@ -1,5 +1,5 @@
 // 스케치: 벽 붙이기, 손가락으로 치수 적기, 두 손가락 되돌리기, 길게 눌러 옮기기, 끝이 없는 바탕
-import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planView, planZoom, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planView, planZoom, start, takePen } from './e2e-lib.mjs';
 
 const t = await start('sketch', 9055);
 const { mock, ok, step } = t;
@@ -78,7 +78,7 @@ const dims = () => strokes().filter((s) => s.d);
 const walls = () => strokes().filter((s) => s.g && !s.d);
 
 await step('방과 칸막이', async () => {
-  await tool('펜').tap();
+  await takePen(P);
   await draw([[X(300), Y(180)], [X(860), Y(183)], [X(857), Y(560)], [X(303), Y(556)], [X(301), Y(186)]]);
   // 끝이 벽에 조금 못 미치거나 넘게 그어도 벽에 붙는다
   await draw([[X(600), Y(190)], [X(603), Y(566)]]);
@@ -181,7 +181,7 @@ await step('치수 도구', async () => {
   ok('켜져 있는 도구를 다시 누르면 설정이 펼쳐진다', await P.locator('.tray .dim-kinds button').count() === 6);
   await P.locator('.tray').getByRole('button', { name: '채운 화살표' }).tap();
   await P.locator('.tray').getByRole('button', { name: '크게' }).tap();
-  await tool('펜').tap();
+  await takePen(P);
   await wait(150);
   await tb.shot('07-arrows');
   await shut();
@@ -237,7 +237,7 @@ await step('끝이 없는 바탕', async () => {
   await shut();
   // 용지 밖에도 그릴 수 있다
   await reopen();
-  await tool('펜').tap();
+  await takePen(P);
   await slide([b.x + 200, b.y + 500], [b.x + 1000, b.y + 500]);
   await slide([b.x + 200, b.y + 500], [b.x + 1000, b.y + 500]);
   await draw([[b.x + 200, b.y + 300], [b.x + 400, b.y + 303]]);
@@ -253,13 +253,13 @@ await step('PC에서 마우스와 자판으로', async () => {
   await t.connect(W);
   await W.locator('article').first().click();
   await W.locator('.sheet-open').click();
-  await W.getByRole('button', { name: '이동', exact: true }).click();
+  await W.getByRole('button', { name: '치수', exact: true }).click();
   await wait(300);
   const [k, x, y] = await planView(W, strokes());
   const p = walls()[0].g.p;
   const at = [((p[4] + p[6]) / 2 + 60) * k + x, p[5] * k + y];
   await W.mouse.click(...at);
-  ok('이동 도구로 벽을 누르면 숫자판이 뜬다', await W.locator('.keypad').isVisible());
+  ok('치수 도구로 벽을 누르면 숫자판이 뜬다', await W.locator('.keypad').isVisible());
   await W.keyboard.type('5610');
   await pc.shot('15-pc');
   await W.keyboard.press('Enter');
@@ -292,7 +292,6 @@ await step('휴대폰', async () => {
   await ph.shot('17-phone');
   ok('숫자판이 화면 아래를 채우고 넘치지 않는다', pad.x === 0 && Math.abs(pad.width - box.width) < 1 && pad.y > box.y + 60 && pad.y + pad.height <= box.y + box.height + 1, JSON.stringify([pad, box]));
   await M.locator('.keypad').getByRole('button', { name: '확인' }).tap();
-  await M.locator('.kit').getByRole('button', { name: '펜', exact: true }).tap();
   await M.locator('.kit').getByRole('button', { name: '펜', exact: true }).tap();
   await wait(150);
   await ph.shot('18-phone-tray');

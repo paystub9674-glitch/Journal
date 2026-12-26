@@ -126,13 +126,13 @@ export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board;
   );
 }
 
-/** 직접 그린 것을 기호로 담는다. 가로 길이를 적지 않으면 그린 크기 그대로 놓인다. */
+/** 직접 그린 것을 블록으로 담는다. 가로 길이를 적지 않으면 그린 크기 그대로 놓인다. */
 export function MakeCard({ art, guess, sure, board, save, close }: { art: Art; /** 가로 길이(mm). 제도에서는 그린 크기 그대로이고, 아니면 적은 치수로 어림한 것이다. */ guess: number | null; sure?: boolean; board: Board; save: (name: string, wide: number | null) => void; close: () => void }) {
   const [name, setName] = useState('');
   const [wide, setWide] = useState('');
   return (
-    <Panel board={board} n={0} label="기호로 담기">
-      <div className="make-top"><Thumb y={art} /><input type="text" aria-label="기호 이름" placeholder="이름 (비워도 됩니다)" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
+    <Panel board={board} n={0} label="블록으로 담기">
+      <div className="make-top"><Thumb y={art} /><input type="text" aria-label="블록 이름" placeholder="이름 (비워도 됩니다)" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
       <div className="keypad-value" aria-live="polite" aria-label="가로 길이"><span className="dim">가로 길이</span><b>{wide || <span className="dim">{guess ? `${sure ? '' : '약 '}${guess.toLocaleString()}` : '그린 크기'}</span>}</b> <span className="dim">mm</span></div>
       <Keys to={{ key: (d) => setWide((w) => (w + d).replace(/^0+/, '').slice(0, 5)), back: () => setWide((w) => w.slice(0, -1)) }} />
       <div className="keypad-end">

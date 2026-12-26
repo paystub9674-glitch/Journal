@@ -48,7 +48,7 @@ describe('도면 읽기', () => {
     expect(dashed.length).toBe(200);
     expect(hatchLines([sq], [{ ...flat, offset: { x: 0, y: 0.0001 } }], 0)).toBeNull();
   });
-  it('도면 문자의 특수 기호를 푼다', () => {
+  it('도면 문자의 특수 블록을 푼다', () => {
     expect(plainCodes('%%c25 %%p0.5 90%%d \\U+AC00')).toBe('Ø25 ±0.5 90° 가');
   });
 });

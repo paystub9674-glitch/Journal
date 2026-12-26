@@ -1,5 +1,5 @@
 // 펜을 떼면 새로 쓴 획만 덧그린다. 넓어진 종이와 문, 치수가 있는 종이에서도 다시 그린 것과 똑같이 보여야 한다.
-import { fakeAndroid, newSketch, start } from './e2e-lib.mjs';
+import { fakeAndroid, newSketch, start, takePen } from './e2e-lib.mjs';
 
 const t = await start('stamp', 9073);
 const { ok, step } = t;
@@ -88,13 +88,13 @@ await step('문이 있는 벽', async () => {
   await wait(300);
   // 맞춘 그대로면 화면 크기가 바뀔 때 새로 맞추므로 조금 옮겨 둔다
   await slide([X(700), Y(690)], [X(660), Y(670)]);
-  await tool('펜').tap();
+  await takePen(P);
   await draw([[X(200), Y(560)], [X(620), Y(562)]], true);
   await tool('문').tap();
   await pen('mousePressed', X(400), Y(561));
   await pen('mouseReleased', X(400), Y(561));
   await wait(150);
-  await tool('펜').tap();
+  await takePen(P);
   await draw([[X(300), Y(561)], [X(500), Y(562)]]);
   await tb.shot('2-door');
   await same('문 위로 그은 선은 문에 가려진다');

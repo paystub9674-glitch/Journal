@@ -20,7 +20,7 @@ export const SHEET = [297, 210] as const;
 
 const drawn = (s: Stroke) => !!(s.d || s.o || s.r || s.y);
 const hasPlan = (d: InkDoc) => Object.values(d.pages).some((l) => l.some(drawn));
-/** 열 때의 쓰임. 정해 두지 않은 스케치는 벽 치수나 문, 방 이름, 기호가 있으면 제도로 본다. */
+/** 열 때의 쓰임. 정해 두지 않은 스케치는 벽 치수나 문, 방 이름, 블록이 있으면 제도로 본다. */
 export const modeOf = (d: InkDoc): Mode => d.mode ?? (hasPlan(d) ? 'plan' : 'note');
 /** 실제 크기로 그린 종이인지. 한 번이라도 제도로 쓴 종이는 필기로 바꿔 보아도 그렇다. */
 export const isPlan = (d: InkDoc) => !!d.size && (d.per !== undefined || modeOf(d) === 'plan');

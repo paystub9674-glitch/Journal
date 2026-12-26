@@ -35,7 +35,7 @@ export interface Stroke {
   o?: Open;
   /** 방 이름과 천장 높이. x에는 그것을 두 줄로 쓴 글이 들어 있다. */
   r?: RoomTag;
-  /** 종이에 놓은 기호. g는 그것이 놓인 네모다. */
+  /** 종이에 놓은 블록. g는 그것이 놓인 네모다. */
   y?: Sym;
   /** 쓰기 시작한 시각과 걸린 시간. 글자 인식에 쓴다. */
   at: number;
@@ -347,7 +347,7 @@ function paintRoom(g: CanvasRenderingContext2D, s: Stroke, c: string, back = '#f
   g.restore();
 }
 
-/** 기호에 든 글 */
+/** 블록에 든 글 */
 function paintNotes(g: CanvasRenderingContext2D, s: Stroke, c: string) {
   if (!isSym(s) || !s.y.t) return;
   for (const t of symTexts(s)) {
@@ -399,15 +399,16 @@ export interface Paint {
   ready?: boolean;
   /** 멀리서 보아도 숨기지 않을 치수 */
   keep?: string | null;
-  /** 같은 기호가 많을 때 한 번만 그려 두고 찍을 도장들 */
+  /** 같은 블록이 많을 때 한 번만 그려 두고 찍을 도장들 */
   stamps?: Stamps;
+  /** 치수의 글자 둘레를 비울 바탕의 색 */
+  back?: string;
 }
 /** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획은 건너뛴다. */
-export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip, soft = false, quick = false, look, ready, keep, stamps }: Paint = {}) {
+export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip, soft = false, quick = false, look, ready, keep, stamps, back = look ? PAPER[look.tone] : '#ffffff' }: Paint = {}) {
   g.save();
   const K = g.getTransform().a;
   const inked = stamps && look ? stamps.ready(list.filter(isSym).filter((s) => !skip?.has(s.id) && inView(boxOf(s), view)), K, look, soft, (to, s) => paintInk(to, [s], undefined, { soft, look })) : null;
-  const back = look ? PAPER[look.tone] : '#ffffff';
   g.lineCap = g.lineJoin = 'round';
   for (const own of byLayer(list)) {
     if (skip?.has(own.id)) continue;
@@ -440,7 +441,7 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
       g.globalCompositeOperation = 'source-over';
       const { line, solid } = s.g ? shapeOf(s, live) : { line: 0, solid: undefined };
       paintSoft(g, s, K, line && wide, c);
-      // 치수의 화살촉과 점, 기호의 칠한 자리와 글자
+      // 치수의 화살촉과 점, 블록의 칠한 자리와 글자
       if (solid) g.fill(solid);
       paintNotes(g, s, c);
       continue;
@@ -534,7 +535,7 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
       || !!s.n?.some((l) => near(x, y, l.x - Math.cos(l.a) * halfWide(l), l.y - Math.sin(l.a) * halfWide(l), l.x + Math.cos(l.a) * halfWide(l), l.y + Math.sin(l.a) * halfWide(l)) <= r + l.h / 2);
     if (!touched || hidden(s, [x, y], reach, gaps)) { out.push(own); continue; }
     hit = true;
-    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다. 문과 창, 기호도 반만 남기지 않는다.
+    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다. 문과 창, 블록도 반만 남기지 않는다.
     if (whole || s.n || isOpen(s) || isSym(s)) continue;
     // 반듯한 선은 닿은 데만 끊고 남은 쪽은 반듯한 선으로 둔다. 벽에 문 자리를 낼 때 쓴다.
     if (s.t === 'pen' && (s.g?.k === 'line' || s.g?.k === 'poly')) {

@@ -26,7 +26,7 @@ import { exportRecords, INBOX, syncWiki, WIKI } from './wiki';
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
  *   /Journal/pack/…                새 기기가 먼저 받는 글 묶음. pack.ts에서 다룬다
  *   /Journal/hand.json             고쳐 준 필기에서 배운 것. hand.ts에서 다룬다
- *   /Journal/symbols.json          스케치의 기호 서랍. symbols.ts에서 다룬다
+ *   /Journal/symbols.json          스케치의 블록 서랍. symbols.ts에서 다룬다
  *   /Journal/gone.json             완전히 지운 메모의 기록. gone.ts에서 다룬다
  *   /Journal/log/{기기}.json       언제 왜 바꾸거나 지웠는지. log.ts에서 다룬다
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
@@ -790,7 +790,7 @@ async function pushMeta(dbx: Dropbox) {
 }
 
 const WEEK = 7 * 86_400_000;
-/** 배운 것과 기호 서랍은 바뀔 때마다 나눈다. 혹시 놓친 것이 있어도 일주일에 한 번은 드롭박스의 것을 직접 받아 견준다. */
+/** 배운 것과 블록 서랍은 바뀔 때마다 나눈다. 혹시 놓친 것이 있어도 일주일에 한 번은 드롭박스의 것을 직접 받아 견준다. */
 async function checkShared(dbx: Dropbox, x: Shared) {
   const due = Date.now() - ((await kvGet<number>(x.seen)) ?? 0) >= WEEK;
   if (due)

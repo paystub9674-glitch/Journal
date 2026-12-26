@@ -202,12 +202,12 @@ const spread = (fit: Fit, p: V): V => ([0, 1] as const).map((f) => {
   return k > 0 ? k : fit.scale;
 }) as V;
 
-/* ---------- 기호의 자리와 크기 ---------- */
+/* ---------- 블록의 자리와 크기 ---------- */
 /** 벽에서 이만큼(쪽 좌표) 가까우면 붙여 놓은 것으로 본다 */
 const LEAN = 2.5;
 type One = SymAt['s'];
 /**
- * 기호를 실제 크기로 바꾸어 맞춘 도면에 앉힌다. 벽에 붙은 것은 벽에 붙이고, 맞붙여 줄지어 놓은 것은 그대로 줄지어 둔다.
+ * 블록을 실제 크기로 바꾸어 맞춘 도면에 앉힌다. 벽에 붙은 것은 벽에 붙이고, 맞붙여 줄지어 놓은 것은 그대로 줄지어 둔다.
  * 실제 크기를 모르거나 손으로 늘린 것은 종이에서 보이던 비율대로 둔다.
  */
 export function settle(syms: readonly SymAt[], fit: Fit): Map<One, Frame> {
@@ -235,7 +235,7 @@ export function settle(syms: readonly SymAt[], fit: Fit): Map<One, Frame> {
   }
   return out;
 }
-/** 기호의 가로와 세로 방향으로 종이 1이 몇 mm인지 */
+/** 블록의 가로와 세로 방향으로 종이 1이 몇 mm인지 */
 function scaleOn(fit: Fit, f: Frame): V {
   const [x, y] = spread(fit, f.c);
   const c = Math.cos(f.a) ** 2;
@@ -384,11 +384,11 @@ class Blocks {
       for (const x of [0, w]) g.line([x, -t], [x, t]);
     });
   }
-  /** 놓인 기호. s의 자리는 to로 옮기고, 크기는 k배다. */
+  /** 놓인 블록. s의 자리는 to로 옮기고, 크기는 k배다. */
   put(m: Space, s: Stroke & { y: Sym }, to: (p: V) => P, layer: LayerName, k = 1) {
     const { y } = s;
     const f = frameOf(s);
-    // 글이 든 기호를 뒤집으면 글까지 뒤집히므로, 그런 것은 뒤집은 블록을 따로 만든다
+    // 글이 든 블록을 뒤집으면 글까지 뒤집히므로, 그런 것은 뒤집은 블록을 따로 만든다
     const mirror = f.flip && !!y.t?.length;
     const unitOf = (y.mm ?? 1000) / SIZE;
     const base: V = y.b && y.o ? y.o : [0, y.h];

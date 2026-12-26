@@ -26,7 +26,7 @@ const same = (a: Frame, b: Frame) => {
 };
 const box = (f: Frame) => { const p = corners(f); return [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))].map((n) => +n.toFixed(2)); };
 
-describe('기호의 모양', () => {
+describe('블록의 모양', () => {
   it('선을 잇고 솎아서 긴 변을 4000으로 맞춘다', () => {
     // 원을 잘게 나눈 선 360개
     const arc = Array.from({ length: 360 }, (_, i) => [i, i + 1].flatMap((d) => [500 + 500 * Math.cos((d * Math.PI) / 180), 250 + 250 * Math.sin((d * Math.PI) / 180)]));
@@ -55,7 +55,7 @@ describe('기호의 모양', () => {
     // 선 하나뿐이어도 놓을 수 있다
     expect(artOf([[0, 0, 100, 0]])!.art.h).toBeGreaterThan(0);
   });
-  it('기본 기호는 모두 그릴 수 있고 이름표가 겹치지 않는다', () => {
+  it('기본 블록은 모두 그릴 수 있고 이름표가 겹치지 않는다', () => {
     expect(new Set(BASE.map((s) => s.id)).size).toBe(BASE.length);
     for (const s of BASE) {
       expect(Math.max(s.w, s.h)).toBe(SIZE);
@@ -86,7 +86,7 @@ describe('기호의 모양', () => {
   });
 });
 
-describe('종이에 놓인 기호', () => {
+describe('종이에 놓인 블록', () => {
   it('네모 하나로 자리와 기울기, 크기, 뒤집은 것을 모두 안다', () => {
     for (const a of [0, 0.4, Math.PI / 2, Math.PI, -2.2]) for (const flip of [false, true]) {
       const f = frame([200, 300], 90, 40, a, flip);
@@ -160,7 +160,7 @@ describe('벽에 붙이기', () => {
     expect(box(seat([455, 125]).f)).toEqual([419, 101, 499, 141]);
     expect(seat([300, 125]).tight).toBe(false);
   });
-  it('벽을 따라 옆의 기호와 맞댄다', () => {
+  it('벽을 따라 옆의 블록과 맞댄다', () => {
     const first = seat([250, 125]).f;
     expect(box(first)).toEqual([210, 101, 290, 141]);
     expect(box(seat([336, 125], 0, [first]).f)).toEqual([290, 101, 370, 141]);
@@ -173,7 +173,7 @@ describe('벽에 붙이기', () => {
     expect(box(p([300, 118]))).toEqual([285, 101, 315, 131]);
     expect(p([103, 104]).c.map(Math.round)).toEqual([100, 100]);
   });
-  it('벽이 없는 데서는 옆의 기호와 변을 맞댄다', () => {
+  it('벽이 없는 데서는 옆의 블록과 변을 맞댄다', () => {
     const o = frame([300, 250]);
     same(besideSym(frame([384, 253]), [o], 8)!, frame([380, 250]));
     same(besideSym(frame([303, 294]), [o], 8)!, frame([300, 290]));
@@ -252,7 +252,7 @@ describe('돌리기, 뒤집기, 크기', () => {
     expect(rowOf(f, [160, 80])).toMatchObject({ cols: 3, rows: 3 });
     expect(rowOf(f, [160, 80]).list).toHaveLength(8);
     expect(rowOf(f, [30, 5]).list).toHaveLength(0);
-    // 기울어진 기호는 그 기울기를 따라간다
+    // 기울어진 블록은 그 기울기를 따라간다
     const s = rowOf(frame([0, 0], 80, 40, Math.PI / 2), [0, 80]).list[0];
     expect(s.c.map((n) => +n.toFixed(3))).toEqual([0, 80]);
     expect(rowOf(f, [1e6, 1e6]).list.length).toBeLessThanOrEqual(300);
@@ -307,9 +307,9 @@ describe('도면의 블록', () => {
   });
 });
 
-describe('기호 서랍', () => {
+describe('블록 서랍', () => {
   const item = (id: string, at: number, n = id): SymItem => ({ ...DESK, id, n, at });
-  it('기호마다 나중에 고친 것이 남고, 어느 쪽에서 합쳐도 같다', () => {
+  it('블록마다 나중에 고친 것이 남고, 어느 쪽에서 합쳐도 같다', () => {
     const a: SymSave[] = [item('1', 10), item('2', 10), { id: '3', at: 30, gone: true }];
     const b: SymSave[] = [item('1', 20, '새 이름'), { id: '2', at: 15, gone: true }, item('3', 20), item('4', 5)];
     const m = mergeSymbols(a, b);
@@ -319,7 +319,7 @@ describe('기호 서랍', () => {
     // 시각이 같아도 같은 것을 고른다
     expect(mergeSymbols([item('1', 5, 'ㄱ')], [item('1', 5, 'ㄴ')])).toEqual(mergeSymbols([item('1', 5, 'ㄴ')], [item('1', 5, 'ㄱ')]));
   });
-  it('기본 기호도 고치거나 빼고 되살릴 수 있다', () => {
+  it('기본 블록도 고치거나 빼고 되살릴 수 있다', () => {
     const id = BASE[0].id;
     expect(shelf([])).toHaveLength(BASE.length);
     expect(shelf([{ id, at: 1, gone: true }])).toHaveLength(BASE.length - 1);

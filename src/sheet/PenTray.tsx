@@ -1,6 +1,5 @@
-import { ChevronDown, SlidersHorizontal, Star } from 'lucide-react';
+import { SlidersHorizontal, Star } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { PopButton } from '../ui/Popover';
 import type { FavPen, PenSettings } from './board';
 import { paintInk, type Stroke } from './ink';
 import { colorOf, PAPER } from './look';
@@ -49,19 +48,13 @@ export function PenTray({ o, set, tune, dark }: { o: PenSettings; set: (p: Parti
   const fav = o.favs.some((f) => same(f, now));
   return (
     <>
-      <PopButton label="펜 종류" className="btn ghost pen-kind" t={nibName(o.nib)} icon={<><span>{nibName(o.nib)}</span><ChevronDown size={15} /></>}>
-        {(close) => (
-          <div className="menu pen-menu">
-            {KINDS.map((nib) => (
-              <button type="button" key={nib ?? 'basic'} className={`menu-item${o.nib === nib ? ' on' : ''}`} aria-pressed={o.nib === nib} onClick={() => { close(); set({ nib }); }}>
-                <Sample pen={{ ...now, nib }} w={104} h={34} dark={dark} /> <span className="grow">{nibName(nib)}</span>
-              </button>
-            ))}
-            <hr />
-            <button type="button" className="menu-item" onClick={() => { close(); tune(); }}><SlidersHorizontal size={17} /> 필압과 손떨림 맞추기</button>
-          </div>
-        )}
-      </PopButton>
+      <span className="pen-kinds" role="group" aria-label="펜 종류">
+        {KINDS.map((nib) => (
+          <button type="button" key={nib ?? 'basic'} className={o.nib === nib ? 'on' : ''} aria-pressed={o.nib === nib} onClick={() => set({ nib })}>
+            <Sample pen={{ ...now, nib }} w={54} h={26} dark={dark} /><span>{nibName(nib)}</span>
+          </button>
+        ))}
+      </span>
       {o.favs.map((f, i) => (
         <button type="button" key={i} className={`pen-fav${same(f, now) ? ' on' : ''}`} aria-pressed={same(f, now)} aria-label={`즐겨찾는 펜: ${nibName(f.nib)}, 굵기 ${f.size}, 색 ${f.ink}`} title={nibName(f.nib)} onClick={() => set(f)}>
           <Sample pen={f} w={46} h={26} dark={dark} />
@@ -70,6 +63,7 @@ export function PenTray({ o, set, tune, dark }: { o: PenSettings; set: (p: Parti
       <button type="button" className={`icon${fav ? ' fav' : ''}`} aria-pressed={fav} disabled={!fav && o.favs.length >= MOST}
         aria-label={fav ? '펜 즐겨찾기에서 빼기' : '이 펜을 즐겨찾기에 넣기'} title={fav ? '펜 즐겨찾기에서 빼기' : '이 펜을 즐겨찾기에 넣기'}
         onClick={() => set({ favs: fav ? o.favs.filter((f) => !same(f, now)) : [...o.favs, now] })}><Star size={18} fill={fav ? 'currentColor' : 'none'} /></button>
+      <button type="button" className="icon" aria-label="필압과 손떨림 맞추기" title="필압과 손떨림 맞추기" onClick={tune}><SlidersHorizontal size={18} /></button>
       <span className="sep" />
     </>
   );

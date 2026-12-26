@@ -264,7 +264,7 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
       const m = await gone(bare.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
       if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) await editMeta((x) => mergeMeta(x, m));
     } else if (kind === 'symbols.json') {
-      // 옮기는 사이에 다른 기기에서 담은 기호
+      // 옮기는 사이에 다른 기기에서 담은 블록
       const l = await gone(bare.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
       if (Array.isArray(l)) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
     }

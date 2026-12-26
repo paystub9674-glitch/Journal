@@ -336,6 +336,13 @@ export function planStrokes(ink) {
   // 쪽마다 나뉘어 있던 것을 그린 차례로 돌려놓는다
   return list.map(([, s]) => s).sort((a, b) => a.at - b.at);
 }
+/** 스케치의 펜을 고르고, 펼쳐진 설정이 그릴 자리를 가리지 않게 접는다 */
+export const takePen = async (page) => {
+  const pen = page.locator('.kit').getByRole('button', { name: '펜', exact: true });
+  await pen.tap();
+  await page.waitForTimeout(80);
+  if (await page.locator('.tray').count()) await pen.tap();
+};
 /** 화면에서 초록 선이 차지하는 자리 */
 export const greenBox = (page) => page.evaluate(() => {
   const c = document.querySelector('.board-layer');

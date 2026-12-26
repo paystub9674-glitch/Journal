@@ -163,7 +163,7 @@ describe('암호화한 폴더로 옮기기', () => {
     expect(mock.files.has('/앱/journal safe/files/z.png')).toBe(true);
   }, 60_000);
 
-  it('스케치의 기호 서랍도 암호화해 옮기고, 옮기는 사이에 다른 기기에서 담은 것도 합친다', async () => {
+  it('스케치의 블록 서랍도 암호화해 옮기고, 옮기는 사이에 다른 기기에서 담은 것도 합친다', async () => {
     const FILE = '/journal/symbols.json';
     const item = (id: string, n: string, at: number) => ({ id, k: 'mine', n, w: 10, h: 10, l: [[0, 0, 10, 10]], at });
     const pc = await device();

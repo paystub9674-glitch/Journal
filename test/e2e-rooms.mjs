@@ -1,6 +1,6 @@
 // 스케치: 문과 창 놓기, 옮기기, 뒤집기, 너비 적기, 방 이름과 천장 높이, PDF와 사진으로 내보내기
 import { writeFileSync } from 'node:fs';
-import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planView, planZoom, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planView, planZoom, start, takePen } from './e2e-lib.mjs';
 
 const out = process.argv[2] ?? 'test-shots';
 const t = await start('rooms', 9063, out);
@@ -54,6 +54,8 @@ const slide = async (from, to, before = 0) => {
 };
 const sheet = P.locator('.sheet');
 const tool = (name) => sheet.getByRole('button', { name, exact: true });
+/** 더 보기 안에 있는 도구 */
+const aside = async (name) => { await tool('더 보기').tap(); await P.locator('.popover').getByRole('button', { name }).tap(); };
 const keypad = P.locator('.keypad');
 const held = P.locator('.held');
 const type = async (n) => { for (const c of String(n)) await keypad.getByRole('button', { name: `숫자 ${c}`, exact: true }).tap(); };
@@ -88,7 +90,7 @@ const color = (x, y) => P.evaluate(([x, y]) => {
 const DARK = '33,40,48';
 
 await step('문과 창 놓기', async () => {
-  await tool('펜').tap();
+  await takePen(P);
   await draw([[X(300), Y(180)], [X(860), Y(183)], [X(857), Y(560)], [X(303), Y(556)], [X(301), Y(186)]]);
   await draw([[X(600), Y(190)], [X(603), Y(566)]]);
   await tool('문').tap();
@@ -103,13 +105,13 @@ await step('문과 창 놓기', async () => {
   await dab(X(740), Y(572));
   await held.getByRole('button', { name: '미닫이' }).tap();
   await dab(X(590), Y(270));
-  await tool('창').tap();
+  await aside('창 놓기');
   await draw([[X(340), Y(182)], [X(520), Y(188)]], false);
   await dab(X(740), Y(180));
   // 벽에서 먼 데를 누르면 놓지 않고 알린다
   await dab(X(450), Y(370));
   ok('벽이 없는 데를 누르면 알려 준다', await P.getByText('반듯한 벽 위를 눌러 주세요').isVisible());
-  ok('한 번 놓고 나면 안내는 사라지고 너비 단추만 남는다', await held.locator('.lasso-hint').count() === 0 && await held.getByRole('group', { name: '창 너비' }).isVisible());
+  ok('창을 놓는 동안에는 너비 단추와 끝내기가 보인다', await held.getByRole('group', { name: '창 너비' }).isVisible() && await held.getByRole('button', { name: '끝내기' }).isVisible());
   await tb.shot('02-placed');
   await shut();
   ok('문 네 개와 창 두 개가 남는다', opens().map((s) => s.o.k).join() === 'swing,swing,double,slide,window,window', opens().map((s) => s.o.k).join());
@@ -166,7 +168,7 @@ await step('옮기고 뒤집기', async () => {
   await reopen();
   // 고른 창의 끝을 끌면 너비가 바뀐다
   const win = opens('window')[1];
-  await tool('창').tap();
+  await aside('창 놓기');
   await dab(...mid(win), 560);
   const right = ends(win).sort((p, q) => q[0] - p[0])[0];
   await draw([S(right), S([right[0] - 20, right[1]])], false);
@@ -178,7 +180,7 @@ await step('옮기고 뒤집기', async () => {
 });
 
 await step('방 이름과 천장 높이', async () => {
-  await tool('방 이름').tap();
+  await aside('방 이름 적기');
   await dab(X(450), Y(370));
   ok('이름 여덟 개와 쓰기가 보인다', await keypad.locator('.room-names button').count() === 9);
   await keypad.getByRole('button', { name: '회의실' }).tap();
@@ -250,7 +252,7 @@ await step('휴대폰', async () => {
   await M.locator('.kit').getByRole('button', { name: '펜', exact: true }).waitFor();
   await M.waitForTimeout(300);
   const kit = await M.locator('.kit').evaluate((e) => [e.scrollWidth, e.clientWidth]);
-  ok('도구 아홉 개가 한 줄에 들어간다', kit[0] <= kit[1], kit.join());
+  ok('도구줄이 화면의 너비를 넘지 않는다', kit[0] <= kit[1], kit.join());
   const box = await M.locator('.board').boundingBox();
   const tag = tags()[1];
   const [k, x, y] = await planView(M, strokes());

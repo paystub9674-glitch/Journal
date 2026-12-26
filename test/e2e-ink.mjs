@@ -106,7 +106,8 @@ const opts = async () => { while (!(await P.locator('.tray').count())) await too
 /** 펼친 설정이 쓸 자리를 가리지 않게 접는다 */
 const fold = async () => { if (await P.locator('.tray').count()) await tool('펜').tap(); };
 const NIBS = ['기본 펜', '만년필', '볼펜', '연필', '붓펜'];
-const choose = async (name) => { await opts(); await tool('펜 종류').tap(); await P.locator('.pen-menu').getByRole('button', { name }).tap(); await fold(); };
+const kinds = () => P.getByRole('group', { name: '펜 종류' }).getByRole('button');
+const choose = async (name) => { await opts(); await kinds().filter({ hasText: name }).tap(); await fold(); };
 await step('새 펜', async () => {
   await opts();
   await tool('굵기 7').tap();
@@ -116,11 +117,9 @@ await step('새 펜', async () => {
     await write(line(160, b.y + 90 + i * 110, 900, b.y + 90 + i * 110, 60, 26), press);
   }
   await opts();
-  await tool('펜 종류').tap();
   await P.waitForTimeout(150);
   await tb.shot('721-nibs');
-  ok('펜 다섯 가지를 모양과 함께 고른다', (await P.locator('.pen-menu .menu-item[aria-pressed]').allInnerTexts()).map((x) => x.trim()).join() === NIBS.join() && await P.locator('.pen-menu canvas').count() === 5);
-  await P.keyboard.press('Escape');
+  ok('펜 다섯 가지를 모양과 함께 고른다', (await kinds().allInnerTexts()).map((x) => x.trim()).join() === NIBS.join() && await P.locator('.pen-kinds canvas').count() === 5);
   await shut();
   const l = all();
   ok('획마다 펜 종류가 남고 기본 펜은 예전 모습 그대로다', l.map((s) => s.b ?? '-').join() === '-,fountain,ball,pencil,brush' && !('b' in l[0]), l.map((s) => s.b).join());
@@ -141,7 +140,7 @@ await step('즐겨찾는 펜', async () => {
   await tool('이 펜을 즐겨찾기에 넣기').tap();
   ok('즐겨찾기에 둘이 있다', await P.locator('.pen-fav').count() === 2 && await P.locator('.pen-fav.on').count() === 1);
   await P.locator('.pen-fav').first().tap();
-  ok('누르면 종류와 색과 굵기가 한꺼번에 바뀐다', (await tool('펜 종류').innerText()).trim() === '붓펜' && await P.locator('.ink.on').getAttribute('aria-label') === '색 #1f6fd1' && (await tool('굵기 7').getAttribute('class')).includes('on'));
+  ok('누르면 종류와 색과 굵기가 한꺼번에 바뀐다', (await P.locator('.pen-kinds .on').innerText()).trim() === '붓펜' && await P.locator('.ink.on').getAttribute('aria-label') === '색 #1f6fd1' && (await tool('굵기 7').getAttribute('class')).includes('on'));
   await tb.shot('722-favs');
   await tool('펜 즐겨찾기에서 빼기').tap();
   ok('다시 누르면 빠진다', await P.locator('.pen-fav').count() === 1);

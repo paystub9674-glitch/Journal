@@ -247,7 +247,7 @@ describe('여러 기기 동기화', () => {
     await c.run();
     expect(hand().samples.map((s: { id: string }) => s.id)).toEqual(['더 새것', '새것']);
   });
-  it('기호 서랍은 기호마다 나중에 고친 것으로 합쳐지고, 옛 앱의 파일은 건드리지 않는다', async () => {
+  it('블록 서랍은 블록마다 나중에 고친 것으로 합쳐지고, 옛 앱의 파일은 건드리지 않는다', async () => {
     const one = (id: string, n = id) => ({ id, n, k: 'desk' as const, w: 4000, h: 2000, l: [[0, 0, 4000, 2000]], mm: 1800, at: 0 });
     const a = await device();
     const sa = await import('../src/core/symbols');

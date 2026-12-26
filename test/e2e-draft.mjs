@@ -1,5 +1,5 @@
 // 제도: 1/200 축척, 제도펜, 문 너비, 치수대로 맞추기, 필기와 오가기, 도구줄 자리
-import { fakeAndroid, greenBox, newSketch, planStrokes, planView, start } from './e2e-lib.mjs';
+import { fakeAndroid, greenBox, newSketch, planStrokes, planView, start, takePen } from './e2e-lib.mjs';
 
 const t = await start('draft', 9075);
 const { mock, ok, step } = t;
@@ -81,6 +81,10 @@ await step('제도로 시작', async () => {
   const kit = await P.locator('.kit').boundingBox();
   ok('가로에서는 도구가 모두 왼쪽에 있다', kit.x === 0 && kit.height === 800 && b.y === 0 && !(await P.locator('.sheet-bar').count()), JSON.stringify([kit, b]));
   ok('스케치라는 글자가 없다', !(await sheet.innerText()).includes('스케치'), await sheet.innerText());
+  const lines = await P.locator('.kit-line').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.width, e.scrollHeight <= e.clientHeight]; }));
+  ok('필기의 도구는 바깥 줄에, 제도의 도구는 안쪽 줄에 있다', lines.length === 2 && lines[0][0] === 0 && lines[1][0] === lines[0][1] && lines.every((l) => l[2]), JSON.stringify(lines));
+  for (const x of ['이동', '창', '방 이름']) ok(`도구줄에 ${x} 단추가 없다`, !(await tool(x).count()));
+  ok('도구줄도 어둡다', (await P.locator('.kit').evaluate((e) => getComputedStyle(e).backgroundColor)) === 'rgb(20, 25, 31)');
   ok('제도 스위치가 켜져 있다', (await tool('제도').getAttribute('aria-pressed')) === 'true');
   ok('바탕이 어둡다', (await color(X(200), Y(300))) === '33,40,48', await color(X(200), Y(300)));
   ok('제도펜부터 켜져 있다', (await tool('제도펜').getAttribute('aria-pressed')) === 'true');
@@ -196,8 +200,8 @@ await step('문 너비', async () => {
   ok('적은 너비는 치수로도 보이고, 문의 폭과 꼭 맞는다', typed && Math.abs(Math.abs(typed.g.p[2] - typed.g.p[0]) * 10 - 1060) < 1, JSON.stringify(typed?.g.p));
   await back();
 });
-await step('기호', async () => {
-  await tool('기호').tap();
+await step('블록', async () => {
+  await tool('블록').tap();
   const drawer = P.locator('.syms');
   await drawer.waitFor();
   await drawer.locator('.sym-tile', { hasText: '싱크대' }).first().tap();
@@ -208,7 +212,7 @@ await step('기호', async () => {
   await tb.shot('07-sink');
   await shut();
   const p = ends(strokes().find((s) => s.y));
-  ok('기호는 실제 크기로 놓인다', Math.max(...p.filter((_, i) => !(i % 2))) - Math.min(...p.filter((_, i) => !(i % 2))) === 1200, JSON.stringify(p));
+  ok('블록은 실제 크기로 놓인다', Math.max(...p.filter((_, i) => !(i % 2))) - Math.min(...p.filter((_, i) => !(i % 2))) === 1200, JSON.stringify(p));
   await back();
 });
 await step('대강 그은 방을 치수대로 맞추기', async () => {
@@ -220,7 +224,7 @@ await step('대강 그은 방을 치수대로 맞추기', async () => {
   await touch('touchEnd', []);
   await wait(300);
   await tb.shot('08-far');
-  await tool('펜').tap();
+  await takePen(P);
   await wait(600);
   await draw([[X(760), Y(150)], [X(960), Y(153)], [X(958), Y(300)], [X(762), Y(297)], [X(761), Y(155)]]);
   await tap([X(860), Y(151)]);
@@ -261,18 +265,22 @@ await step('필기와 오가기', async () => {
   await tool('지우개').tap();
   await tool('필기').tap();
   await wait(300);
-  for (const x of ['제도펜', '문', '창', '방 이름', '기호', '치수']) ok(`필기에는 ${x} 단추가 없다`, !(await tool(x).count()));
+  for (const x of ['제도펜', '문', '블록', '치수']) ok(`필기에는 ${x} 단추가 없다`, !(await tool(x).count()));
+  ok('필기에서는 도구가 한 줄이다', await P.locator('.kit-line').count() === 1);
+  await tool('펜').tap();
+  ok('펜을 누르면 다섯 가지가 바로 보인다', await P.getByRole('group', { name: '펜 종류' }).getByRole('button').count() === 5);
+  await tool('펜').tap();
   ok('필기는 흰 종이다', (await color(X(400), Y(100))) === '255,255,255', await color(X(400), Y(100)));
   ok('필기는 필기에서 쓰던 도구로 시작한다', (await tool('펜').getAttribute('aria-pressed')) === 'true');
-  await draw([[X(300), Y(700)], [X(420), Y(700)]]);
+  await draw([[X(300), Y(765)], [X(420), Y(765)]]);
   await tb.shot('11-note');
-  ok('필기의 펜은 검정이다', (await color(X(360), Y(700))).split(',').every((n) => +n < 60), await color(X(360), Y(700)));
+  ok('필기의 펜은 검정이다', (await color(X(360), Y(765))).split(',').every((n) => +n < 60), await color(X(360), Y(765)));
   await tool('형광펜').tap();
   await tool('제도').tap();
   await wait(300);
   await tb.shot('12-plan');
   ok('제도는 제도에서 쓰던 도구로 돌아온다', (await tool('지우개').getAttribute('aria-pressed')) === 'true');
-  ok('필기로 쓴 검은 글씨가 어두운 바탕에서 밝게 보인다', (await color(X(360), Y(700))).split(',').every((n) => +n > 180), await color(X(360), Y(700)));
+  ok('필기로 쓴 검은 글씨가 어두운 바탕에서 밝게 보인다', (await color(X(360), Y(765))).split(',').every((n) => +n > 180), await color(X(360), Y(765)));
   await tool('필기').tap();
   ok('필기의 도구도 그대로 남아 있다', (await tool('형광펜').getAttribute('aria-pressed')) === 'true');
   await tool('제도').tap();
@@ -294,8 +302,8 @@ await step('축척 바꾸기', async () => {
   await back();
 });
 await step('가구가 많은 도면', async () => {
-  // 같은 기호가 열둘이 넘으면 한 번만 그려 두고 찍는다. 찍은 것도 제자리에 같은 모양으로 보여야 한다.
-  await tool('기호').tap();
+  // 같은 블록이 열둘이 넘으면 한 번만 그려 두고 찍는다. 찍은 것도 제자리에 같은 모양으로 보여야 한다.
+  await tool('블록').tap();
   if (await P.locator('.syms').isVisible()) await P.locator('.syms .sym-tile', { hasText: '싱크대' }).first().tap();
   const from = await greenBox(P);
   const at = [Math.max(200, from[0]), Math.min(from[3] + 90, 700)];
@@ -306,7 +314,7 @@ await step('가구가 많은 도면', async () => {
   const box = (s, [k, x, y]) => { const q = s.g.p; const [u, v] = [q.filter((_, i) => !(i % 2)), q.filter((_, i) => i % 2)]; return [Math.min(...u) * k + x, Math.min(...v) * k + y, Math.max(...u) * k + x, Math.max(...v) * k + y]; };
   let [x0, y0, x1, y1] = box(strokes().filter((s) => s.y).at(-1), await planView(P, walls()));
   const [w, cy] = [x1 - x0, (y0 + y1) / 2];
-  await tool('기호').tap();
+  await tool('블록').tap();
   await draw([[(x0 + x1) / 2, cy], [(x0 + x1) / 2, cy]], false);
   await wait(150);
   const grip = (x0 + x1) / 2 + Math.max(56, w + 14) / 2 + 30;
@@ -373,7 +381,7 @@ await step('세로와 휴대폰', async () => {
   await P.setViewportSize({ width: 360, height: 780 });
   await wait(500);
   r = await rows();
-  ok('휴대폰에서도 위의 두 줄에 다 들어간다', r.length === 2 && r[0][1] < r[1][1] && r[1][1] + r[1][3] < 140 && r.every((n) => n[4]), JSON.stringify(r));
+  ok('휴대폰에서도 위의 두 줄이고, 아래 줄은 옆으로 밀어 본다', r.length === 2 && r[0][1] < r[1][1] && r[1][1] + r[1][3] < 140 && r[0][4], JSON.stringify(r));
   await tb.shot('15-phone');
   await tool('문').tap();
   await wait(200);
