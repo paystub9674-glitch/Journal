@@ -262,6 +262,61 @@ await step('축척 바꾸기', async () => {
   ok('축척을 바꾸어도 그린 것의 실제 치수는 그대로다', lastInk().per === 100 && JSON.stringify(walls().map(ends).slice(0, 4)) === JSON.stringify(before.slice(0, 4)));
   await back();
 });
+await step('가구가 많은 도면', async () => {
+  // 같은 기호가 열둘이 넘으면 한 번만 그려 두고 찍는다. 찍은 것도 제자리에 같은 모양으로 보여야 한다.
+  await tool('기호').tap();
+  if (await P.locator('.syms').isVisible()) await P.locator('.syms .sym-tile', { hasText: '싱크대' }).first().tap();
+  const from = await greenBox(P);
+  const at = [Math.max(200, from[0]), Math.min(from[3] + 90, 700)];
+  await draw([at, at], false);
+  await wait(200);
+  await shut();
+  await back();
+  const box = (s, [k, x, y]) => { const q = s.g.p; const [u, v] = [q.filter((_, i) => !(i % 2)), q.filter((_, i) => i % 2)]; return [Math.min(...u) * k + x, Math.min(...v) * k + y, Math.max(...u) * k + x, Math.max(...v) * k + y]; };
+  let [x0, y0, x1, y1] = box(strokes().filter((s) => s.y).at(-1), await planView(P, walls()));
+  const [w, cy] = [x1 - x0, (y0 + y1) / 2];
+  await tool('기호').tap();
+  await draw([[(x0 + x1) / 2, cy], [(x0 + x1) / 2, cy]], false);
+  await wait(150);
+  const grip = (x0 + x1) / 2 + Math.max(56, w + 14) / 2 + 30;
+  await pen('mousePressed', grip, cy);
+  for (let i = 1; i <= 30; i++) await pen('mouseMoved', grip + (w * 14 * i) / 30, cy);
+  await wait(100);
+  await pen('mouseReleased', grip + w * 14, cy);
+  await wait(200);
+  await shut();
+  await back();
+  const all = strokes().filter((s) => s.y).slice(-15);
+  // 앞의 것들은 벽과 치수에 겹쳐 있다
+  const row = all.slice(-8);
+  /** 놓인 자리마다 회색 점이 몇 개인지 */
+  const count = async () => {
+    const view = await planView(P, walls());
+    return P.evaluate((list) => {
+      const c = document.querySelector('.board-layer');
+      const r = c.getBoundingClientRect();
+      const k = c.width / r.width;
+      return list.map(([a, b, d, e]) => {
+        const { data } = c.getContext('2d').getImageData((a - r.x) * k - 1, (b - r.y) * k - 1, (d - a) * k + 2, (e - b) * k + 2);
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 120 && Math.abs(data[i] - data[i + 1]) < 12 && Math.abs(data[i] - data[i + 2]) < 24) n++;
+        return n;
+      });
+    }, row.map((s) => box(s, view)));
+  };
+  const even = (l) => l.length === 8 && Math.min(...l) > 60 && Math.max(...l) - Math.min(...l) <= Math.max(...l) * 0.15;
+  const rest = await count();
+  await tb.shot('17-many');
+  ok('줄지어 놓은 가구가 모두 같은 모양으로 보인다', all.length === 15 && all.every((s) => s.y.id === all[0].y.id) && even(rest), rest.join());
+  await wait(560);
+  await touch('touchStart', [[900, 200]]);
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', [[900 - i * 3, 200 + i * 2]]); await wait(16); }
+  await wait(60);
+  const moving = await count();
+  await touch('touchEnd', []);
+  await wait(500);
+  ok('손가락으로 미는 동안에도 제자리에 그대로 보인다', even(moving), moving.join());
+});
 await step('뒤로 가기', async () => {
   await draw([[X(300), Y(620)], [X(420), Y(620)]], false);
   await P.evaluate(() => window.goBack());

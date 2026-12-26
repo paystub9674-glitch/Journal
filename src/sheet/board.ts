@@ -16,6 +16,7 @@ import { WetPencil } from './pencil';
 import { GAP as BONE, Spine } from './ribbon';
 import { drag, outline, recognize, type Geo } from './shapes';
 import { artOf, backOf, besideSym, CORNER, corners, flipped, frameOf, hitSym, inSym, isSym, leans, quarter, refit, resit, rowOf, seatSym, SIZE, sized, sizeOf, symFills, symOf, symStroke, symTexts, together, turned, type Art, type Frame, type Side, type Sym, type SymAt, type SymItem } from './symbols';
+import { Stamps } from './stamps';
 import { Steady, type Tune } from './tune';
 import type { Catch, PageSource, Spot } from './source';
 import { catchWall, cover, dist, hitWall, join, linked, onWall, wallsIn, type Wall } from './walls';
@@ -286,6 +287,7 @@ export class Board {
   private frame = 0;
   /** 화면을 옮기거나 지우는 중. 획이 많으면 그동안은 가장자리를 부드럽게 칠하지 않는다. */
   private rush = false;
+  private readonly stamps = new Stamps();
   private touches = new Map<number, { x: number; y: number }>();
   private pinch: { d: number; cx: number; cy: number; k: number; x: number; y: number } | null = null;
   private trail: { x: number; y: number; t: number }[] = [];
@@ -419,6 +421,7 @@ export class Board {
   }
 
   destroy() {
+    this.stamps.drop();
     this.gone.abort();
     this.ro.disconnect();
     cancelAnimationFrame(this.frame);
@@ -825,7 +828,7 @@ export class Board {
       const more = look ? look.px * 90 : 0;
       if (e + more < view[1] || t - more > view[3]) continue;
       g.setTransform(K, 0, 0, K, X, Y(i));
-      paintInk(g, list, view, { skip: this.moving(i), ...how, look, keep: this.pad.id });
+      paintInk(g, list, view, { skip: this.moving(i), ...how, look, keep: this.pad.id, stamps: this.stamps });
     }
     if (!this.plan) g.restore();
   }

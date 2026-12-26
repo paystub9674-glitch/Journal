@@ -8,6 +8,7 @@ import type { RoomTag } from './rooms';
 import { paintPencil } from './pencil';
 import { ribbon } from './ribbon';
 import { head, outline, type Geo } from './shapes';
+import { inView, type Stamps } from './stamps';
 import { corners, frameOf, inSym, isSym, symFills, symLines, symTexts, symWide, type Sym } from './symbols';
 import { isWall, onWall, wallsIn, type V } from './walls';
 
@@ -398,19 +399,25 @@ export interface Paint {
   ready?: boolean;
   /** 멀리서 보아도 숨기지 않을 치수 */
   keep?: string | null;
+  /** 같은 기호가 많을 때 한 번만 그려 두고 찍을 도장들 */
+  stamps?: Stamps;
 }
 /** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획은 건너뛴다. */
-export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip, soft = false, quick = false, look, ready, keep }: Paint = {}) {
+export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip, soft = false, quick = false, look, ready, keep, stamps }: Paint = {}) {
   g.save();
   const K = g.getTransform().a;
+  const inked = stamps && look ? stamps.ready(list.filter(isSym).filter((s) => !skip?.has(s.id) && inView(boxOf(s), view)), K, look, soft, (to, s) => paintInk(to, [s], undefined, { soft, look })) : null;
   const back = look ? PAPER[look.tone] : '#ffffff';
   g.lineCap = g.lineJoin = 'round';
   for (const own of byLayer(list)) {
     if (skip?.has(own.id)) continue;
+    const stamp = inked?.get(own);
+    if (stamp) {
+      stamps!.press(g, own, stamp);
+      continue;
+    }
     const s = look && !ready ? seen(own, look, keep) : own;
-    if (!s) continue;
-    const box = boxOf(s);
-    if (view && (box[0] > view[2] || box[2] < view[0] || box[1] > view[3] || box[3] < view[1])) continue;
+    if (!s || !inView(boxOf(s), view)) continue;
     const c = look ? colorOf(s, look.tone) : s.c;
     if (s.x) {
       g.globalAlpha = 1;
