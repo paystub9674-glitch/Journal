@@ -307,7 +307,8 @@ await step('찾기와 Deleted', async () => {
   await P.waitForTimeout(150);
   ok('본문으로 찾는다', await P.locator('article').count() === 1);
   await P.getByLabel('찾기 지우기').click();
-  const n = [...mock.files.keys()].length;
+  const kept = () => [...mock.files.keys()].filter((k) => /^\/journal\/(notes|files)\//.test(k)).length;
+  const n = kept();
   await P.locator('.side-item[data-drop]', { hasText: '업무' }).first().locator('.side-link').click();
   await P.locator('article', { hasText: '배치 스케치' }).click();
   await P.locator('.editor, .bar-note').getByRole('button', { name: '메뉴', exact: true }).click();
@@ -317,7 +318,7 @@ await step('찾기와 Deleted', async () => {
   await P.waitForTimeout(200);
   await synced(P);
   // 먼저 버린 메모까지 메모 2개와 필기 파일 1개
-  ok('완전히 지우면 드롭박스의 메모와 그림 파일도 지워진다', [...mock.files.keys()].length === n - 3, `${n} -> ${[...mock.files.keys()].length}`);
+  ok('완전히 지우면 드롭박스의 메모와 그림 파일도 지워진다', kept() === n - 3, `${n} -> ${kept()}`);
 });
 
 await step('어두운 화면', async () => {

@@ -113,7 +113,7 @@ await step('다른 기기에서 되살리기', async () => {
   await M.getByText('없던 메모를 되살렸습니다').waitFor();
   await m.shot('b4-back');
   ok('두 개를 되살렸다', await M.locator('.result').getByText('2개').isVisible());
-  await M.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
+  await M.getByRole('dialog', { name: 'Setting' }).getByLabel('닫기').click();
   await M.getByText('현장 회의').first().waitFor();
   await M.getByText('현장 회의').first().click();
   await M.getByText('큰 파일.bin').first().waitFor();
