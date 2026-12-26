@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 배경화면 색에 맞추는 테마 아이콘. 색은 시스템이 입히고 여기서는 모양과 진하기만 쓴다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="768" android:viewportHeight="768">
+    <group android:translateX="128" android:translateY="128">
+        <path android:pathData="M292,98h88v224l-88,88z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M124,230h88v180l-88,-88z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M212,322h80v88h-80z" android:fillColor="#FFFFFF" android:fillAlpha="0.55" />
+    </group>
+</vector>
