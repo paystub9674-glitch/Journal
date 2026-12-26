@@ -478,18 +478,18 @@ final class Calendars {
      * 다른 기기가 부탁한 것을 옮긴다. 휴대폰과 태블릿이 함께 받아도 파일을 지운 한 대만 맡는다.
      * 맡고 나서 옮기기 전에 꺼질 수 있으므로 지우기 전에 적어 둔다.
      */
-    static void take(Context c, String token, Collection<String> paths) throws IOException, JSONException {
+    static void take(Context c, SyncWorker.Box box, Collection<String> paths) throws IOException, JSONException {
         if (!allowed(c)) return;
         SharedPreferences p = Reminders.prefs(c);
         Map<String, JSONObject> mine = new LinkedHashMap<>();
         JSONArray left = new JSONArray(p.getString("calMine", "[]"));
         for (int i = 0; i < left.length(); i++) mine.put(left.getJSONObject(i).getString("id"), left.getJSONObject(i));
-        for (JSONObject e : new ArrayList<>(mine.values())) finish(c, token, mine, e);
+        for (JSONObject e : new ArrayList<>(mine.values())) finish(c, box, mine, e);
         Set<String> here = new HashSet<>();
         if (!paths.isEmpty()) for (Cal x : list(c)) if (x.edit) here.add(x.id);
         List<JSONObject> todo = new ArrayList<>();
         for (String path : paths) {
-            SyncWorker.Reply r = SyncWorker.download(token, path);
+            SyncWorker.Reply r = SyncWorker.download(box, path);
             if (r.code == 409) continue;
             r.check();
             JSONObject e = new JSONObject(r.body).put("path", path);
@@ -499,7 +499,7 @@ final class Calendars {
         for (JSONObject e : todo) {
             mine.put(e.getString("id"), e);
             keep(p, mine);
-            SyncWorker.Reply r = SyncWorker.call(token, "/2/files/delete_v2", new JSONObject().put("path", e.getString("path")));
+            SyncWorker.Reply r = SyncWorker.call(box, "/2/files/delete_v2", new JSONObject().put("path", e.getString("path")));
             if (r.code == 409) {
                 // 다른 기기가 먼저 가져갔다
                 mine.remove(e.getString("id"));
@@ -507,11 +507,11 @@ final class Calendars {
                 continue;
             }
             r.check();
-            finish(c, token, mine, e);
+            finish(c, box, mine, e);
         }
     }
 
-    private static void finish(Context c, String token, Map<String, JSONObject> mine, JSONObject e) throws IOException, JSONException {
+    private static void finish(Context c, SyncWorker.Box box, Map<String, JSONObject> mine, JSONObject e) throws IOException, JSONException {
         String why = null;
         try {
             if (!apply(c, e)) why = "휴대폰의 캘린더에서 이 일정을 찾지 못했습니다. 그 사이에 지워졌을 수 있습니다.";
@@ -522,8 +522,9 @@ final class Calendars {
         keep(Reminders.prefs(c), mine);
         if (why == null) return;
         JSONObject set = e.optJSONObject("set");
-        SyncWorker.upload(token, "/Journal/alerts/calendar-" + e.getString("id") + ".json", "overwrite", new JSONObject()
-            .put("source", "캘린더").put("title", "다른 기기에서 고친 일정을 옮기지 못했습니다").put("body", (set == null ? "" : set.optString("title") + "\n") + why).toString());
+        // 알림은 감싸지 않는 자리에 두므로, 암호화했으면 일정의 이름을 적지 않는다
+        SyncWorker.upload(box, "/Journal/alerts/calendar-" + e.getString("id") + ".json", "overwrite", new JSONObject()
+            .put("source", "캘린더").put("title", "다른 기기에서 고친 일정을 옮기지 못했습니다").put("body", (set == null || box.safe != null ? "" : set.optString("title") + "\n") + why).toString());
     }
 
     private static void keep(SharedPreferences p, Map<String, JSONObject> mine) {
@@ -531,7 +532,7 @@ final class Calendars {
     }
 
     /** 이 휴대폰에서 바뀐 캘린더를 다른 기기도 보게 올린다. 화면이 한 번이라도 읽은 것만 나눈다. */
-    static void push(Context c, String token) throws IOException, JSONException {
+    static void push(Context c, SyncWorker.Box box) throws IOException, JSONException {
         if (!allowed(c)) return;
         SharedPreferences p = Reminders.prefs(c);
         JSONObject marks = new JSONObject(p.getString("calMarks", "{}"));
@@ -542,7 +543,7 @@ final class Calendars {
             String text = ics(c, x, bells);
             String mark = sha(text);
             if (mark.equals(marks.getString(x.id))) continue;
-            SyncWorker.upload(token, "/Journal/calendar/" + x.id + ".ics", "overwrite", text).check();
+            SyncWorker.upload(box, "/Journal/calendar/" + x.id + ".ics", "overwrite", text).check();
             marks.put(x.id, mark);
             p.edit().putString("calMarks", marks.toString()).commit();
         }

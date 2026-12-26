@@ -168,13 +168,15 @@ final class Tidy {
     /** 이 차례를 이 기기가 맡는다고 드롭박스에 적는다. 다른 기기가 먼저 적었으면 false */
     private static boolean claim(Context c, long slot) throws IOException, JSONException {
         SharedPreferences p = Reminders.prefs(c);
-        String token = SyncWorker.token(p);
+        // 다른 기기에서 암호화한 뒤 암호를 넣기 전에는 누가 맡았는지 볼 수 없으므로 다른 기기에 맡긴다
+        if (Safe.waiting(p)) return false;
+        SyncWorker.Box box = SyncWorker.ready(p);
         // 드롭박스에 연결하지 않았으면 나눠 맡을 다른 기기도 없다
-        if (token == null) return true;
+        if (box == null) return true;
         String me = p.getString("device", null);
         if (me == null) p.edit().putString("device", me = UUID.randomUUID().toString()).commit();
         for (int k = 0; k < 4; k++) {
-            SyncWorker.Reply old = SyncWorker.download(token, CLAIM);
+            SyncWorker.Reply old = SyncWorker.download(box, CLAIM);
             Object mode = "add";
             if (old.code != 409) {
                 old.check();
@@ -184,7 +186,7 @@ final class Tidy {
             }
             JSONObject mine = new JSONObject().put("slot", slot).put("device", me)
                 .put("at", new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).format(new java.util.Date()));
-            SyncWorker.Reply r = SyncWorker.upload(token, CLAIM, mode, mine.toString());
+            SyncWorker.Reply r = SyncWorker.upload(box, CLAIM, mode, mine.toString());
             if (r.code == 409) continue;
             r.check();
             return true;
