@@ -80,6 +80,14 @@ await step('여러 탭', async () => {
   await Q.goto(P.url());
   await box(Q).waitFor();
   ok('새 탭도 암호를 묻는다', await Q.locator('article').count() === 0);
+  // 다른 탭에서 저장하는 동안에도 치던 암호가 남아 있어야 한다
+  await box(Q).fill('corr');
+  await P.getByRole('button', { name: '새 메모' }).first().click();
+  await P.keyboard.type('두 탭을 함께 쓰기', { delay: 30 });
+  await P.keyboard.press('Escape');
+  await synced(P);
+  await Q.waitForTimeout(500);
+  ok('다른 탭에서 저장해도 치던 암호가 지워지지 않는다', await box(Q).inputValue() === 'corr', await box(Q).inputValue());
   await open(Q);
   await Q.locator('article').first().waitFor();
   await P.getByRole('button', { name: '잠그기', exact: true }).click();

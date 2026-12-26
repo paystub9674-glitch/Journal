@@ -203,7 +203,8 @@ await step('가계부', async () => {
   await P.keyboard.type('스타벅스');
   await P.locator('article', { hasText: '스타벅스' }).waitFor();
   ok('찾기에서는 가계부 묶음으로 나온다', (await P.locator('.notes h2').allInnerTexts()).some((x) => x.includes('가계부')));
-  ok('찾기 결과 맨 위에 Claude에게 묻기가 있다', (await P.locator('.ask-row').innerText()).includes('스타벅스'));
+  // 글자를 다 치기 전의 결과가 먼저 보일 수 있다
+  ok('찾기 결과 맨 위에 Claude에게 묻기가 있다', await P.locator('.ask-row', { hasText: '스타벅스' }).waitFor().then(() => true, () => false));
   await pc.shot('305-search-ask');
   await P.keyboard.press('Escape');
 });
