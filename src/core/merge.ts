@@ -94,8 +94,11 @@ function mergeSet(base: string[] = [], local: string[] = [], remote: string[] = 
   return [...out];
 }
 
-/** base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다 */
-export function mergeNote(base: Note | null, local: Note, remote: Note): MergeResult {
+/**
+ * base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다
+ * @param own remote의 글은 이 기기가 전에 올린 것이다. 올렸다는 답을 받지 못했을 뿐이므로 다른 기기가 고친 글로 보지 않는다.
+ */
+export function mergeNote(base: Note | null, local: Note, remote: Note, own = false): MergeResult {
   const localNewer = local.updatedAt > remote.updatedAt;
   const winner = localNewer ? local : remote;
   const out: Note = { ...remote };
@@ -110,10 +113,13 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
 
   let loser: Note | null = null;
   const lc = changed(local, base, CONTENT_CMP);
-  const rc = changed(remote, base, CONTENT_CMP);
+  const rc = !own && changed(remote, base, CONTENT_CMP);
+  // 버리는 사이 다른 기기가 고친 글이 있으면 그쪽을 살린다
+  const live = unTrashed(base, local, remote, lc, rc);
+  if (live) take(out, live, ['trashed', 'trashedAt']);
   if (lc && rc && !CONTENT_CMP.every((k) => eq(local[k], remote[k]))) {
     // 같은 날 일기를 두 기기에서 열기만 해도 겹치므로, 아무것도 쓰지 않은 쪽은 남기지 않는다
-    const win = isBlank(remote) ? local : isBlank(local) ? remote : local.editedAt > remote.editedAt ? local : remote;
+    const win = isBlank(remote) ? local : isBlank(local) ? remote : live && !live.trashed ? live : local.editedAt > remote.editedAt ? local : remote;
     const lost = win === local ? remote : local;
     take(out, win, CONTENT);
     loser = isBlank(lost) ? null : lost;
@@ -135,6 +141,15 @@ export function mergeNote(base: Note | null, local: Note, remote: Note): MergeRe
   out.createdAt = Math.min(local.createdAt, remote.createdAt);
   out.updatedAt = Math.max(local.updatedAt, remote.updatedAt);
   return { note: out, loser };
+}
+
+/** 한 기기가 버리는 사이 다른 기기가 글을 고쳤으면 고친 쪽을 살린다. @returns 살릴 쪽 */
+function unTrashed(base: Note | null, local: Note, remote: Note, lc: boolean, rc: boolean): Note | null {
+  if (local.trashed === remote.trashed || base?.trashed) return null;
+  const [bin, live, wrote] = local.trashed ? [local, remote, rc] : [remote, local, lc];
+  if (base) return wrote ? live : null;
+  // 기준이 없으면 버린 뒤에 고쳤는지 때를 보고 가린다
+  return CONTENT_CMP.some((k) => !eq(bin[k], live[k])) && live.editedAt > (bin.trashedAt ?? bin.updatedAt) ? live : bin;
 }
 
 export const sameNote = (a: Note, b: Note) =>

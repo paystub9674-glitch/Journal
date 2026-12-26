@@ -1,5 +1,6 @@
 import { addRecs, editRecs, kvGet, kvUpdate, type Rec } from './db';
 import { DbxError, pool, type Dropbox, type Entry } from './dropbox';
+import { loadGraves } from './gone';
 import type { Note } from './model';
 import { addWords, isUnread, slim, wordsOf, type Words } from './thin';
 
@@ -175,7 +176,7 @@ export function takePacks(dbx: Dropbox, on: { got: (recs: Rec[]) => void | Promi
     })).then(() => {});
   const notes = get('1', 4, async (x) => {
     // 이 기기에서 완전히 지운 메모를 되살리지 않는다
-    const gone = new Set((await kvGet<string[]>('deletes')) ?? []);
+    const gone = new Set([...((await kvGet<string[]>('deletes')) ?? []), ...Object.keys(await loadGraves()).map((id) => `/journal/notes/${id}.json`)]);
     const recs = x.notes!.flatMap(({ rev, note }) => (gone.has(`/journal/notes/${note.id}.json`) ? [] : [{ id: note.id, note, base: note, rev, dirty: false }]));
     const added = await addRecs(recs);
     if (added.length) await on.got(added);

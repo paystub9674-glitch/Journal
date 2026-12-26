@@ -9,6 +9,10 @@ export interface Rec {
   base: Note | null;
   rev: string | null;
   dirty: boolean;
+  /** 연결을 끊기 전에 드롭박스와 같았던 내용. 다시 연결했을 때 무엇이 바뀌었는지 이것으로 가린다. */
+  was?: Note | null;
+  /** 올리기 시작했지만 잘 올라갔는지 답을 받지 못한 글을 줄인 값들(gone.ts의 mark) */
+  sent?: string[];
 }
 
 export interface FileRec {

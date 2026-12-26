@@ -13,12 +13,12 @@ import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
 import { filler, LEDGER_KIND, signed } from '../core/diary';
 import { dropDraft, keepDraft } from '../core/draft';
-import { allKeywords, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
+import { allKeywords, docText, folderPath, inDiary, type Ledger, type Note, type WebPage } from '../core/model';
 import { isNative } from '../core/native';
 import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
 import {
-  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, saveInk,
+  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
   setContent, setFav, setPinned, setReadOnly, setSettings, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
@@ -144,6 +144,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const naming = useRef<string | null>(null);
   /** 저장 중에는 내가 저장한 값이 '새로 도착한 변경'으로 보여 입력을 되돌리는 일을 막는다 */
   const saving = useRef(false);
+  const last = useRef(note);
+  last.current = note;
   const editorRef = useRef<Editor | null>(null);
 
   const put = useCallback(async () => {
@@ -153,8 +155,15 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     since.current = 0;
     const cur = getState().notes.find((n) => n.id === id);
     const ed = editorRef.current;
-    if (!cur || !ed) return;
+    if (!ed) return;
     const doc = ed.getJSON();
+    if (!cur) {
+      // 치는 사이 다른 기기가 지운 메모다. 치던 글을 살린다.
+      if (!last.current.locked) await reviveNote(last.current, { content: doc, text: docText(doc), ...(naming.current !== null ? { title: naming.current } : {}) });
+      return dropDraft(id);
+    }
+    // 치는 사이 다른 기기가 잠갔다. 초안을 남겨 두었다가 잠금을 풀 때 옮겨 적는다.
+    if (cur.locked && !getState().unlocked) return last.current.locked ? undefined : keepDraft({ id, at: Date.now(), content: doc });
     saving.current = true;
     try {
       if (JSON.stringify(cur.locked ? cur.enc : cur.content) !== seen.current) await forkCopy(cur);
