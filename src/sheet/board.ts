@@ -1,7 +1,9 @@
 import { uid } from '../core/model';
 import { AREA_ALPHA, boxOf, enclosed, erase, lastUsed, paintInk, paintLabel, paintPattern, place, spanOf, tidy, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
 import { areaOf, BLUE, crossed, labels, lengthOf, stroke, type V } from './measure';
-import { Feeler, type Nib } from './nibs';
+import { Feeler, isExact, tiltOf, wayOfPen, type Nib } from './nibs';
+import { WetPencil } from './pencil';
+import { GAP as BONE, Spine } from './ribbon';
 import { drag, outline, recognize, type Geo } from './shapes';
 import { Steady, type Tune } from './tune';
 import type { Catch, PageSource, Spot } from './source';
@@ -76,6 +78,10 @@ const GRIP_TOUCH = 22;
 const HOLD_MS = 400;
 const HOLD_PX = 8;
 const PALM_MS = 500;
+/** 펜 끝이 갈 자리를 이만큼(ms) 앞질러 그린다. 길면 선이 펜에 붙지만 빗나간 선이 그려졌다 사라진다. */
+const AHEAD = 20;
+/** 보이는 쪽의 획이 이보다 많으면 움직이는 동안은 간단히 칠한다 */
+const MANY = 400;
 
 /** 점을 다시 잡거나 찍을 때 이만큼 가까우면 같은 자리로 본다(px) */
 const CATCH_PX = 13;
@@ -100,6 +106,10 @@ interface Live {
   feel: Feeler | null;
   /** 떨림 거르개. 손떨림을 맞춘 새 펜에만 있다. */
   calm: Steady | null;
+  /** 만년필과 볼펜, 연필의 뼈대를 만든다 */
+  spine: Spine | null;
+  /** 연필로 길게 문지를 때 지나간 데를 다시 칠하지 않는다 */
+  wet: WetPencil | null;
   start: number;
   still: { x: number; y: number };
   timer?: ReturnType<typeof setTimeout>;
@@ -121,6 +131,7 @@ let clip: { list: Stroke[]; box: Box; wide: number } | null = null;
 export class Board {
   private base = document.createElement('canvas');
   private top = document.createElement('canvas');
+  private wet = document.createElement('canvas');
   /** 이 기기에서 맞춘 필압과 손떨림 */
   tune: Tune | null = null;
   private slots: Slot[] = [];
@@ -134,6 +145,8 @@ export class Board {
   private hiJob: AbortController | null = null;
   private hiTimer?: ReturnType<typeof setTimeout>;
   private frame = 0;
+  /** 화면을 옮기거나 지우는 중. 획이 많으면 그동안은 가장자리를 부드럽게 칠하지 않는다. */
+  private rush = false;
   private touches = new Map<number, { x: number; y: number }>();
   private pinch: { d: number; cx: number; cy: number; k: number; x: number; y: number } | null = null;
   private trail: { x: number; y: number; t: number }[] = [];
@@ -266,9 +279,11 @@ export class Board {
     this.vh = this.root.clientHeight;
     if (!this.vw || !this.vh) return;
     const dpr = this.dpr;
+    // clientWidth는 반올림한 값이라 실제 화면의 점보다 한 점 많을 수 있다. 그러면 필기가 줄어 보이며 번진다.
+    const { width: wide, height: high } = getComputedStyle(this.root);
     for (const c of [this.base, this.top]) {
-      c.width = Math.round(this.vw * dpr);
-      c.height = Math.round(this.vh * dpr);
+      c.width = Math.round(parseFloat(wide) * dpr);
+      c.height = Math.round(parseFloat(high) * dpr);
     }
     if (still) this.moved(true);
     else if (whole) this.fit(!first);
@@ -277,6 +292,15 @@ export class Board {
       this.v.y = mid.y - this.vh / 2 / this.v.k;
       this.moved();
     }
+  }
+  /** 화소가 촘촘해서 가장자리를 부드럽게 칠해도 흐려 보이지 않는 화면 */
+  private get fine() {
+    return this.dpr >= 1.5;
+  }
+  /** 필기를 어떻게 칠할지. 옮기는 동안 연필은 늘 한 겹으로 칠하고, 획이 많으면 다른 펜도 부드럽게 칠하지 않는다. */
+  private get how() {
+    const many = this.rush && this.visible().reduce((n, i) => n + (this.doc.pages[i]?.length ?? 0), 0) > MANY;
+    return { soft: this.fine && !many, quick: this.rush };
   }
   private get dpr() {
     return Math.min(3, Math.max(1, window.devicePixelRatio || 1));
@@ -368,11 +392,22 @@ export class Board {
     this.hiJob = null;
     // 끄는 동안 다시 그리기 시작하면 화면이 끊기므로 손을 떼거나 한참 멈출 때까지 기다린다
     this.settle(this.touches.size ? 450 : 140);
+    this.rush = true;
     this.redraw();
   }
   private settle(ms: number) {
     clearTimeout(this.hiTimer);
-    this.hiTimer = setTimeout(() => void this.sharpen(), ms);
+    this.hiTimer = setTimeout(() => {
+      this.clean();
+      void this.sharpen();
+    }, ms);
+  }
+  /** 다 움직였으면 거칠게 칠해 둔 획을 다시 칠한다 */
+  private clean() {
+    if (!this.rush) return;
+    const rough = (this.fine && !this.how.soft) || Object.values(this.doc.pages).some((l) => l.some((s) => s.b === 'pencil'));
+    this.rush = false;
+    if (rough) this.redraw();
   }
 
   private visible(): number[] {
@@ -386,15 +421,33 @@ export class Board {
     if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
   };
 
+  /** 새로 쓴 획만 덧그린다. 획이 많은 쪽에서도 펜을 뗄 때마다 멈칫하지 않는다. */
+  private stamp(page: number, s: Stroke) {
+    const g = this.base.getContext('2d')!;
+    const z = this.v.k * this.dpr;
+    const { s: f, y, h } = this.slots[page];
+    const [X, Y] = [-this.v.x * z, (y - this.v.y) * z];
+    const top = this.paper ? Math.max(0, -this.v.y * z) : Y;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.beginPath();
+    g.rect(X, top, W * z, this.paper ? this.base.height - top : h * z);
+    g.clip();
+    g.setTransform(f * z, 0, 0, f * z, X, Y);
+    paintInk(g, [s], undefined, { soft: this.fine });
+    g.restore();
+  }
+
   private draw() {
     if (!this.vw) return;
     const g = this.base.getContext('2d')!;
+    const how = this.how;
     const dpr = this.dpr;
     const { k, x, y } = this.v;
     const seen = this.visible();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.base.width, this.base.height);
-    if (this.paper) this.drawPaper(g, seen);
+    if (this.paper) this.drawPaper(g, seen, how);
     else for (const i of seen) {
       const s = this.slots[i];
       const K = s.s * k * dpr;
@@ -420,7 +473,7 @@ export class Board {
         g.drawImage(hi.c, same ? Math.round(hx) : hx, same ? Math.round(hy) : hy, hi.c.width * f, hi.c.height * f);
       }
       g.setTransform(K, 0, 0, K, X, Y);
-      paintInk(g, this.doc.pages[i] ?? [], [-X / K, -Y / K, (this.base.width - X) / K, (this.base.height - Y) / K], { skip: this.moving(i) });
+      paintInk(g, this.doc.pages[i] ?? [], [-X / K, -Y / K, (this.base.width - X) / K, (this.base.height - Y) / K], { skip: this.moving(i), ...how });
       g.restore();
     }
     if (!this.paper) void this.fillLow(seen);
@@ -431,7 +484,7 @@ export class Board {
     } else if (this.picked) this.drawLive();
   }
   /** 종이는 그림을 만들어 두지 않고 바로 그린다. 쪽 경계에 걸친 획과 무늬가 끊기지 않는다. */
-  private drawPaper(g: CanvasRenderingContext2D, seen: number[]) {
+  private drawPaper(g: CanvasRenderingContext2D, seen: number[], how: { soft: boolean; quick: boolean }) {
     const { k, x, y } = this.v;
     const dpr = this.dpr;
     const { s, pw, ph } = this.slots[0];
@@ -456,7 +509,7 @@ export class Board {
       const [y0, y1] = spanOf(list);
       if (y1 < view[1] || y0 > view[3]) continue;
       g.setTransform(K, 0, 0, K, X, Y(i));
-      paintInk(g, list, view, { skip: this.moving(i) });
+      paintInk(g, list, view, { skip: this.moving(i), ...how });
     }
     g.restore();
   }
@@ -547,7 +600,10 @@ export class Board {
       g.lineWidth = 1.5 / K;
       g.strokeStyle = '#636363';
       g.stroke();
-    } else paintInk(g, [{ ...l.s, p: l.ahead.length && !l.geo ? [...l.s.p, ...l.ahead] : l.s.p }], undefined, { live: true });
+    } else if (l.wet && !l.geo) {
+      if (this.wet.width !== this.top.width || this.wet.height !== this.top.height) Object.assign(this.wet, { width: this.top.width, height: this.top.height });
+      l.wet.paint(g, this.wet, l.s, l.ahead);
+    } else paintInk(g, [{ ...l.s, p: l.ahead.length && !l.geo ? [...l.s.p, ...l.ahead] : l.s.p }], undefined, { live: true, soft: this.fine });
   }
 
   /* ---------- 입력 ---------- */
@@ -624,21 +680,26 @@ export class Board {
     calm?.next(p.x, p.y, e.timeStamp);
     this.live = {
       pointer: e.pointerId, pen, page, last: xy, ahead: [],
-      rub: rub ? new Map() : null, feel, calm,
+      rub: rub ? new Map() : null, feel, calm, spine: feel && isExact(nib) ? new Spine(BONE * unit) : null, wet: nib === 'pencil' && !rub ? new WetPencil() : null,
       start: e.timeStamp, still: p,
-      s: { id: uid(), t: mark ? 'mark' : 'pen', c: mark ? this.o.markInk : this.o.ink, w, p: [...xy, this.press(feel, e)], ...(nib ? { b: nib } : {}), at: Date.now(), ms: 0 }
+      s: { id: uid(), t: mark ? 'mark' : 'pen', c: mark ? this.o.markInk : this.o.ink, w, p: [...xy, this.press(feel, e)], ...(nib ? { b: nib } : {}), ...(isExact(nib) ? { v: 2 } : {}), at: Date.now(), ms: 0 }
     };
     if (rub) this.rub(xy);
     else this.armHold();
     this.drawLive();
   };
 
-  /** 필압 자리에 적을 값. 새 펜은 힘과 빠르기로 정한 굵기를 적는다. */
+  /** 필압 자리에 적을 값. 새 펜은 그때그때 정한 굵기를 적는다. */
   private press(feel: Feeler | null, e: PointerEvent) {
     const f = this.force(e);
     if (!feel) return f;
     const p = this.at(e);
-    return feel.next(p.x, p.y, e.timeStamp, f);
+    return feel.next(p.x, p.y, e.timeStamp, f, tiltOf(e), wayOfPen(e));
+  }
+  private grow(l: Live, [x, y]: [number, number], r: number) {
+    l.feel?.settle(l.s.p);
+    if (l.spine) l.spine.add(l.s.p, x, y, r);
+    else l.s.p.push(x, y, r);
   }
   private force = (e: PointerEvent) => (e.pointerType === 'pen' ? Math.min(1, e.pressure || 0.05) : 0.5);
 
@@ -658,11 +719,11 @@ export class Board {
       } else {
         for (const x of list) {
           const q = this.at(x);
-          l.s.p.push(...this.toPage(l.page, l.calm?.next(q.x, q.y, x.timeStamp) ?? q), this.press(l.feel, x));
+          this.grow(l, this.toPage(l.page, l.calm?.next(q.x, q.y, x.timeStamp) ?? q), this.press(l.feel, x));
         }
         l.s = { ...l.s };
         l.last = this.toPage(l.page, p);
-        l.ahead = (l.pen ? (e.getPredictedEvents?.() ?? []) : []).slice(0, 2).flatMap((x) => [...this.toPage(l.page, this.at(x)), l.feel ? l.feel.now : this.force(x) || 0.3]);
+        l.ahead = (l.pen ? (e.getPredictedEvents?.() ?? []) : []).filter((x) => x.timeStamp - e.timeStamp <= AHEAD).flatMap((x) => [...this.toPage(l.page, this.at(x)), l.feel ? l.feel.now : this.force(x) || 0.3]);
         // 거르느라 조금 뒤처진 선을 펜 끝까지 이어 보인다
         if (l.calm) l.ahead.unshift(...l.last, l.feel!.now);
         if (Math.hypot(p.x - l.still.x, p.y - l.still.y) > HOLD_PX) {
@@ -696,12 +757,21 @@ export class Board {
       if (l.rub) {
         if (l.rub.size) this.commit([...l.rub].map(([page, before]) => ({ page, before, after: this.doc.pages[page] ?? [] })));
       } else {
-        if (l.calm && !l.geo) l.s.p.push(...l.last, l.feel!.now);
+        if (l.calm && !l.geo) this.grow(l, l.last, l.feel!.now);
         const unit = 1 / (this.v.k * this.slots[l.page].s);
         const before = this.doc.pages[l.page] ?? [];
         const s: Stroke = { ...l.s, ms: Math.round(e.timeStamp - l.start), p: tidy(l.s.p, unit * 0.5) };
+        const [ready, n] = [!this.frame, this.slots.length];
         this.commit([{ page: l.page, before, after: [...before, s] }]);
+        if (ready && n === this.slots.length && !this.picked) {
+          cancelAnimationFrame(this.frame);
+          this.frame = 0;
+          this.stamp(l.page, s);
+          this.drawLive();
+          return;
+        }
       }
+      this.rush = false;
       this.draw();
       this.drawLive();
       return;
@@ -1092,6 +1162,7 @@ export class Board {
       this.doc.pages[i] = list as Stroke[];
     }
     l.last = to;
+    this.rush = true;
     this.redraw();
   }
   /** page의 쪽 좌표로 y0에서 y1 사이에 닿는 획이 있는 쪽들과, 그 쪽이 page보다 얼마나 아래에 있는지. 종이가 아니면 그 쪽뿐이다. */
@@ -1376,7 +1447,7 @@ export class Board {
       const s = this.slots[q.page];
       const K = s.s * this.v.k * d;
       g.setTransform(K * q.k, 0, 0, K * q.k, (-this.v.x * this.v.k + q.dx * s.s * this.v.k) * d, ((s.y - this.v.y) * this.v.k + q.dy * s.s * this.v.k) * d);
-      paintInk(g, this.strokes);
+      paintInk(g, this.strokes, undefined, { soft: this.fine });
     }
     g.setTransform(d, 0, 0, d, 0, 0);
     g.lineJoin = g.lineCap = 'round';

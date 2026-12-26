@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { PopButton } from '../ui/Popover';
 import type { FavPen, PenSettings } from './board';
 import { paintInk, type Stroke } from './ink';
-import { Feeler, NIBS, type Nib } from './nibs';
+import { Feeler, isExact, NIBS, type Nib } from './nibs';
 
 const KINDS: (Nib | null)[] = [null, 'fountain', 'ball', 'pencil', 'brush'];
 export const nibName = (n: Nib | null) => (n ? NIBS[n].name : '기본 펜');
@@ -20,9 +20,11 @@ function sample({ nib, ink, size }: FavPen, w: number, h: number): Stroke {
     const t = i / 40;
     const [x, y] = [pad + (w - pad * 2) * t, h / 2 - Math.sin(t * Math.PI * 2) * (h / 2 - pad * 0.8)];
     const force = 0.12 + 0.6 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 2;
-    p.push(x, y, feel ? feel.next(x * 2, y * 2, i * 9, force) : force);
+    const r = feel ? feel.next(x * 2, y * 2, i * 9, force) : force;
+    if (i) feel?.settle(p);
+    p.push(x, y, r);
   }
-  return { id: 'sample', t: 'pen', c: ink, w: size, p, ...(nib ? { b: nib } : {}), at: 0, ms: 0 };
+  return { id: 'sample', t: 'pen', c: ink, w: size, p, ...(nib ? { b: nib } : {}), ...(isExact(nib) ? { v: 2 } : {}), at: 0, ms: 0 };
 }
 function Sample({ pen, w, h }: { pen: FavPen; w: number; h: number }) {
   const c = useRef<HTMLCanvasElement>(null);

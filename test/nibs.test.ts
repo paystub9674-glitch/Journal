@@ -17,14 +17,14 @@ const line = (id: string, x0: number, y0: number, x1: number, y1: number, more: 
 const wide = (o: number[][]) => Math.max(...o.map((p) => p[1])) - Math.min(...o.map((p) => p[1]));
 
 describe('새 펜', () => {
-  it('세게 누르면 굵어지고 빠르게 그으면 가늘어진다. 붓펜이 가장 크게, 볼펜이 가장 작게 변한다', () => {
+  it('세게 누르면 굵어지고 빠르게 그으면 가늘어진다. 붓펜이 가장 크게, 볼펜이 가장 작게 변한다. 만년필은 빠르기를 보지 않는다', () => {
     const swing = (n: Nib) => last(run(n, { force: 0.9 })) / last(run(n, { force: 0.1 }));
     const drop = (n: Nib) => last(run(n, { speed: 0.1 })) / last(run(n, { speed: 2.5 }));
     expect(swing('brush')).toBeGreaterThan(swing('fountain'));
     expect(swing('fountain')).toBeGreaterThan(swing('ball'));
     expect(swing('ball')).toBeLessThan(1.4);
     expect(drop('brush')).toBeGreaterThan(1.4);
-    expect(drop('fountain')).toBeGreaterThan(1.2);
+    expect(drop('fountain')).toBeCloseTo(1, 1);
     expect(drop('ball')).toBeLessThan(1.1);
   });
   it('펜이 점을 보내는 간격이 달라도 굵기는 같다', () => {
@@ -40,7 +40,7 @@ describe('새 펜', () => {
     }
   });
   it('마우스는 힘이 없어도 빠르기로 굵기가 변한다', () => {
-    expect(last(run('fountain', { force: 0.5, real: false, speed: 0.1 })) / last(run('fountain', { force: 0.5, real: false, speed: 2.5 }))).toBeGreaterThan(1.4);
+    expect(last(run('brush', { force: 0.5, real: false, speed: 0.1 })) / last(run('brush', { force: 0.5, real: false, speed: 2.5 }))).toBeGreaterThan(1.4);
   });
   it('적힌 비율대로 굵어지고, 예전 펜은 그대로다', () => {
     const flat = (p: number, b?: Nib) => wide(penOutline(line('a', 0, 0, 200, 0, { w: 4, ...(b ? { b } : {}), p: Array.from({ length: 41 }, (_, i) => [i * 5, 0, p]).flat() })));
