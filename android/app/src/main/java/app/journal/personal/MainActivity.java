@@ -177,7 +177,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         boolean[] used = { false };
-        pen.dispatch(e, (x) -> used[0] |= super.dispatchTouchEvent(x));
+        pen.dispatch(e, (x) -> {
+            // 안드로이드는 펜이 보낸 점들을 화면 주기에 맞춰 묶어 주는데, 웹 화면은 묶음의 마지막 점만 받고 나머지를 버린다.
+            // 획마다 묶지 말라고 해야 점이 제때 닿는다. 그래도 묶여 온 점은 PenButton이 풀어서 보낸다.
+            if (x.getActionMasked() == MotionEvent.ACTION_DOWN && x.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) getWindow().getDecorView().requestUnbufferedDispatch(x);
+            used[0] |= super.dispatchTouchEvent(x);
+        });
         return used[0];
     }
 }

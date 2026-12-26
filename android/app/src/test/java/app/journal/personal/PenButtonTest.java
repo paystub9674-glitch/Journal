@@ -53,7 +53,26 @@ public class PenButtonTest {
         m.addBatch(116, new MotionEvent.PointerCoords[] { at }, 0);
         put(m);
         put(MotionEvent.ACTION_UP, 120, 3, BUTTON);
-        assertEquals(List.of("DOWN 지우개 1", "MOVE 지우개 3(1)", "UP 지우개 3"), got);
+        assertEquals(List.of("DOWN 지우개 1", "MOVE 지우개 2", "MOVE 지우개 3", "UP 지우개 3"), got);
+    }
+
+    /** 웹 화면은 묶인 점 가운데 마지막 것만 받으므로, 버튼 없이 쓸 때도 하나씩 때에 맞춰 보낸다 */
+    @Test
+    public void 묶여_온_점을_빠짐없이_하나씩_보낸다() {
+        put(MotionEvent.ACTION_DOWN, 100, 1, 0);
+        MotionEvent m = event(MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.ACTION_MOVE, 104, 2, 0);
+        for (int i = 1; i <= 2; i++) {
+            MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+            at.x = 2 + i;
+            at.pressure = 0.4f;
+            m.addBatch(104 + i * 4, new MotionEvent.PointerCoords[] { at }, 0);
+        }
+        List<Long> times = new ArrayList<>();
+        pen.dispatch(MotionEvent.obtain(m), (x) -> times.add(x.getEventTime()));
+        put(m);
+        put(MotionEvent.ACTION_UP, 120, 4, 0);
+        assertEquals(List.of(104L, 108L, 112L), times);
+        assertEquals(List.of("DOWN 펜 1", "MOVE 펜 2", "MOVE 펜 3", "MOVE 펜 4", "UP 펜 4"), got);
     }
 
     @Test

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as Press } 
 import { toast } from '../core/store';
 import { Backdrop } from '../ui/Modal';
 import { paintInk, type Stroke } from './ink';
-import { Feeler, type Nib } from './nibs';
+import { Feeler, isExact, tiltOf, wayOfPen, type Nib } from './nibs';
+import { GAP, Spine } from './ribbon';
 import { measure, Steady, type Dot, type Tune } from './tune';
 
 const BOXES = [
@@ -16,11 +17,16 @@ const HIGH = 92;
 function strokeOf(dots: Dot[], nib: Nib, tune: Tune | null): Stroke {
   const feel = new Feeler(nib, true, tune);
   const calm = Steady.of(tune);
-  const p = dots.flatMap((d) => {
+  const spine = isExact(nib) ? new Spine(GAP) : null;
+  const p: number[] = [];
+  for (const d of dots) {
     const { x, y } = calm?.next(d.x, d.y, d.t) ?? d;
-    return [x, y, feel.next(d.x, d.y, d.t, d.f)];
-  });
-  return { id: 'tune', t: 'pen', c: '#1d2321', w: 3, b: nib, p, at: 0, ms: 0 };
+    const r = feel.next(d.x, d.y, d.t, d.f, d.tilt, d.way);
+    if (p.length) feel.settle(p);
+    if (spine) spine.add(p, x, y, r);
+    else p.push(x, y, r);
+  }
+  return { id: 'tune', t: 'pen', c: '#1d2321', w: 3, b: nib, ...(spine ? { v: 2 } : {}), p, at: 0, ms: 0 };
 }
 
 /** 한 칸. 펜으로 쓴 것만 받는다. */
@@ -39,7 +45,7 @@ function Pad({ name, hint, dots, nib, tune, add }: { name: string; hint: string;
   useEffect(draw, [draw]);
   const at = (e: PointerEvent): Dot => {
     const b = c.current!.getBoundingClientRect();
-    return { x: e.clientX - b.x, y: e.clientY - b.y, t: e.timeStamp, f: Math.min(1, e.pressure) };
+    return { x: e.clientX - b.x, y: e.clientY - b.y, t: e.timeStamp, f: Math.min(1, e.pressure), tilt: tiltOf(e), way: wayOfPen(e) };
   };
   const down = (e: Press) => {
     if (e.pointerType !== 'pen') return void toast('펜으로 써야 힘을 잴 수 있습니다');
@@ -79,7 +85,7 @@ export function PenTune({ nib, now, lent, save, close }: { nib: Nib; now: Tune |
     <Backdrop close={close}>
       <div className="reads tune" role="dialog" aria-label="필압과 손떨림 맞추기">
         <h2>필압과 손떨림 맞추기</h2>
-        <p className="dim">칸마다 아무 글이나 한두 번 써 보세요. 만년필, 볼펜, 연필, 붓펜에 적용되고 기본 펜은 그대로입니다. 맞춘 값은 드롭박스로 나누어, 아직 맞추지 않은 기기에서도 씁니다.</p>
+        <p className="dim">칸마다 아무 글이나 한두 번 써 보세요. 만년필, 볼펜, 붓펜에 적용되고, 연필에는 손떨림만 적용됩니다. 기본 펜은 그대로입니다. 맞춘 값은 드롭박스로 나누어, 아직 맞추지 않은 기기에서도 씁니다.</p>
         <div className="tune-pads">
           {BOXES.map(([name, hint], i) => <Pad key={name} name={name} hint={hint} dots={dots[i]} nib={nib} tune={tune} add={(d) => setDots((l) => l.map((x, k) => (k === i ? [...x, d] : x)))} />)}
         </div>
