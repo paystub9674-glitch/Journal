@@ -1,6 +1,6 @@
 import type { Label, Stroke } from './ink';
 import { dimParts } from './dims';
-import { A4, AREA_ALPHA, boxOf, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penOutline, place, roomOf, trails, type Box, type InkDoc } from './ink';
+import { A4, AREA_ALPHA, boxOf, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penLoops, place, roomOf, trails, type Box, type InkDoc } from './ink';
 import type { PageSource } from './source';
 
 /** 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다. */
@@ -161,7 +161,7 @@ function draw(lib: Lib, page: Page, list: Stroke[], map: (x: number, y: number) 
     ops.push(pushGraphicsState());
     if (s.t === 'mark') ops.push(setGraphicsState(gs));
     const line = s.t === 'mark' || s.g;
-    const ways = line ? trails(s) : [penOutline(s)];
+    const ways = line ? trails(s) : penLoops(s);
     if (line) ops.push(setStrokingRgbColor(r, g, b), setLineWidth(s.w * unit), setLineCap(1), setLineJoin(1));
     else ops.push(setFillingRgbColor(r, g, b));
     if (s.n && s.g?.k === 'poly' && s.g.closed) {

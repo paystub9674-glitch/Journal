@@ -67,3 +67,6 @@ export function datesIn(line: string, base: Date): { date: string; time?: string
   for (const x of line.matchAll(DOT)) add(x.index, x[0].length, null, +x[1], +x[2]);
   return [...out.values()];
 }
+
+/** 두 날 사이의 날수 */
+export const daysBetween = (a: string, b: string) => Math.round((dayOf(b).getTime() - dayOf(a).getTime()) / 86_400_000);

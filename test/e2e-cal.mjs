@@ -1,5 +1,5 @@
 // 6.0의 캘린더: 끝없이 이어지는 월간, 연간, 막대, 찾기, 켜고 끄기, 휴대폰 캘린더 고치기: node test/e2e-cal.mjs [스크린샷 폴더]
-import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
 
 const t = await start('cal', 8931);
 const { mock, ok, step } = t;
@@ -53,6 +53,15 @@ const link = (p, name) => p.locator('.side-item', { hasText: name }).first().loc
 const day = (p, d) => p.locator(`.cal-day[data-day="${d}"]`);
 const chip = (p, text) => p.locator('.cal-item', { hasText: text }).first();
 const title = (p) => p.locator('.cal-title-btn h1').innerText();
+/** 여러 줄로 놓은 일정 가운데 글보다 줄이 많거나, 자리가 남는데 글이 잘린 것 */
+const loose = (p) => p.locator('.cal-day .cal-item').evaluateAll((l) => l.flatMap((e) => {
+  const r = document.createRange();
+  r.selectNodeContents(e);
+  const tops = new Set([...r.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top / 4)));
+  const line = parseFloat(e.style.lineHeight);
+  const lines = Math.round((parseFloat(e.style.height) - 2) / line);
+  return lines > 1 && tops.size < lines ? [`${e.textContent} ${tops.size}/${lines}`] : [];
+}).join());
 const settle = (p) => p.waitForTimeout(500);
 
 await step('월간 보기', async () => {
@@ -71,6 +80,7 @@ await step('월간 보기', async () => {
   ok('이틀에 걸친 일정이 하나로 이어진다', await P.locator('.cal-item', { hasText: '공사 없는 날' }).count() === 1 && bar.width > sa.width + su.width - 12, `${bar.width} ${sa.width}`);
   ok('다음 주로 넘어가는 일정은 두 토막이다', await P.locator('.cal-item.after', { hasText: '연말 휴무' }).count() === 0 && await P.locator('.cal-item.bar', { hasText: '연말 휴무' }).count() === 1);
   ok('빈 줄이 있으면 긴 글을 여러 줄로 적는다', (await chip(P, '본관 3층 천장').boundingBox()).height > (await chip(P, '자재 반입').boundingBox()).height * 1.7);
+  ok('글이 차지하는 줄만큼만 자리를 준다', await loose(P) === '', await loose(P));
   ok('쉬는 날은 빨갛고 기념일은 아니다', await day(P, '2026-12-25').evaluate((e) => e.classList.contains('red')) && !await day(P, '2026-12-22').evaluate((e) => e.classList.contains('red')));
   ok('주소로도 구독한 같은 캘린더는 한 번만 보인다', await day(P, '2026-12-14').locator('.cal-item', { hasText: '정산 출력' }).count() === 1);
   ok('알림도 함께 보이고, 예전에 올린 할 일은 그 시각의 알림이 된다', await day(P, '2026-12-28').locator('.cal-item.reminder').count() === 1 && await day(P, '2026-12-29').locator('.cal-item.reminder', { hasText: '자재 주문' }).count() === 1);
@@ -246,7 +256,7 @@ await step('끌어서 옮기기', async () => {
 
 await step('새 일정과 지우기', async () => {
   await day(P, '2026-12-22').locator('.cal-num').click();
-  await P.locator('.cal-side').getByRole('button', { name: '일정' }).click();
+  await P.locator('.day-pop').getByRole('button', { name: '새 일정' }).click();
   const f = P.getByRole('dialog', { name: '새 일정' });
   await f.getByLabel('일정 제목').fill('도장 샘플 확인');
   await f.getByLabel('캘린더', { exact: true }).selectOption({ label: '개인' });
@@ -256,13 +266,15 @@ await step('새 일정과 지우기', async () => {
   await f.getByLabel('알림 추가').selectOption({ label: '30분 전' });
   await pc.shot('627-new-form');
   await f.getByRole('button', { name: '저장' }).click();
+  await P.locator('.day-pop').getByRole('button', { name: '닫기' }).click();
+  await P.locator('.day-pop').waitFor({ state: 'detached' });
   await day(P, '2026-12-29').locator('.cal-item', { hasText: '도장 샘플' }).waitFor();
   await t.synced(P);
   const e = edits().find((x) => x.op === 'add');
   ok('새 되풀이 일정을 넣는다', e?.feed === 'phome' && /^FREQ=WEEKLY;BYDAY=TU;UNTIL=2027\d{4}T145900Z$/.test(e.set.rrule), JSON.stringify(e));
   await day(P, '2026-12-29').locator('.cal-item', { hasText: '도장 샘플' }).click();
-  await P.getByRole('button', { name: '지우기' }).click();
-  await P.getByRole('dialog').getByRole('button', { name: '이후 모두' }).click();
+  await P.locator('.event-card').getByRole('button', { name: '지우기' }).click();
+  await P.locator('.event-card').getByRole('button', { name: '이후 모두' }).click();
   await P.waitForTimeout(300);
   await t.synced(P);
   ok('새 일정에는 알림이 함께 들어간다', JSON.stringify(e.set.alarms) === '[10,30]', JSON.stringify(e.set.alarms));
@@ -285,14 +297,15 @@ await step('휴대폰', async () => {
   await M.waitForTimeout(500);
   await m.shot('630-phone-month');
   const head = await M.locator('.topbar button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
+  ok('휴대폰에서도 글이 차지하는 줄만큼만 자리를 준다', await loose(M) === '', await loose(M));
   ok('위쪽에는 메뉴, 달 이름, 찾기, 오늘만 있다', head.join() === '메뉴,날짜로 가기,일정 찾기,오늘', head.join());
   ok('옆으로 넘치지 않는다', await M.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await day(M, '2026-12-10').locator('.cal-num').tap();
-  await M.locator('.cal-sheet').waitFor();
+  await M.locator('.day-pop').waitFor();
   await M.waitForTimeout(300);
   await m.shot('631-phone-sheet');
-  ok('날짜를 누르면 그날 일이 아래에서 올라온다', (await M.locator('.cal-sheet').innerText()).includes('도서관 책 반납'));
-  await M.locator('.cal-sheet').getByRole('button', { name: '닫기' }).tap();
+  ok('날짜를 누르면 그날 일이 나온다', (await M.locator('.day-pop').innerText()).includes('도서관 책 반납'));
+  await M.locator('.day-pop').getByRole('button', { name: '닫기' }).tap();
   await M.getByRole('button', { name: '메뉴', exact: true }).tap();
   await M.waitForTimeout(350);
   await m.shot('632-phone-menu');
@@ -310,7 +323,7 @@ await step('휴대폰', async () => {
   await day(M, '2026-12-10').locator('.cal-num').tap();
   await M.waitForTimeout(400);
   await m.shot('636-lying-day');
-  await M.locator('.cal-sheet').getByRole('button', { name: '닫기' }).tap();
+  await M.locator('.day-pop').getByRole('button', { name: '닫기' }).tap();
   await M.setViewportSize({ width: 384, height: 780 });
   await M.waitForTimeout(400);
   ok('다시 세워도 보던 달이 그대로다', (await title(M)).trim() === '12월', await title(M));
@@ -419,9 +432,7 @@ await step('휴대폰 앱', async () => {
   await t.synced(P);
   await chip(P, 'PC에서 고침').waitFor();
   ok('PC에는 휴대폰이 보낸 사본이 보인다', await P.locator('.cal-item.wait', { hasText: 'PC에서 고침' }).count() === 0);
-  await A.getByRole('button', { name: '메뉴', exact: true }).tap();
-  await A.getByRole('button', { name: 'Setting' }).tap();
-  await A.getByRole('heading', { name: '캘린더 함께 보기' }).tap();
+  await setting(A, '캘린더');
   await A.waitForTimeout(300);
   await a.shot('642-app-settings');
   await A.getByRole('button', { name: '꺼 둔 캘린더 목록에서 빼기' }).tap();

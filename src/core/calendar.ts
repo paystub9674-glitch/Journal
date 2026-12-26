@@ -1,4 +1,5 @@
-import { addDays, dayKey, dayOf } from './dates';
+import { addDays, dayKey, dayOf, daysBetween } from './dates';
+export { daysBetween };
 import type { FeedEvent } from './ics';
 import type { Note } from './model';
 import { nextAfter } from './reminders';
@@ -27,7 +28,6 @@ const at = (ms: number) => {
 };
 export const nameOf = (n: Note) => n.title || (n.locked ? '잠겨진 메모' : n.text.split('\n').find((l) => l.trim())?.trim().slice(0, 80)) || '메모';
 
-export const daysBetween = (a: string, b: string) => Math.round((dayOf(b).getTime() - dayOf(a).getTime()) / 86_400_000);
 
 /** 하루 종일인 일정을 맨 위에, 일기는 맨 아래에 둔다 */
 const rank = (x: CalItem) => x.time ?? (x.event ? '' : '99');

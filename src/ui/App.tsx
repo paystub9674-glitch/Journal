@@ -9,7 +9,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { morningOf, onceAt } from '../core/bells';
 import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, PAPER, placeOf, sortOf, TODO, TRASH_DAYS, type Note, type SortKey } from '../core/model';
+import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, PAPER, placeOf, sortOf, TODO, TRASH_DAYS, type EventLink, type Note, type SortKey } from '../core/model';
+import { tieOf } from '../core/ties';
+import type { FeedEvent } from '../core/ics';
 import { forgetWanted, noteAt, readAddress, showAddress } from '../core/address';
 import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
@@ -27,7 +29,7 @@ import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
 import { sheetKind } from '../sheet/kind';
 import { AskPanel, askClaude } from './Ask';
-import { calendarBack, calendarFind, CalendarView } from './CalendarView';
+import { calendarBack, calendarFind, CalendarView, showEvent } from './CalendarView';
 import { hands, nodeFor, toDrive, type Carry } from './carry';
 import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
@@ -38,6 +40,7 @@ import { clickSuppressed, installTouchGuard, marqueeStart, pickByClick, pressSta
 import { glide, rise, rowOf, smooth, spots, still, type Spots } from './motion';
 import { EditorSlot, hosted } from './EditorHost';
 import { Finder, FilterChips } from './Finder';
+import { HoverTools, PickBadge } from './HoverTools';
 import { commandOf, typing, type Cmd } from './keys';
 import { LedgerView } from './Ledger';
 import { ColorMenu, flatFolders, FolderMenu, TagMenu } from './menus';
@@ -47,7 +50,7 @@ import { NoteCard, NoteRow } from './NoteView';
 import { PopButton } from './Popover';
 import { PullSync } from './PullSync';
 import { Presets } from './Presets';
-import { Settings } from './Settings';
+import { Settings, type SettingPart } from './Settings';
 import { compareNotes, dropNotes, sectionKey, Sidebar, type Section } from './Sidebar';
 import { SuggestView } from './SuggestView';
 import { LoginButton, useSyncTrouble } from './Sync';
@@ -71,6 +74,9 @@ const SORTS: Record<SortKey, string> = { created: '최근 작성순', edited: '�
 const PORTAL = { orange: '#ffa020', blue: '#40a0ff' };
 /** 왼쪽 메뉴를 이보다 좁게 줄이지 않는다(px) */
 const SIDE_MIN = 132;
+/** 이보다 좁게 끌면 이름을 빼고 아이콘만 남긴다 */
+const SIDE_ICONS = 60;
+const onlyIcons = (w?: number) => !!w && w < (SIDE_MIN + SIDE_ICONS) / 2;
 /** Recent에 보여 줄 메모 수 */
 const RECENT = 200;
 /** 고친 날에 따라 나눈다 */
@@ -132,7 +138,8 @@ export function App() {
   const [flat, setFlat] = useState<ViewMode>('split');
   /** 드롭박스의 어느 폴더에 올릴지 고르는 첨부 */
   const [toUpload, setToUpload] = useState<Carry | null>(null);
-  const [showSettings, setShowSettings] = useState<boolean | 'keys' | 'cal'>(false);
+  const [showSettings, setShowSettings] = useState<boolean | SettingPart>(false);
+  const settingBack = useRef<(() => boolean) | null>(null);
   /** 캘린더 프리셋을 고치는 창 */
   const [presets, setPresets] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -168,6 +175,9 @@ export function App() {
   const dual = pair && !browse && !searching;
   /** 왼쪽 메뉴가 화면 위로 밀려 나오는지. 눕힌 휴대폰의 캘린더는 온 폭을 쓴다. */
   const slides = phone || (rail && !term && own && section.k === 'calendar' && !dual);
+  /** 왼쪽 메뉴를 가장 좁게 줄여 아이콘만 보이는지. 터미널 화면에는 아이콘이 없다. */
+  const [thin, setThin] = useState<boolean | null>(null);
+  const icons = !slides && !term && (thin ?? onlyIcons(settings.sideW));
   const open = pair ? null : (panes[active] ?? panes[0]);
 
   /** 눕히기 전의 화면. 다시 세우면 이대로 돌려놓는다. */
@@ -223,6 +233,8 @@ export function App() {
   const showRef = useRef(unfold);
   showRef.current = unfold;
   const openNote = useCallback((id: string) => showRef.current(id), []);
+  const openEvent = useCallback((l: EventLink) => eventRef.current(l), []);
+  const eventRef = useRef<(l: EventLink) => void>(() => {});
   const widgetRef = useRef<(to: Go) => void>(() => {});
   const closePane = (i: number) => {
     setPanes([pair ? panes[1 - i] : null]);
@@ -290,7 +302,7 @@ export function App() {
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
-    else if (showSettings) smooth('fade', () => setShowSettings(false));
+    else if (showSettings) { if (!settingBack.current?.()) smooth('fade', () => setShowSettings(false)); }
     else if (presets) smooth('fade', () => setPresets(false));
     else if (slash) setQ('');
     else if (dual ? !esc : open && (view !== 'split' || term)) fold();
@@ -311,7 +323,7 @@ export function App() {
   };
   useEffect(() => {
     // 편집기가 Esc를 먼저 처리해 defaultPrevented가 되므로 그 값으로 가리지 않는다. 한글 조합 취소는 제외한다.
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && e.isTrusted && !e.isComposing && back.current(true);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.isTrusted || 'fromPage' in e) && !e.isComposing && back.current(true);
     window.addEventListener('keydown', esc);
     if (isNative)
       void CapApp.addListener('backButton', () => {
@@ -505,6 +517,18 @@ export function App() {
     const n = await addNote({ reminder: onceAt(at) });
     show(n.id, { isNew: true, startWith: 'text' });
     if (isNative) setTimeout(() => void Native.showKeyboard(), 400);
+  };
+  /** 일정에 이어진 새 메모를 쓴다. 이름은 일정의 것을 따른다. */
+  const writeFor = async (e: FeedEvent) => {
+    const n = await addNote({ title: e.title, events: [tieOf(e)] });
+    show(n.id, { isNew: true, startWith: 'text' });
+    if (isNative) setTimeout(() => void Native.showKeyboard(), 400);
+  };
+  /** 메모에 이어 둔 일정을 누르면 메모를 닫고 캘린더에서 그 일정을 연다 */
+  eventRef.current = (l) => {
+    close();
+    go({ k: 'calendar' });
+    showEvent(l);
   };
   /** 바깥에서 끌어 놓은 파일을 보고 있는 폴더의 새 메모 하나에 모은다 */
   const takeFiles = async (files: File[], folder?: string) => {
@@ -781,7 +805,7 @@ export function App() {
       const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
       // 한글 자판이면 글자가 달라지므로 글쇠의 자리로 본다
       const jk = { KeyJ: 1, KeyK: -1 }[e.code];
-      if (jk && !e.shiftKey && !typing() && !document.querySelector('.popover')) {
+      if (jk && !e.shiftKey && !typing() && !document.querySelector('.popover') && !(own && section.k === 'calendar')) {
         e.preventDefault();
         return stepNote(jk);
       }
@@ -798,6 +822,8 @@ export function App() {
     }
     // 글을 치는 중의 Ctrl+A와 Ctrl+Z, 도면이나 저장한 페이지의 Ctrl+F는 원래 하던 일을 한다
     if ((c === 'all' || c === 'undo') && (typing() || busy || (c === 'all' && own) || (c === 'all' && (dual || (!!here && view !== 'split'))))) return;
+    // 일정을 쓰는 중의 Ctrl+S는 그 일정을 저장한다
+    if (c === 'save' && document.querySelector('.event-form')) return;
     if (busy && (c === 'find' || c === 'findAll' || c === 'ask' || c === 'date' || c === 'time')) return;
     e.preventDefault();
     e.stopPropagation();
@@ -908,7 +934,7 @@ export function App() {
   const showFolder = section.k !== 'folder' || searching;
 
   const listing = (
-    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
+    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} openNote={openNote} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
       extra={kids.length ? <FolderRows list={kids} go={(id) => go({ k: 'folder', id })} /> : found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
@@ -968,7 +994,7 @@ export function App() {
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
-    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} onBeside={beside} phone={phone} />
+    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} />
   );
   const burger = (!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={() => (slides ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
   const viewSwitch = !term && !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
@@ -1007,7 +1033,7 @@ export function App() {
   );
 
   return (
-    <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} style={settings.sideW ? { '--side-user': `${settings.sideW}px` } as React.CSSProperties : undefined}>
+    <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} data-icons={icons || undefined} style={settings.sideW ? { '--side-user': `${term ? Math.max(SIDE_MIN, settings.sideW) : settings.sideW}px` } as React.CSSProperties : undefined}>
       <header className={`topbar${selecting && !joined ? ' picking' : ''}${(topTitle || driveHead || small) && (finding || ask || searching) ? ' typing' : ''}${small ? ' small' : ''}`}>
         {selecting && !joined ? <>{!phone && burger}{selection}{!phone && viewSwitch}</> : small ? (
           <>
@@ -1082,9 +1108,9 @@ export function App() {
 
       {slides && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
-        <Sidebar section={section} go={go} away={slides && !drawer} openSettings={() => { setShowSettings(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
+        <Sidebar section={section} go={go} away={slides && !drawer} icons={icons} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
       </aside>
-      {!slides && showSide && <SideGrip frame={frame} />}
+      {!slides && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={term ? SIDE_MIN : SIDE_ICONS} />}
 
       {dual ? (
         <main className="main dual">
@@ -1098,7 +1124,7 @@ export function App() {
           })}
         </main>
       ) : own && section.k === 'calendar' ? (
-        <CalendarView phone={slides} bar={calHead ? calBar : null} openNote={openNote} remind={(d) => void remindOn(d)} busy={!!shown || showSettings !== false}
+        <CalendarView phone={slides} bar={calHead ? calBar : null} openNote={openNote} remind={(d) => void remindOn(d)} writeFor={(e) => void writeFor(e)} busy={!!shown || showSettings !== false}
           findNotes={(text) => { go({ k: 'inbox' }); setQ(text); }} />
       ) : own && section.k === 'suggest' ? (
         <SuggestView openNote={openNote} openSettings={() => setShowSettings(true)} />
@@ -1155,7 +1181,7 @@ export function App() {
       {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
       {toUpload && <MoveBox name={toUpload.a.mime === PAPER ? '스케치' : toUpload.a.name} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); void toDrive(toUpload, dir); }} />}
       <UpdateAsk />
-      {showSettings && <Settings part={showSettings === true ? undefined : showSettings} close={() => smooth('fade', () => setShowSettings(false))} />}
+      {showSettings && <Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} />}
       <DragGhost />
       <div className="toasts" role="status">
         {toasts.map((t) => <ToastRow key={t.id} toast={t} gone={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />)}
@@ -1164,11 +1190,15 @@ export function App() {
   );
 }
 
-/** 왼쪽 메뉴의 오른쪽 끝. 끌어서 너비를 바꾸고, 두 번 누르면 처음 너비로 돌아간다. */
-function SideGrip({ frame }: { frame: React.RefObject<HTMLDivElement | null> }) {
+/** 왼쪽 메뉴의 오른쪽 끝. 끌어서 너비를 바꾸고, 가장 좁히면 아이콘만 남는다. 두 번 누르면 처음 너비로 돌아간다. */
+function SideGrip({ frame, icons, setIcons, least }: { frame: React.RefObject<HTMLDivElement | null>; icons: boolean; setIcons: (on: boolean) => void; least: number }) {
   const from = useRef<{ x: number; w: number; id: number } | null>(null);
   const now = () => frame.current!.querySelector<HTMLElement>('.side')!.getBoundingClientRect().width;
-  const put = (w: number) => frame.current!.style.setProperty('--side-user', `${Math.round(Math.max(SIDE_MIN, w))}px`);
+  const put = (w: number) => {
+    const small = least < SIDE_MIN && onlyIcons(w);
+    frame.current!.style.setProperty('--side-user', `${small ? SIDE_ICONS : Math.round(Math.max(SIDE_MIN, w))}px`);
+    setIcons(small);
+  };
   // 화면이 좁아 메뉴가 덜 넓어졌으면 보이는 너비를 적어 둔다
   const keep = () => void setSettings({ sideW: Math.round(now()) });
   const end = (e: React.PointerEvent) => {
@@ -1188,12 +1218,13 @@ function SideGrip({ frame }: { frame: React.RefObject<HTMLDivElement | null> }) 
       }}
       onPointerMove={(e) => { if (from.current?.id === e.pointerId) put(from.current.w + e.clientX - from.current.x); }}
       onPointerUp={end} onPointerCancel={end}
-      onDoubleClick={() => { frame.current!.style.removeProperty('--side-user'); void setSettings({ sideW: undefined }); }}
+      onDoubleClick={() => { frame.current!.style.removeProperty('--side-user'); void setSettings({ sideW: undefined }); setIcons(false); }}
       onKeyDown={(e) => {
         const d = { ArrowLeft: -12, ArrowRight: 12 }[e.key];
         if (!d) return;
         e.preventDefault();
-        put(now() + d);
+        // 가장 좁은 너비와 아이콘만 남은 너비 사이는 건너뛴다
+        put(d < 0 && now() <= SIDE_MIN ? SIDE_ICONS : icons && d > 0 ? SIDE_MIN : now() + d);
         keep();
       }} />
   );
@@ -1369,9 +1400,10 @@ interface ListProps {
   resetKey: string;
   /** 메모 위에 먼저 보여 줄 것 */
   extra?: React.ReactNode;
+  openNote: (id: string) => void;
 }
 
-function NoteList({ groups, view, picked, active, term, click, press, showFolder: always, home, movable, resetKey, extra }: ListProps) {
+function NoteList({ groups, view, picked, active, term, click, press, openNote, showFolder: always, home, movable, resetKey, extra }: ListProps) {
   /** 목록형은 카드를 한 줄에 하나씩, 계층형과 터미널 화면은 납작한 줄로 늘어놓는다 */
   const cards = view === 'cards' || (view === 'list' && !term);
   const box = useRef<HTMLDivElement>(null);
@@ -1434,6 +1466,8 @@ function NoteList({ groups, view, picked, active, term, click, press, showFolder
         onPointerDown={(e) => press(e, n)}
         onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
         {term ? <TermRow note={n} showFolder={showFolder} /> : cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}
+        {cards && <PickBadge note={n} on={on} pick={(e) => click({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false, currentTarget: e.currentTarget } as unknown as React.MouseEvent, n.id)} />}
+        {(cards || !term) && <HoverTools note={n} picking={picked.size > 0} openNote={openNote} />}
       </article>
     );
   };

@@ -7,6 +7,7 @@ import { fileSize } from '../editor/nodeViews';
 import { PopButton } from '../ui/Popover';
 import { askFull, capturing, onCapture } from './capture';
 import { canGrab, useGrabber } from './grab';
+import { InlinePage } from './PageView';
 
 const hostOf = (url: string) => {
   try {
@@ -42,10 +43,14 @@ function stateText(note: Note, w: WebPage | undefined, busy: boolean): string {
 export function WebCards({ note, web, open }: { note: Note; web: Note['web']; open: (url: string) => void }) {
   useGrabber();
   const now = useCapturing();
-  const list = webOf(note, web);
-  if (!list.length) return null;
+  const all = webOf(note, web);
+  if (!all.length) return null;
+  // 본문이 주소뿐이면 저장한 페이지가 곧 본문이다. 첨부처럼 따로 열지 않고 바로 펼쳐 보인다.
+  const pages = isUrlOnly(note) ? all.filter(([, w]) => w?.file) : [];
+  const list = all.filter(([, w]) => !pages.length || !w?.file);
   return (
     <div className="web-cards">
+      {pages.map(([url, w], i) => <InlinePage key={url} url={url} page={w!} first={!i} full={() => open(url)} />)}
       {list.map(([url, w]) => {
         const busy = now?.id === note.id && now.url === url;
         const say = stateText(note, w, busy);

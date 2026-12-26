@@ -64,7 +64,8 @@ const b64url = (b: Uint8Array) =>
   btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /** @param back 로그인한 뒤 돌아올 주소. 없으면 드롭박스 화면에 코드가 나온다. */
-export async function beginAuth(appKey: string, back?: string): Promise<{ url: string; verifier: string; state: string }> {
+/** @param scope 정하면 앱이 가진 권한 가운데 이것만 받는다 */
+export async function beginAuth(appKey: string, back?: string, scope?: string): Promise<{ url: string; verifier: string; state: string }> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -74,12 +75,13 @@ export async function beginAuth(appKey: string, back?: string): Promise<{ url: s
     code_challenge: b64url(new Uint8Array(hash)),
     code_challenge_method: 'S256',
     token_access_type: 'offline',
+    ...(scope && { scope }),
     ...(back && { redirect_uri: back, state })
   });
   return { url: `https://www.dropbox.com/oauth2/authorize?${q}`, verifier, state };
 }
 
-export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth> {
+export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth & { scope: string }> {
   const r = await fetch(`${API}/oauth2/token`, {
     method: 'POST',
     body: new URLSearchParams({
@@ -92,7 +94,7 @@ export async function finishAuth(appKey: string, verifier: string, code: string,
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.refresh_token) throw new DbxError(r.status, j.error_description ?? j.error ?? '연결하지 못했습니다');
-  return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '' };
+  return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '', scope: j.scope ?? '' };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -243,7 +245,7 @@ export class Dropbox {
   }
 
   /** 여러 파일을 한 번에 저장한다. 킵에서 옮겨온 메모 수백 개를 올릴 때 쓴다. */
-  async uploadMany(items: { path: string; body: string; mode: WriteMode }[]): Promise<(string | DbxError)[]> {
+  async uploadMany(items: { path: string; body: string; mode: WriteMode; strict?: boolean }[]): Promise<(string | DbxError)[]> {
     const cursors = await pool(items, 6, async (it) => {
       const blob = new Blob([it.body]);
       const r = await this.send(`${CONTENT}/2/files/upload_session/start`, {
@@ -256,7 +258,7 @@ export class Dropbox {
     const res = await this.rpc<{ entries: Result[] }>('files/upload_session/finish_batch_v2', {
       entries: items.map((it, i) => ({
         cursor: cursors[i],
-        commit: { path: it.path, mode: it.mode, autorename: false, mute: true }
+        commit: { path: it.path, mode: it.mode, autorename: false, mute: true, strict_conflict: !!it.strict }
       }))
     });
     return res.entries.map((e) => (e['.tag'] === 'success' ? e.rev : new DbxError(409, JSON.stringify(e.failure))));
@@ -298,6 +300,38 @@ export class Dropbox {
       if (!(e instanceof DbxError && e.notFound)) throw e;
       return false;
     }
+  }
+  /** 파일이 이 판일 때만 지운다. changed: 그 사이 다른 기기가 고쳤다 */
+  async removeAt(path: string, rev: string): Promise<'done' | 'none' | 'changed'> {
+    try {
+      await this.rpc('files/delete_v2', { path, parent_rev: rev });
+      return 'done';
+    } catch (e) {
+      if (e instanceof DbxError && e.notFound) return 'none';
+      if (e instanceof DbxError && e.conflict) return 'changed';
+      throw e;
+    }
+  }
+
+  /** 폴더 바로 안에서 지운 파일들. 드롭박스가 지운 파일을 남겨 두는 동안만 되살릴 수 있다. */
+  async deleted(path: string): Promise<Entry[]> {
+    type Page = { entries: Entry[]; cursor: string; has_more: boolean };
+    let page = await this.rpc<Page>('files/list_folder', { path, recursive: false, include_deleted: true, limit: 2000 });
+    const out = [...page.entries];
+    while (page.has_more) {
+      page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
+      out.push(...page.entries);
+    }
+    return out.filter((e) => e['.tag'] === 'deleted');
+  }
+  /** 파일의 지난 판들. 새것부터. gone: 지운 때 */
+  async revisions(path: string, limit = 10): Promise<{ entries: Entry[]; gone: number | null }> {
+    const r = await this.rpc<{ is_deleted: boolean; server_deleted?: string; entries: Entry[] }>('files/list_revisions', { path, mode: 'path', limit });
+    return { entries: r.entries, gone: r.is_deleted ? Date.parse(r.server_deleted ?? '') || 0 : null };
+  }
+  /** 지난 판을 이 자리에 되살린다 */
+  async restore(path: string, rev: string): Promise<Entry> {
+    return this.rpc<Entry>('files/restore', { path, rev });
   }
 }
 

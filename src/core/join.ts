@@ -1,3 +1,4 @@
+import { tieKey } from './ties';
 import type { JSONContent } from '@tiptap/core';
 import { nameOf } from './calendar';
 import { docText, type Note } from './model';
@@ -60,7 +61,8 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; left: number } {
       reminder: bells[0]?.reminder ?? null,
       snoozeAt: bells[0]?.snoozeAt ?? null,
       firedAt: fired || null,
-      related: union(list.map((n) => n.related)).filter((id) => !list.some((n) => n.id === id))
+      related: union(list.map((n) => n.related)).filter((id) => !list.some((n) => n.id === id)),
+      ...(list.some((n) => n.events?.length) ? { events: [...new Map(list.flatMap((n) => n.events ?? []).map((l) => [tieKey(l), l])).values()] } : {})
     }
   };
 }

@@ -1,20 +1,21 @@
-import { AlignLeft, ArrowLeft, ArrowRight, Bell, CalendarDays, Clock, Copy, MapPin, Pencil, Plus, Repeat as RepeatIcon, Share2, Trash2, X, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { AlignLeft, ArrowLeft, ArrowRight, Bell, CalendarDays, Clock, Copy, Link2, MapPin, Pencil, Plus, Repeat as RepeatIcon, Share2, Trash2, X, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CalItem } from '../core/calendar';
 import { addDays, dayKey, dayOf, WEEKDAYS } from '../core/dates';
 import type { EventFields, FeedEvent } from '../core/ics';
 import type { Feed } from '../core/model';
 import { ALARMS, alarmText, canEdit } from '../core/phonecal';
-import { changeEvent, getState, setSettings } from '../core/store';
-import { ScopeMenu } from './CalendarParts';
+import { changeEvent, getState, moveTies, setSettings } from '../core/store';
 import { MonthGrid } from './DateField';
+import { LinkedNotes } from './EventLinks';
 import { shareText } from './files';
-import { Backdrop } from './Modal';
+import { typing } from './keys';
+import { Backdrop, useKeep } from './Modal';
 import { dayTitle, tone } from './Months';
 
 /*
  * 일정 하나를 보는 화면과 쓰는 화면. 삼성 캘린더처럼 위에서부터 제목, 때, 반복, 캘린더, 장소, 알림, 메모를 한 줄씩 놓고
- * 할 수 있는 일은 맨 아래 막대에 모은다. 휴대폰에서는 화면을 다 쓰고, 넓은 화면에서는 작은 창으로 띄운다.
+ * 할 수 있는 일은 맨 아래 막대에 모은다. 휴대폰에서는 화면을 다 쓰고, 넓은 화면에서는 카드형에서 메모를 열 때와 같은 크기의 창으로 띄운다.
  */
 const DAY = 86_400_000;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -80,7 +81,7 @@ function asText(e: FeedEvent): string {
   return [e.title, span, e.rrule && ruleText(e.rrule), e.where, e.note].filter(Boolean).join('\n');
 }
 
-export function EventView({ e, edit, copy, close, page }: {
+export function EventView({ e, edit, copy, close, page, keys, openNote, write }: {
   e: FeedEvent;
   edit: (e: FeedEvent) => void;
   /** 똑같은 일정을 새로 쓴다. 넣을 캘린더가 없으면 없다. */
@@ -88,13 +89,29 @@ export function EventView({ e, edit, copy, close, page }: {
   close: () => void;
   /** 휴대폰에서 화면을 다 쓰는지 */
   page?: boolean;
+  /** 위에 다른 창이 없어 단축키를 받는지 */
+  keys: boolean;
+  openNote: (id: string) => void;
+  /** 이 일정에 이어진 새 메모를 쓴다 */
+  write: (e: FeedEvent) => void;
 }) {
   const can = canEdit(e.feed);
+  useEffect(() => {
+    if (!keys || !can) return;
+    const f = (x: KeyboardEvent) => {
+      if (x.code !== 'KeyE' || x.ctrlKey || x.altKey || x.metaKey || x.shiftKey || x.isComposing || typing() || document.querySelector('.popover')) return;
+      x.preventDefault();
+      edit(e);
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  });
   const [ask, setAsk] = useState(false);
   const remove = (scope: 'one' | 'rest' | 'all') => { close(); void changeEvent({ feed: e.feed.id, op: 'del', scope, uid: e.uid, begin: e.begin }); };
-  if (ask && !page) return <ScopeMenu title={`‘${e.title}’ 지우기`} go={remove} close={close} />;
   const t = tone({ event: e } as CalItem);
   const state = e.wait ? '휴대폰이 곧 캘린더에 옮깁니다' : !can && !e.feed.phone ? '휴대폰 앱에서 캘린더를 연결하면 여기에서 고칠 수 있습니다' : !can ? '보기만 할 수 있습니다' : '';
+  const box = useRef<HTMLElement>(null);
+  useKeep(box);
   const body = (
     <>
       <div className="event-body">
@@ -108,6 +125,7 @@ export function EventView({ e, edit, copy, close, page }: {
         {e.where && <Line icon={MapPin}><Linked text={e.where} /></Line>}
         {!!e.alarms?.length && <Line icon={Bell}>{[...e.alarms].sort((x, y) => x - y).map((n) => <p key={n}>{alarmText(n, !e.time)}</p>)}</Line>}
         {e.note && <Line icon={AlignLeft} cls="event-note"><Linked text={e.note} />{e.cut && '…'}</Line>}
+        <Line icon={Link2}><LinkedNotes e={e} openNote={openNote} write={write} /></Line>
       </div>
       {ask ? (
         <div className="event-bar scope" role="group" aria-label="어디까지 지울지">
@@ -117,17 +135,16 @@ export function EventView({ e, edit, copy, close, page }: {
       ) : (
         <div className="event-bar">
           {copy && <button type="button" onClick={() => copy(e)}><Copy size={20} />복제</button>}
-          {can && <button type="button" onClick={() => edit(e)}><Pencil size={20} />고치기</button>}
+          {can && <button type="button" onClick={() => edit(e)} title={page ? undefined : '고치기 (E)'}><Pencil size={20} />고치기</button>}
           <button type="button" onClick={() => void shareText(e.title, asText(e))}><Share2 size={20} />공유</button>
           {can && <button type="button" onClick={() => { if (e.begin !== undefined) setAsk(true); else if (window.confirm(`‘${e.title}’ 일정을 지울까요? 구글·삼성 캘린더에서도 지워집니다.`)) remove('all'); }}><Trash2 size={20} />지우기</button>}
         </div>
       )}
     </>
   );
-  if (!page) return <div className="event-card">{body}</div>;
   return (
     <Backdrop close={close}>
-      <section className="event-card event-page" role="dialog" aria-label={e.title}>
+      <section ref={box} tabIndex={-1} className={`event-card event-page${page ? ' full' : ''}`} role="dialog" aria-label={e.title}>
         <div className="event-top"><button type="button" className="icon" data-t="&lt;" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={24} /></button></div>
         {body}
       </section>
@@ -153,7 +170,7 @@ function TimeField({ value, label, onChange }: { value: string; label: string; o
     const [h, m] = d.length <= 2 ? [Number(d), 0] : [Number(d.slice(0, -2)), Number(d.slice(-2))];
     if (h < 24 && m < 60) onChange(`${pad(h)}:${pad(m)}`);
   };
-  return <input className="time-field" value={text ?? value} aria-label={label} inputMode="numeric" maxLength={5} onFocus={(e) => { setText(value); const el = e.target; setTimeout(() => el.select()); }} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} />;
+  return <input className="time-field" value={text ?? value} aria-label={label} inputMode="numeric" maxLength={5} onFocus={(e) => { setText(value); const el = e.target; setTimeout(() => { if (el.value === value) el.select(); }); }} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} />;
 }
 
 const utcKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -223,11 +240,26 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
       ...(old && !old.time === allDay && same(ring, old.alarms ?? []) ? {} : { alarms: [...ring].sort((x, y) => x - y) })
     };
     const ok = await changeEvent({ feed, op: old ? 'set' : 'add', scope, uid: old?.uid, begin: old?.begin, set });
+    if (ok && old) await moveTies(old, set, scope);
     if (ok && !old) void setSettings({ calNew: { ...getState().settings.calNew, feed, [kind]: ring } });
     setBusy(false);
     if (ok) close();
   };
   const save = () => { if (!bad && !busy) (old?.begin !== undefined ? setAsk(true) : void send('all')); };
+  const form_ = useRef<HTMLFormElement>(null);
+  useKeep(form_);
+  /** Ctrl+S: 저장하고 닫는다. 적던 시각은 칸을 벗어나야 들어가므로 먼저 벗어난다. */
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (saving) { setSaving(false); save(); } });
+  const keys = (x: React.KeyboardEvent) => {
+    if (!(x.ctrlKey || x.metaKey) || x.altKey || x.shiftKey || x.code !== 'KeyS') return;
+    x.preventDefault();
+    x.stopPropagation();
+    if (x.repeat) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    form_.current?.focus();
+    setSaving(true);
+  };
   const dayBtn = (k: 'a' | 'b' | 'u', value: string, label: string) => (
     <button type="button" className="date-btn" aria-label={label} aria-expanded={open === k} data-value={value} onClick={() => setOpen(open === k ? null : k)}>{dayText(value)}</button>
   );
@@ -235,7 +267,7 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
   const picked = feeds.find((f) => f.id === feed) ?? old?.feed;
   const dot = picked ? tone({ event: { ...(old ?? {}), feed: picked } } as CalItem) : null;
   const form = (
-    <form className={`event-form${page ? ' event-page' : ''}`} role="dialog" aria-label={old ? '일정 고치기' : '새 일정'} onSubmit={(x) => { x.preventDefault(); save(); }}>
+    <form ref={form_} tabIndex={-1} onKeyDown={keys} className={`event-form event-page${page ? ' full' : ''}`} role="dialog" aria-label={old ? '일정 고치기' : '새 일정'} onSubmit={(x) => { x.preventDefault(); save(); }}>
       <div className="event-body">
         <div className="event-name">
           <input className="event-title" autoFocus={!e} value={title} onChange={(x) => setTitle(x.target.value)} placeholder="제목" aria-label="일정 제목" autoComplete="off" />
@@ -281,14 +313,14 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
       </div>
       {ask ? (
         <div className="event-bar scope" role="group" aria-label="어디까지 고칠지">
-          {rule === was && <button type="button" disabled={busy} onClick={() => void send('one')}>이번만</button>}
+          {rule === was && <button type="button" data-focus disabled={busy} onClick={() => void send('one')}>이번만</button>}
           <button type="button" disabled={busy} onClick={() => void send('rest')}>이후 모두</button>
           <button type="button" disabled={busy} onClick={() => void send('all')}>전체</button>
         </div>
       ) : (
         <div className="event-bar scope">
           <button type="button" onClick={close}>취소</button>
-          <button type="submit" disabled={bad || busy}>저장</button>
+          <button type="submit" disabled={bad || busy} title={page ? undefined : '저장 (Ctrl+S)'}>저장</button>
         </div>
       )}
     </form>
