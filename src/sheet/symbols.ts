@@ -171,9 +171,14 @@ export function hitSym(syms: readonly SymAt[], p: V, r: number): SymAt | null {
 /* ---------- 크기 ---------- */
 /** 치수를 적지 않은 종이에서 어림하는 축척(종이 1이 몇 mm인지). 여닫이문을 놓을 때의 너비와 맞춘 값이다. */
 export const PLAIN_SCALE = 900 / 44;
-/** 새로 놓을 때의 폭과 높이 */
-export function sizeOf(it: SymItem, scale: number | null): V {
-  const long = Math.min(4000, Math.max(4, it.mm ? it.mm / (scale ?? PLAIN_SCALE) : it.u ?? 40));
+/** 폭이 794인 종이(210 mm)에서 1이 인쇄하면 몇 mm인지 */
+const PRINT = 210 / 794;
+/**
+ * 새로 놓을 때의 폭과 높이
+ * @param per 제도의 출력 축척. 콘센트처럼 실제 크기가 없는 기호는 인쇄했을 때 늘 같은 크기로 보이게 놓는다.
+ */
+export function sizeOf(it: SymItem, scale: number | null, per?: number): V {
+  const long = Math.min(4000, Math.max(4, it.mm ? it.mm / (scale ?? PLAIN_SCALE) : (it.u ?? 40) * (per && scale ? (PRINT * per) / scale : 1)));
   return [(it.w / SIZE) * long, (it.h / SIZE) * long];
 }
 

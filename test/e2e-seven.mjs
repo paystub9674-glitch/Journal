@@ -1,5 +1,5 @@
 // 6.1에서 바뀐 화면: 메모 위쪽 줄, 옆으로 밀기, 토스트, 전체 화면 찾기, 태블릿의 새로 쓰기 단추
-import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, newSketch, seed, start } from './e2e-lib.mjs';
 
 const t = await start('seven', 9071);
 const { mock, ok, step } = t;
@@ -151,7 +151,7 @@ await step('태블릿과 PC의 새로 쓰기 단추', async () => {
   const r = await T.locator('.fab-row').boundingBox();
   const l = await T.locator('.list-pane').boundingBox();
   ok('목록 칸 안에 놓인다', r.x >= l.x && r.x + r.width <= l.x + l.width, JSON.stringify([r, l]));
-  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+  await newSketch(T);
   await T.locator('.sheet').waitFor();
   await T.getByRole('button', { name: '필기 닫기' }).tap();
   await lay(T, 800, 1280);

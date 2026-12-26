@@ -839,13 +839,45 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
   .sheet-tools { order: 3; flex: 1 0 100%; height: calc(40px + 8px * var(--tz)); }
 }
 .sheet-body { flex: 1; min-height: 0; display: flex; } .sheet-body.right { flex-direction: row-reverse; }
+.board.plan { background: #212830; }
 .sheet-desk { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
-/* 스케치의 도구줄. 태블릿을 든 손의 엄지가 닿는 가장자리에 세운다. 휴대폰에서는 아래에 눕힌다. */
-/* 낮은 화면에서 넘치면 위에서부터 놓아야 밀어서 볼 수 있다(safe) */
-.kit { flex: none; display: flex; flex-direction: column; justify-content: safe center; gap: 4px; width: calc(52px + 16px * var(--tz)); padding: 6px 5px calc(6px + var(--safe-b)); overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--line); background: var(--surface); }
-.right > .kit { border-right: 0; border-left: 1px solid var(--line); }
-.kit button { position: relative; flex: 0 1 auto; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 46px; height: calc(40px + 18px * var(--tz)); padding: 4px 0; border-radius: 12px; font-size: 12.5px; line-height: 1.25; }
+/* 스케치의 도구줄. 눕혀 들면 왼쪽에, 세워 들면 위에 모두 모은다. 한 줄에 다 들어가지 않으면 두 줄이 된다. */
+.sketch > .kit { flex: none; display: flex; background: var(--surface); }
+.kit-line { display: flex; gap: 4px; scrollbar-width: none; }
+.kit button { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; padding: 4px 0; border-radius: 12px; font-size: 12.5px; line-height: 1.25; white-space: nowrap; }
 .kit button.on { background: var(--accent-soft); font-weight: 600; }
+.kit button:disabled { opacity: 0.35; }
+/* 필기와 제도를 오가는 스위치. 켜진 쪽이 도드라진다. */
+.kit-mode { flex: none; display: flex; padding: 2px; border-radius: 14px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); }
+.kit .kit-mode button.on { background: var(--accent); color: var(--accent-text); }
+@media (orientation: landscape) {
+  .kit { flex-direction: row; border-right: 1px solid var(--line); } .right > .kit { border-right: 0; border-left: 1px solid var(--line); }
+  .kit-line, .kit-mode { flex-direction: column; }
+  /* 낮은 화면에서 넘치면 위에서부터 놓아야 밀어서 볼 수 있다(safe) */
+  .kit-line { width: calc(52px + 16px * var(--tz)); padding: 6px 4px calc(6px + var(--safe-b)); overflow: hidden auto; }
+  .kit-line + .kit-line { padding-left: 0; }
+  .kit button { flex: 0 1 auto; min-height: 44px; height: calc(38px + 18px * var(--tz)); }
+  /* 한 줄로 세울 만큼 높은 화면 */
+  @media (min-height: 700px) { .kit.note { flex-direction: column; overflow: hidden auto; scrollbar-width: none; } .kit.note .kit-line { overflow: visible; padding-bottom: 0; } .kit.note .kit-line + .kit-line { padding: 6px 4px calc(6px + var(--safe-b)); } }
+  @media (min-height: 1000px) { .kit.plan { flex-direction: column; } .kit.plan .kit-line { overflow: visible; padding-bottom: 0; } .kit.plan .kit-line + .kit-line { padding: 6px 4px calc(6px + var(--safe-b)); } }
+  /* 눕힌 휴대폰 */
+  @media (max-height: 520px) { .kit button { min-height: 34px; height: 36px; } .kit button > span { display: none; } }
+}
+@media (orientation: portrait) {
+  .sheet-body.sketch, .sheet-body.sketch.right { flex-direction: column; }
+  .kit { flex-direction: column; border-bottom: 1px solid var(--line); }
+  .kit-line { justify-content: safe center; padding: 4px 6px; overflow: auto hidden; }
+  .kit-line + .kit-line { padding-top: 0; }
+  .kit button { flex: 1 1 0; min-width: 32px; max-width: 92px; min-height: calc(32px + 18px * var(--tz)); }
+  .kit-mode { flex: 2 1 0; max-width: 184px; min-width: 76px; }
+  /* 한 줄로 늘어놓을 만큼 넓은 화면 */
+  @media (min-width: 720px) { .kit.note { flex-direction: row; justify-content: center; } .kit.note .kit-line { flex: 7 1 0; padding: 4px 6px; } .kit.note .kit-line + .kit-line { flex-grow: 4; padding-left: 0; } }
+  @media (min-width: 1100px) { .kit.plan { flex-direction: row; justify-content: center; } .kit.plan .kit-line { flex: 7 1 0; padding: 4px 6px; } .kit.plan .kit-line + .kit-line { flex-grow: 9; padding-left: 0; } }
+  @media (max-width: 480px) { .kit-line { gap: 0; padding-inline: 3px; } .kit button { font-size: 11px; } .kit button > i { top: 2px; right: 2px; width: 10px; height: 10px; } }
+  /* 좁은 휴대폰에도 도구 아홉 개가 다 보이게 한다 */
+  @media (max-width: 400px) { .kit button { min-width: 0; font-size: 10.5px; letter-spacing: -0.04em; } }
+  .menu .kit-side { display: none; }
+}
 /* 지금 쓰는 색 */
 .kit i { position: absolute; top: 7px; right: 9px; width: 11px; height: 11px; border: 1.5px solid var(--surface); border-radius: 50%; }
 :root[data-theme='dark'] .kit i { border-color: var(--dim); }
@@ -863,6 +895,10 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .keypad-value { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-height: 42px; padding: 0 8px; font-variant-numeric: tabular-nums; } .keypad-value b { font-size: 30px; line-height: 1.4; } .keypad-value b .dim { font-weight: 400; font-size: 20px; } .keypad-value.old b { color: var(--dim); }
 .keypad-value > .dim:first-child { margin-right: auto; } .room-names { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .room-names .btn { padding: 0 4px; white-space: nowrap; }
 .door-kind { display: grid; justify-items: center; gap: 0; height: auto; min-height: 44px; padding: 2px 8px 4px; font-size: 13px; line-height: 1.2; }
+.wides { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 0 4px; } .wides .btn { padding: 0 9px; font-variant-numeric: tabular-nums; } @media (min-width: 641px) { .door-kind + .wides { border-left: 1px solid var(--line); margin-left: 4px; } }
+.line-stops { display: grid; gap: 6px; } .line-stops .btn { justify-content: space-between; min-height: 44px; padding: 0 12px; font-variant-numeric: tabular-nums; } .line-note { padding: 0 6px; font-size: 14px; color: var(--red); }
+.align-now { position: absolute; z-index: 2; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%); min-height: 48px; padding: 0 16px; gap: 7px; white-space: nowrap; box-shadow: var(--shadow-lg); } .align-now .dim { color: inherit; opacity: 0.8; }
+.ask-sketch > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ask-sketch > div .btn { display: grid; justify-items: center; align-content: center; gap: 4px; height: auto; min-height: 138px; padding: 14px 8px; border: 1px solid var(--line); font-weight: 400; } .ask-sketch > div b { font-size: 19px; } .ask-sketch > div .dim { font-size: 14px; white-space: normal; }
 .keypad-part, .keypad-end { display: flex; gap: 6px; } .keypad-part .btn, .keypad-end .btn { flex: 1; padding: 0 8px; white-space: nowrap; } .keypad .btn.ghost { border: 1px solid var(--line); } .keypad-end .btn { min-height: 50px; } .keypad-end .btn[title] { flex: 0 0 50px; color: var(--red); }
 .keypad-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .keypad-keys button { display: grid; place-items: center; height: clamp(46px, 8vh, 60px); border-radius: 12px; background: var(--hover); font-size: 24px; font-variant-numeric: tabular-nums; } .keypad-keys button:active { background: var(--accent-soft); }
 /* 기호 서랍. 도구줄 바로 옆에 붙어 있고, 휴대폰에서는 종이를 모두 덮는다. */
@@ -881,10 +917,6 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .sym-now { padding: 0 8px; } .sym-now .sym-art { width: 34px; height: 30px; } .make-top { display: flex; align-items: center; gap: 10px; } .make-top .sym-art { flex: none; width: 64px; height: 48px; } .make-top { min-width: 0; } .make-top input { flex: 1; width: 0; min-width: 0; min-height: 40px; padding: 0 10px; }
 .menu-pick { gap: 6px; } .menu-pick .btn { min-height: 34px; padding: 0 9px; }
 @media (max-width: 640px) {
-  .sheet-body, .sheet-body.right { flex-direction: column-reverse; }
-  .kit, .right > .kit { flex-direction: row; width: auto; padding: 4px 4px calc(4px + var(--safe-b)); border: 0; border-top: 1px solid var(--line); gap: 0; overflow: auto hidden; } .kit button { flex: 1 0 39px; height: auto; min-height: calc(34px + 18px * var(--tz)); font-size: 11px; white-space: nowrap; } .kit i { right: 5px; }
-  /* 좁은 휴대폰에도 도구 열 개가 다 보이게 한다 */
-  @media (max-width: 400px) { .kit button { flex-basis: 33px; font-size: 10px; letter-spacing: -0.03em; } }
   .tray, .right .tray { inset: auto 8px 8px; width: auto; }
   .syms, .right .syms { inset: 0; width: auto; }
   .keypad, .keypad.left { inset: auto 0 0; width: auto; border-radius: 18px 18px 0 0; } .keypad-keys button { height: clamp(42px, 6.6vh, 56px); }
@@ -1132,12 +1164,12 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
 /* 편집 창 아래쪽 버튼을 가리지 않게 한다 */
 .app:has(.modal .editor, .main.dual) .toasts { bottom: calc(92px + var(--safe-b)); }
 /* 스케치에서는 왼쪽 도구줄을, 좁은 화면에서는 아래의 숫자판을 가리지 않게 비켜난다 */
-:root:has(.kit):not(:has(.right > .kit)) .toasts { left: calc(68px + 16px * var(--tz)); transform: none; }
+@media (orientation: landscape) { :root:has(.kit):not(:has(.right > .kit)) .toasts { left: calc(122px + 32px * var(--tz)); transform: none; } }
 /* 기호 서랍의 아래쪽 단추를 가리지 않는다 */
 :root:has(.sym-foot) .toasts.toasts { bottom: calc(76px + var(--safe-b)) !important; }
 @media (max-width: 640px) {
-  :root:has(.kit) .toasts.toasts.toasts { left: 50%; transform: translateX(-50%); }
-  :root:has(.keypad) .toasts.toasts.toasts { top: calc(60px + var(--safe-t)); bottom: auto !important; }
+  @media (orientation: portrait) { :root:has(.kit) .toasts.toasts.toasts { left: 50%; transform: translateX(-50%); } }
+  :root:has(.keypad) .toasts.toasts.toasts { top: calc(118px + var(--safe-t)); bottom: auto !important; }
   :root:has(.sym-foot) .toasts.toasts.toasts { bottom: calc(136px + var(--safe-b)) !important; }
 }
 .toast { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 12px; background: var(--toast); color: var(--toast-text); box-shadow: var(--shadow-lg); }

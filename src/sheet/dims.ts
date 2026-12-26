@@ -17,7 +17,7 @@ export interface Dim {
   m?: 1;
 }
 export const DIM_KINDS: [DimKind, string][] = [['tick', '빗금'], ['arrow', '채운 화살표'], ['dot', '점'], ['open', '열린 화살표'], ['mid', '숫자 가운데'], ['near', '벽에 바짝']];
-/** 글자 높이(종이의 폭이 794일 때) */
+/** 글자 높이. 제도에서는 화면의 px이고(look.ts), 보통이 인쇄하면 2.5 mm다. */
 export const DIM_SIZES: [number, string][] = [[12, '작게'], [16, '보통'], [22, '크게']];
 export interface DimStyle { k: DimKind; h: number }
 export const DIM_STYLE: DimStyle = { k: 'tick', h: 16 };

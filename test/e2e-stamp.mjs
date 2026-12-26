@@ -1,5 +1,5 @@
 // 펜을 떼면 새로 쓴 획만 덧그린다. 넓어진 종이와 문, 치수가 있는 종이에서도 다시 그린 것과 똑같이 보여야 한다.
-import { fakeAndroid, start } from './e2e-lib.mjs';
+import { fakeAndroid, newSketch, start } from './e2e-lib.mjs';
 
 const t = await start('stamp', 9073);
 const { ok, step } = t;
@@ -36,7 +36,9 @@ const tool = (name) => sheet.getByRole('button', { name, exact: true });
 /** 필기를 담은 캔버스 */
 const image = () => P.evaluate(() => {
   const c = document.querySelector('.board-layer');
-  return [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 0)].reduce((a, v, i) => { if (v < 200) a.push(i); return a; }, []);
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 1);
+  // 흰 종이에서는 어두운 점, 어두운 바탕에서는 밝은 점
+  return d.reduce((a, v, i) => { if (d[0] > 128 ? v < 200 : v > 128) a.push(i); return a; }, []);
 });
 /** 지금 보이는 어두운 점과, 전체를 다시 그렸을 때의 어두운 점이 얼마나 다른지 */
 const differs = async () => {
@@ -50,7 +52,7 @@ const differs = async () => {
   return [[...a].filter((x) => !b.has(x)).length + [...b].filter((x) => !a.has(x)).length, b.size];
 };
 
-await P.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+await newSketch(P);
 await tool('펜').waitFor();
 await wait(300);
 const b = await P.locator('.board').boundingBox();
@@ -81,6 +83,12 @@ await step('넓어진 종이', async () => {
 });
 
 await step('문이 있는 벽', async () => {
+  await tool('제도').tap();
+  await tool('화면에 맞추기').tap();
+  await wait(300);
+  // 맞춘 그대로면 화면 크기가 바뀔 때 새로 맞추므로 조금 옮겨 둔다
+  await slide([X(700), Y(690)], [X(660), Y(670)]);
+  await tool('펜').tap();
   await draw([[X(200), Y(560)], [X(620), Y(562)]], true);
   await tool('문').tap();
   await pen('mousePressed', X(400), Y(561));

@@ -94,10 +94,10 @@ describe('도면으로 내보내기', () => {
     const lines = f.of('LINE', '벽').map((e) => [10, 20, 11, 21].map((c) => f.n(e, c)));
     expect(lines).toHaveLength(5);
     const long = lines.map(([x, y, X, Y]) => Math.hypot(X - x, Y - y)).sort((a, b) => a - b);
-    // 창이 놓인 아래쪽 벽은 끊기지 않는다. 위쪽 벽은 900 mm 문만큼 짧다.
+    // 창이 놓인 아래쪽 벽은 끊기지 않는다. 위쪽 벽은 놓인 문(제도에서 75는 750 mm)만큼 짧다.
     expect(long.slice(2)).toEqual([3600, 4200, 4200]);
-    expect(long[0] + long[1]).toBe(2700);
-    expect(f.of('INSERT', '문창').map((e) => f.get(e, 2)).sort()).toEqual(['문_여닫이_900', '창_1200']);
+    expect(long[0] + long[1]).toBe(2850);
+    expect(f.of('INSERT', '문창').map((e) => f.get(e, 2)).sort()).toEqual(['문_여닫이_750', '창_1000']);
     // 맞춘 도면은 왼쪽 아래가 원점이다
     expect([Math.min(...lines.map((l) => Math.min(l[0], l[2]))), Math.min(...lines.map((l) => Math.min(l[1], l[3])))]).toEqual([0, 0]);
   });
@@ -146,9 +146,9 @@ describe('도면으로 내보내기', () => {
   it('치수가 없거나 빈 종이여도 파일은 만들어진다', () => {
     expect(checkCad(docOf([wall([A, B])])).ok).toBe(false);
     const f = read(toDxf(docOf([wall([A, B]), door('swing', [150, 100], [195, 100])]), '방'));
-    // 문을 900 mm로 어림한다
+    // 제도에서는 치수가 없어도 1이 10 mm다
     const l = f.of('LINE', '원본').map((e) => Math.abs(f.n(e, 11) - f.n(e, 10))).filter((n) => n > 1);
-    expect(l.reduce((a, b) => a + b, 0)).toBeCloseTo((300 - 45) * 20, 0);
+    expect(l.reduce((a, b) => a + b, 0)).toBeCloseTo((300 - 45) * 10, 0);
     expect(read(toDxf(docOf([]), '빈 종이')).model).toHaveLength(0);
   });
   it('손글씨와 형광펜, 친 글은 원본에 들어간다', () => {

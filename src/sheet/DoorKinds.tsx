@@ -1,4 +1,6 @@
-import { DOOR_KINDS, openWay, type DoorKind, type OpenKind } from './opens';
+import { Pencil } from 'lucide-react';
+import { dimText } from './dims';
+import { DOOR_KINDS, openWay, WIDES, type DoorKind, type OpenKind } from './opens';
 
 const SHOW = { a: [4, 25], b: [44, 25], s: 1 } as const;
 /** 평면도에서 보이는 모양 */
@@ -20,3 +22,14 @@ export const DoorKinds = ({ now, pick }: { now: OpenKind; pick: (k: DoorKind) =>
     ))}
   </>
 );
+
+/** 문이나 창의 너비 고르기. 목록에 없는 너비는 직접 적는다. */
+export const Wides = ({ k, now, pick, write }: { k: OpenKind; now: number | null; pick: (mm: number) => void; write: () => void }) => {
+  const list = now === null || WIDES[k].includes(now) ? WIDES[k] : [...WIDES[k], now];
+  return (
+    <span className="wides" role="group" aria-label={k === 'window' ? '창 너비' : '문 너비'}>
+      {list.map((mm) => <button type="button" key={mm} className={`btn ghost${now === mm ? ' on' : ''}`} aria-pressed={now === mm} onClick={() => pick(mm)}>{dimText(mm)}</button>)}
+      <button type="button" className="icon" aria-label="너비 직접 적기" data-t="직접" onClick={write}><Pencil size={16} /></button>
+    </span>
+  );
+};

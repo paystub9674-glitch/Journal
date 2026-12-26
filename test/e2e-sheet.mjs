@@ -276,7 +276,7 @@ await step('1.0에서 그린 그림', async () => {
   await synced(P);
   await P.locator('article', { hasText: '예전 그림' }).click();
   await P.getByRole('button', { name: '그림 고치기' }).click();
-  await P.locator('.sheet .icon', { hasText: '' }).first().waitFor();
+  await P.locator('.sheet .kit').waitFor();
   await P.waitForTimeout(700);
   ok('예전 그림을 새 종이로 열어 이어 그린다', await inked(P) > 300);
   await closeSheet(P);

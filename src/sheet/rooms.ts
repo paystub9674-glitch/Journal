@@ -1,6 +1,6 @@
 import { uid } from '../core/model';
 import { dimText } from './dims';
-import type { Draft, Field } from './field';
+import type { As, Draft, Field } from './field';
 import { boxOf, place, type Stroke } from './ink';
 import { dist, type V } from './walls';
 
@@ -29,9 +29,9 @@ const middle = (s: Stroke): V => {
 };
 
 /** 짚은 자리의 방 이름 */
-export function hitRoom(rooms: Field['rooms'], [x, y]: V, r: number): Field['rooms'][number] | null {
+export function hitRoom(rooms: Field['rooms'], [x, y]: V, r: number, as: As = (s) => s): Field['rooms'][number] | null {
   return rooms.map((o) => {
-    const b = boxOf(o.s);
+    const b = boxOf(as(o.s) ?? o.s);
     return { o, d: dist([x, y], [Math.min(b[2], Math.max(b[0], x)), Math.min(b[3], Math.max(b[1], y))]) };
   }).filter((q) => q.d < r).sort((a, b) => a.d - b.d)[0]?.o ?? null;
 }

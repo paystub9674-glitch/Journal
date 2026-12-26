@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Delete, PenLine, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Board } from './board';
+import type { LineInfo } from './draft';
 import type { PadInfo } from './pad';
 import { ROOMS, type RoomInfo } from './rooms';
 import { Thumb } from './SymDrawer';
@@ -69,6 +70,43 @@ export function Keypad({ info, board }: { info: PadInfo; board: Board }) {
   );
 }
 
+/** 제도펜으로 그은 선의 길이를 적는다. 적지 않으면 그은 만큼 놓인다. */
+export function LineCard({ info, board }: { info: LineInfo; board: Board }) {
+  const { lines } = board;
+  return (
+    <Panel board={board} n={info.n} label="선 길이 적기">
+      <div className={`keypad-value${info.typed ? '' : ' old'}`} aria-live="polite" aria-label="선 길이"><span className="dim">길이</span><b>{info.text || info.drawn}</b> <span className="dim">mm</span></div>
+      {info.stops.length > 0 && (
+        <div className="line-stops">
+          {info.stops.map((s) => <button type="button" key={s.label} className="btn ghost" {...press(() => lines.take(s.mm))}><span className="dim">{s.label}</span> {s.mm.toLocaleString('ko-KR')}</button>)}
+        </div>
+      )}
+      <Keys to={lines} />
+      {info.note && <p className="line-note">{info.note}</p>}
+      <div className="keypad-end">
+        <button type="button" className="btn ghost" aria-label="이 선 버리기" data-t="삭제" title="이 선 버리기" onClick={() => lines.drop()}><Trash2 size={19} /></button>
+        <button type="button" className="btn ghost" data-close onClick={() => lines.close()}><Check size={17} /> 끝내기</button>
+        <button type="button" className="btn" onClick={() => board.lineNext()}>다음 선 <ArrowRight size={17} /></button>
+      </div>
+    </Panel>
+  );
+}
+
+/** 문이나 창의 너비를 직접 적는다 */
+export function WideCard({ label, now, board, save, close }: { label: string; now: number; board: Board; save: (mm: number) => void; close: () => void }) {
+  const [wide, setWide] = useState('');
+  return (
+    <Panel board={board} n={0} label={`${label} 적기`}>
+      <div className={`keypad-value${wide ? '' : ' old'}`} aria-live="polite" aria-label={label}><span className="dim">{label}</span><b>{(+wide || now).toLocaleString('ko-KR')}</b> <span className="dim">mm</span></div>
+      <Keys to={{ key: (d) => setWide((w) => (w + d).replace(/^0+/, '').slice(0, 5)), back: () => setWide((w) => w.slice(0, -1)) }} />
+      <div className="keypad-end">
+        <button type="button" className="btn ghost" onClick={close}>취소</button>
+        <button type="button" className="btn" data-close onClick={() => { if (+wide >= 100) save(+wide); else close(); }}><Check size={18} /> 확인</button>
+      </div>
+    </Panel>
+  );
+}
+
 /** 방 이름을 고르고 천장 높이를 적는다. 목록에 없는 이름은 펜으로 쓴다. */
 export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board; write: () => void }) {
   const { rooms } = board;
@@ -89,13 +127,13 @@ export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board;
 }
 
 /** 직접 그린 것을 기호로 담는다. 가로 길이를 적지 않으면 그린 크기 그대로 놓인다. */
-export function MakeCard({ art, guess, board, save, close }: { art: Art; /** 적은 치수로 어림한 가로 길이(mm) */ guess: number | null; board: Board; save: (name: string, wide: number | null) => void; close: () => void }) {
+export function MakeCard({ art, guess, sure, board, save, close }: { art: Art; /** 가로 길이(mm). 제도에서는 그린 크기 그대로이고, 아니면 적은 치수로 어림한 것이다. */ guess: number | null; sure?: boolean; board: Board; save: (name: string, wide: number | null) => void; close: () => void }) {
   const [name, setName] = useState('');
   const [wide, setWide] = useState('');
   return (
     <Panel board={board} n={0} label="기호로 담기">
       <div className="make-top"><Thumb y={art} /><input type="text" aria-label="기호 이름" placeholder="이름 (비워도 됩니다)" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
-      <div className="keypad-value" aria-live="polite" aria-label="가로 길이"><span className="dim">가로 길이</span><b>{wide || <span className="dim">{guess ? `약 ${guess.toLocaleString()}` : '그린 크기'}</span>}</b> <span className="dim">mm</span></div>
+      <div className="keypad-value" aria-live="polite" aria-label="가로 길이"><span className="dim">가로 길이</span><b>{wide || <span className="dim">{guess ? `${sure ? '' : '약 '}${guess.toLocaleString()}` : '그린 크기'}</span>}</b> <span className="dim">mm</span></div>
       <Keys to={{ key: (d) => setWide((w) => (w + d).replace(/^0+/, '').slice(0, 5)), back: () => setWide((w) => w.slice(0, -1)) }} />
       <div className="keypad-end">
         <button type="button" className="btn ghost" onClick={close}>취소</button>

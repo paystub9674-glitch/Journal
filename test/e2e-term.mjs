@@ -1,5 +1,5 @@
 // 터미널 화면 시험: node test/e2e-term.mjs [스크린샷 폴더] [pc|phone]
-import { devices, FIND, seed, seekFast, setting, start } from './e2e-lib.mjs';
+import { devices, FIND, pickMode, seed, seekFast, setting, start } from './e2e-lib.mjs';
 const only = process.argv[3];
 const { mock, ok, step, device, connect, synced, finish } = await start(only === 'phone' ? 'term2' : 'term', only === 'phone' ? 8881 : 8861);
 mock.put('/업무위키/00_운영규칙.md', '# 업무위키 운영규칙\n');
@@ -207,6 +207,8 @@ if (only !== 'phone') {
     await pc.shot('214-term-dual');
     await editor.last().getByRole('button', { name: '닫기' }).click();
     await cmd('스케치');
+    await pc.shot('215-term-ask');
+    await pickMode(P);
     await P.locator('.board').waitFor();
     await P.waitForTimeout(500);
     await pc.shot('215-term-paper');

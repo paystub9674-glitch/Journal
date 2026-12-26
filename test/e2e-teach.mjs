@@ -1,5 +1,5 @@
 // 6.2: 읽은 글을 고쳐 필기 인식을 가르치기, 필압과 손떨림 맞추기
-import { fakeAndroid, newDrawing, setting, start } from './e2e-lib.mjs';
+import { fakeAndroid, newDrawing, newSketch, setting, start } from './e2e-lib.mjs';
 import { writer } from './hangul.mjs';
 
 /** hand: 글씨 가르치기, pen: 필압과 손떨림. 적지 않으면 모두 */
@@ -34,7 +34,7 @@ let B;
 if (only !== 'pen') {
 await step('태블릿에서 두 줄을 쓰고 읽는다', async () => {
   await answers(['현장 회의심', '현장 회의실', '현잠 회의심'], ['가구 배지', '가구 배치']);
-  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+  await newSketch(T);
   await tool(T, '펜').waitFor();
   await T.waitForTimeout(300);
   B = await T.locator('.board').boundingBox();
@@ -64,7 +64,7 @@ await step('자료가 없거나 옛 파일이 없어진 때', async () => {
   await t.synced(N);
   await N.evaluate(() => { window.phone.ink = ''; window.stay = true; });
   // 이 기기에서 처음 보는 필기로 만든다
-  await N.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+  await newSketch(N);
   await tool(N, '펜').waitFor();
   await N.waitForTimeout(300);
   const c = await none.ctx.newCDPSession(N);
@@ -130,7 +130,7 @@ await step('배운 대로 읽는다', async () => {
   await t.synced(T);
   await answers(['회의심 예약'], ['도연 배지']);
   await T.getByRole('button', { name: '닫기', exact: true }).first().click();
-  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+  await newSketch(T);
   await tool(T, '펜').waitFor();
   await T.waitForTimeout(300);
   await write('회의실 예약', 300, B.y + 90, 7, 80);
@@ -246,7 +246,7 @@ if (only !== 'hand') {
 /** 켜져 있는 펜을 한 번 더 눌러 설정을 펼친다 */
 const kinds = async () => { while (!(await T.locator('.tray').count())) await tool(T, '펜').tap(); await tool(T, '펜 종류').tap(); };
 await step('필압과 손떨림 맞추기', async () => {
-  await T.locator('.fab-row').getByRole('button', { name: '새 스케치' }).tap();
+  await newSketch(T);
   await tool(T, '펜').waitFor();
   await T.waitForTimeout(300);
   B = await T.locator('.board').boundingBox();
