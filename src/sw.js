@@ -2,7 +2,10 @@
 // 아래 두 값은 빌드할 때 채운다(vite.config.ts). 파일이 바뀌면 이름도 바뀌어 새로 설치된다.
 const CACHE = 'journal-__VERSION__';
 const FILES = __FILES__;
-self.addEventListener('install', (e) =>
+self.addEventListener('install', (e) => {
+  // 드롭박스로 보내는 것(POST)은 여기를 거치지 않고 바로 나가게 한다. 아래의 fetch에서 돌려보내기만 해도 그 대답을 기다리는 동안
+  // 창이 먼저 닫히면, 창을 닫으면서 보낸 메모가 나가지 못하고 사라진다. 이 기능이 없는 브라우저는 전처럼 거친다.
+  e.addRoutes?.({ condition: { requestMethod: 'POST' }, source: 'network' }).catch(() => {});
   e.waitUntil(
     (async () => {
       const c = await caches.open(CACHE);
@@ -16,8 +19,8 @@ self.addEventListener('install', (e) =>
       await c.add(new Request('./', { cache: 'reload' }));
       await self.skipWaiting();
     })()
-  )
-);
+  );
+});
 self.addEventListener('activate', (e) =>
   e.waitUntil(
     (async () => {
