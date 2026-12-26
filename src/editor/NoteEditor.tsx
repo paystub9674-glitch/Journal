@@ -545,7 +545,7 @@ function Marks({ note }: { note: Note }) {
 
 /** 가계부 내역이면 제목 위에 금액과 분류를 보여 주고 바로 고치게 한다 */
 function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const f = useMemo(() => filler(notes)(ledger), [notes, ledger]);
   const what = [`${ledger.date}${ledger.time ? ` ${ledger.time}` : ''}`, LEDGER_KIND[ledger.kind], f.shop, f.item && `${f.item}${f.auto ? '(자동)' : ''}`, f.category, ledger.method].filter(Boolean).join(' · ');
   return (
@@ -558,7 +558,7 @@ function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
 }
 
 function Related({ note, openNote }: { note: Note; openNote: (id: string) => void }) {
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const tied = note.related ?? [];
   const list = [...new Set([...tied, ...(note.locked ? [] : notesIn(note))])].map((id) => notes.find((n) => n.id === id && !n.trashed)).filter((n) => !!n);
   /** 본문에 이 메모의 주소를 적어 둔 메모. 잠겨진 메모의 본문은 들여다보지 않는다. */

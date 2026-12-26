@@ -83,37 +83,30 @@ public class SyncWorker extends Worker {
         SharedPreferences p = Reminders.prefs(c);
         String start = p.getString("cursor", null);
         // 처음 전체를 받는 일은 앱 화면이 한다
-        if (start == null) return;
-        String token = token(p);
-        if (token == null) return;
+        if (start == null || Safe.waiting(p)) return;
+        Box box = box(p);
+        // 암호를 막 넣어 앱 화면이 새 자리의 목록을 아직 다 받지 못했다
+        if (box == null || start.startsWith("{") != (box.safe != null)) return;
 
-        String cursor = start;
+        List<JSONObject> changed = new ArrayList<>();
+        String cursor = box.safe == null ? follow(box, start, changed) : both(box, new JSONObject(start), changed);
+        if (cursor == null) {
+            p.edit().remove("cursor").commit();
+            return;
+        }
+        if (cursor.isEmpty() || (box.safe == null && moved(c, box, changed))) return;
         Map<String, JSONObject> latest = new LinkedHashMap<>();
         Map<String, JSONObject> alerts = new LinkedHashMap<>();
         List<String> edits = new ArrayList<>();
         boolean meta = false;
-        for (boolean more = true; more; ) {
-            Reply r = post(api + "/2/files/list_folder/continue", token, "application/json", null,
-                new JSONObject().put("cursor", cursor).toString());
-            if (r.code == 409) {
-                p.edit().remove("cursor").commit();
-                return;
-            }
-            r.check();
-            JSONObject page = new JSONObject(r.body);
-            JSONArray entries = page.getJSONArray("entries");
-            for (int i = 0; i < entries.length(); i++) {
-                JSONObject e = entries.getJSONObject(i);
-                Matcher m = NOTE.matcher(e.optString("path_lower"));
-                if (m.matches()) latest.put(m.group(1), e);
-                edits.remove(e.optString("path_lower"));
-                if (e.optString("path_lower").startsWith(Calendars.EDITS) && e.getString(".tag").equals("file")) edits.add(e.optString("path_lower"));
-                if (e.optString("path_lower").startsWith(ALERTS)) alerts.put(e.optString("path_lower"), e);
-                if (e.getString(".tag").equals("file")) Updates.see(c, e.optString("path_lower"));
-                if (e.optString("path_lower").equals(META) && e.getString(".tag").equals("file")) meta = true;
-            }
-            cursor = page.getString("cursor");
-            more = page.getBoolean("has_more");
+        for (JSONObject e : changed) {
+            Matcher m = NOTE.matcher(e.optString("path_lower"));
+            if (m.matches()) latest.put(m.group(1), e);
+            edits.remove(e.optString("path_lower"));
+            if (e.optString("path_lower").startsWith(Calendars.EDITS) && e.getString(".tag").equals("file")) edits.add(e.optString("path_lower"));
+            if (e.optString("path_lower").startsWith(ALERTS)) alerts.put(e.optString("path_lower"), e);
+            if (e.getString(".tag").equals("file")) Updates.see(c, e.optString("path_lower"));
+            if (e.optString("path_lower").equals(META) && e.getString(".tag").equals("file")) meta = true;
         }
 
         Set<String> dirty = Reminders.dirty(c);
@@ -122,7 +115,13 @@ public class SyncWorker extends Worker {
             if (dirty.contains(id)) continue;
             JSONObject note = null;
             if (e.getValue().getString(".tag").equals("file")) {
-                Reply r = download(token, NOTES + id + ".json");
+                Reply r;
+                try {
+                    r = download(box, NOTES + id + ".json");
+                } catch (Safe.Broken x) {
+                    // 깨진 파일 하나 때문에 있던 알림을 지우지 않는다. 앱 화면이 고친다.
+                    continue;
+                }
                 if (r.code != 409) {
                     r.check();
                     note = new JSONObject(r.body);
@@ -139,26 +138,79 @@ public class SyncWorker extends Worker {
         for (JSONObject e : alerts.values()) {
             String id = Alerts.idOf(e);
             if (id == null) continue;
-            Reply r = download(token, e.getString("path_lower"));
+            Reply r = download(box, e.getString("path_lower"));
             if (r.code == 409) continue;
             r.check();
             Alerts.file(c, id, Alerts.parse(e.optString("name"), r.body));
         }
         // PC에서 정리 주기를 바꿨으면 앱을 열지 않아도 따른다
         if (meta) {
-            Reply r = download(token, META);
-            if (r.code != 409) {
-                r.check();
-                JSONObject tidy = new JSONObject(r.body).optJSONObject("tidy");
-                if (tidy != null) Tidy.change(c, tidy);
+            try {
+                Reply r = download(box, META);
+                if (r.code != 409) {
+                    r.check();
+                    JSONObject tidy = new JSONObject(r.body).optJSONObject("tidy");
+                    if (tidy != null) Tidy.change(c, tidy);
+                }
+            } catch (Safe.Broken x) {
+                // 앱 화면이 고친다
             }
         }
-        Calendars.take(c, token, edits);
-        Calendars.push(c, token);
+        Calendars.take(c, box, edits);
+        Calendars.push(c, box);
         // 그 사이 앱 화면이 더 최신 위치를 알려줬다면 그대로 둔다
         synchronized (Reminders.class) {
             if (start.equals(p.getString("cursor", null))) p.edit().putString("cursor", cursor).commit();
         }
+    }
+
+    /** 바뀐 것을 모두 받는다. @return 다음에 이어 받을 자리. 처음부터 다시 받아야 하면 null */
+    private static String follow(Box box, String cursor, List<JSONObject> out) throws IOException, JSONException {
+        for (boolean more = true; more; ) {
+            Reply r = post(api + "/2/files/list_folder/continue", box.token, "application/json", null, new JSONObject().put("cursor", cursor).toString());
+            if (r.code == 409) return null;
+            r.check();
+            JSONObject page = new JSONObject(r.body);
+            JSONArray entries = page.getJSONArray("entries");
+            for (int i = 0; i < entries.length(); i++) out.add(entries.getJSONObject(i));
+            cursor = page.getString("cursor");
+            more = page.getBoolean("has_more");
+        }
+        return cursor;
+    }
+
+    /** 암호화한 폴더와, 감싸지 않는 자리(프로그램 알림, 새 버전)를 함께 본다. @return 암호화한 폴더가 없어졌으면 빈 글 */
+    private static String both(Box box, JSONObject at, List<JSONObject> out) throws IOException, JSONException {
+        List<JSONObject> sealed = new ArrayList<>(), plain = new ArrayList<>();
+        String s = follow(box, at.getString("s"), sealed);
+        String p = at.isNull("p") ? null : follow(box, at.getString("p"), plain);
+        if (s == null || (p == null && !at.isNull("p"))) return null;
+        for (JSONObject e : plain) if (Safe.kind(e.optString("path_lower")) == null) out.add(e);
+        for (JSONObject e : sealed) {
+            String low = e.optString("path_lower"), path = box.safe.back(low);
+            boolean gone = e.getString(".tag").equals("deleted");
+            // 폴더째 지우거나 이름을 바꾼 것이다. 메모를 지운 것으로 보지 않고 앱 화면에 맡긴다
+            if (gone && (box.safe.above(low) || low.endsWith(Safe.VAULT))) return "";
+            if (path != null && !low.endsWith(Safe.VAULT)) out.add(e.put("path_lower", path));
+        }
+        return new JSONObject().put("s", s).put("p", p == null ? JSONObject.NULL : p).toString();
+    }
+
+    /** 다른 기기에서 암호화했거나 하는 중인지 본다. 그러면 옛 자리에서 없어진 메모를 지운 것으로 보지 않는다. */
+    private static boolean moved(Context c, Box box, List<JSONObject> changed) throws IOException, JSONException {
+        JSONObject sign = null;
+        for (JSONObject e : changed) if (e.optString("path_lower").equals(Safe.WHERE)) sign = e;
+        if (sign == null || !sign.getString(".tag").equals("file")) return false;
+        Reply r = download(box, Safe.WHERE);
+        if (r.code == 409) return false;
+        r.check();
+        JSONObject w = new JSONObject(r.body);
+        if (w.getString("state").equals("done")) {
+            Safe.hold(c);
+            return true;
+        }
+        // 하다가 만 것이면 기다리지 않는다. src/core/sync.ts의 PATIENCE와 같다
+        return System.currentTimeMillis() - w.optLong("at") < 30 * 60_000L;
     }
 
     /** src/core/native.ts의 nativeItems와 같은 모양 */
@@ -182,8 +234,45 @@ public class SyncWorker extends Worker {
             .put("firedAt", fired);
     }
 
+    /** 드롭박스 연결. 암호화했으면 올릴 때 감싸고 받을 때 푼다. */
+    static final class Box {
+        final String token;
+        final Safe safe;
+
+        Box(String token, Safe safe) {
+            this.token = token;
+            this.safe = safe;
+        }
+
+        String real(String path) {
+            return safe == null ? path : safe.real(path);
+        }
+
+        /** 감싸야 하는 파일이면 그 종류 */
+        String kind(String path) {
+            return safe == null ? null : Safe.kind(path);
+        }
+    }
+
+    /** 무엇을 올리려고 할 때. 연결하지 않았거나, 연결이 끊겼거나, 암호를 기다리거나, 암호화한 폴더가 제자리에 없으면 null이고 올릴 것은 그대로 둔다. */
+    static Box ready(SharedPreferences p) throws IOException, JSONException {
+        if (Safe.waiting(p)) return null;
+        Box box = box(p);
+        if (box == null || box.safe == null) return box;
+        // 드롭박스에서 폴더의 이름을 바꿨으면 옛 이름의 폴더를 새로 만들지 않는다. 앱 화면이 새 자리를 찾아 알려 준다
+        Reply r = post(api + "/2/files/get_metadata", box.token, "application/json", null, new JSONObject().put("path", box.safe.root + Safe.VAULT).toString());
+        if (r.code == 409) return null;
+        r.check();
+        return box;
+    }
+
+    static Box box(SharedPreferences p) throws IOException, JSONException {
+        String t = token(p);
+        return t == null ? null : new Box(t, Safe.of(p));
+    }
+
     /** 드롭박스에 쓸 짧은 토큰. 연결하지 않았거나 연결이 끊겼으면 null */
-    static String token(SharedPreferences p) throws IOException, JSONException {
+    private static String token(SharedPreferences p) throws IOException, JSONException {
         String key = p.getString("appKey", null);
         String refresh = p.getString("refreshToken", null);
         if (key == null || refresh == null) return null;
@@ -194,21 +283,31 @@ public class SyncWorker extends Worker {
         return new JSONObject(t.body).getString("access_token");
     }
 
-    static Reply download(String token, String path) throws IOException, JSONException {
-        return post(content + "/2/files/download", token, null, ascii(new JSONObject().put("path", path).toString()), "");
+    static Reply download(Box box, String path) throws IOException, JSONException {
+        Reply r = post(content + "/2/files/download", box.token, null, ascii(new JSONObject().put("path", box.real(path)).toString()), "");
+        String kind = box.kind(path);
+        return kind == null || r.code != 200 ? r : new Reply(r.code, box.safe.open(kind, r.raw), r.info);
     }
 
-    static Reply upload(String token, String path, Object mode, String body) throws IOException, JSONException {
-        return post(content + "/2/files/upload", token, null, ascii(new JSONObject().put("path", path).put("mode", mode).put("mute", true).toString()), body);
+    static Reply upload(Box box, String path, Object mode, String body) throws IOException, JSONException {
+        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        String kind = box.kind(path);
+        return post(content + "/2/files/upload", box.token, null, put(box, path, mode), kind == null ? b : box.safe.wrap(kind, b));
+    }
+
+    private static String put(Box box, String path, Object mode) throws JSONException {
+        return ascii(new JSONObject().put("path", box.real(path)).put("mode", mode).put("mute", true).toString());
     }
 
     /** 파일을 올린다. 같은 내용이 이미 있으면 드롭박스가 그대로 받아 준다. */
-    static Reply uploadFile(String token, String path, File f) throws IOException, JSONException {
-        HttpURLConnection h = open(content + "/2/files/upload", token, null, ascii(new JSONObject().put("path", path).put("mode", "add").put("mute", true).toString()));
+    static Reply uploadFile(Box box, String path, File f) throws IOException, JSONException {
+        HttpURLConnection h = open(content + "/2/files/upload", box.token, null, put(box, path, "add"));
+        String kind = box.kind(path);
         try {
-            h.setFixedLengthStreamingMode(f.length());
+            h.setFixedLengthStreamingMode(f.length() + (kind == null ? 0 : Safe.OVER));
             h.setReadTimeout(120_000);
-            try (InputStream in = new FileInputStream(f)) {
+            if (kind != null) box.safe.wrap(kind, f, h.getOutputStream());
+            else try (InputStream in = new FileInputStream(f)) {
                 Shared.pipe(in, h.getOutputStream());
             }
             return reply(h);
@@ -217,8 +316,12 @@ public class SyncWorker extends Worker {
         }
     }
 
-    static Reply call(String token, String path, JSONObject arg) throws IOException {
-        return post(api + path, token, "application/json", null, arg.toString());
+    /** 경로는 arg의 path나 entries[].path에 적는다 */
+    static Reply call(Box box, String url, JSONObject arg) throws IOException, JSONException {
+        if (arg.has("path")) arg.put("path", box.real(arg.getString("path")));
+        JSONArray l = arg.optJSONArray("entries");
+        for (int i = 0; l != null && i < l.length(); i++) l.getJSONObject(i).put("path", box.real(l.getJSONObject(i).getString("path")));
+        return post(api + url, box.token, "application/json", null, arg.toString());
     }
 
     /** 요청 머리글에는 ASCII만 쓸 수 있어 한글을 이스케이프한다 */
@@ -234,25 +337,39 @@ public class SyncWorker extends Worker {
 
     static final class Reply {
         final int code;
+        final byte[] raw;
         final String body;
         /** 내려받은 파일의 판. 드롭박스는 본문이 아니라 머리글에 적어 보낸다. */
         final String info;
 
-        Reply(int code, String body, String info) {
+        Reply(int code, byte[] raw, String info) {
             this.code = code;
-            this.body = body;
+            this.raw = raw;
+            this.body = new String(raw, StandardCharsets.UTF_8);
             this.info = info;
         }
 
         void check() throws IOException {
             if (code != 200) throw new IOException("Dropbox " + code);
         }
+
+        /**
+         * 새로 올린 것이 올라갔거나 전에 올라가 있는지 본다. 409는 대개 올리고 나서 답을 받지 못했던 것이다.
+         * 다른 기기에서 막 암호화해 옛 폴더를 막아 둔 것이면 올라가지 않았으므로 남겨 두고 나중에 다시 한다.
+         */
+        void added() throws IOException {
+            if (code != 409 || body.contains("file_ancestor")) check();
+        }
     }
 
     private static Reply post(String url, String token, String type, String arg, String body) throws IOException {
+        return post(url, token, type, arg, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Reply post(String url, String token, String type, String arg, byte[] body) throws IOException {
         HttpURLConnection h = open(url, token, type, arg);
         try {
-            h.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
+            h.getOutputStream().write(body);
             return reply(h);
         } finally {
             h.disconnect();
@@ -277,6 +394,6 @@ public class SyncWorker extends Worker {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream();
         if (in != null) Shared.pipe(in, out);
-        return new Reply(code, out.toString("UTF-8"), h.getHeaderField("Dropbox-API-Result"));
+        return new Reply(code, out.toByteArray(), h.getHeaderField("Dropbox-API-Result"));
     }
 }

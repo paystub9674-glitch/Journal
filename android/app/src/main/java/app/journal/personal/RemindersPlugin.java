@@ -181,17 +181,20 @@ public class RemindersPlugin extends Plugin {
 
     @PluginMethod
     public void setAuth(PluginCall call) {
-        Reminders.prefs(getContext()).edit()
+        SharedPreferences.Editor e = Reminders.prefs(getContext()).edit()
             .putString("appKey", call.getString("appKey"))
-            .putString("refreshToken", call.getString("refreshToken"))
-            .commit();
+            .putString("refreshToken", call.getString("refreshToken"));
+        Safe.set(getContext(), e, call.getString("safeRoot"), call.getString("safeKey"));
+        e.commit();
         SyncWorker.start(getContext());
         call.resolve();
     }
 
     @PluginMethod
     public void clearAuth(PluginCall call) {
-        Reminders.prefs(getContext()).edit().remove("appKey").remove("refreshToken").remove("cursor").commit();
+        SharedPreferences.Editor e = Reminders.prefs(getContext()).edit().remove("appKey").remove("refreshToken").remove("cursor");
+        Safe.clear(getContext(), e);
+        e.commit();
         SyncWorker.stop(getContext());
         call.resolve();
     }

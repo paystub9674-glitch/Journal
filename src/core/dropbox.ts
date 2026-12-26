@@ -234,7 +234,7 @@ export class Dropbox {
   }
 
   /** 화면이 닫히는 중에 답을 기다리지 않고 작은 파일 하나를 올린다. 브라우저가 창을 닫은 뒤에도 마저 보낸다. */
-  parting(path: string, body: string, mode: WriteMode) {
+  parting(path: string, body: string | Uint8Array<ArrayBuffer>, mode: WriteMode) {
     if (!this.token || Date.now() >= this.expires) return;
     void fetch(`${CONTENT}/2/files/upload`, {
       method: 'POST',
@@ -245,7 +245,7 @@ export class Dropbox {
   }
 
   /** 여러 파일을 한 번에 저장한다. 킵에서 옮겨온 메모 수백 개를 올릴 때 쓴다. */
-  async uploadMany(items: { path: string; body: string; mode: WriteMode; strict?: boolean }[]): Promise<(string | DbxError)[]> {
+  async uploadMany(items: { path: string; body: string | Blob; mode: WriteMode; strict?: boolean }[]): Promise<(string | DbxError)[]> {
     const cursors = await pool(items, 6, async (it) => {
       const blob = new Blob([it.body]);
       const r = await this.send(`${CONTENT}/2/files/upload_session/start`, {
@@ -262,6 +262,11 @@ export class Dropbox {
       }))
     });
     return res.entries.map((e) => (e['.tag'] === 'success' ? e.rev : new DbxError(409, JSON.stringify(e.failure))));
+  }
+
+  /** 파일이나 폴더 하나의 정보. 경로 대신 고유 번호(id:…)로도 찾는다. */
+  meta(path: string): Promise<Entry> {
+    return this.rpc<Entry>('files/get_metadata', { path });
   }
 
   /** @returns 이미 있었으면 false */
@@ -311,6 +316,25 @@ export class Dropbox {
       if (e instanceof DbxError && e.conflict) return 'changed';
       throw e;
     }
+  }
+
+  /** 여러 파일을 한꺼번에 지운다. 적은 판이 아닌 것은 지우지 않는다. @returns 이제 없는 것이면 true */
+  async removeMany(items: { path: string; rev: string }[]): Promise<boolean[]> {
+    const out: boolean[] = [];
+    type One = { '.tag': 'success' | 'failure'; failure?: unknown };
+    type Job = { '.tag': 'complete' | 'async_job_id' | 'in_progress' | 'failed' | 'other'; async_job_id?: string; entries?: One[] };
+    for (let i = 0; i < items.length; i += 500) {
+      const part = items.slice(i, i + 500);
+      let j = await this.rpc<Job>('files/delete_batch', { entries: part.map((x) => ({ path: x.path, parent_rev: x.rev })) });
+      const id = j.async_job_id;
+      for (let k = 0; id && (j['.tag'] === 'async_job_id' || j['.tag'] === 'in_progress') && k < 300; k++) {
+        await sleep(Math.min(2000, 300 + k * 100));
+        j = await this.rpc<Job>('files/delete_batch/check', { async_job_id: id });
+      }
+      // 끝내지 못했으면 다음에 다시 본다
+      out.push(...part.map((_, k) => j.entries?.[k]?.['.tag'] === 'success' || JSON.stringify(j.entries?.[k]?.failure ?? '').includes('not_found')));
+    }
+    return out;
   }
 
   /** 폴더 바로 안에서 지운 파일들. 드롭박스가 지운 파일을 남겨 두는 동안만 되살릴 수 있다. */

@@ -30,7 +30,7 @@ interface Props {
 
 export function WikiPane({ nav, go, openNote, openSettings, phone }: Props) {
   const wiki = useStore((s) => s.wiki);
-  const notes = useStore((s) => s.notes);
+  const notes = useStore((s) => s.shown);
   const auth = useStore((s) => s.auth);
   const [record, setRecord] = useState<string | null>(null);
   const all = useMemo(() => entries(wiki.files, notes), [wiki.files, notes]);
