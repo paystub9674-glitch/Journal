@@ -1960,7 +1960,8 @@ export async function reviveNote(last: Note, typed: Partial<Note>): Promise<void
 
 export async function init() {
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
-  set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null });
+  // 메모를 먼저 보여 주고 동기화는 그 뒤에 시작한다. 그 사이에 연결하지 않은 것처럼 로그인 단추가 스치지 않게 한다
+  set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null, ...(auth ? { sync: { status: 'busy', at: null, message: '' } } : {}) });
   unfinished = !!auth && !(await kvGet('cursor'));
   // 7.0까지는 '최근 수정순'이 처음 값이었다. 한 번만 '최근 작성순'으로 바꾸고, 그 뒤에 직접 고른 것은 그대로 둔다.
   if (settings && !(await kvGet('sort71')) && settings.sort === 'edited') await setSettings({ sort: 'created' });
