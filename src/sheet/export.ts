@@ -1,6 +1,6 @@
 import type { Label, Stroke } from './ink';
 import { dimParts } from './dims';
-import { A4, AREA_ALPHA, boxOf, byLayer, gapWide, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penLoops, place, roomOf, trails, type Box, type InkDoc } from './ink';
+import { A4, AREA_ALPHA, boxOf, byLayer, gapWide, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penLoops, roomOf, trails, wholeOf, type Box, type InkDoc } from './ink';
 import { isOpen, openEnds } from './opens';
 import type { PageSource } from './source';
 import { isSym, symFills, symWide } from './symbols';
@@ -39,9 +39,6 @@ export async function exportPhoto(ink: InkDoc): Promise<Blob> {
   if (!blob) throw new Error('사진으로 만들지 못했습니다');
   return blob;
 }
-/** 종이의 모든 획을 첫 쪽의 좌표로 */
-const wholeOf = (ink: InkDoc) => Object.keys(ink.pages).map(Number).sort((a, b) => a - b).flatMap((i) => (i ? ink.pages[i].map((q) => place(q, 1, 0, i * ink.size![1])) : ink.pages[i]));
-
 /**
  * 필기를 얹은 PDF를 만든다. PDF는 원본 그대로 두고 위에 선으로 그려 넣고, 도면과 사진은 고해상도 그림 위에 얹는다.
  * @param title 메모 제목. 도면을 그린 종이면 아래에 제목과 그린 날을 적는다.

@@ -439,7 +439,7 @@ export function refit(list: readonly SymAt[], scale: number, walls: readonly Wal
 const sides = (s: Stroke): V => { const f = frameOf(s); return [f.w, f.h]; };
 const avg = (p: readonly V[], i: 0 | 1) => (Math.min(...p.map((q) => q[i])) + Math.max(...p.map((q) => q[i]))) / 2;
 /** 변이 맞닿아 있는지. 모서리만 닿은 것은 아니다. */
-function touch(a: Frame, b: Frame): boolean {
+export function touch(a: Frame, b: Frame): boolean {
   const q = corners(b).map((p) => local(a, p));
   const [x0, x1, y0, y1] = [Math.min(...q.map((p) => p[0])), Math.max(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[1]))];
   const [x, y] = [Math.min(x1, a.w / 2) - Math.max(x0, -a.w / 2), Math.min(y1, a.h / 2) - Math.max(y0, -a.h / 2)];
@@ -581,7 +581,7 @@ const back = (l: readonly number[]) => {
   return o;
 };
 /** 이어진 점 가운데 선에서 e보다 덜 벗어난 것을 뺀다 */
-function rdp(p: readonly number[], e: number): number[] {
+export function rdp(p: readonly number[], e: number): number[] {
   const n = p.length / 2;
   const keep = new Uint8Array(n);
   keep[0] = keep[n - 1] = 1;
@@ -589,10 +589,14 @@ function rdp(p: readonly number[], e: number): number[] {
   while (todo.length) {
     const [a, b] = todo.pop()!;
     const [ax, ay, bx, by] = [p[a * 2], p[a * 2 + 1], p[b * 2], p[b * 2 + 1]];
-    const l = Math.hypot(bx - ax, by - ay);
+    const [ux, uy] = [bx - ax, by - ay];
+    const l = ux * ux + uy * uy;
     let [far, at] = [e, -1];
     for (let i = a + 1; i < b; i++) {
-      const d = l < 1e-6 ? Math.hypot(p[i * 2] - ax, p[i * 2 + 1] - ay) : Math.abs((p[i * 2] - ax) * (by - ay) - (p[i * 2 + 1] - ay) * (bx - ax)) / l;
+      // 갔다가 되돌아온 선도 있으므로, 곧은 줄이 아니라 두 점 사이의 토막에서 잰다
+      const [x, y] = [p[i * 2] - ax, p[i * 2 + 1] - ay];
+      const t = l ? Math.max(0, Math.min(1, (x * ux + y * uy) / l)) : 0;
+      const d = Math.hypot(x - ux * t, y - uy * t);
       if (d > far) [far, at] = [d, i];
     }
     if (at < 0) continue;
