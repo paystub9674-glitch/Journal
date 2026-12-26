@@ -1,6 +1,6 @@
 // 설정의 탭, 중복 메모, 사라진 메모, 메모 기록, 건너뛴 파일, 알림 연결 값 시험: node test/e2e-settings.mjs [스크린샷 폴더]
 import { devices, seed, setting, start } from './e2e-lib.mjs';
-const { mock, ok, step, device, connect, synced, finish } = await start('settings', 8941);
+const { mock, ok, step, device, connect, synced, finish } = await start('settings', 9051);
 const LONG = '준공 전 점검에서 확인할 것. 방화문 자동 폐쇄 장치와 유도등의 점등 상태를 층마다 확인하고 사진으로 남긴다. 기계실 배수 펌프는 두 대 모두 자동으로 돌려 본다.';
 seed(mock, [
   { title: '회의', body: '세 시에 모임', at: '2026-12-20T10:00:00+09:00' },

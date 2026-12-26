@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { feedEvents, ICS_MAX, slimIcs, type FeedEvent } from '../core/ics';
 import { addDays } from '../core/dates';
 import type { EventLink, Feed } from '../core/model';
-import { isTied } from '../core/ties';
+import { isSame, isTied } from '../core/ties';
 import { liveFeeds } from '../core/phonecal';
 import { getState, putFeed, saveFeed, useStore } from '../core/store';
 import { canGrab, get } from './grab';
@@ -55,8 +55,10 @@ const eventsIn = async (from: string, to: string) => {
 };
 /** 메모에 이어 둔 일정의 지금 모습. 다른 날로 옮겼을 수 있어 그날에 없으면 넓게 찾는다. */
 export async function findEvent(l: EventLink): Promise<FeedEvent | null> {
-  const find = (list: FeedEvent[]) => list.find((e) => isTied(e, l));
-  return find(await eventsIn(addDays(l.date, -1), addDays(l.date, 1))) ?? find(await eventsIn(addDays(l.date, -400), addDays(l.date, 800))) ?? null;
+  const near = await eventsIn(addDays(l.date, -1), addDays(l.date, 1));
+  const own = (list: FeedEvent[]) => list.find((e) => isSame(e, l));
+  // 이름과 때가 같은 다른 일정이 있을 수 있으므로, 번호로 먼저 넓게 찾고 없을 때만 이름으로 찾는다
+  return own(near) ?? own(await eventsIn(addDays(l.date, -400), addDays(l.date, 800))) ?? near.find((e) => isTied(e, l)) ?? null;
 }
 
 /** 이 기간에 있는 구독 일정 */

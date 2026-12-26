@@ -13,12 +13,14 @@ export const tieOf = (e: FeedEvent, locked = false): EventLink => ({
   feed: e.feed.id, uid: e.uid, ...(e.begin === undefined ? {} : { begin: e.begin }), date: e.date, ...(e.time ? { time: e.time } : {}), ...(locked ? {} : { title: e.title })
 });
 
+/** 번호가 같은지 */
+export const isSame = (e: FeedEvent, l: EventLink) => e.feed.id === l.feed && e.uid === l.uid && (l.begin === undefined || e.begin === undefined || e.begin === l.begin);
 /**
  * 이 일정을 가리키는 이음인지.
  * PC에서 쓴 일정은 휴대폰이 캘린더에 옮기면서 번호가 바뀌고, 같은 캘린더를 주소로 구독하면 번호가 다르다. 그때는 이름과 때로 알아본다.
  */
 export const isTied = (e: FeedEvent, l: EventLink) =>
-  (e.feed.id === l.feed && e.uid === l.uid && (l.begin === undefined || e.begin === undefined || e.begin === l.begin)) || (!!l.title && e.title === l.title && e.date === l.date && (e.time ?? '') === (l.time ?? ''));
+  isSame(e, l) || (!!l.title && e.title === l.title && e.date === l.date && (e.time ?? '') === (l.time ?? ''));
 
 export const tiedNotes = (notes: Note[], e: FeedEvent) => notes.filter((n) => !n.trashed && n.events?.some((l) => isTied(e, l)));
 

@@ -55,6 +55,7 @@ try {
   await page.getByText('연결됨').waitFor();
   ok('HTML 파일을 직접 열어도 드롭박스에 연결된다', true);
 
+  await page.locator('.settings-tabs button', { hasText: '백업과 가져오기' }).click();
   const pick = async () => {
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'zip 파일 고르기' }).click()]);
     await fc.setFiles(zipPath);
@@ -88,7 +89,7 @@ try {
   ok('가져온 메모가 모두 드롭박스에 올라간다', [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).length === 604);
   await page.reload();
   await page.locator('article').first().waitFor();
-  ok('파일을 다시 열어도 메모와 연결이 남아 있다', (await page.locator('.side .sync').count()) === 1);
+  ok('파일을 다시 열어도 메모와 연결이 남아 있다', await page.locator('.side .sync').waitFor().then(() => true, () => false));
 } catch (e) {
   ok('진행', false, e.message.split('\n').slice(0, 5).join(' | '));
 }

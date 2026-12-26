@@ -14,6 +14,8 @@ import { PopButton } from './Popover';
  */
 let hot = '';
 const subs = new Set<() => void>();
+/** 마우스가 있는 기기인지. 태블릿에 마우스를 이으면 바뀐다. */
+const mouse = window.matchMedia('(any-hover: hover)');
 const set = (id: string) => {
   if (id === hot) return;
   hot = id;
@@ -22,7 +24,7 @@ const set = (id: string) => {
 window.addEventListener('pointerover', (e) => {
   // 단추가 연 창을 쓰는 동안에는 그 메모에 그대로 둔다
   if (hot && document.querySelector('.hover-tools [aria-expanded="true"]')) return;
-  const el = e.pointerType === 'mouse' && !holding() ? (e.target as Element).closest?.<HTMLElement>('.notes article[data-id]') : null;
+  const el = e.pointerType === 'mouse' && mouse.matches && !holding() ? (e.target as Element).closest?.<HTMLElement>('.notes article[data-id]') : null;
   set(el?.dataset.id ?? '');
 });
 document.documentElement.addEventListener('pointerleave', () => { if (!document.querySelector('.hover-tools [aria-expanded="true"]')) set(''); });

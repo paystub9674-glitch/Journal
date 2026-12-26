@@ -292,6 +292,8 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 
 /* 마우스를 올린 메모에만 나타나는 단추(HoverTools.tsx) */
 .hover-top, .hover-bottom { position: absolute; z-index: 2; display: flex; background: inherit; border-radius: 9px; animation: tools-in 0.12s ease-out; }
+/* 단추 사이를 누르면 메모가 열린다 */
+.hover-top, .hover-bottom { pointer-events: none; > * { pointer-events: auto; } }
 .hover-tools { display: contents; background: inherit; } @keyframes tools-in { from { opacity: 0; } }
 .hover-tools .icon { width: 34px; height: 34px; border-radius: 9px; color: color-mix(in srgb, var(--text) 78%, transparent); &:is(:hover, [aria-expanded='true']) { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); } &.lit { color: var(--ink); } &.filled { color: var(--lit); } }
 .card .hover-top { top: 5px; right: 5px; } .card .hover-bottom { left: 50%; bottom: 5px; gap: 4px; max-width: calc(100% - 8px); transform: translateX(-50%); }

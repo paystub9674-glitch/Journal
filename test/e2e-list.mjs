@@ -1,6 +1,6 @@
 // 목록의 호버 단추, 겹친 테두리, 아이콘만 남는 메뉴 시험: node test/e2e-list.mjs [스크린샷 폴더]
 import { devices, seed, start } from './e2e-lib.mjs';
-const { mock, ok, step, device, connect, synced, finish } = await start('list', 8951);
+const { mock, ok, step, device, connect, synced, finish } = await start('list', 9061);
 seed(mock, [
   { title: '하나', body: '첫째 메모의 글', at: '2026-12-20T10:00:00+09:00' },
   { title: '둘', body: '둘째 메모의 글. 조금 길게 적어 두 줄이 되도록 한다. 이만하면 줄이 넘어갈 것이다.', at: '2026-12-21T10:00:00+09:00' },
@@ -36,6 +36,12 @@ for (const v of ['카드형', '목록형'])
     const text = await card.locator('.card-body').boundingBox();
     ok(`${v}: 단추가 글을 가리지 않는다`, text.y + text.height <= low.y + 1, JSON.stringify([text, low]));
     await shot(P, v === '카드형' ? 'list-1' : 'list-2');
+    // 단추와 단추 사이의 틈
+    const btn = await card.locator('.hover-bottom button').nth(0).boundingBox();
+    await P.mouse.click(btn.x + btn.width + 2, btn.y + btn.height / 2);
+    ok(`${v}: 단추 사이를 누르면 메모가 열린다`, await P.locator('.editor').waitFor({ timeout: 2000 }).then(() => true, () => false));
+    await P.keyboard.press('Escape');
+    await P.locator('.editor').waitFor({ state: 'detached' });
   });
 
 await step('단추로 하는 일', async () => {
