@@ -14,7 +14,8 @@ import { parseRepeat, repeatLabel } from './reminders';
  *   /Journal/claude/노트/YYYY-MM.md    만든 달별 본문
  *   /Journal/claude/가계부/YYYY-MM.md
  *   /Journal/claude/지시/…            Claude가 시킨 일을 적어 두는 곳. 앱이 읽어 실행하고 지운다.
- * 잠겨진 노트와 Deleted에 있는 노트는 어디에도 적지 않는다.
+ * 잠겨진 노트, Claude에게 보이지 않게 한 노트, Deleted에 있는 노트는 어디에도 적지 않는다.
+ * 드롭박스의 나머지는 암호화하지만 이 폴더만은 Claude가 읽을 수 있게 암호화하지 않는다.
  */
 export const CLAUDE = '/journal/claude/';
 const SHOWN = '/Journal/claude/';
@@ -65,7 +66,7 @@ const GUIDE_TEXT = `# Journal 노트를 읽고 다루는 법
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').replace(/\|/g, '/').trim().slice(0, max);
 const when = (ms: number) => { const t = kst(ms); return `${t.date} ${t.time}`; };
 
-const readable = (n: Note) => !n.locked && !n.trashed && !isBlank(n);
+const readable = (n: Note) => !n.locked && !n.unseen && !n.trashed && !isBlank(n);
 
 function noteText(n: Note, meta: Meta): string {
   const cat = categoryOf(n, meta);
@@ -99,7 +100,9 @@ function chunks(parts: string[]): string[][] {
 const nth = (name: string, i: number) => `${name}${i ? `_${i + 1}` : ''}.md`;
 
 /** 같은 노트에서는 어느 기기에서나 같은 글이 나와야 한다. 다르면 기기끼리 번갈아 다시 올리게 된다. */
-export function claudeFiles(all: Note[], meta: Meta): Map<string, string> {
+export function claudeFiles(every: Note[], meta: Meta): Map<string, string> {
+  // 보이지 않게 한 것은 가계부의 합계와 거래처 이름에도 드러나지 않게 처음부터 뺀다
+  const all = every.filter((n) => !n.unseen);
   const files = new Map([[GUIDE, GUIDE_TEXT]]);
   const notes = all.filter((n) => readable(n) && !n.ledger).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   const at = new Map<string, string>();
@@ -173,7 +176,7 @@ export async function seeClaude(entries: Iterable<Entry>, whole: boolean) {
 const CALM = 3 * 60_000;
 const OFTEN = 30 * 60_000;
 const stampOf = (notes: Note[], meta: Meta) =>
-  hash([GUIDE_TEXT.length, ...notes.map((n) => `${n.id}${n.updatedAt}${n.locked ? '잠금' : ''}${Object.values(n.derived ?? {}).map((d) => d.at).join()}`).sort(), ...[...meta.folders, ...meta.tags].map((x) => `${x.id}${x.updatedAt}`).sort()].join());
+  hash([GUIDE_TEXT.length, ...notes.map((n) => `${n.id}${n.updatedAt}${n.locked ? '잠금' : n.unseen ? '숨김' : ''}${Object.values(n.derived ?? {}).map((d) => d.at).join()}`).sort(), ...[...meta.folders, ...meta.tags].map((x) => `${x.id}${x.updatedAt}`).sort()].join());
 
 /**
  * Claude가 읽을 자료를 지금 노트에 맞춘다. 글을 쓰는 동안 되풀이해 올리지 않게, 손을 멈춘 뒤나 물어보기 직전에만 한다.
@@ -183,8 +186,8 @@ export async function pushClaude(dbx: Dropbox, notes: Note[], meta: Meta, now = 
   const stamp = stampOf(notes, meta);
   const last = await kvGet<{ stamp: string; at: number; locked?: string[] }>('claudeAt');
   if (last?.stamp === stamp) return;
-  const locked = notes.filter((n) => n.locked).map((n) => n.id);
-  // 방금 잠겨진 노트의 글이 자료에 남아 있으면 안 되므로 기다리지 않고 바로 뺀다
+  const locked = notes.filter((n) => n.locked || n.unseen).map((n) => n.id);
+  // 방금 잠겨지거나 보이지 않게 한 노트의 글이 자료에 남아 있으면 안 되므로 기다리지 않고 바로 뺀다
   const hide = locked.some((id) => !last?.locked?.includes(id));
   if (!now && !hide && Date.now() - Math.max(0, ...notes.map((n) => n.updatedAt)) < CALM && Date.now() - (last?.at ?? 0) < OFTEN) return;
   const seen = (await kvGet<Seen>('claudeSeen')) ?? {};
@@ -332,7 +335,7 @@ export const markOrder = (id: string) => kvUpdate<string[]>('ordersDone', [], (l
 /** Claude 앱의 링크는 이보다 긴 글을 자른다 */
 const ASK_MAX = 6000;
 export function askText(q: string, open: Note[]): string {
-  const now = open.filter((n) => !n.locked && !n.trashed).slice(0, 5);
+  const now = open.filter((n) => !n.locked && !n.unseen && !n.trashed).slice(0, 5);
   return [
     q.trim().slice(0, ASK_MAX),
     '',

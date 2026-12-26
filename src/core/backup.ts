@@ -172,7 +172,8 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
     await text('읽어 주세요.txt', README(at));
     await json('data/notes.json', notes);
     await json('data/meta.json', meta);
-    await json('data/settings.json', settings ?? {});
+    // 숨긴 것은 그 PC의 화면에만 해당한다
+    await json('data/settings.json', { ...(settings as object | undefined), hide: undefined });
     if (hand.samples.length || hand.tunes) await json('data/hand.json', hand);
     if (symbols.list.length) await json('data/symbols.json', symbols.list);
     for (const f of feeds) if (f.text) await text(`data/calendar/${f.id}.ics`, f.text);
@@ -410,7 +411,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
       return { ...r, list: mergeSymbols(r.list, list.map((s) => (out.has(s.id) ? { ...s, at: Math.max(s.at, out.get(s.id)! + 1) } : s))), dirty: true };
     });
   }
-  if (!have.size) await kvUpdate<object>('settings', {}, (s) => ({ ...s, ...b.settings }));
+  if (!have.size) await kvUpdate<{ hide?: unknown }>('settings', {}, (s) => ({ ...s, ...b.settings, hide: s.hide }));
 
   const live = new Set((await allRecs()).map((r) => r.id));
   const old = new Set((await versionsOf()).map((v) => v.key));

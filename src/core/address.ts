@@ -34,3 +34,12 @@ export function showAddress(id: string | null) {
   const to = id ? addressOf(id) : here();
   if (location.href !== to && (id || location.hash.startsWith('#m/'))) history.replaceState(history.state, '', to);
 }
+
+/** 회사 PC에서 여는 주소. App key는 어느 앱이 연결을 청하는지 알릴 뿐 비밀이 아니다. */
+export const workAddress = (key: string) => `${here()}#work${key ? `=${key}` : ''}`;
+/** 회사 PC로 쓰려고 연 주소면 거기 적힌 App key(없으면 빈 글) */
+export function readWork(): string | null {
+  const m = web ? /^#work(?:=([a-z0-9]{10,30}))?$/i.exec(location.hash) : null;
+  return m && (m[1] ?? '');
+}
+export const leaveWork = () => web && location.hash.startsWith('#work') && history.replaceState(history.state, '', here());

@@ -20,7 +20,7 @@ await step('탭', async () => {
   await P.getByRole('button', { name: 'Setting' }).first().click();
   const d = P.getByRole('dialog', { name: 'Setting' });
   const names = await d.getByRole('tab').allInnerTexts();
-  ok('비슷한 것끼리 탭으로 나뉜다', names.join() === '일반,동기화,메모,캘린더,알림,잠금,찾기와 복구,백업과 가져오기,Claude,단축키', names.join());
+  ok('비슷한 것끼리 탭으로 나뉜다', names.join() === '일반,동기화,메모,캘린더,알림,잠금과 암호화,찾기와 복구,백업과 가져오기,Claude,단축키', names.join());
   ok('처음에는 일반이 열린다', await d.getByRole('tab', { name: '일반' }).getAttribute('aria-selected') === 'true' && await d.getByRole('heading', { name: '화면' }).count() === 1);
   await shot(P, 'set-1');
   const long = [];

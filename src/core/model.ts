@@ -246,6 +246,8 @@ export interface Note {
   readOnly?: boolean;
   /** Favourite */
   fav?: boolean;
+  /** Claude에게 보이지 않는다. 드롭박스의 Claude용 사본과 업무 기록에 넣지 않는다 */
+  unseen?: boolean;
   alert?: AlertInfo;
   /** 일기를 쓴 날(YYYY-MM-DD). 하루에 하나이고 id도 날짜로 정한다. */
   diary?: string;
