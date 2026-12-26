@@ -262,6 +262,17 @@ await step('축척 바꾸기', async () => {
   ok('축척을 바꾸어도 그린 것의 실제 치수는 그대로다', lastInk().per === 100 && JSON.stringify(walls().map(ends).slice(0, 4)) === JSON.stringify(before.slice(0, 4)));
   await back();
 });
+await step('뒤로 가기', async () => {
+  await draw([[X(300), Y(620)], [X(420), Y(620)]], false);
+  await P.evaluate(() => window.goBack());
+  await wait(150);
+  ok('제도펜의 선을 긋던 중이면 그것부터 닫는다', !(await keypad.count()) && await sheet.count() === 1);
+  await P.evaluate(() => window.goBack());
+  await wait(300);
+  ok('다음 뒤로 가기는 스케치를 닫는다', !(await sheet.count()));
+  await t.synced(P);
+  await back();
+});
 await step('세로와 휴대폰', async () => {
   const rows = async () => (await P.locator('.kit-line').evaluateAll((l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, e.scrollWidth <= e.clientWidth + 1].map((n) => (typeof n === 'number' ? Math.round(n) : n)); })));
   await P.setViewportSize({ width: 800, height: 1280 });

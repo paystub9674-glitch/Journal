@@ -299,7 +299,7 @@ export function App() {
   back.current = (esc) => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     else if (document.querySelector('[data-close]')) document.querySelector<HTMLElement>('[data-close]')!.click();
-    else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon')!.click();
+    else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon, .sheet .kit button')!.click();
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();

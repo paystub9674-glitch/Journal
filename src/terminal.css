@@ -254,7 +254,8 @@
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
   .door-kind::before, .door-kind::after, .ask-sketch > div .btn::before, .ask-sketch > div .btn::after { content: none !important; }
-  .kit button { min-width: 0; min-height: 34px; letter-spacing: -0.06em; font-size: 14px !important; span { font-size: inherit !important; } }
+  .kit button { min-width: 0; min-height: 34px; letter-spacing: -0.06em; font-size: 13px !important; span { font-size: inherit !important; white-space: normal; word-break: keep-all; line-height: 1.15; } }
+  @media (min-width: 481px) { .kit button span { overflow-wrap: normal; } }
   :is(.sheet-tools, .held, .keypad) .btn.on, .on > .sym-check { background: var(--accent); color: var(--accent-text); }
   .tray .sep { height: 0; } .tray, .held, .keypad, .syms { border: 1px solid var(--line); } .sym-now::before, .sym-now::after, .sym-tile::before, .sym-tile::after { content: none !important; }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }

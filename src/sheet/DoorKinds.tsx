@@ -29,7 +29,7 @@ export const Wides = ({ k, now, pick, write }: { k: OpenKind; now: number | null
   return (
     <span className="wides" role="group" aria-label={k === 'window' ? '창 너비' : '문 너비'}>
       {list.map((mm) => <button type="button" key={mm} className={`btn ghost${now === mm ? ' on' : ''}`} aria-pressed={now === mm} onClick={() => pick(mm)}>{dimText(mm)}</button>)}
-      <button type="button" className="btn ghost" aria-label="너비 직접 적기" data-t="직접" onClick={write}><Pencil size={16} /></button>
+      <button type="button" className="icon" aria-label="너비 직접 적기" data-t="직접" onClick={write}><Pencil size={16} /></button>
     </span>
   );
 };
