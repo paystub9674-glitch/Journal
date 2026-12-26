@@ -839,7 +839,8 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .sheet-body { flex: 1; min-height: 0; display: flex; } .sheet-body.right { flex-direction: row-reverse; }
 .sheet-desk { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
 /* 스케치의 도구줄. 태블릿을 든 손의 엄지가 닿는 가장자리에 세운다. 휴대폰에서는 아래에 눕힌다. */
-.kit { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 4px; width: calc(52px + 16px * var(--tz)); padding: 6px 5px calc(6px + var(--safe-b)); overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--line); background: var(--surface); }
+/* 낮은 화면에서 넘치면 위에서부터 놓아야 밀어서 볼 수 있다(safe) */
+.kit { flex: none; display: flex; flex-direction: column; justify-content: safe center; gap: 4px; width: calc(52px + 16px * var(--tz)); padding: 6px 5px calc(6px + var(--safe-b)); overflow: hidden auto; scrollbar-width: none; border-right: 1px solid var(--line); background: var(--surface); }
 .right > .kit { border-right: 0; border-left: 1px solid var(--line); }
 .kit button { position: relative; flex: none; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: calc(40px + 18px * var(--tz)); padding: 4px 0; border-radius: 12px; font-size: 12.5px; line-height: 1.25; }
 .kit button.on { background: var(--accent-soft); font-weight: 600; }
@@ -858,12 +859,14 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .held { top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; width: max-content; max-width: calc(100% - 20px); min-height: 48px; padding: 4px 8px; }
 .keypad { right: 12px; bottom: calc(12px + var(--safe-b)); display: grid; gap: 8px; width: calc(220px + 60px * var(--tz)); max-height: calc(100% - 16px); padding: 12px; overflow-y: auto; touch-action: manipulation; } .keypad.left { right: auto; left: 12px; }
 .keypad-value { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-height: 42px; padding: 0 8px; font-variant-numeric: tabular-nums; } .keypad-value b { font-size: 30px; line-height: 1.4; } .keypad-value b .dim { font-weight: 400; font-size: 20px; } .keypad-value.old b { color: var(--dim); }
+.keypad-value > .dim:first-child { margin-right: auto; } .room-names { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .room-names .btn { padding: 0 4px; white-space: nowrap; }
+.door-kind { display: grid; justify-items: center; gap: 0; height: auto; min-height: 44px; padding: 2px 8px 4px; font-size: 13px; line-height: 1.2; }
 .keypad-part, .keypad-end { display: flex; gap: 6px; } .keypad-part .btn, .keypad-end .btn { flex: 1; padding: 0 8px; white-space: nowrap; } .keypad .btn.ghost { border: 1px solid var(--line); } .keypad-end .btn { min-height: 50px; } .keypad-end .btn[title] { flex: 0 0 50px; color: var(--red); }
 .keypad-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .keypad-keys button { display: grid; place-items: center; height: clamp(46px, 8vh, 60px); border-radius: 12px; background: var(--hover); font-size: 24px; font-variant-numeric: tabular-nums; } .keypad-keys button:active { background: var(--accent-soft); }
 .menu-pick { gap: 6px; } .menu-pick .btn { min-height: 34px; padding: 0 9px; }
 @media (max-width: 640px) {
   .sheet-body, .sheet-body.right { flex-direction: column-reverse; }
-  .kit, .right > .kit { flex-direction: row; width: auto; padding: 4px 4px calc(4px + var(--safe-b)); border: 0; border-top: 1px solid var(--line); overflow: auto hidden; } .kit button { flex: 1 0 52px; min-height: calc(34px + 18px * var(--tz)); }
+  .kit, .right > .kit { flex-direction: row; width: auto; padding: 4px 4px calc(4px + var(--safe-b)); border: 0; border-top: 1px solid var(--line); gap: 0; overflow: auto hidden; } .kit button { flex: 1 0 39px; min-height: calc(34px + 18px * var(--tz)); font-size: 11px; white-space: nowrap; } .kit i { right: 5px; }
   .tray, .right .tray { inset: auto 8px 8px; width: auto; }
   .keypad, .keypad.left { inset: auto 0 0; width: auto; border-radius: 18px 18px 0 0; } .keypad-keys button { height: clamp(42px, 6.6vh, 56px); }
 }
@@ -1109,6 +1112,12 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
 .toasts { position: fixed; z-index: 65; left: 16px; bottom: calc(16px + var(--safe-b)); display: grid; gap: 8px; width: max-content; max-width: calc(100vw - 32px); }
 /* 편집 창 아래쪽 버튼을 가리지 않게 한다 */
 .app:has(.modal .editor, .main.dual) .toasts { bottom: calc(92px + var(--safe-b)); }
+/* 스케치에서는 왼쪽 도구줄을, 좁은 화면에서는 아래의 숫자판을 가리지 않게 비켜난다 */
+:root:has(.kit):not(:has(.right > .kit)) .toasts { left: calc(68px + 16px * var(--tz)); transform: none; }
+@media (max-width: 640px) {
+  :root:has(.kit) .toasts.toasts.toasts { left: 50%; transform: translateX(-50%); }
+  :root:has(.keypad) .toasts.toasts.toasts { top: calc(60px + var(--safe-t)); bottom: auto !important; }
+}
 .toast { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 12px; background: var(--toast); color: var(--toast-text); box-shadow: var(--shadow-lg); }
 .toast { touch-action: pan-y; user-select: none; -webkit-user-select: none; transition: transform 0.16s ease-out, opacity 0.16s; }
 .toast button { padding: 4px 6px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }

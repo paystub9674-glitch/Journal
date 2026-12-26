@@ -1,6 +1,6 @@
 import {
-  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, Download, Eraser, FileDown, Hand, Highlighter, Lasso, Maximize, MoreHorizontal, PanelLeft, PanelRight, Pen, Pencil, Redo2, Ruler,
-  RulerDimensionLine, SpellCheck, Trash2, Undo2
+  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, PanelLeft,
+  PanelRight, Pen, Pencil, Redo2, Ruler, RulerDimensionLine, SpellCheck, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { kvDrop, kvGet, kvSet } from '../core/db';
@@ -16,9 +16,10 @@ import { Board, NO_PICK, PEN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenS
 import type { Unit } from './cad/snap';
 import { deriveAll, loadInk } from './derive';
 import { DimTray } from './DimTray';
+import { DoorKinds } from './DoorKinds';
 import { Gauge, scaleName } from './Gauge';
-import { inkCount, lastUsed, type InkDoc, type Pattern } from './ink';
-import { Keypad } from './Keypad';
+import { inkCount, lastUsed, type InkDoc, type Pattern, type Stroke } from './ink';
+import { Keypad, RoomCard } from './Keypad';
 import { sheetKind } from './kind';
 import { PT } from './measure';
 import type { PadInfo } from './pad';
@@ -26,6 +27,7 @@ import { PenTray } from './PenTray';
 import { PenTune } from './PenTune';
 import type { readNow } from './read';
 import { Reads } from './Reads';
+import type { RoomInfo } from './rooms';
 import { openSource, type PageSource } from './source';
 import type { Tune } from './tune';
 
@@ -88,13 +90,15 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
   const [info, setInfo] = useState<BoardInfo>({ page: 0, pages: 1, zoom: 100, undo: false, redo: false });
   const [o, setO] = useState<PenSettings>(PEN_DEFAULTS);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<false | 'pdf' | 'png'>(false);
   const [gauge, setGauge] = useState<GaugeInfo>(NO_GAUGE);
   /** 이미 맞춘 축척을 다시 맞추는 중 */
   const [refit, setRefit] = useState(false);
   const [picked, setPicked] = useState<PickInfo>(NO_PICK);
   /** 벽의 치수를 적는 숫자판 */
   const [pad, setPad] = useState<PadInfo | null>(null);
+  /** 방 이름과 천장 높이를 적는 창 */
+  const [room, setRoom] = useState<RoomInfo | null>(null);
   /** 켜져 있는 도구를 한 번 더 눌러 펼친 설정 */
   const [tray, setTray] = useState(false);
   /** 올가미로 고른 글씨를 읽은 글. null이면 읽는 중 */
@@ -163,7 +167,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
         if (src.frame) ink.frame ??= src.frame;
         const settings: PenSettings = { ...PEN_DEFAULTS, ...pen };
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
-        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso', 'dim'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
+        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso', 'dim', 'door', 'window', 'room'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
         source.current = src;
         setTune(tuned.tune); setTuneOwn(tuned.own);
         doc.current = ink;
@@ -173,6 +177,8 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           info: setInfo,
           gauge: setGauge,
           pad: setPad,
+          room: setRoom,
+          noWall: () => toast('반듯한 벽 위를 눌러 주세요'),
           pick: (i) => { setPicked(i); setWords(undefined); },
           tool: (tool) => set({ tool }),
           changed: () => {
@@ -214,10 +220,10 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
       const b = board.current;
       // 위에 뜬 창에서 누른 글쇠는 그 창의 것이다
       if (document.querySelector('.sheet .reads, .sheet .ask-save')) return;
-      if (b?.pad.open && !(e.target as Element).closest?.('input, textarea, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const { pad } = b;
-        const act = /^\d$/.test(e.key) ? () => pad.key(e.key) : e.key === 'Backspace' ? () => pad.back() : e.key === 'Delete' ? () => pad.drop()
-          : e.key === 'Enter' ? () => pad.close() : e.key === 'Tab' ? () => pad.next() : e.key === 'Escape' ? () => { pad.clear(); pad.close(); } : null;
+      const to = b?.pad.open ? b.pad : b?.rooms.open ? b.rooms : null;
+      if (b && to && !(e.target as Element).closest?.('input, textarea, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const act = /^\d$/.test(e.key) ? () => to.key(e.key) : e.key === 'Backspace' ? () => to.back() : e.key === 'Delete' ? () => to.drop()
+          : e.key === 'Enter' ? () => to.close() : e.key === 'Tab' && to === b.pad ? () => b.pad.next() : e.key === 'Escape' ? () => { to.clear(); to.close(); } : null;
         if (act) {
           e.preventDefault();
           e.stopPropagation();
@@ -266,7 +272,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
 
   /** 닫기. 드롭박스의 파일에 쓴 것이 있으면 저장할지 묻는다. */
   const leave = () => {
-    board.current?.pad.close();
+    board.current?.shut();
     if (file?.save && ready && JSON.stringify(doc.current!.pages) !== saved.current.ink) return setAsking('ask');
     if (file) void kvDrop(draftKey);
     onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current));
@@ -286,15 +292,18 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const readRaw = () => (file ? Promise.resolve(file.blob) : readAttachment(a));
   const download = () => (file ? file.download() : void openAttachment(a));
 
-  const exportIt = async () => {
-    board.current?.pad.close();
-    setExporting(true);
+  /** PDF로 저장하거나, 종이에 그린 것을 사진으로 보낸다 */
+  const exportIt = async (as: 'pdf' | 'png') => {
+    board.current?.shut();
+    setExporting(as);
     try {
-      const { exportPdf } = await import('./export');
-      const blob = await exportPdf(source.current!, kind === 'pdf' ? await readRaw() : null, doc.current!);
-      await saveBlob(blob, `${(kind === 'paper' ? note?.title : a.name.replace(/\.[^.]+$/, '')) || '스케치'}${kind === 'paper' ? '' : '_필기'}.pdf`);
+      const { exportPdf, exportPhoto } = await import('./export');
+      const name = (kind === 'paper' ? note?.title : a.name.replace(/\.[^.]+$/, '')) || '스케치';
+      const blob = as === 'png' ? await exportPhoto(doc.current!)
+        : await exportPdf(source.current!, kind === 'pdf' ? await readRaw() : null, doc.current!, name);
+      await saveBlob(blob, `${name}${kind === 'paper' ? '' : '_필기'}.${as}`);
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'PDF로 만들지 못했습니다');
+      toast(e instanceof Error ? e.message : as === 'png' ? '사진으로 만들지 못했습니다' : 'PDF로 만들지 못했습니다');
     } finally {
       setExporting(false);
     }
@@ -367,10 +376,17 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           <span className="sep" />
         </>
       )}
-      {picked.dim ? <button type="button" className="btn ghost" onClick={() => board.current?.pickValue()}><Pencil size={17} /> 값 고치기</button>
+      {picked.open ? (
+        <>
+          {picked.open !== 'window' && <DoorKinds now={picked.open} pick={(k) => board.current?.pickKind(k)} />}
+          {picked.open === 'swing' && <button type="button" className="btn ghost" onClick={() => board.current?.pickFlip('mirror')}><FlipVertical2 size={18} /> 경첩 반대로</button>}
+          {picked.open !== 'window' && <button type="button" className="btn ghost" onClick={() => board.current?.pickFlip('turn')}><FlipHorizontal2 size={18} /> 안팎 바꾸기</button>}
+          <button type="button" className="btn ghost" onClick={() => board.current?.pickWidth()}><Pencil size={17} /> 너비 적기</button>
+        </>
+      ) : picked.dim ? <button type="button" className="btn ghost" onClick={() => board.current?.pickValue()}><Pencil size={17} /> 값 고치기</button>
         : INKS.map((c) => <button type="button" key={c} className="ink" style={{ background: c }} onClick={() => board.current?.pickColor(c)} aria-label={`고른 필기를 색 ${c}로`} />)}
       <span className="sep" />
-      {!picked.dim && <button type="button" className="icon" onClick={() => board.current?.pickTwin()} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
+      {!picked.dim && !picked.open && <button type="button" className="icon" onClick={() => board.current?.pickTwin()} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
       <button type="button" className="icon" onClick={() => board.current?.pickDelete()} aria-label="고른 필기 지우기" title="지우기"><Trash2 size={19} /></button>
       {isNative && picked.words && <button type="button" className="icon" onClick={() => void readWords()} aria-label="글자로 바꾸기" title="글자로 바꾸기"><CaseSensitive size={22} /></button>}
     </>
@@ -381,6 +397,20 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
       {board.current?.canPaste && <button type="button" className="icon" onClick={() => board.current?.paste()} aria-label="필기 붙여넣기" title="붙여넣기"><ClipboardPaste size={19} /></button>}
     </>
   );
+  /**
+   * 종이에서 고른 도구로 무엇을 하면 되는지. 한 번 써 본 종이에서는 그림을 가리지 않게 숨긴다.
+   * 손가락으로 벽을 누르면 치수를 적으므로 펜을 쓰라고 알린다.
+   */
+  const by = o.finger || !matchMedia('(pointer: coarse)').matches ? '' : '펜으로 ';
+  const used = (f: (s: Stroke) => unknown) => Object.values(doc.current?.pages ?? {}).some((l) => l.some(f));
+  const hint = o.tool === 'lasso' ? lassoOptions : o.tool === 'door' ? (
+    <>
+      <DoorKinds now={o.door} pick={(door) => set({ door })} />
+      {!used((s) => s.o && s.o.k !== 'window') && <span className="dim lasso-hint">{by}벽을 누르세요</span>}
+    </>
+  ) : o.tool === 'window' ? !used((s) => s.o?.k === 'window') && `${by}벽을 누르거나, 벽을 따라 그으세요`
+    : o.tool === 'room' ? !used((s) => s.r) && `${by}방 안을 누르세요`
+      : o.tool === 'dim' && !used((s) => s.d) && '벽을 누르거나, 두 곳 사이를 그으세요';
   /** 도구의 설정이 펼쳐져 있는지 */
   const over = tray && ['pen', 'mark', 'erase', 'dim'].includes(o.tool);
   /** 스케치의 세로 도구줄에 놓는 도구. 켜져 있는 것을 한 번 더 누르면 설정이 펼쳐진다. */
@@ -434,7 +464,8 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
             <PopButton label="더 보기" icon={<MoreHorizontal size={20} />}>
               {(close) => (
                 <div className="menu">
-                  <button type="button" className="menu-item" disabled={exporting} onClick={() => { close(); void exportIt(); }}><FileDown size={17} /> {paper ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
+                  <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('pdf'); }}><FileDown size={17} /> {paper ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
+                  {paper && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('png'); }}><ImageDown size={17} /> 사진으로 {isNative ? '보내기' : '저장'}</button>}
                   {!paper && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
                   {!file && !note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
                   {!readOnly && (
@@ -472,6 +503,9 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                 {R('mark', Highlighter, '형광펜', o.markInk)}
                 {R('erase', Eraser, '지우개')}
                 {R('lasso', Lasso, '올가미')}
+                {R('door', DoorOpen, '문')}
+                {R('window', Grid2x2, '창')}
+                {R('room', Tag, '방 이름')}
                 {R('dim', RulerDimensionLine, '치수')}
                 {R('hand', Hand, '이동')}
               </>
@@ -482,7 +516,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           <div className="board" ref={host} onPointerDown={() => setTray(false)}>
             {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
             {!ready && state !== 'loading' && !paper && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
-            {exporting && <p className="board-note busy">PDF로 만드는 중…</p>}
+            {exporting && <p className="board-note busy">{exporting === 'png' ? '사진으로' : 'PDF로'} 만드는 중…</p>}
             {ready && info.pages > 1 && <span className="board-page">{info.page + 1} / {info.pages}</span>}
           </div>
           {ready && paper && !readOnly && (
@@ -493,10 +527,11 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                     : o.tool === 'erase' ? eraseOptions : penOptions}
                 </div>
               )}
-              {!pad && (picked.count > 0 || o.tool === 'lasso' || o.tool === 'dim') && !over && (
-                <div className="held" role="group" aria-label="고른 것">{picked.count ? pickOptions : o.tool === 'lasso' ? lassoOptions : <span className="dim lasso-hint">벽을 누르거나, 두 곳 사이를 그으세요</span>}</div>
+              {!pad && !room && (picked.count > 0 || hint) && !over && (
+                <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
               {pad && <Keypad info={pad} board={board.current!} />}
+              {!pad && room && <RoomCard info={room} board={board.current!} write={() => set({ tool: 'pen' })} />}
             </>
           )}
         </div>

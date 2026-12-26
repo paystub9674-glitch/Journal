@@ -2,7 +2,8 @@ import { uid } from '../core/model';
 import { dimEnds, dimStroke, dimText, firstRow, normal, redim, sameSpan, upright, type DimKind, type DimStyle } from './dims';
 import { fixDims, hitDim, type Draft, type Field } from './field';
 import { place, type Stroke } from './ink';
-import { cover, hitWall, nextWall, onWall, openSide, partsOf, unit, type V, type Wall } from './walls';
+import { clearSide, hitOpen } from './opens';
+import { cover, dist, hitWall, nextWall, onWall, openSide, partsOf, unit, type V, type Wall } from './walls';
 
 /** 숫자판에 보일 것 */
 export interface PadInfo {
@@ -16,6 +17,8 @@ export interface PadInfo {
   /** 벽 전체를 재면 true, 칸막이 사이 한 칸이면 false. 나눌 것이 없으면 null */
   whole: boolean | null;
   next: boolean;
+  /** 벽이 아니라 문이나 창의 너비를 적는 중인지 */
+  open: boolean;
 }
 interface Host {
   pages: () => Record<number, readonly Stroke[]>;
@@ -26,7 +29,7 @@ interface Host {
   commit: (d: Draft) => void;
   changed: (i: PadInfo | null) => void;
 }
-interface Target { a: V; b: V; wall: Wall | null; /** 짚은 자리 */ p: V; id: string; old: { page: number; s: Stroke } | null }
+interface Target { a: V; b: V; wall: Wall | null; /** 문이나 창 */ open: boolean; /** 짚은 자리 */ p: V; id: string; old: { page: number; s: Stroke } | null }
 
 /** 벽을 짚어 치수를 적는 일. 좌표는 모두 첫 쪽의 좌표다. */
 export class Pad {
@@ -52,26 +55,31 @@ export class Pad {
     return this.at;
   }
 
-  /** 짚은 자리에 벽이나 치수가 있는지 */
+  /** 짚은 자리에 벽이나 문, 치수가 있는지 */
   hits(p: V, r: number): boolean {
-    const { walls, dims } = this.host.field();
-    return !!hitWall(walls, p, r) || !!hitDim(dims, p, r);
+    const { walls, dims, opens } = this.host.field();
+    return !!hitWall(walls, p, r) || !!hitDim(dims, p, r) || !!hitOpen(opens, p, r);
   }
-  /** 짚은 자리에 치수나 벽이 있으면 숫자판을 연다. 없으면 적던 것을 남기고 닫는다. */
+  /** 짚은 자리에 치수나 문, 벽이 있으면 숫자판을 연다. 없으면 적던 것을 남기고 닫는다. */
   tap(p: V, r: number): boolean {
     this.save();
     this.passed = [];
-    const { walls, dims } = this.host.field();
+    const { walls, dims, opens } = this.host.field();
     const w = hitWall(walls, p, r);
-    const d = hitDim(dims, p, w ? onWall(p, w).d : r);
+    const far = w ? onWall(p, w).d : r;
+    // 문은 벽 위에 있으므로 벽과 거의 같은 거리면 문을 짚은 것이다
+    const o = hitOpen(opens, p, Math.min(r, far + 1));
+    const d = hitDim(dims, p, o ? Math.min(o.d, far) : far);
     if (d) {
       const { a, b } = dimEnds(d.s);
       const own = walls.find((x) => cover(a, b, [x]) > 0.3) ?? null;
-      if (own && partsOf(own, walls).length > 1) this.whole = sameSpan2({ a, b }, own);
-      this.aim({ a, b, wall: own, p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], id: d.s.id, old: d });
-    } else if (w) this.onto(w, p);
+      const open = opens.some((x) => sameSpan(d.s, x.a, x.b));
+      if (!open && own && partsOf(own, walls).length > 1) this.whole = sameSpan2({ a, b }, own);
+      this.aim({ a, b, wall: own, open, p: mid({ a, b }), id: d.s.id, old: d });
+    } else if (o) this.set(o.o.a, o.o.b, walls.find((x) => cover(o.o.a, o.o.b, [x]) > 0.3) ?? null, mid(o.o), true);
+    else if (w) this.onto(w, p);
     else this.close();
-    return !!(d || w);
+    return !!(d || o || w);
   }
   /** 두 점 사이를 잰다 */
   between(a: V, b: V) {
@@ -86,10 +94,10 @@ export class Pad {
     const q = this.whole || parts.length < 2 ? w : parts.reduce((m, x) => (onWall(p, x).d < onWall(p, m).d ? x : m));
     this.set(q.a, q.b, w, p);
   }
-  private set(p: V, q: V, wall: Wall | null, at: V) {
+  private set(p: V, q: V, wall: Wall | null, at: V, open = this.host.field().opens.some((o) => sameSpan2(o, { a: p, b: q }))) {
     const [a, b] = upright(p, q);
     const old = this.host.field().dims.find((d) => sameSpan(d.s, a, b)) ?? null;
-    this.aim({ a, b, wall, p: at, id: old?.s.id ?? uid(), old });
+    this.aim({ a, b, wall, open, p: at, id: old?.s.id ?? uid(), old });
   }
   private aim(t: Target) {
     this.at = t;
@@ -102,7 +110,7 @@ export class Pad {
   /** 벽 전체와 칸막이 사이 한 칸을 오간다. 다음 벽에서도 그대로 쓴다. */
   setWhole(whole: boolean) {
     const t = this.at;
-    if (!t?.wall) return;
+    if (!t?.wall || t.open) return;
     this.save();
     this.whole = whole;
     this.onto(t.wall, t.p);
@@ -142,9 +150,12 @@ export class Pad {
     const page = Math.max(0, Math.floor((t.a[1] + t.b[1]) / 2 / h));
     return put(page, [...(pages[page] ?? []), page ? place(s, 1, 0, -page * h) : s]);
   }
-  /** 같은 벽에 적은 치수가 있으면 그쪽에 이어 놓고, 없으면 트인 쪽에 놓는다 */
-  private side({ a, b }: Target, n: V): number {
-    const { walls, dims } = this.host.field();
+  /** 같은 벽에 적은 치수가 있으면 그쪽에 이어 놓고, 없으면 트인 쪽에 놓는다. 문의 너비는 문짝과 겹치지 않는 쪽이 먼저다. */
+  private side({ a, b, open }: Target, n: V): number {
+    const { walls, dims, opens } = this.host.field();
+    const o = open && opens.find((x) => sameSpan2(x, { a, b }));
+    const clear = o && clearSide(o.s, n);
+    if (clear) return clear;
     const u = unit(a, b);
     const kin = dims.find(({ s }) => {
       const e = dimEnds(s);
@@ -175,21 +186,27 @@ export class Pad {
     if (t?.old) this.host.commit(new Map([[t.old.page, (this.host.pages()[t.old.page] ?? []).filter((s) => s.id !== t.id)]]));
     this.tell();
   }
-  /** 이어진 벽 가운데 아직 치수가 없는 다음 자리 */
-  private following(): { w: Wall; p: V } | null {
+  /** 이어진 벽 가운데 아직 치수가 없는 다음 자리로 가는 일. 문이나 창이면 가까운 다른 문이나 창 */
+  private following(): (() => void) | null {
     const t = this.at;
-    if (!t?.wall) return null;
-    const { walls, dims } = this.host.field();
+    if (!t) return null;
+    const { walls, dims, opens } = this.host.field();
+    if (t.open) {
+      const rest = opens.filter((o) => !dims.some((d) => sameSpan(d.s, o.a, o.b)) && ![t, ...this.passed].some((x) => sameSpan2(o, x)));
+      const o = rest.sort((x, y) => dist(mid(x), mid(t)) - dist(mid(y), mid(t)))[0];
+      return o ? () => this.set(o.a, o.b, walls.find((x) => cover(o.a, o.b, [x]) > 0.3) ?? null, mid(o), true) : null;
+    }
+    if (!t.wall) return null;
     const free = (w: Wall) => (this.whole ? [w] : partsOf(w, walls)).filter((q) => !dims.some((d) => sameSpan(d.s, q.a, q.b)) && ![t, ...this.passed].some((x) => sameSpan2(q, x)));
     const w = free(t.wall).length && !this.whole ? t.wall : nextWall(t.wall, walls, (x) => !free(x).length);
     const q = w && free(w)[0];
-    return q ? { w, p: [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2] } : null;
+    return q ? () => this.onto(w, mid(q)) : null;
   }
   next() {
     const to = this.following();
     if (this.at) this.passed.push(this.at);
     this.save();
-    if (to) this.onto(to.w, to.p);
+    if (to) to();
     else this.close();
   }
 
@@ -205,12 +222,12 @@ export class Pad {
   private tell() {
     const t = this.at;
     if (!t) return this.host.changed(null);
-    const parts = t.wall ? partsOf(t.wall, this.host.field().walls).length : 1;
+    const parts = t.wall && !t.open ? partsOf(t.wall, this.host.field().walls).length : 1;
     const v = this.typed ?? (t.old ? String(t.old.s.d!.v) : '');
-    this.host.changed({ n: this.n, text: v && dimText(+v), typed: !!this.typed, has: !!t.old, whole: parts > 1 ? sameSpan2(t, t.wall!) : null, next: !!this.following() });
+    this.host.changed({ n: this.n, text: v && dimText(+v), typed: !!this.typed, has: !!t.old, whole: parts > 1 ? sameSpan2(t, t.wall!) : null, next: !!this.following(), open: t.open });
   }
 }
+const mid = ({ a, b }: { a: V; b: V }): V => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const sameSpan2 = (x: { a: V; b: V }, y: { a: V; b: V }) => {
-  const d = (p: V, q: V) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-  return (d(x.a, y.a) < 1.5 && d(x.b, y.b) < 1.5) || (d(x.a, y.b) < 1.5 && d(x.b, y.a) < 1.5);
+  return (dist(x.a, y.a) < 1.5 && dist(x.b, y.b) < 1.5) || (dist(x.a, y.b) < 1.5 && dist(x.b, y.a) < 1.5);
 };

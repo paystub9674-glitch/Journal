@@ -2,9 +2,12 @@ import { getStroke } from 'perfect-freehand';
 import { uid } from '../core/model';
 import { dimEnds, dimParts, dimStroke, type Dim } from './dims';
 import { NIBS, pencil, type Nib } from './nibs';
+import { isOpen, openEnds, type Open } from './opens';
+import type { RoomTag } from './rooms';
 import { paintPencil } from './pencil';
 import { ribbon } from './ribbon';
 import { head, outline, type Geo } from './shapes';
+import { isWall, onWall, wallsIn, type V } from './walls';
 
 export interface Stroke {
   id: string;
@@ -25,6 +28,10 @@ export interface Stroke {
   n?: Label[];
   /** 종이에 손으로 적은 치수. n에는 그 숫자가 들어 있다. */
   d?: Dim;
+  /** 벽에 놓은 문이나 창. g는 그 모양이다. */
+  o?: Open;
+  /** 방 이름과 천장 높이. x에는 그것을 두 줄로 쓴 글이 들어 있다. */
+  r?: RoomTag;
   /** 쓰기 시작한 시각과 걸린 시간. 글자 인식에 쓴다. */
   at: number;
   ms: number;
@@ -75,11 +82,21 @@ const FONT = "'NanumSquareRound', sans-serif";
 /** 줄과 줄 사이(글자 크기의 배수) */
 const LEAD = 1.4;
 let ruler: CanvasRenderingContext2D | null = null;
-function textWide(t: string, h: number): number {
+function textWide(t: string, h: number, bold = false): number {
   if (typeof document === 'undefined') return [...t].reduce((n, c) => n + (c.charCodeAt(0) > 0x2000 ? 0.92 : 0.56), 0) * h;
   ruler ??= document.createElement('canvas').getContext('2d')!;
-  ruler.font = `100px ${FONT}`;
+  ruler.font = `${bold ? 700 : 400} 100px ${FONT}`;
   return (ruler.measureText(t).width * h) / 100;
+}
+
+/** 글의 줄마다 크기와 폭, 줄이 끝나는 높이. 방 이름의 둘째 줄(천장 높이)은 조금 작다. */
+function textRows(s: Stroke): { t: string; h: number; wide: number; end: number }[] {
+  let end = 0;
+  return s.x!.s.split('\n').map((t, i) => {
+    const h = s.x!.h * (s.r && i ? 0.78 : 1);
+    end += h * (s.r ? 1.2 : LEAD);
+    return { t, h, wide: textWide(t, h, !!s.r), end };
+  });
 }
 
 /** 획이 차지하는 자리. 획은 고치지 않고 새로 만드므로 한 번만 셈한다. */
@@ -90,8 +107,8 @@ export function boxOf(s: Stroke): Box {
 }
 function measureBox(s: Stroke): Box {
   if (s.x) {
-    const l = s.x.s.split('\n');
-    return [s.p[0], s.p[1], s.p[0] + Math.max(...l.map((t) => textWide(t, s.x!.h))), s.p[1] + l.length * s.x.h * LEAD];
+    const l = textRows(s);
+    return [s.p[0], s.p[1], s.p[0] + Math.max(...l.map((q) => q.wide)), s.p[1] + l[l.length - 1].end];
   }
   const b: Box = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < s.p.length; i += 3) {
@@ -274,6 +291,7 @@ export function paintLabel(g: CanvasRenderingContext2D, l: Label, color: string)
 }
 
 function paintText(g: CanvasRenderingContext2D, s: Stroke) {
+  if (s.r) return paintRoom(g, s);
   const h = s.x!.h;
   g.save();
   g.translate(s.p[0], s.p[1]);
@@ -285,12 +303,57 @@ function paintText(g: CanvasRenderingContext2D, s: Stroke) {
   g.restore();
 }
 
+/** 방 이름은 줄마다 가운데를 맞추고, 선 위에서도 읽히게 흰 테두리를 두른다 */
+function paintRoom(g: CanvasRenderingContext2D, s: Stroke) {
+  const b = boxOf(s);
+  let top = 0;
+  g.save();
+  g.translate((b[0] + b[2]) / 2, b[1]);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.strokeStyle = 'rgb(255 255 255 / 0.92)';
+  g.fillStyle = s.c;
+  g.lineWidth = 22;
+  for (const { t, h, end } of textRows(s)) {
+    g.save();
+    g.translate(0, (top + end) / 2);
+    g.scale(h / 100, h / 100);
+    g.font = `700 100px ${FONT}`;
+    g.strokeText(t, 0, 0);
+    g.fillText(t, 0, 0);
+    g.restore();
+    top = end;
+  }
+  g.restore();
+}
+
+/** 문이나 창이 놓인 자리의 벽을 덮는다. 벽은 자르지 않으므로 문을 옮기면 그대로 돌아온다. */
+function paintGap(g: CanvasRenderingContext2D, s: Stroke & { o: Open }) {
+  const { a, b } = openEnds(s);
+  g.save();
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+  g.lineCap = 'butt';
+  g.beginPath();
+  g.moveTo(...a);
+  g.lineTo(...b);
+  g.lineWidth = gapWide(s.o);
+  g.strokeStyle = '#fff';
+  g.stroke();
+  g.restore();
+}
+export const gapWide = (o: Open) => o.w + 1.5;
+
+/** 문과 창은 벽을 덮으므로 다른 획을 모두 그린 다음에 그린다. 나중에 그은 벽이 문을 가리지 않는다. */
+export const byLayer = (list: readonly Stroke[]): readonly Stroke[] => (list.some(isOpen) ? [...list.filter((s) => !isOpen(s)), ...list.filter(isOpen)] : list);
+
 /** 쪽 좌표로 맞춰 둔 캔버스에 획을 그린다. view 밖의 획과 skip에 든 획은 건너뛴다. soft면 펜의 가장자리를 부드럽게 칠한다. */
 export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], view?: Box, { live = false, skip, soft = false, quick = false }: { live?: boolean; skip?: ReadonlySet<string>; soft?: boolean; quick?: boolean } = {}) {
   g.save();
   const K = g.getTransform().a;
   g.lineCap = g.lineJoin = 'round';
-  for (const s of list) {
+  for (const s of byLayer(list)) {
     const box = boxOf(s);
     if (view && (box[0] > view[2] || box[2] < view[0] || box[1] > view[3] || box[3] < view[1])) continue;
     if (skip?.has(s.id)) continue;
@@ -300,6 +363,7 @@ export function paintInk(g: CanvasRenderingContext2D, list: readonly Stroke[], v
       paintText(g, s);
       continue;
     }
+    if (isOpen(s)) paintGap(g, s);
     if (s.b === 'pencil' && s.v === 2 && s.t === 'pen') {
       paintPencil(g, s, K, { trails: s.g ? trails(s) : undefined, quick });
       for (const l of s.n ?? []) paintLabel(g, l, s.c);
@@ -367,8 +431,22 @@ const near = (px: number, py: number, ax: number, ay: number, bx: number, by: nu
   return Math.hypot(px - ax - (bx - ax) * t, py - ay - (by - ay) * t);
 };
 
-/** 지우개가 지나간 자리(x, y, 반지름)에 닿은 획을 지운다. whole이면 획을 통째로, 아니면 닿은 부분만. 바뀐 것이 없으면 받은 목록 그대로 돌려준다. */
-export function erase(list: readonly Stroke[], x: number, y: number, r: number, whole: boolean): readonly Stroke[] {
+/** 문이나 창에 덮여 보이지 않는 벽 */
+export interface Gap { a: V; b: V }
+/** 지우개에 닿은 벽이 모두 문이나 창에 덮인 자리인지 */
+function hidden(s: Stroke, p: V, reach: number, gaps: readonly Gap[]): boolean {
+  if (!gaps.length || !isWall(s)) return false;
+  return wallsIn([s], 0).every((w) => {
+    const { at, d } = onWall(p, w);
+    return d > reach || gaps.some((q) => { const o = onWall(at, q); return o.d < 1.5; });
+  });
+}
+
+/**
+ * 지우개가 지나간 자리(x, y, 반지름)에 닿은 획을 지운다. whole이면 획을 통째로, 아니면 닿은 부분만. 바뀐 것이 없으면 받은 목록 그대로 돌려준다.
+ * @param gaps 문과 창이 놓인 자리. 문을 지우다가 그 아래의 벽까지 지우지 않는다.
+ */
+export function erase(list: readonly Stroke[], x: number, y: number, r: number, whole: boolean, gaps: readonly Gap[] = []): readonly Stroke[] {
   let hit = false;
   const out: Stroke[] = [];
   for (const s of list) {
@@ -378,11 +456,12 @@ export function erase(list: readonly Stroke[], x: number, y: number, r: number, 
     if (s.x) { hit = true; continue; }
     const ways = trails(s);
     const touched = ways.some((t) => t.some(([ax, ay], i) => near(x, y, ax, ay, ...((t[i + 1] ?? t[i]) as [number, number])) <= reach))
+      || (isOpen(s) && onWall([x, y], openEnds(s)).d <= reach)
       || !!s.n?.some((l) => near(x, y, l.x - Math.cos(l.a) * halfWide(l), l.y - Math.sin(l.a) * halfWide(l), l.x + Math.cos(l.a) * halfWide(l), l.y + Math.sin(l.a) * halfWide(l)) <= r + l.h / 2);
-    if (!touched) { out.push(s); continue; }
+    if (!touched || hidden(s, [x, y], reach, gaps)) { out.push(s); continue; }
     hit = true;
-    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다
-    if (whole || s.n) continue;
+    // 일부만 지운 치수는 값이 맞지 않으므로 통째로 지운다. 문과 창도 반만 남기지 않는다.
+    if (whole || s.n || isOpen(s)) continue;
     // 반듯한 선은 닿은 데만 끊고 남은 쪽은 반듯한 선으로 둔다. 벽에 문 자리를 낼 때 쓴다.
     if (s.t === 'pen' && (s.g?.k === 'line' || s.g?.k === 'poly')) {
       out.push(...cutLine(s, x, y, reach));
@@ -573,6 +652,7 @@ export function place(s: Stroke, k: number, dx: number, dy: number): Stroke {
   }
   if (s.n) out.n = s.n.map((l) => ({ ...l, x: l.x * k + dx, y: l.y * k + dy, h: l.h * k }));
   if (s.x) out.x = { ...s.x, h: s.x.h * k };
+  if (s.o) out.o = { ...s.o, w: s.o.w * k };
   return out;
 }
 

@@ -1,7 +1,8 @@
-import { ArrowRight, Check, Delete, Trash2 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, Delete, PenLine, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Board } from './board';
 import type { PadInfo } from './pad';
+import { ROOMS, type RoomInfo } from './rooms';
 
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0'];
 /** 누르는 순간 듣는다. 자판이나 보조 기술로 누른 것은 click으로만 온다. */
@@ -10,11 +11,10 @@ const press = (f: () => void) => ({
   onClick: (e: React.MouseEvent) => { if (!e.detail) f(); }
 });
 
-/** 벽의 치수를 적는 큰 숫자판. 삼성 자판을 띄우지 않으며, 재고 있는 벽을 가리지 않는 쪽에 뜬다. */
-export function Keypad({ info, board }: { info: PadInfo; board: Board }) {
+/** 종이 위에 뜨는 숫자판. 삼성 자판을 띄우지 않으며, 재고 있는 벽이나 방을 가리지 않는 쪽에 뜬다. n이 바뀌면 자리를 다시 잡는다. */
+function Panel({ board, n, label, children }: { board: Board; n: number; label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(false);
-  const { pad } = board;
 
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -34,26 +34,54 @@ export function Keypad({ info, board }: { info: PadInfo; board: Board }) {
     board.showPad(over(side) ? { [side ? 'left' : 'right']: w + 16 } : {});
     // 벽이 바뀔 때만 자리를 다시 잡는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info.n]);
+  }, [n]);
 
+  return <div className={`keypad${left ? ' left' : ''}`} ref={ref} role="group" aria-label={label}>{children}</div>;
+}
+const Keys = ({ to }: { to: { key: (d: string) => void; back: () => void } }) => (
+  <div className="keypad-keys">
+    {KEYS.map((k) => <button type="button" key={k} aria-label={`숫자 ${k}`} {...press(() => to.key(k))}>{k}</button>)}
+    <button type="button" aria-label="한 자 지움" data-t="지움" {...press(() => to.back())}><Delete size={24} /></button>
+  </div>
+);
+
+/** 벽의 치수나 문, 창의 너비를 적는다 */
+export function Keypad({ info, board }: { info: PadInfo; board: Board }) {
+  const { pad } = board;
   return (
-    <div className={`keypad${left ? ' left' : ''}`} ref={ref} role="group" aria-label="치수 적기">
-      <div className={`keypad-value${info.typed || !info.text ? '' : ' old'}`} aria-live="polite" aria-label="적은 치수"><b>{info.text || <span className="dim">길이</span>}</b> <span className="dim">mm</span></div>
+    <Panel board={board} n={info.n} label="치수 적기">
+      <div className={`keypad-value${info.typed || !info.text ? '' : ' old'}`} aria-live="polite" aria-label="적은 치수"><b>{info.text || <span className="dim">{info.open ? '너비' : '길이'}</span>}</b> <span className="dim">mm</span></div>
       {info.whole !== null && (
         <div className="keypad-part">
           <button type="button" className={`btn ghost${info.whole ? ' on' : ''}`} aria-pressed={info.whole} onClick={() => pad.setWhole(true)}>벽 전체</button>
           <button type="button" className={`btn ghost${info.whole ? '' : ' on'}`} aria-pressed={!info.whole} onClick={() => pad.setWhole(false)}>이 칸만</button>
         </div>
       )}
-      <div className="keypad-keys">
-        {KEYS.map((k) => <button type="button" key={k} aria-label={`숫자 ${k}`} {...press(() => pad.key(k))}>{k}</button>)}
-        <button type="button" aria-label="한 자 지움" data-t="지움" {...press(() => pad.back())}><Delete size={24} /></button>
-      </div>
+      <Keys to={pad} />
       <div className="keypad-end">
         {info.has && <button type="button" className="btn ghost" aria-label="이 치수 지우기" data-t="삭제" title="이 치수 지우기" onClick={() => pad.drop()}><Trash2 size={19} /></button>}
-        <button type="button" className="btn ghost" disabled={!info.next} onClick={() => pad.next()}>다음 벽 <ArrowRight size={17} /></button>
+        <button type="button" className="btn ghost" disabled={!info.next} onClick={() => pad.next()}>{info.open ? '다음 문·창' : '다음 벽'} <ArrowRight size={17} /></button>
         <button type="button" className="btn" data-close onClick={() => pad.close()}><Check size={18} /> 확인</button>
       </div>
-    </div>
+    </Panel>
+  );
+}
+
+/** 방 이름을 고르고 천장 높이를 적는다. 목록에 없는 이름은 펜으로 쓴다. */
+export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board; write: () => void }) {
+  const { rooms } = board;
+  return (
+    <Panel board={board} n={info.n} label="방 이름과 천장 높이">
+      <div className="room-names">
+        {ROOMS.map((r) => <button type="button" key={r} className={`btn ghost${info.name === r ? ' on' : ''}`} aria-pressed={info.name === r} {...press(() => rooms.name(r))}>{r}</button>)}
+        <button type="button" className="btn ghost" title="목록에 없는 이름은 펜으로 쓰기" onClick={() => { rooms.close(); write(); }}><PenLine size={16} /> 쓰기</button>
+      </div>
+      <div className="keypad-value" aria-live="polite" aria-label="천장 높이"><span className="dim">천장 높이</span><b>{info.text || <span className="dim">CH</span>}</b> <span className="dim">mm</span></div>
+      <Keys to={rooms} />
+      <div className="keypad-end">
+        {info.has && <button type="button" className="btn ghost" aria-label="이 방 이름 지우기" data-t="삭제" title="이 방 이름 지우기" onClick={() => rooms.drop()}><Trash2 size={19} /></button>}
+        <button type="button" className="btn" data-close onClick={() => rooms.close()}><Check size={18} /> 확인</button>
+      </div>
+    </Panel>
   );
 }
