@@ -163,6 +163,36 @@ describe('암호화한 폴더로 옮기기', () => {
     expect(mock.files.has('/앱/journal safe/files/z.png')).toBe(true);
   }, 60_000);
 
+  it('스케치의 기호 서랍도 암호화해 옮기고, 옮기는 사이에 다른 기기에서 담은 것도 합친다', async () => {
+    const FILE = '/journal/symbols.json';
+    const item = (id: string, n: string, at: number) => ({ id, k: 'mine', n, w: 10, h: 10, l: [[0, 0, 10, 10]], at });
+    const pc = await device();
+    const pcSyms = await import('../src/core/symbols');
+    await pcSyms.putSymbols([item('a', '비밀 책상', 1)] as never);
+    await pc.store.syncNow();
+    expect(mock.files.has(FILE)).toBe(true);
+    await seal(pc);
+    expect(pc.s().sync.status).toBe('idle');
+    expect(plain()).toEqual(FENCED);
+    const sealed = mock.files.get(`${SAFE}/symbols.json`.toLowerCase())!;
+    expect(sealed.data.toString().includes('책상')).toBe(false);
+    // 다시 올리지 않는다
+    mock.calls.length = 0;
+    await pc.store.syncNow();
+    expect(mock.calls.filter((c: string) => c.includes('upload')).length).toBe(0);
+    // 암호화를 모르는 동안 담은 것이 옛 자리에 올라왔다
+    mock.put('/Journal/symbols.json', JSON.stringify([item('b', '늦은 의자', 2)]));
+    await pc.store.syncNow();
+    await pc.store.syncNow();
+    expect(plain()).toEqual(FENCED);
+    expect((await pcSyms.loadSymbols()).list.map((s) => s.id)).toEqual(['a', 'b']);
+
+    const phone = await device();
+    expect(await phone.store.openSafe(PASS)).toBe(true);
+    await phone.store.syncNow();
+    expect((await (await import('../src/core/symbols')).loadSymbols()).list.map((s) => s.id)).toEqual(['a', 'b']);
+  }, 60_000);
+
   it('Full Dropbox로 만든 앱이나 다른 계정이면 시작하지 않는다', async () => {
     const pc = await device();
     await pc.store.addNote({ title: '가' });

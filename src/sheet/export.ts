@@ -3,11 +3,12 @@ import { dimParts } from './dims';
 import { A4, AREA_ALPHA, boxOf, byLayer, gapWide, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penLoops, place, roomOf, trails, type Box, type InkDoc } from './ink';
 import { isOpen, openEnds } from './opens';
 import type { PageSource } from './source';
+import { isSym, symFills, symWide } from './symbols';
 
-/** 벽의 치수나 문, 창, 방 이름이 있는 종이의 PDF 아래에 적을 한 줄. 글만 쓴 종이면 적지 않는다. 날짜는 처음 그린 날이다. */
+/** 벽의 치수나 문, 창, 방 이름, 기호가 있는 종이의 PDF 아래에 적을 한 줄. 글만 쓴 종이면 적지 않는다. 날짜는 처음 그린 날이다. */
 function footOf(ink: InkDoc, name: string): string | null {
   const all = Object.values(ink.pages).flat();
-  if (!all.some((s) => s.d || s.o || s.r)) return null;
+  if (!all.some((s) => s.d || s.o || s.r || s.y)) return null;
   const day = new Date(Math.min(...all.map((s) => s.at).filter((n) => n > 0)));
   return [name, ...(Number.isNaN(+day) ? [] : [day.toLocaleDateString('ko-KR')]), '축척 없음, 치수는 mm'].join('  ·  ');
 }
@@ -185,13 +186,13 @@ export function spotOf(page: Page): Spot {
     : (x, y) => [b.x + x, b.y + b.height - y];
 }
 export async function lay(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: Spot, font: Font | null) {
-  await stamp(lib, doc, page, list.filter(asPicture), map);
+  await stamp(lib, doc, page, list.flatMap((s) => (asPicture(s) ? [s] : isSym(s) && s.y.t ? [{ ...s, y: { ...s.y, l: [], f: undefined } }] : [])), map);
   draw(lib, page, list.filter((s) => !asPicture(s)), map, font);
 }
 
 export const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
-/** 연필의 결과 한글은 PDF의 선으로 옮길 수 없어 그림으로 얹는다 */
+/** 연필의 결과 한글은 PDF의 선으로 옮길 수 없어 그림으로 얹는다. 기호는 글만 그림이고 선은 선이다. */
 const asPicture = (s: Stroke) => !!s.x || s.b === 'pencil';
 async function stamp(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: (x: number, y: number) => [number, number]) {
   if (!list.length) return;
@@ -243,7 +244,7 @@ function draw(lib: Lib, page: Page, all: Stroke[], map: (x: number, y: number) =
     }
     const line = s.t === 'mark' || s.g;
     const ways = line ? trails(s) : penLoops(s);
-    if (line) ops.push(setStrokingRgbColor(r, g, b), setLineWidth(s.w * unit), setLineCap(1), setLineJoin(1));
+    if (line) ops.push(setStrokingRgbColor(r, g, b), setLineWidth((isSym(s) ? symWide(s) : s.w) * unit), setLineCap(1), setLineJoin(1));
     else ops.push(setFillingRgbColor(r, g, b));
     if (s.n && s.g?.k === 'poly' && s.g.closed) {
       ops.push(pushGraphicsState(), setGraphicsState(faint), setFillingRgbColor(r, g, b));
@@ -253,7 +254,7 @@ function draw(lib: Lib, page: Page, all: Stroke[], map: (x: number, y: number) =
     for (const t of ways) t.forEach(([x, y], i) => ops.push(i ? lineTo(...map(x, y)) : moveTo(...map(x, y))));
     if (line) ops.push(stroke());
     else ops.push(closePath(), fill());
-    if (s.d) for (const o of dimParts(s).solids) {
+    for (const o of s.d ? dimParts(s).solids : isSym(s) ? symFills(s) : []) {
       o.forEach(([x, y], i) => ops.push(...(i ? [lineTo(...map(x, y))] : [setFillingRgbColor(r, g, b), moveTo(...map(x, y))])));
       ops.push(closePath(), fill());
     }

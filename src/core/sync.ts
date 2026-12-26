@@ -15,6 +15,7 @@ import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from
 import { keepPacks, mustRedo, noteChanged, seePacks, takePacks } from './pack';
 import { settle } from './reminders';
 import { SafeBox, SealError, WHERE } from './safe';
+import { loadSymbols, mergeSymbols, sameSymbols, updateSymbols, type SymSave } from './symbols';
 import { fill, isThin, isUnread } from './thin';
 import { hash } from './records';
 import { exportRecords, INBOX, syncWiki, WIKI } from './wiki';
@@ -25,6 +26,7 @@ import { exportRecords, INBOX, syncWiki, WIKI } from './wiki';
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
  *   /Journal/pack/…                새 기기가 먼저 받는 글 묶음. pack.ts에서 다룬다
  *   /Journal/hand.json             고쳐 준 필기에서 배운 것. hand.ts에서 다룬다
+ *   /Journal/symbols.json          스케치의 기호 서랍. symbols.ts에서 다룬다
  *   /Journal/gone.json             완전히 지운 메모의 기록. gone.ts에서 다룬다
  *   /Journal/log/{기기}.json       언제 왜 바꾸거나 지웠는지. log.ts에서 다룬다
  *   /Journal/files/{첨부 id}       사진, 도면, 필기, 첨부 파일
@@ -46,7 +48,6 @@ const OLD = '/리메모';
 const NOTES = `${ROOT}/notes/`;
 export const notePath = (id: string) => `${NOTES}${id}.json`;
 const META = `${ROOT}/meta.json`;
-const HAND = `${ROOT}/hand.json`;
 const GONE = `${ROOT}/gone.json`;
 const FILES = `${ROOT}/files/`;
 export const filePath = (id: string) => FILES + id;
@@ -343,18 +344,57 @@ async function freshMeta(dbx: Dropbox) {
   if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) return absorbMeta(m, d.rev);
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: d.rev, dirty: true }));
 }
-async function freshHand(dbx: Dropbox) {
-  const d = await take(dbx, HAND);
-  const h = await parse(d.blob).catch(() => null);
-  if (h && Array.isArray(h.samples)) return absorbHand(h, d.rev);
-  return updateHand((r) => ({ ...r, rev: d.rev, dirty: true }));
+/** 메모와 별도로, 파일 하나를 모든 기기가 함께 고치는 것 */
+interface Shared<T = unknown> {
+  path: string;
+  /** 드롭박스의 것을 마지막으로 직접 견준 시각을 적어 두는 곳 */
+  seen: string;
+  load(): Promise<{ body: T; rev: string | null; dirty: boolean }>;
+  /** 받은 것을 이 기기의 것과 합친다 */
+  absorb(remote: T, rev: string): Promise<unknown>;
+  /** 올렸다. 그사이에 또 고쳤으면 다시 올린다. */
+  sent(body: T, rev: string): Promise<unknown>;
+  /** 드롭박스에 없다 */
+  lost(): Promise<unknown>;
+  /** 받은 것이 이 파일의 모양인지 */
+  fits(body: unknown): boolean;
+  /** 드롭박스의 것이 깨져 있어 이 기기의 것으로 고쳐 쓴다 */
+  mend(rev: string): Promise<unknown>;
 }
-
-const absorbHand = (remote: Hand, rev: string) =>
-  updateHand((r) => {
-    const hand = mergeHand(r.hand, remote);
-    return { hand, rev, dirty: !sameHand(hand, remote) };
-  });
+const HAND: Shared<Hand> = {
+  path: `${ROOT}/hand.json`,
+  seen: 'handAt',
+  load: async () => (({ hand, rev, dirty }) => ({ body: hand, rev, dirty }))(await loadHand()),
+  absorb: (remote, rev) =>
+    updateHand((r) => {
+      const hand = mergeHand(r.hand, remote);
+      return { hand, rev, dirty: !sameHand(hand, remote) };
+    }),
+  sent: (body, rev) => updateHand((c) => ({ ...c, rev, dirty: !sameHand(c.hand, body) })),
+  lost: () => updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) })),
+  fits: (body) => Array.isArray((body as Hand | null)?.samples),
+  mend: (rev) => updateHand((r) => ({ ...r, rev, dirty: true }))
+};
+const SYMBOLS: Shared<SymSave[]> = {
+  path: `${ROOT}/symbols.json`,
+  seen: 'symbolsAt',
+  load: async () => (({ list, rev, dirty }) => ({ body: list, rev, dirty }))(await loadSymbols()),
+  absorb: (remote, rev) =>
+    updateSymbols((r) => {
+      const list = mergeSymbols(r.list, remote);
+      return { list, rev, dirty: !sameSymbols(list, remote) };
+    }),
+  sent: (body, rev) => updateSymbols((c) => ({ ...c, rev, dirty: !sameSymbols(c.list, body) })),
+  lost: () => updateSymbols((r) => ({ ...r, rev: null, dirty: r.list.length > 0 })),
+  fits: Array.isArray,
+  mend: (rev) => updateSymbols((r) => ({ ...r, rev, dirty: true }))
+};
+const SHARED = [HAND, SYMBOLS] as Shared[];
+async function takeShared(dbx: Dropbox, x: Shared) {
+  const d = await take(dbx, x.path);
+  const body = await parse(d.blob).catch(() => null);
+  await (x.fits(body) ? x.absorb(body, d.rev) : x.mend(d.rev));
+}
 
 /** 옛 이름의 폴더를 새 이름으로 바꾸고, 이 기기의 동기화 기록도 새 폴더에 맞춘다. 연결할 때마다 한 번만 한다. */
 async function moveHome(dbx: Dropbox) {
@@ -585,9 +625,10 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
       if ((await loadMeta()).rev === e.rev) return;
       return freshMeta(dbx);
     }
-    if (e.path_lower === HAND) {
-      if (e['.tag'] !== 'file') await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
-      else if ((await loadHand()).rev !== e.rev) await freshHand(dbx);
+    const shared = SHARED.find((x) => x.path === e.path_lower);
+    if (shared) {
+      if (e['.tag'] !== 'file') await shared.lost();
+      else if ((await shared.load()).rev !== e.rev) await takeShared(dbx, shared);
       return;
     }
     const feed = feedIdOf(e.path_lower);
@@ -749,36 +790,34 @@ async function pushMeta(dbx: Dropbox) {
 }
 
 const WEEK = 7 * 86_400_000;
-/** 배운 것은 바뀔 때마다 나눈다. 혹시 놓친 것이 있어도 일주일에 한 번은 드롭박스의 것을 직접 받아 견준다. */
-async function checkHand(dbx: Dropbox) {
-  await adoptTune();
-  const due = Date.now() - ((await kvGet<number>('handAt')) ?? 0) >= WEEK;
+/** 배운 것과 기호 서랍은 바뀔 때마다 나눈다. 혹시 놓친 것이 있어도 일주일에 한 번은 드롭박스의 것을 직접 받아 견준다. */
+async function checkShared(dbx: Dropbox, x: Shared) {
+  const due = Date.now() - ((await kvGet<number>(x.seen)) ?? 0) >= WEEK;
   if (due)
     try {
-      await freshHand(dbx);
+      await takeShared(dbx, x);
     } catch (e) {
       if (!(e instanceof DbxError && e.notFound)) throw e;
-      await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
+      await x.lost();
     }
-  await pushHand(dbx);
-  if (due) await kvSet('handAt', Date.now());
+  await pushShared(dbx, x);
+  if (due) await kvSet(x.seen, Date.now());
 }
 
-async function pushHand(dbx: Dropbox) {
+async function pushShared(dbx: Dropbox, x: Shared) {
   for (let i = 0; i < 4; i++) {
-    const r = await loadHand();
-    if (!r.dirty) return;
+    const { body, rev, dirty } = await x.load();
+    if (!dirty) return;
     try {
-      const rev = await dbx.upload(HAND, JSON.stringify(r.hand), modeFor(r.rev));
-      await updateHand((c) => ({ ...c, rev, dirty: !sameHand(c.hand, r.hand) }));
+      await x.sent(body, await dbx.upload(x.path, JSON.stringify(body), modeFor(rev)));
       return;
     } catch (e) {
       if (!(e instanceof DbxError && e.conflict)) throw e;
       try {
-        await freshHand(dbx);
+        await takeShared(dbx, x);
       } catch (err) {
         if (!(err instanceof DbxError && err.notFound)) throw err;
-        await updateHand((c) => ({ ...c, rev: null }));
+        await x.lost();
       }
     }
   }
@@ -831,7 +870,8 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   let tidyUp: (() => Promise<void>) | null = null;
   if (dbx instanceof SafeBox) await apart('암호화하기 전의 파일', async () => (tidyUp = await takeLate(dbx)));
   await apart(META, () => pushMeta(dbx));
-  await apart(HAND, () => checkHand(dbx));
+  await adoptTune();
+  for (const x of SHARED) await apart(x.path, () => checkShared(dbx, x));
   await apart('캘린더', () => pushFeeds(dbx));
   await apart('일정 올리기', () => pushEdits(dbx));
   await pushFiles(dbx);
@@ -894,8 +934,10 @@ export async function forgetRemote() {
   await kvSet('claudeAt', null);
   await forgetVersions();
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: null, dirty: true }));
-  await updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) }));
-  await kvSet('handAt', null);
+  for (const x of SHARED) {
+    await x.lost();
+    await kvSet(x.seen, null);
+  }
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: null, dirty: !!r.text }));
   for (const r of await allRecs()) await updateRec(r.id, (x) => x && { ...x, note: fill(x.note, null), base: null, rev: null, dirty: true, ...(x.base ? { was: x.base } : {}) });
 }

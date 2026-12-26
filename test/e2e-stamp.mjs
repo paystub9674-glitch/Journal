@@ -1,7 +1,7 @@
 // 펜을 떼면 새로 쓴 획만 덧그린다. 넓어진 종이와 문, 치수가 있는 종이에서도 다시 그린 것과 똑같이 보여야 한다.
 import { fakeAndroid, start } from './e2e-lib.mjs';
 
-const t = await start('stamp', 9070);
+const t = await start('stamp', 9073);
 const { ok, step } = t;
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });
 const P = tb.page;

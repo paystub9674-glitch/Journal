@@ -9,6 +9,7 @@ import { mergeMeta, mergeNote, sameNote } from './merge';
 import type { Note } from './model';
 import { settle } from './reminders';
 import { FENCES, isFence, kindOf, MOVED, OVER, SafeBox, VAULT, WHERE } from './safe';
+import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, feedPath, filePath, leaveCopy, notePath, parseNote, remapMeta, ROOT } from './sync';
 import { fromB64 } from './vault';
 
@@ -185,6 +186,10 @@ export async function adopt(safe: Safe, map: Moved): Promise<void> {
     const rev = to(`${ROOT}/hand.json`, r.rev);
     return { ...r, rev, dirty: r.dirty || (!rev && anyHand(r.hand)) };
   });
+  await updateSymbols((r) => {
+    const rev = to(`${ROOT}/symbols.json`, r.rev);
+    return { ...r, rev, dirty: r.dirty || (!rev && r.list.length > 0) };
+  });
   for (const f of await allFeeds()) await editFeed(f.id, (r) => ({ ...r, rev: to(feedPath(f.id), r.rev) }));
   await editVersions((await versionsOf()).filter((v) => v.uploaded && v.body && !map[versionPath(v).toLowerCase()]).map((v) => ({ ...v, uploaded: false })));
   await markFilesPending((id) => !map[filePath(id).toLowerCase()]);
@@ -258,6 +263,10 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
     } else if (kind === 'meta.json') {
       const m = await gone(bare.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
       if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) await editMeta((x) => mergeMeta(x, m));
+    } else if (kind === 'symbols.json') {
+      // 옮기는 사이에 다른 기기에서 담은 기호
+      const l = await gone(bare.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
+      if (Array.isArray(l)) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
     }
     out.push({ path, rev });
   });

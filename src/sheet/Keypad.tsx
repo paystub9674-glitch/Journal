@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Board } from './board';
 import type { PadInfo } from './pad';
 import { ROOMS, type RoomInfo } from './rooms';
+import { Thumb } from './SymDrawer';
+import type { Art } from './symbols';
 
 const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0'];
 /** 누르는 순간 듣는다. 자판이나 보조 기술로 누른 것은 click으로만 온다. */
@@ -81,6 +83,23 @@ export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board;
       <div className="keypad-end">
         {info.has && <button type="button" className="btn ghost" aria-label="이 방 이름 지우기" data-t="삭제" title="이 방 이름 지우기" onClick={() => rooms.drop()}><Trash2 size={19} /></button>}
         <button type="button" className="btn" data-close onClick={() => rooms.close()}><Check size={18} /> 확인</button>
+      </div>
+    </Panel>
+  );
+}
+
+/** 직접 그린 것을 기호로 담는다. 가로 길이를 적지 않으면 그린 크기 그대로 놓인다. */
+export function MakeCard({ art, guess, board, save, close }: { art: Art; /** 적은 치수로 어림한 가로 길이(mm) */ guess: number | null; board: Board; save: (name: string, wide: number | null) => void; close: () => void }) {
+  const [name, setName] = useState('');
+  const [wide, setWide] = useState('');
+  return (
+    <Panel board={board} n={0} label="기호로 담기">
+      <div className="make-top"><Thumb y={art} /><input type="text" aria-label="기호 이름" placeholder="이름 (비워도 됩니다)" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
+      <div className="keypad-value" aria-live="polite" aria-label="가로 길이"><span className="dim">가로 길이</span><b>{wide || <span className="dim">{guess ? `약 ${guess.toLocaleString()}` : '그린 크기'}</span>}</b> <span className="dim">mm</span></div>
+      <Keys to={{ key: (d) => setWide((w) => (w + d).replace(/^0+/, '').slice(0, 5)), back: () => setWide((w) => w.slice(0, -1)) }} />
+      <div className="keypad-end">
+        <button type="button" className="btn ghost" onClick={close}>취소</button>
+        <button type="button" className="btn" data-close onClick={() => save(name.trim(), +wide || null)}><Check size={18} /> 담기</button>
       </div>
     </Panel>
   );

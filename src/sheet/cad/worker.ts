@@ -1,4 +1,5 @@
 import { createModule, LibreDwg } from '@mlightcad/libredwg-web';
+import { readBlocks } from './blocks';
 import { readDrawing } from './flatten';
 import { roughMeasure, type Measure } from './text';
 
@@ -18,9 +19,9 @@ function measurer(): Measure {
   };
 }
 
-self.onmessage = async (e: MessageEvent<{ bytes: ArrayBuffer; type: 'dwg' | 'dxf'; wasm: ArrayBuffer | null }>) => {
+self.onmessage = async (e: MessageEvent<{ bytes: ArrayBuffer; type: 'dwg' | 'dxf'; wasm: ArrayBuffer | null; /** 도면을 펼치지 않고 든 블록만 찾는다 */ blocks?: boolean }>) => {
   try {
-    const { bytes, type, wasm } = e.data;
+    const { bytes, type, wasm, blocks } = e.data;
     let code = 0;
     if (type === 'dxf' && !/SECTION|AutoCAD Binary DXF/.test(new TextDecoder('latin1').decode(bytes.slice(0, 65536)))) throw new Error('not dxf');
     if (wasm) {
@@ -34,6 +35,11 @@ self.onmessage = async (e: MessageEvent<{ bytes: ArrayBuffer; type: 'dwg' | 'dxf
       };
       const one = LibreDwg.createByWasmInstance(mod);
       LibreDwg.create = async () => one;
+    }
+    if (blocks) {
+      const found = await readBlocks(bytes, type, measurer());
+      if (code >= 128 && !found.length) throw new Error(`code ${code}`);
+      return self.postMessage({ found });
     }
     const d = await readDrawing(bytes, type, measurer());
     // 128 이상은 필요한 부분을 읽지 못했다는 뜻이다. 그래도 나온 것이 있으면 보여 주고 알린다.

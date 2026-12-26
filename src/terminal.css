@@ -30,7 +30,7 @@
   body { font: 16px/26px var(--note-font); }
   *, *::before, *::after { border-radius: 0 !important; }
   /* 글자 크기는 하나뿐이다. 좁은 달력 칸과 그림 위의 글만 따로 정한다. */
-  body :not(.cal-scroll *, .mini-grid *, .board-page, .dot, .feed-dot) { font-size: inherit !important; }
+  body :not(.cal-scroll *, .mini-grid *, .board-page, .dot, .feed-dot, .sym-art text) { font-size: inherit !important; }
   :is(h1, h2, h3, h4, .ProseMirror, .card-body, .md, .cal-open, .web-text, .page-name) { line-height: inherit; }
   :is(code, pre, textarea) { font-family: inherit !important; }
   :focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
@@ -254,8 +254,8 @@
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
   .door-kind::before, .door-kind::after { content: none !important; }
-  :is(.sheet-tools, .held, .keypad) .btn.on { background: var(--accent); color: var(--accent-text); }
-  .tray .sep { height: 0; } .tray, .held, .keypad { border: 1px solid var(--line); }
+  :is(.sheet-tools, .held, .keypad) .btn.on, .on > .sym-check { background: var(--accent); color: var(--accent-text); }
+  .tray .sep { height: 0; } .tray, .held, .keypad, .syms { border: 1px solid var(--line); } .sym-now::before, .sym-now::after, .sym-tile::before, .sym-tile::after { content: none !important; }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
 }
 
@@ -283,6 +283,7 @@
     .toasts { bottom: calc(112px + var(--safe-b)) !important; }
     .finder { left: 0; right: 0; border-inline: 0; }
     .kit button { flex: 1 0 auto; padding: 0 5px; }
+    @media (max-width: 440px) { .kit button { flex: 1 1 auto; min-width: 26px; padding: 0 1px; font-size: 12.5px !important; letter-spacing: -0.04em; white-space: nowrap; } }
     .head { padding: 10px 14px 4px; }
     .notes { padding: 0 6px 12px; }
     .t-row {

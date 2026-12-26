@@ -176,6 +176,18 @@ describe('되살리기', () => {
     await d.backup.restoreBackup(await d.backup.openBackup(file, PW), null, () => {});
     expect((await hand.loadHand()).hand).toMatchObject({ samples: [{ text: '회의실', at: 101 }], cleared: 100 });
   });
+  it('기호 서랍도 담고, 그 뒤에 뺀 기호도 되살린다', async () => {
+    const d = await device();
+    await filled(d);
+    const sym = await import('../src/core/symbols');
+    const one = (id: string, n = id) => ({ id, n, k: 'desk' as const, w: 4000, h: 2000, l: [[0, 0, 4000, 2000]], mm: 1800, at: 0 });
+    await sym.putSymbols([one('책상'), one('의자')], 10);
+    const { file } = await d.save();
+    await sym.dropSymbols(['책상'], 50);
+    await sym.putSymbols([one('의자', '고친 의자')], 50);
+    await d.backup.restoreBackup(await d.backup.openBackup(file, PW), null, () => {});
+    expect((await sym.loadSymbols()).list.map((s) => ('gone' in s ? '-' : s.n))).toEqual(['고친 의자', '책상']);
+  });
   it('되살린 메모와 첨부는 드롭박스에도 다시 올라간다', async () => {
     const a = await device();
     const ids = await filled(a);

@@ -113,15 +113,18 @@ export function hitOpen(opens: readonly OpenAt[], p: V, r: number): { o: OpenAt;
   return best;
 }
 
-/** 새로 놓을 때의 너비 */
-export function usual(k: OpenKind, dims: readonly { s: Stroke }[]): number {
-  // 치수를 적은 벽이 있으면 그 벽이 그려진 길이로 축척을 어림한다
+/** 치수를 적은 벽이 그려진 길이로 어림한 축척. 종이 1이 몇 mm인지이고, 적은 치수가 없으면 null */
+export function paperScale(dims: readonly { s: Stroke }[]): number | null {
   const scale = dims.map(({ s }) => {
     const g = s.g!.p as number[];
     return s.d!.v / Math.hypot(g[2] - g[0], g[3] - g[1]);
   }).filter((n) => n > 0 && Number.isFinite(n)).sort((a, b) => a - b);
-  if (!scale.length) return PLAIN[k];
-  return Math.min(PLAIN[k] * 3, Math.max(PLAIN[k] * 0.4, USUAL[k] / scale[Math.floor((scale.length - 1) / 2)]));
+  return scale[Math.floor((scale.length - 1) / 2)] ?? null;
+}
+/** 새로 놓을 때의 너비 */
+export function usual(k: OpenKind, dims: readonly { s: Stroke }[]): number {
+  const scale = paperScale(dims);
+  return scale ? Math.min(PLAIN[k] * 3, Math.max(PLAIN[k] * 0.4, USUAL[k] / scale)) : PLAIN[k];
 }
 
 /** 벽 위의 t(a에서 잰 거리)를 품은 빈 자리. 칸막이가 닿은 데와 다른 문을 넘지 않는다. */

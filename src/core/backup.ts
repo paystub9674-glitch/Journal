@@ -1,6 +1,7 @@
 import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter, type Entry, type FileEntry } from '@zip.js/zip.js/lib/zip-core-native.js';
 import { allFeeds, allRecs, allWiki, editFeed, editVersions, getFile, kvGet, kvUpdate, putFile, updateRec, versionsOf, type Version, type VersionBody } from './db';
 import { editHand, loadHand, mergeHand, type Hand } from './hand';
+import { loadSymbols, mergeSymbols, updateSymbols, type SymSave } from './symbols';
 import { AuthLostError, DbxError, type Dropbox } from './dropbox';
 import { unbury } from './gone';
 import { bodyOf, snapshot } from './history';
@@ -128,7 +129,7 @@ async function* ahead<T, R>(items: T[], n: number, get: (t: T) => Promise<R>): A
 /** sink에 백업을 쓴다. 끝나면 sink도 닫는다. */
 export async function makeBackup(o: { password: string; sink: WritableStream<Uint8Array>; dbx: Dropbox | null; history: boolean; on: (p: Progress) => void; signal: AbortSignal; at?: number }): Promise<Made> {
   const { dbx, on, signal, at = Date.now() } = o;
-  const [{ hand }, recs, { meta }, feeds, versions, wiki, settings] = await Promise.all([loadHand(), allRecs(), loadMeta(), allFeeds(), o.history ? versionsOf() : [], allWiki(), kvGet('settings')]);
+  const [{ hand }, symbols, recs, { meta }, feeds, versions, wiki, settings] = await Promise.all([loadHand(), loadSymbols(), allRecs(), loadMeta(), allFeeds(), o.history ? versionsOf() : [], allWiki(), kvGet('settings')]);
   // 덜 받은 표시는 이 기기에서만 쓴다
   const notes = recs.map((r) => fill(r.note, null));
   const tree: Meta = { ...meta, folders: folderTree(meta.folders) };
@@ -174,6 +175,7 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
     // 숨긴 것은 그 PC의 화면에만 해당한다
     await json('data/settings.json', { ...(settings as object | undefined), hide: undefined });
     if (hand.samples.length || hand.tunes) await json('data/hand.json', hand);
+    if (symbols.list.length) await json('data/symbols.json', symbols.list);
     for (const f of feeds) if (f.text) await text(`data/calendar/${f.id}.ics`, f.text);
     let done = 0;
     for (const n of notes) {
@@ -399,6 +401,15 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   if (hand) {
     const { samples, tunes } = JSON.parse(await hand.text()) as Hand;
     await editHand((h) => mergeHand(h, { samples: samples.map((s) => (s.at > h.cleared ? s : { ...s, at: h.cleared + 1 })), cleared: 0, tunes }));
+  }
+  const symbols = await b.read('data/symbols.json');
+  // 백업에 있던 기호는 그 뒤에 뺐더라도 되살린다
+  if (symbols) {
+    const list = (JSON.parse(await symbols.text()) as SymSave[]).filter((s) => !('gone' in s));
+    await updateSymbols((r) => {
+      const out = new Map(r.list.filter((s) => 'gone' in s).map((s) => [s.id, s.at]));
+      return { ...r, list: mergeSymbols(r.list, list.map((s) => (out.has(s.id) ? { ...s, at: Math.max(s.at, out.get(s.id)! + 1) } : s))), dirty: true };
+    });
   }
   if (!have.size) await kvUpdate<{ hide?: unknown }>('settings', {}, (s) => ({ ...s, ...b.settings, hide: s.hide }));
 

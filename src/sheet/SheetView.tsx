@@ -1,14 +1,14 @@
 import {
-  ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, PanelLeft,
-  PanelRight, Pen, Pencil, Redo2, Ruler, RulerDimensionLine, SpellCheck, Tag, Trash2, Undo2
+  Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, PanelLeft,
+  PackagePlus, PanelRight, Pen, Pencil, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, Tag, Trash2, Undo2
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { kvDrop, kvGet, kvSet } from '../core/db';
-import type { Attachment } from '../core/model';
+import { uid, type Attachment } from '../core/model';
 import { putNow } from '../core/draft';
 import { tuneHere } from '../core/hand';
 import { isNative } from '../core/native';
-import { getState, readAttachment, saveInk, saveTune, toast, useStore } from '../core/store';
+import { getState, readAttachment, saveInk, saveSymbols, saveTune, toast, useStore } from '../core/store';
 import { AskSave } from '../ui/AskSave';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
@@ -19,7 +19,7 @@ import { DimTray } from './DimTray';
 import { DoorKinds } from './DoorKinds';
 import { Gauge, scaleName } from './Gauge';
 import { inkCount, lastUsed, type InkDoc, type Pattern, type Stroke } from './ink';
-import { Keypad, RoomCard } from './Keypad';
+import { Keypad, MakeCard, RoomCard } from './Keypad';
 import { sheetKind } from './kind';
 import { PT } from './measure';
 import type { PadInfo } from './pad';
@@ -29,6 +29,9 @@ import type { readNow } from './read';
 import { Reads } from './Reads';
 import type { RoomInfo } from './rooms';
 import { openSource, type PageSource } from './source';
+import { shelf } from './symbase';
+import { SymDrawer, Thumb, useSymbols } from './SymDrawer';
+import { SIZE, type SymItem } from './symbols';
 import type { Tune } from './tune';
 
 const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
@@ -101,6 +104,13 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const [room, setRoom] = useState<RoomInfo | null>(null);
   /** 켜져 있는 도구를 한 번 더 눌러 펼친 설정 */
   const [tray, setTray] = useState(false);
+  /** 기호 서랍이 열려 있는지 */
+  const [drawer, setDrawer] = useState(false);
+  /** 직접 그린 것을 기호로 담는 중 */
+  const [making, setMaking] = useState<ReturnType<Board['pickArt']>>(null);
+  const savedSyms = useSymbols(kind === 'paper' && !readOnly);
+  const symbols = useMemo(() => new Map(shelf(savedSyms ?? []).map((s) => [s.id, s])), [savedSyms]);
+  const shelved = useRef(symbols);
   /** 올가미로 고른 글씨를 읽은 글. null이면 읽는 중 */
   const [words, setWords] = useState<{ text: string | null; from?: Awaited<ReturnType<typeof readNow>> } | undefined>(undefined);
   /** 읽은 글을 고치는 창에 보일 필기 */
@@ -127,6 +137,11 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   }, []);
   // 축척을 맞추는 동안에는 면적을 고르고 있어도 두 점 사이를 잰다
   useEffect(() => board.current?.use({ ...o, area: o.area && !fitting }), [o, fitting, state]);
+
+  useEffect(() => {
+    shelved.current = symbols;
+    if (board.current) board.current.symbol = symbols.get(o.sym) ?? null;
+  }, [symbols, o.sym, state]);
 
   const save = useCallback(async () => {
     const d = doc.current;
@@ -167,7 +182,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
         if (src.frame) ink.frame ??= src.frame;
         const settings: PenSettings = { ...PEN_DEFAULTS, ...pen };
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
-        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso', 'dim', 'door', 'window', 'room'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
+        settings.tool = readOnly ? 'hand' : kind === 'paper' ? (['hand', 'measure', 'lasso', 'dim', 'door', 'window', 'room', 'sym'].includes(settings.tool) ? 'pen' : settings.tool) : 'hand';
         source.current = src;
         setTune(tuned.tune); setTuneOwn(tuned.own);
         doc.current = ink;
@@ -179,7 +194,12 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           pad: setPad,
           room: setRoom,
           noWall: () => toast('반듯한 벽 위를 눌러 주세요'),
-          pick: (i) => { setPicked(i); setWords(undefined); },
+          // 종이를 누르면 서랍을 닫는 것보다 나중에 연다
+          noSym: () => void setTimeout(() => setDrawer(true)),
+          back: (id) => shelved.current.get(id)?.back,
+          turned: (id, back) => { const s = shelved.current.get(id); if (s && !s.free && s.back !== back) void saveSymbols([{ ...s, back }]); },
+          placed: (id) => { const { syms } = latest.current; if (syms[0] !== id) set({ syms: [id, ...syms.filter((x) => x !== id)].slice(0, 12) }); },
+          pick: (i) => { setPicked(i); setWords(undefined); setMaking(null); },
           tool: (tool) => set({ tool }),
           changed: () => {
             dirty.current = true;
@@ -331,6 +351,26 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
     setReads(structuredClone(doc.current!));
   };
 
+  const fitSyms = (all: boolean) => {
+    const r = board.current?.symFit(all);
+    if (!r) return toast('벽의 치수를 하나 적으면 거기에 맞출 수 있습니다');
+    if (!r.n && (all || !r.rest)) return toast('이미 치수에 맞는 크기입니다');
+    toast(r.n ? (r.n > 1 ? `기호 ${r.n}개를 치수에 맞췄습니다` : '치수에 맞는 크기로 바꿨습니다') : '고른 것은 이미 치수에 맞는 크기입니다', r.rest ? { label: `다른 기호 ${r.rest}개도 맞추기`, run: () => fitSyms(true) } : undefined);
+  };
+  const keepSym = async (name: string, wide: number | null) => {
+    const { art, u } = making!;
+    const n = name || `직접 그린 것 ${[...symbols.values()].filter((s) => s.k === 'own').length + 1}`;
+    const item: SymItem = { id: `own:${uid()}`, n, k: 'own', ...art, ...(wide ? { mm: Math.max(1, Math.round((wide * SIZE) / art.w)) } : { u }), at: 0 };
+    try {
+      await saveSymbols([item]);
+    } catch {
+      return toast('기호를 담지 못했습니다. 기기의 저장 공간을 확인해 주세요');
+    }
+    board.current?.unpick();
+    set({ tool: 'sym', sym: item.id });
+    toast('서랍에 담았습니다. 종이를 누르면 놓입니다');
+  };
+
   const T = (t: Tool, I: typeof Pen, label: string) => (
     <button type="button" className={`icon${o.tool === t ? ' on' : ''}`} onClick={() => set({ tool: t })} aria-label={label} aria-pressed={o.tool === t} title={label}><I size={20} /></button>
   );
@@ -349,6 +389,8 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
   const unitNow = unit && gauge.scale !== null ? (Object.keys(unit.mm) as Unit[]).find((u) => Math.abs(unit.mm[u] / gauge.scale! - 1) < 1e-6) : undefined;
 
   const paper = kind === 'paper';
+  const symNow = symbols.get(o.sym);
+  const symPick = <button type="button" className="btn ghost sym-now" onClick={() => setDrawer(true)}>{symNow && <Thumb y={symNow} />}<span>{symNow ? '다른 기호' : '기호 고르기'}</span></button>;
   const penOptions = (
     <>
       {!mark && <PenTray o={o} set={set} tune={() => setTuning(true)} />}
@@ -383,11 +425,19 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           {picked.open !== 'window' && <button type="button" className="btn ghost" onClick={() => board.current?.pickFlip('turn')}><FlipHorizontal2 size={18} /> 안팎 바꾸기</button>}
           <button type="button" className="btn ghost" onClick={() => board.current?.pickWidth()}><Pencil size={17} /> 너비 적기</button>
         </>
+      ) : picked.syms ? (
+        <>
+          <button type="button" className="btn ghost" onClick={() => board.current?.symTurn('turn')}><RotateCw size={18} /> 90° 돌리기</button>
+          <button type="button" className="btn ghost" onClick={() => board.current?.symTurn('flip')}><FlipHorizontal2 size={18} /> 뒤집기</button>
+          {picked.fit && <button type="button" className="btn ghost" onClick={() => fitSyms(false)}><Scaling size={17} /> 크기 맞추기</button>}
+        </>
       ) : picked.dim ? <button type="button" className="btn ghost" onClick={() => board.current?.pickValue()}><Pencil size={17} /> 값 고치기</button>
         : INKS.map((c) => <button type="button" key={c} className="ink" style={{ background: c }} onClick={() => board.current?.pickColor(c)} aria-label={`고른 필기를 색 ${c}로`} />)}
       <span className="sep" />
       {!picked.dim && !picked.open && <button type="button" className="icon" onClick={() => board.current?.pickTwin()} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
       <button type="button" className="icon" onClick={() => board.current?.pickDelete()} aria-label="고른 필기 지우기" title="지우기"><Trash2 size={19} /></button>
+      {paper && picked.art && !picked.open && picked.syms !== 1 && <button type="button" className="btn ghost" onClick={() => { const m = board.current?.pickArt() ?? null; if (m) setMaking(m); else toast('기호로 담을 그림이 없습니다'); }}><PackagePlus size={18} /> 기호로 담기</button>}
+      {paper && o.tool === 'sym' && symPick}
       {isNative && picked.words && <button type="button" className="icon" onClick={() => void readWords()} aria-label="글자로 바꾸기" title="글자로 바꾸기"><CaseSensitive size={22} /></button>}
     </>
   );
@@ -410,6 +460,15 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
     </>
   ) : o.tool === 'window' ? !used((s) => s.o?.k === 'window') && `${by}벽을 누르거나, 벽을 따라 그으세요`
     : o.tool === 'room' ? !used((s) => s.r) && `${by}방 안을 누르세요`
+      : o.tool === 'sym' ? (
+        <>
+          {[...new Set([o.sym, ...o.syms])].flatMap((id) => symbols.get(id) ?? []).slice(0, 6).map((s) => (
+            <button type="button" key={s.id} className={`btn ghost sym-now${s.id === o.sym ? ' on' : ''}`} aria-label={s.n} title={s.n} aria-pressed={s.id === o.sym} onClick={() => set({ sym: s.id })}><Thumb y={s} /></button>
+          ))}
+          <button type="button" className="btn ghost" onClick={() => setDrawer(true)}>{symNow ? '서랍 열기' : '기호 고르기'}</button>
+          {symNow && !used((s) => s.y) && <span className="dim lasso-hint">{by}종이를 누르세요</span>}
+        </>
+      )
       : o.tool === 'dim' && !used((s) => s.d) && '벽을 누르거나, 두 곳 사이를 그으세요';
   /** 도구의 설정이 펼쳐져 있는지 */
   const over = tray && ['pen', 'mark', 'erase', 'dim'].includes(o.tool);
@@ -418,6 +477,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
     <button type="button" className={o.tool === t ? 'on' : ''} aria-label={label} aria-pressed={o.tool === t} title={label} data-close={over && o.tool === t ? '' : undefined} onClick={() => {
       if (o.tool !== t) set({ tool: t });
       setTray(o.tool === t && !tray);
+      setDrawer(t === 'sym' && !drawer && (o.tool === t || !symbols.has(o.sym)));
     }}><I size={23} /><span>{label}</span>{tint && <i style={{ background: tint }} />}</button>
   );
   return (
@@ -479,6 +539,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                       <label className="menu-item"><input type="checkbox" checked={o.finger} onChange={(e) => set({ finger: e.target.checked })} /> 손가락으로도 쓰기</label>
                       {paper && (
                         <>
+                          {board.current?.anySym && <button type="button" className="menu-item" onClick={() => { close(); fitSyms(true); }}><Scaling size={17} /> 기호 크기 모두 맞추기</button>}
                           <button type="button" className="menu-item" onClick={() => { close(); set({ right: !o.right }); }}>{o.right ? <PanelLeft size={17} /> : <PanelRight size={17} />} 도구줄을 {o.right ? '왼쪽' : '오른쪽'}으로</button>
                           <hr />
                           {PATTERNS.map(([id, label]) => (
@@ -506,6 +567,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                 {R('door', DoorOpen, '문')}
                 {R('window', Grid2x2, '창')}
                 {R('room', Tag, '방 이름')}
+                {R('sym', Armchair, '기호')}
                 {R('dim', RulerDimensionLine, '치수')}
                 {R('hand', Hand, '이동')}
               </>
@@ -513,7 +575,7 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
           </div>
         )}
         <div className="sheet-desk">
-          <div className="board" ref={host} onPointerDown={() => setTray(false)}>
+          <div className="board" ref={host} onPointerDown={() => { setTray(false); setDrawer(false); }}>
             {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
             {!ready && state !== 'loading' && !paper && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
             {exporting && <p className="board-note busy">{exporting === 'png' ? '사진으로' : 'PDF로'} 만드는 중…</p>}
@@ -527,11 +589,13 @@ export function SheetView({ noteId = '', attId, file, onClose }: { noteId?: stri
                     : o.tool === 'erase' ? eraseOptions : penOptions}
                 </div>
               )}
-              {!pad && !room && (picked.count > 0 || hint) && !over && (
+              {!pad && !room && !making && !drawer && (picked.count > 0 || hint) && !over && (
                 <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
               {pad && <Keypad info={pad} board={board.current!} />}
               {!pad && room && <RoomCard info={room} board={board.current!} write={() => set({ tool: 'pen' })} />}
+              {making && !pad && !room && <MakeCard {...making} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}
+              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} close={() => setDrawer(false)} pick={(id) => { set({ sym: id }); board.current?.unpick(); setDrawer(false); }} />}
             </>
           )}
         </div>

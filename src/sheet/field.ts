@@ -1,6 +1,7 @@
 import { dimEnds, dimStroke, firstRow, measures, normal, restack, sameSpan, upright } from './dims';
 import { place, type Stroke } from './ink';
 import { clearSide, isOpen, openEnds, reopen, seatOn, type OpenAt } from './opens';
+import { isSym, type SymAt } from './symbols';
 import { cover, dist, hitWall, onWall, openSide, unit, wallsIn, type V, type Wall } from './walls';
 
 /*
@@ -14,6 +15,8 @@ export interface Field {
   opens: OpenAt[];
   /** 방 이름 */
   rooms: { page: number; s: Stroke }[];
+  /** 놓은 기호 */
+  syms: SymAt[];
 }
 type Pages = Record<number, readonly Stroke[]>;
 export type Draft = Map<number, readonly Stroke[]>;
@@ -25,15 +28,16 @@ const ON = 0.3;
 
 /** @param h 쪽 하나의 높이 */
 export function fieldOf(pages: Pages, h: number): Field {
-  const out: Field = { walls: [], dims: [], opens: [], rooms: [] };
+  const out: Field = { walls: [], dims: [], opens: [], rooms: [], syms: [] };
   for (const [k, list] of Object.entries(pages)) {
     const page = +k;
     out.walls.push(...wallsIn(list, page, page * h));
     for (const q of list) {
-      if (!q.d && !q.r && !isOpen(q)) continue;
+      if (!q.d && !q.r && !isOpen(q) && !isSym(q)) continue;
       const s = page ? place(q, 1, 0, page * h) : q;
       if (s.d) out.dims.push({ page, s });
       else if (s.r) out.rooms.push({ page, s });
+      else if (isSym(s)) out.syms.push({ page, s });
       else out.opens.push({ page, s, ...openEnds(s) });
     }
   }

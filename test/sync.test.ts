@@ -247,6 +247,57 @@ describe('여러 기기 동기화', () => {
     await c.run();
     expect(hand().samples.map((s: { id: string }) => s.id)).toEqual(['더 새것', '새것']);
   });
+  it('기호 서랍은 기호마다 나중에 고친 것으로 합쳐지고, 옛 앱의 파일은 건드리지 않는다', async () => {
+    const one = (id: string, n = id) => ({ id, n, k: 'desk' as const, w: 4000, h: 2000, l: [[0, 0, 4000, 2000]], mm: 1800, at: 0 });
+    const a = await device();
+    const sa = await import('../src/core/symbols');
+    await a.add(newNote({ id: 'n' }));
+    await a.run();
+    expect(mock.files.has('/journal/symbols.json')).toBe(false);
+    await sa.putSymbols([one('책상'), one('의자')], 10);
+    await a.run();
+    const file = () => JSON.parse(mock.files.get('/journal/symbols.json')!.data.toString()) as { id: string; n?: string; gone?: true }[];
+    expect(file().map((s) => s.id)).toEqual(['의자', '책상']);
+    // 두 번째 기기는 받기 전에 따로 담았다
+    const b = await device();
+    const sb = await import('../src/core/symbols');
+    let heard = 0;
+    const off = sb.onSymbols(() => heard++);
+    await sb.putSymbols([one('소파')], 20);
+    await b.run();
+    expect(heard).toBeGreaterThan(1);
+    off();
+    expect(file()).toHaveLength(3);
+    const rev = mock.files.get('/journal/symbols.json')!.rev;
+    await b.run();
+    expect(mock.files.get('/journal/symbols.json')!.rev).toBe(rev);
+    // 한쪽은 이름을 고치고 다른 쪽은 뺀다
+    await sb.putSymbols([one('책상', '새 책상')], 30);
+    await sb.dropSymbols(['의자'], 30);
+    await b.run();
+    await a.run();
+    const mine = (await sa.loadSymbols()).list;
+    expect(mine.map((s) => ('gone' in s ? `-${s.id}` : s.n))).toEqual(['소파', '-의자', '새 책상']);
+    // 시계가 늦은 기기에서 고쳐도 고친 것이 남는다
+    await sa.putSymbols([one('책상', '또 고침')], 5);
+    await a.run();
+    await b.run();
+    expect((await sb.loadSymbols()).list.find((s) => s.id === '책상')).toMatchObject({ n: '또 고침' });
+    // 드롭박스에서 지워지면 다시 올린다
+    mock.files.delete('/journal/symbols.json');
+    await sa.putSymbols([one('탁자')], 40);
+    await a.run();
+    expect(file()).toHaveLength(4);
+    // 드롭박스의 파일이 깨졌으면 이 기기의 것으로 고쳐 쓰고, 다른 메모의 동기화도 멈추지 않는다
+    mock.put('/journal/symbols.json', '{깨짐');
+    await b.add(newNote({ id: 'after' }));
+    await b.run();
+    expect(file()).toHaveLength(3);
+    expect(mock.files.has('/journal/notes/after.json')).toBe(true);
+    // 고쳐 쓴 기기가 아직 받지 못했던 것도 다음 기기가 채운다
+    await a.run();
+    expect(file()).toHaveLength(4);
+  });
   it('필압을 맞추지 않은 기기는 다른 기기에서 맞춘 값을 쓴다', async () => {
     const tune = (at: number, soft = 0.1) => ({ soft, mid: 0.3, hard: 0.7, wobble: 0.5, at });
     const a = await device();
