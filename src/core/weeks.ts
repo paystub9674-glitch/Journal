@@ -48,7 +48,7 @@ export interface WeekPlan {
 /** 여러 날에 이어 그릴 일정. 밤에 시작해 이튿날 새벽에 끝나는 것은 시작한 날에만 적는다. */
 export const isBar = (x: CalItem) => !!x.event && x.event.date !== x.event.last && (!x.event.time || x.event.end - x.event.start >= 86_400_000);
 
-/** @param of 날짜마다의 일정. 여러 날에 이어지는 것은 날마다 하나씩 들어 있다. */
+/** @param of 날짜마다의 일정. 여러 날에 이어지는 것은 날마다 하나씩 들어 있다. 하루 종일인 것을 위에, 시각이 있는 것을 그 아래에 시각 순서로 놓는다. */
 export function planWeek(days: string[], of: (day: string) => CalItem[]): WeekPlan {
   const bars: Placed[] = [];
   const seen = new Set<string>();
@@ -60,23 +60,29 @@ export function planWeek(days: string[], of: (day: string) => CalItem[]): WeekPl
       bars.push({ x, col, span: (last < 0 ? 6 : last) - col + 1, line: 0, lines: 1, before: x.event!.date < d, after: last < 0 });
     }
   });
-  bars.sort((a, b) => a.col - b.col || b.span - a.span);
+  const timed = (x: CalItem) => !!(x.event ? x.event.time : x.time) || x.kind === 'diary';
+  bars.sort((a, b) => +timed(a.x) - +timed(b.x) || a.col - b.col || b.span - a.span);
   const taken: number[][] = days.map(() => []);
-  for (const b of bars) {
+  const place = (b: Placed) => {
     const cols = taken.slice(b.col, b.col + b.span);
     while (cols.some((c) => c.includes(b.line))) b.line++;
     cols.forEach((c) => c.push(b.line));
-  }
-  const singles = days.map((d, col) => {
-    const out: Placed[] = [];
-    let line = 0;
-    for (const x of of(d)) {
-      if (isBar(x) || (x.event && x.event.date !== d && x.event.date !== x.event.last)) continue;
-      while (taken[col].includes(line)) line++;
-      out.push({ x, col, span: 1, line: line++, lines: 1 });
-    }
-    return out;
-  });
+  };
+  const singles: Placed[][] = days.map(() => []);
+  const fill = (late: boolean) =>
+    days.forEach((d, col) => {
+      let line = late ? Math.max(-1, ...taken[col]) + 1 : 0;
+      for (const x of of(d)) {
+        if (timed(x) !== late || isBar(x) || (x.event && x.event.date !== d && x.event.date !== x.event.last)) continue;
+        while (taken[col].includes(line)) line++;
+        singles[col].push({ x, col, span: 1, line, lines: 1 });
+        taken[col].push(line++);
+      }
+    });
+  bars.filter((b) => !timed(b.x)).forEach(place);
+  fill(false);
+  for (const b of bars) if (timed(b.x)) { b.line = Math.max(0, ...taken.slice(b.col, b.col + b.span).map((c) => Math.max(-1, ...c) + 1)); place(b); }
+  fill(true);
   return { bars, days: singles, need: Math.max(0, ...bars.map((b) => b.line + 1), ...singles.map((s) => (s.at(-1)?.line ?? -1) + 1)) };
 }
 

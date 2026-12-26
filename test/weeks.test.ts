@@ -39,6 +39,16 @@ describe('달력의 주', () => {
     const p = plan(...long('가', '2026-12-21', '2026-12-22'), ...long('나', '2026-12-22', '2026-12-23'), one('a', '2026-12-23'), one('b', '2026-12-23'));
     expect(p.days[2].map((s) => s.line)).toEqual([0, 2]);
   });
+  it('종일 일정을 위에, 시각이 있는 일정을 그 아래에 놓는다', () => {
+    const at = (key: string, date: string, time: string): CalItem => ({ ...one(key, date), time });
+    // 시각이 있는 여러 날 일정이 먼저 시작해도 종일 일정보다 아래로 간다
+    const trip = long('출장', '2026-12-21', '2026-12-23', '09:00');
+    for (const x of trip) x.event!.end = 3 * 86_400_000;
+    const p = plan(...trip, ...long('전시', '2026-12-22', '2026-12-24'), one('종일', '2026-12-22'), at('회의', '2026-12-22', '08:00'), at('점심', '2026-12-24', '12:00'));
+    expect(p.bars.map((b) => [b.x.title, b.line])).toEqual([['전시', 0], ['출장', 2]]);
+    expect(p.days[1].map((s) => [s.x.title, s.line])).toEqual([['종일', 1], ['회의', 3]]);
+    expect(p.days[3].map((s) => [s.x.title, s.line])).toEqual([['점심', 1]]);
+  });
   it('자정을 넘겨 새벽에 끝나는 일정은 시작한 날에만 적는다', () => {
     const p = plan(...long('야간', '2026-12-23', '2026-12-24', '22:00'));
     expect([p.bars.length, p.days[2].length, p.days[3].length]).toEqual([0, 1, 0]);

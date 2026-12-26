@@ -1,7 +1,7 @@
 // 웹페이지 저장 시험: node test/e2e-web.mjs [스크린샷 폴더]
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { start } from './e2e-lib.mjs';
+import { setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish, expected } = await start('web', 8811);
 
 /* ---------- 저장할 사이트 ---------- */
@@ -48,7 +48,7 @@ const files = () => [...mock.files.keys()].filter((k) => k.endsWith('.mhtml'));
 
 await step('확장 프로그램 연결', async () => {
   await connect(P);
-  await P.getByRole('button', { name: 'Setting' }).click();
+  await setting(P, '메모');
   ok('확장 프로그램이 연결된 것을 알려 준다', await P.getByText('PC 확장 프로그램이 연결되어 있습니다').count() === 1);
   await P.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 });
@@ -121,6 +121,30 @@ await step('주소만 적은 메모', async () => {
 
 await step('지우기와 실패', async () => {
   await P.locator('article', { hasText: '가벽 시공 안내', hasNotText: '참고 자료' }).click();
+  const box = P.locator('.web-inline');
+  const f = P.frameLocator('.web-inline iframe');
+  await f.locator('#t').waitFor();
+  ok('주소뿐인 메모는 저장한 페이지가 본문에 바로 펼쳐진다', (await f.locator('#t').innerText()).includes('450밀리') && await P.locator('.web-card').count() === 0);
+  await P.waitForTimeout(300);
+  const [full, seen] = await Promise.all([f.locator('html').evaluate((e) => e.scrollHeight), P.locator('.web-inline iframe').evaluate((e) => e.clientHeight)]);
+  ok('페이지의 끝까지 한 번에 펼쳐져 메모와 함께 내려간다', seen > 3000 && seen >= full, `${seen} ${full}`);
+  await pc.shot('73-web-inline');
+  await P.evaluate(() => { window.open = (u) => ((window.__opened = u), null); });
+  await f.locator('#in').click();
+  ok('본문 안에서도 링크는 새 창에서 연다', (await P.evaluate(() => window.__opened)) === `${S}/next`);
+  const [dl] = await Promise.all([P.waitForEvent('download'), box.getByRole('button', { name: 'MHTML 파일로 받기' }).click()]);
+  ok('본문에서 MHTML 파일로 받는다', /\.mhtml$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+  await box.getByRole('button', { name: '크게 보기' }).click();
+  await P.locator('.pageview').waitFor();
+  await P.keyboard.press('Escape');
+  await box.locator('.web-fold').click();
+  ok('접어 둘 수 있다', await box.locator('iframe').count() === 0);
+  await box.locator('.web-fold').click();
+  await f.locator('#t').click();
+  await P.keyboard.press('Escape');
+  await P.waitForTimeout(300);
+  ok('페이지를 누른 뒤에도 Esc로 메모가 닫힌다', await P.locator('.editor').count() === 0);
+  await P.locator('article', { hasText: '가벽 시공 안내', hasNotText: '참고 자료' }).click();
   await P.getByRole('button', { name: '웹페이지', exact: true }).click();
   await P.getByRole('button', { name: '저장한 페이지 지우기' }).click();
   await P.keyboard.press('Escape');
@@ -143,7 +167,7 @@ await step('다른 기기와 잠금', async () => {
   ok('확장 프로그램이 없는 기기에서도 저장한 페이지를 본다', true);
   await B.getByRole('button', { name: '페이지 닫기' }).click();
   await B.keyboard.press('Escape');
-  await B.getByRole('button', { name: 'Setting' }).click();
+  await setting(B, '메모');
   ok('없는 기기에는 설치 방법을 안내한다', await B.getByText('PC에서는 확장 프로그램을 한 번 설치해야 합니다').count() === 1 && (await B.request.get(new URL('journal-extension.zip', B.url()).href)).ok());
   await B.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();
 

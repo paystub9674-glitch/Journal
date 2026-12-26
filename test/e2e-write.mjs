@@ -57,6 +57,38 @@ await step('서식 없는 글을 붙여넣기', async () => {
   ok('다시 복사해도 늘어나지 않는다', (await clip()).startsWith('셋째 내용\n하나\n둘\n\n셋'), JSON.stringify(await clip()));
 });
 
+await step('말머리와 번호는 손으로만, * 와 -> 는 글자로', async () => {
+  await row('c').click();
+  const body = P.locator('.ProseMirror');
+  await body.click();
+  await P.keyboard.press('Control+End');
+  const from = await P.locator('.ProseMirror > p').count();
+  for (const l of ['- 하나', '1. 둘', '+ 셋', '* 넷', '다음 줄', '3 * 4', '가 -> 나']) { await P.keyboard.press('Enter'); await P.keyboard.type(l); }
+  const lines = async () => (await P.locator('.ProseMirror > *').evaluateAll((l) => l.map((x) => `${x.tagName} ${x.textContent}`))).slice(from);
+  let l = await lines();
+  ok('줄 앞에 - 나 1. 을 쳐도 목록이 되지 않는다', l.slice(0, 3).join('|') === 'P - 하나|P 1. 둘|P + 셋', l.join('|'));
+  ok('* 와 띄어쓰기는 • 로 바뀌고, 다음 줄에는 저절로 붙지 않는다', l.slice(3, 5).join('|') === 'P • 넷|P 다음 줄', l.join('|'));
+  ok('글 가운데의 * 는 그대로다', l[5] === 'P 3 * 4', l[5]);
+  ok('-> 는 → 로 바뀐다', l[6] === 'P 가 → 나', l[6]);
+  await P.keyboard.type(' ->');
+  await P.keyboard.press('Backspace');
+  ok('바로 지우기를 누르면 친 그대로 돌아온다', (await lines())[6] === 'P 가 → 나 ->', (await lines())[6]);
+  await P.keyboard.press('Shift+Enter');
+  await P.keyboard.type('* 다섯');
+  ok('줄만 바꾼 자리에서도 된다', (await lines())[6].endsWith('• 다섯'), (await lines())[6]);
+  await P.keyboard.press('Enter');
+  await P.keyboard.type('``` ');
+  await P.keyboard.type('a->b');
+  ok('코드 칸 안에서는 바꾸지 않는다', (await P.locator('.ProseMirror pre').innerText()).trim() === 'a->b', await P.locator('.ProseMirror pre').innerText());
+  await P.keyboard.press('Control+End');
+  await P.keyboard.press('Enter'); await P.keyboard.press('Enter'); await P.keyboard.press('Enter');
+  await P.keyboard.type('목록');
+  await P.keyboard.press('Control+Shift+8');
+  ok('단축키로는 말머리를 붙인다', await P.locator('.ProseMirror ul:not([data-type]) li', { hasText: '목록' }).count() === 1);
+  await P.keyboard.press('Control+Shift+7');
+  ok('번호도 단축키로 붙인다', await P.locator('.ProseMirror ol li', { hasText: '목록' }).count() === 1);
+});
+
 await step('메모 안에서 옮겨 적으면 서식이 남는다', async () => {
   await row('a').click();
   await P.locator('.ProseMirror p', { hasText: '빈 줄 다음' }).click({ clickCount: 3 });

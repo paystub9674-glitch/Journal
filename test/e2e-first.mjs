@@ -1,5 +1,5 @@
 // 새 기기의 첫 동기화(7.2), 메모 주소, 메모 위쪽 줄, 폴더 추가(7.1) 시험: node test/e2e-first.mjs [스크린샷 폴더]
-import { bigText, devices, seed, start } from './e2e-lib.mjs';
+import { bigText, devices, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('first', 9011);
 
 const N = 600;
@@ -286,16 +286,15 @@ await step('로그인하지 않은 브라우저에서 주소로 열기', async (
 
 await step('Setting의 캘린더', async () => {
   await P.keyboard.press('Control+,');
-  const s = P.getByRole('dialog', { name: 'Setting' });
+  const s = await setting(P, '캘린더');
   const part = s.locator('section', { has: P.getByRole('heading', { name: '캘린더 함께 보기' }) });
   await part.scrollIntoViewIfNeeded();
-  const h = (await part.boundingBox()).height;
-  ok('처음에는 접혀 있다', h < 90 && !(await s.getByLabel('iCal 형식의 비공개 주소').isVisible()), String(h));
+  ok('캘린더 탭에서는 펼쳐져 있다', await s.getByLabel('iCal 형식의 비공개 주소').isVisible());
   await pc.shot('f7-setting');
   await part.getByRole('heading').click();
-  await s.getByLabel('iCal 형식의 비공개 주소').waitFor();
+  ok('접는다', (await part.boundingBox()).height < 90);
   await part.getByRole('heading').click();
-  ok('다시 접는다', (await part.boundingBox()).height < 90);
+  await s.getByLabel('iCal 형식의 비공개 주소').waitFor();
   await P.keyboard.press('Escape');
 });
 

@@ -1,6 +1,6 @@
 // 5.3에서 더한 것 시험: node test/e2e-hold.mjs [스크린샷 폴더] [pc|touch]
 // 알림 지정 화면과 반복, 달력에서 길게 누르기와 끌기, 폴더 순서, 눕힌 화면, 병합, 메모 화면의 배치
-import { devices, seed, start } from './e2e-lib.mjs';
+import { devices, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start(`hold-${process.argv[3] ?? 'all'}`, process.argv[3] === 'touch' ? 8894 : 8891);
 const only = process.argv[3];
 
@@ -298,7 +298,7 @@ if (only !== 'pc') await step('터미널 테마로 눕히기', async () => {
   await M.reload();
   await connect(M);
   await M.locator('article').first().waitFor();
-  await M.locator('.side-link', { hasText: 'Setting' }).tap();
+  await setting(M, '일반');
   await M.getByRole('button', { name: '터미널' }).tap();
   await M.locator('.settings').getByRole('button', { name: '닫기' }).tap();
   await M.locator('article', { hasText: '긴 글' }).tap();

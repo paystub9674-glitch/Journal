@@ -1,6 +1,6 @@
 // 백업과 되살리기 시험: node test/e2e-backup.mjs [스크린샷 폴더]
 import { readFileSync } from 'node:fs';
-import { devices, start } from './e2e-lib.mjs';
+import { devices, setting, start } from './e2e-lib.mjs';
 const { ok, step, device, connect, synced, finish } = await start('backup', 8876);
 
 const PW = 'long-enough-1';
@@ -13,9 +13,7 @@ const picks = (page) => page.addInitScript(() => {
   };
 });
 const settings = async (page) => {
-  const it = page.getByRole('button', { name: 'Setting' }).first();
-  if (page.viewportSize().width < 700) await page.getByRole('button', { name: '메뉴', exact: true }).click();
-  await it.click();
+  await setting(page, '백업과 가져오기');
   await page.getByRole('button', { name: '백업 만들기' }).scrollIntoViewIfNeeded();
 };
 /** 잠시 뒤에 나타날 글 */
@@ -115,7 +113,7 @@ await step('다른 기기에서 되살리기', async () => {
   await M.getByText('없던 메모를 되살렸습니다').waitFor();
   await m.shot('b4-back');
   ok('두 개를 되살렸다', await M.locator('.result').getByText('2개').isVisible());
-  await M.keyboard.press('Escape');
+  await M.getByRole('dialog', { name: 'Setting' }).getByLabel('닫기').click();
   await M.getByText('현장 회의').first().waitFor();
   await M.getByText('현장 회의').first().click();
   await M.getByText('큰 파일.bin').first().waitFor();
