@@ -1,6 +1,6 @@
 import type { Label, Stroke } from './ink';
 import { dimParts } from './dims';
-import { A4, AREA_ALPHA, boxOf, byLayer, gapWide, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penOutline, place, roomOf, trails, type Box, type InkDoc } from './ink';
+import { A4, AREA_ALPHA, boxOf, byLayer, gapWide, inkBounds, inkCount, inkOn, lastUsed, MARK_ALPHA, paintInk, paintPattern, penLoops, place, roomOf, trails, type Box, type InkDoc } from './ink';
 import { isOpen, openEnds } from './opens';
 import type { PageSource } from './source';
 import { isSym, symFills, symWide } from './symbols';
@@ -243,7 +243,7 @@ function draw(lib: Lib, page: Page, all: Stroke[], map: (x: number, y: number) =
       ops.push(setStrokingRgbColor(1, 1, 1), setLineWidth(gapWide(s.o) * unit), setLineCap(0), moveTo(...map(...a)), lineTo(...map(...b)), stroke());
     }
     const line = s.t === 'mark' || s.g;
-    const ways = line ? trails(s) : [penOutline(s)];
+    const ways = line ? trails(s) : penLoops(s);
     if (line) ops.push(setStrokingRgbColor(r, g, b), setLineWidth((isSym(s) ? symWide(s) : s.w) * unit), setLineCap(1), setLineJoin(1));
     else ops.push(setFillingRgbColor(r, g, b));
     if (s.n && s.g?.k === 'poly' && s.g.closed) {

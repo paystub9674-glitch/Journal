@@ -34,7 +34,7 @@ export const Thumb = memo(function Thumb({ y }: { y: Art }) {
     <svg className="sym-art" viewBox={`${-m} ${-m} ${y.w + m * 2} ${y.h + m * 2}`} fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
       <path d={d(y.l)} vectorEffect="non-scaling-stroke" />
       {y.f && <path d={d(y.f, 'Z')} fill="currentColor" stroke="none" />}
-      {y.t?.map(([s, cx, cy, h, a], i) => <text key={i} x={cx} y={cy} fontSize={h} textAnchor="middle" dominantBaseline="central" fill="currentColor" stroke="none" transform={a ? `rotate(${(a * 180) / Math.PI} ${cx} ${cy})` : undefined}>{s}</text>)}
+      {y.t?.map(([s, cx, cy, h, a], i) => <text key={i} x={cx} y={cy} textAnchor="middle" style={{ fontSize: h }} dominantBaseline="central" fill="currentColor" stroke="none" transform={a ? `rotate(${(a * 180) / Math.PI} ${cx} ${cy})` : undefined}>{s}</text>)}
     </svg>
   );
 });
