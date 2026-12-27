@@ -20,8 +20,12 @@ const PLAIN = new Set(['alerts', 'claude', 'app', 'where.json']);
 export const WHERE = `${HOME}/where.json`;
 /** 옮길 때 드롭박스의 판 번호가 어떻게 바뀌었는지 */
 export const MOVED = `${HOME}/moved.json`;
+/** 암호화한 폴더만 보는 드롭박스 연결. 로그인하는 기기에 건네려고 암호화한 폴더 안에 감싸 둔다 */
+export const LINK = `${HOME}/link.json`;
 /** 암호화한 폴더 안에서 열쇠를 감싸 둔 파일. 이것만은 감싸지 않는다 */
 export const VAULT = '/vault.json';
+/** 로그인하는 기기에 건넬 것을 잠깐 두는 곳 */
+export const HANDS = '/in';
 const MAGIC = new TextEncoder().encode('JNS1');
 export const OVER = 32;
 
@@ -60,8 +64,6 @@ export function keysOf(raw: Uint8Array): Keys {
     fastIv: crypto.subtle.importKey('raw', iv, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   };
 }
-/** 회사 PC의 브라우저에 남기는 것을 감싸는 열쇠 */
-export const localKey = (raw: Uint8Array) => part(raw, 'journal local 1');
 
 const join = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -97,7 +99,7 @@ export async function unseal(k: Keys, kind: string, b: Blob, rev: string | null 
 export interface Place {
   /** 암호화한 폴더의 경로. 앱 폴더만 볼 수 있는 연결이면 빈 글이다 */
   root: string;
-  /** 회사 PC처럼 암호화한 폴더만 볼 수 있다 */
+  /** 암호화한 폴더만 볼 수 있는 연결이다 */
   only: boolean;
   /** 그 폴더의 이름표. 열쇠 파일에 적혀 있다 */
   id: string;
@@ -114,7 +116,7 @@ export class SafeBox extends Dropbox {
   private base: string;
   /** 암호화하기 전의 자리에 남아 있거나 옛 버전이 새로 올린 것을 보았다 */
   left = false;
-  /** 열쇠 파일이 바뀌었다(다른 기기에서 암호를 바꿨다) */
+  /** 열쇠 파일이 바뀌었다(다른 기기에서 복구 열쇠를 새로 만들었다) */
   onVault: (text: string) => void | Promise<void> = () => {};
   /** 사용자가 폴더의 이름을 바꾸거나 옮겼다 */
   onMoved: (root: string) => void | Promise<void> = () => {};
@@ -139,6 +141,18 @@ export class SafeBox extends Dropbox {
     this.place.vault = text;
     await this.onVault(text);
   }
+
+  /** 로그인하는 기기에 드롭박스로 건넨다(pair.ts). 받을 기기의 열쇠로 이미 감싼 것이라 그대로 둔다. */
+  async hand(id: string, text: string) {
+    const dir = this.base + HANDS;
+    // 받아 가지 않은 지난 것을 치운다
+    const old = (await super.children(dir).catch((e) => { if (e instanceof DbxError && e.notFound) return []; throw e; })).filter((e) => Date.now() - Date.parse(e.server_modified ?? '') > 3_600_000);
+    await Promise.all(old.map((e) => super.remove(e.path_lower)));
+    await super.put(`${dir}/${id}`, text, { mode: 'add', strict: true });
+  }
+  /** 아직 받아 가지 않았는지 */
+  handed = (id: string) => super.meta(`${this.base}${HANDS}/${id}`).then(() => true, (e) => { if (e instanceof DbxError && e.status === 409) return false; throw e; });
+  unhand = (id: string) => super.remove(`${this.base}${HANDS}/${id}`);
 
   private real(path: string): string {
     return kindOf(path) ? this.base + path.slice(HOME.length) : path;
@@ -191,7 +205,7 @@ export class SafeBox extends Dropbox {
     await this.onMoved(root);
     return true;
   }
-  /** 열쇠 파일만 지워졌으면 다시 올린다. 내용은 암호와 복구 열쇠로 감싼 것이라 누가 보아도 된다. */
+  /** 열쇠 파일만 지워졌으면 다시 올린다. 내용은 복구 열쇠로 감싼 것이라 누가 보아도 된다. */
   private async mend(): Promise<boolean> {
     const l = await super.children(this.base).catch((x) => { if (x instanceof DbxError && x.notFound) return []; throw x; });
     if (!l.some((e) => e.path_lower === `${low(this.base)}/notes`) || l.some((e) => e.path_lower === low(this.base) + VAULT)) return false;

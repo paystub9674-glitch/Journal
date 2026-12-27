@@ -1,14 +1,14 @@
 import { allFeeds, allRecs, editFeed, editRecs, editVersions, getRec, kvGet, kvSet, kvUpdate, markFilesPending, updateRec, versionsOf } from './db';
-import { Dropbox, DbxError, pool, type Auth, type Entry } from './dropbox';
+import { AuthLostError, Dropbox, DbxError, pool, type Auth, type Entry } from './dropbox';
 import { isDead, isRisen, loadGone, revive, updateGone } from './gone';
 import { anyHand, deviceId, updateHand } from './hand';
 import { versionPath } from './history';
-import { makeVault, saveSafe, type Safe, type Where } from './keys';
+import { makeVault, parseVault, saveSafe, type Safe, type VaultFile, type Where } from './keys';
 import { forgetLog } from './log';
 import { mergeMeta, mergeNote, sameNote } from './merge';
 import type { Note } from './model';
 import { settle } from './reminders';
-import { FENCES, isFence, kindOf, MOVED, OVER, SafeBox, VAULT, WHERE } from './safe';
+import { FENCES, HANDS, isFence, kindOf, LINK, MOVED, OVER, SafeBox, VAULT, WHERE } from './safe';
 import { editMeta, feedPath, filePath, leaveCopy, notePath, parseNote, remapMeta, ROOT } from './sync';
 import { fromB64 } from './vault';
 
@@ -32,25 +32,69 @@ const secret = (e: Entry) => e['.tag'] === 'file' && !!kindOf(e.path_lower) && !
 const worth = (e: Entry) => secret(e) && !/^\/journal\/(pack\/|index\.json)/.test(e.path_lower);
 
 export const boxOf = (auth: Auth, s: Safe) =>
-  new SafeBox(auth, fromB64(s.raw), { root: s.root, only: !!s.work, id: s.vault.id, vault: JSON.stringify(s.vault), where: s.where });
+  new SafeBox(auth, fromB64(s.raw), { root: s.root, only: !!s.lite, id: s.vault.id, vault: JSON.stringify(s.vault), where: s.where });
 
 /** 아직 옮기지 않은 준비된 열쇠 */
 export const loadNext = async () => (await kvGet<Safe | null>('safeNext')) ?? null;
 
+/* ---------- 암호화한 폴더만 보는 연결 ---------- */
+/** 앱 폴더만 보는 연결인지, 거기에 암호화한 메모가 있는지 본다 */
+export async function vaultIn(app: Auth): Promise<VaultFile> {
+  const box = new Dropbox(app);
+  if ((await box.children('')).some((e) => [ROOT, '/업무위키'].includes(e.path_lower))) throw notFolder();
+  const d = await gone(box.download(VAULT));
+  if (!d) throw new Error('이 드롭박스에는 아직 암호화한 메모가 없습니다. 쓰던 기기에서 먼저 메모를 암호화해 주세요');
+  return parseVault(await d.blob.text());
+}
+const notFolder = () => new Error('App folder가 아니라 Full Dropbox로 만든 앱입니다. 드롭박스에서 App folder로 새 앱을 만들어 주세요');
+/**
+ * 로그인하는 기기에 건넬 연결. 로그인한 기기가 모두 함께 쓰므로, 한 기기가 로그아웃할 때는 끊지 않는다.
+ * @returns 없거나 끊겼으면 null. 드롭박스에서 다시 허용해야 한다.
+ */
+export async function readLink(box: SafeBox, id: string): Promise<Auth | null> {
+  const d = await gone(box.download(LINK));
+  if (!d) return null;
+  const app = JSON.parse(await d.blob.text()) as Auth;
+  try {
+    if ((await vaultIn(app)).id !== id) return null;
+  } catch (e) {
+    if (e instanceof AuthLostError) return null;
+    throw e;
+  }
+  return app;
+}
+export const writeLink = ({ appKey, refreshToken, account }: Auth, box: SafeBox) => box.put(LINK, JSON.stringify({ appKey, refreshToken, account }), { mode: 'overwrite' });
+/** 그 연결을 쓰는 기기는 모두 더 받아 가거나 올리지 못한다 */
+export async function cutLink(box: SafeBox): Promise<void> {
+  const d = await gone(box.download(LINK));
+  if (!d) return;
+  await new Dropbox(JSON.parse(await d.blob.text()) as Auth).revoke().catch((e) => { if (!(e instanceof AuthLostError)) throw e; });
+  await box.remove(LINK);
+}
+
+/** 다른 기기가 드롭박스로 건넨 것을 꺼내면서 지운다(pair.ts). @returns 아직 없으면 null */
+export async function takeHand(dbx: Dropbox, root: string, id: string): Promise<string | null> {
+  const path = `${root}${HANDS}/${id}`;
+  const d = await gone(dbx.download(path));
+  if (!d) return null;
+  // 지우지 못해도 받은 기기의 열쇠는 곧 사라져 아무도 풀 수 없다
+  await dbx.remove(path).catch(() => {});
+  return d.blob.text();
+}
+
 /* ---------- 1. 준비 ---------- */
 /**
- * @param full 집의 기기가 쓰는 연결
- * @param app 앱 폴더만 보는 연결. 폴더를 만드는 데만 쓰고 곧 끊는다
+ * @param full 드롭박스 전체를 보는 이 기기의 연결
+ * @param app 앱 폴더만 보는 연결. 폴더를 만들고, 앞으로 로그인하는 기기에 건넨다
  */
-export async function prepare(full: Dropbox, app: Auth, password: string, spare: string): Promise<Safe> {
+export async function prepare(full: Dropbox, app: Auth, spare: string): Promise<Safe> {
   if (full.auth.account && app.account && full.auth.account !== app.account) throw new Error('지금 연결한 드롭박스와 다른 계정으로 허용했습니다. 같은 계정으로 다시 해 주세요');
   const old = await gone(full.download(WHERE));
-  if (old && (JSON.parse(await old.blob.text()) as Where).state === 'done') throw new Error('이미 암호화했습니다. 이 화면을 닫고 동기화를 누른 다음 암호를 넣어 주세요');
+  if (old && (JSON.parse(await old.blob.text()) as Where).state === 'done') throw new Error('이미 암호화했습니다. 이 화면을 닫고 동기화를 누른 다음 이 기기를 열어 주세요');
   const inside = new Dropbox(app);
-  const wrong = new Error('App folder가 아니라 Full Dropbox로 만든 앱입니다. 드롭박스에서 App folder로 새 앱을 만들어 주세요');
   const there = await inside.children('');
-  if (there.some((e) => [ROOT, '/업무위키'].includes(e.path_lower))) throw wrong;
-  const { vault, raw } = await makeVault(password, spare);
+  if (there.some((e) => [ROOT, '/업무위키'].includes(e.path_lower))) throw notFolder();
+  const { vault, raw } = await makeVault(spare);
   // 전에 하다가 그만둔 사본이다. 원래 파일은 아직 제자리에 있다
   for (const e of there) if (e.path_lower === VAULT || kindOf(ROOT + e.path_lower)) await inside.remove(e.path_lower);
   const e = await inside.put(VAULT, JSON.stringify(vault), { mode: 'overwrite' });
@@ -58,11 +102,11 @@ export async function prepare(full: Dropbox, app: Auth, password: string, spare:
   const path = at.path_display ?? '';
   if (!path.toLowerCase().endsWith(VAULT) || path.length === VAULT.length) {
     await inside.remove(VAULT);
-    throw wrong;
+    throw notFolder();
   }
-  await inside.revoke().catch(() => {});
   const root = path.slice(0, -VAULT.length);
   const safe: Safe = { raw, root, vault, where: { v: 1, state: 'moving', root, file: e.id!, id: vault.id, key: app.appKey, by: await deviceId(), at: Date.now() } };
+  await writeLink(app, boxOf(full.auth, safe));
   await kvSet('safeNext', safe);
   await kvSet('safeDone', {});
   return safe;
@@ -106,10 +150,10 @@ export async function moveAll(full: Dropbox, safe: Safe, on: (s: Step) => void):
   if (before) {
     const w = JSON.parse(await before.blob.text()) as Where;
     if (w.state === 'done') {
-      if (w.id !== safe.vault.id) throw new Error('다른 기기에서 이미 암호화했습니다. 동기화를 누른 다음 암호를 넣어 주세요');
+      if (w.id !== safe.vault.id) throw new Error('다른 기기에서 이미 암호화했습니다. 동기화를 누른 다음 이 기기를 열어 주세요');
       return { safe: { ...safe, where: w }, map: await readMoved(box) };
     }
-    if (w.by !== where.by && Date.now() - w.at < 2 * BEAT) throw new Error('다른 기기에서 암호화하는 중입니다. 끝난 다음 암호를 넣어 주세요');
+    if (w.by !== where.by && Date.now() - w.at < 2 * BEAT) throw new Error('다른 기기에서 암호화하는 중입니다. 끝난 다음 이 기기를 열어 주세요');
   }
   await say('moving');
   let map = (await kvGet<Moved>('safeDone')) ?? {};
@@ -159,6 +203,8 @@ export async function readMoved(box: SafeBox): Promise<Moved> {
 export async function giveUp(full: Dropbox) {
   const d = await gone(full.download(WHERE));
   if (d && (JSON.parse(await d.blob.text()) as Where).state === 'moving') await full.remove(WHERE);
+  const next = await loadNext();
+  if (next) await cutLink(boxOf(full.auth, next));
   await kvSet('safeNext', null);
   await kvSet('safeDone', null);
 }
@@ -196,7 +242,7 @@ export async function adopt(safe: Safe, map: Moved): Promise<void> {
   await saveSafe(safe);
   await kvSet('safeNext', null);
   await kvSet('safeDone', null);
-  await kvSet('plainLeft', !safe.work);
+  await kvSet('plainLeft', !safe.lite);
 }
 
 /* ---------- 4. 원래 자리 치우기 ---------- */
@@ -273,7 +319,7 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
   };
 }
 
-const SIGN = '이 폴더에 있던 것은 암호화해서 옮겼습니다. Journal 8.1부터 읽을 수 있습니다.\n옛 버전의 Journal이 암호화하지 않은 메모를 다시 올리지 못하게 이 파일을 두었습니다. 지우지 마세요.\n';
+const SIGN = '이 폴더에 있던 것은 암호화해서 옮겼습니다. Journal 8.2부터 읽을 수 있습니다.\n옛 버전의 Journal이 암호화하지 않은 메모를 다시 올리지 못하게 이 파일을 두었습니다. 지우지 마세요.\n';
 /** 비워진 폴더를 치우고 그 자리를 막는다. @returns 그 사이 새로 올라온 것이 있으면 false */
 async function fence(bare: Dropbox): Promise<boolean> {
   const all = ((await gone(bare.list(ROOT, null)))?.entries ?? []).filter((e) => !!kindOf(e.path_lower));

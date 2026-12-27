@@ -38,7 +38,7 @@ export const NoteMenu = (p: Props) => (
 export function NoteItems({ note, open, openNote, close }: Props & { close: () => void }) {
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
-  const work = useStore((s) => s.safe.work);
+  const lite = useStore((s) => s.safe.lite);
   const [page, setPage] = useState<Page | null>(null);
   const lock = async () => {
     close();
@@ -77,7 +77,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {!inDiary(note) && item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
       {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
-      {!work && !note.locked && item(note.unseen ? <Eye size={18} /> : <EyeOff size={18} />, note.unseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기', () => { close(); void setUnseen([note.id], !note.unseen); })}
+      {!lite && !note.locked && item(note.unseen ? <Eye size={18} /> : <EyeOff size={18} />, note.unseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기', () => { close(); void setUnseen([note.id], !note.unseen); })}
       {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
       {open && item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); open.print(); })}
       {open && item(<Search size={18} />, '메모에서 찾기', () => { close(); open.find(); }, phone ? '' : 'Ctrl+F')}

@@ -1,9 +1,14 @@
-// 메모 암호화: 준비, 옮기기, 다른 기기의 암호, 회사 PC 연결과 숨기기, 암호 바꾸기 시험: node test/e2e-safe.mjs [스크린샷 폴더]
-import { devices, seed, setting, start } from './e2e-lib.mjs';
+// 메모 암호화와 로그인: 준비, 옮기기, QR과 복구 열쇠로 열기, 클로드 연결, 로그아웃 시험: node test/e2e-safe.mjs [스크린샷 폴더]
+// LIVE로 전달함이 없는 판을 시험하면 QR 대신 드롭박스 로그인과 복구 열쇠로 새 PC를 연다.
+import jsQR from 'jsqr';
+import { allow, devices, fakeAndroid, LIVE, seed, setting, start } from './e2e-lib.mjs';
 
-const { mock, ok, step, device, connect, synced, finish } = await start('safe', 9081);
-const PW = '봄날 산책 도시락';
-const PW2 = '가을 단풍 기차표';
+process.env.VITE_RELAY = 'journal-test';
+process.env.VITE_SAFE_KEY = '';
+/** 전달함이 든 판인지 */
+const RELAY = !LIVE || !!process.env.LIVE_RELAY;
+
+const { mock, ok, step, device, connect, synced, finish, expected } = await start('safe', 9081);
 const BOX = '/앱/Journal Safe 7';
 const TAB = '잠금과 암호화';
 mock.state.box = BOX;
@@ -18,8 +23,10 @@ seed(mock, [
   { title: '비공개 메모', body: 'Claude에게 보이지 않을 글', at: '2026-12-23T10:00:00+09:00' }
 ]);
 const pc = await device({ viewport: { width: 1280, height: 860 } });
-const ph = await device({ ...devices['Pixel 7'] });
-const [P, M] = [pc.page, ph.page];
+const ph = await device({ ...devices['Pixel 7'], init: fakeAndroid });
+/** 암호화하기 전부터 쓰던 태블릿 */
+const tab = await device({ viewport: { width: 1180, height: 800 } });
+const [P, M, T] = [pc.page, ph.page, tab.page];
 const row = (p, t) => p.locator('article', { hasText: t }).first();
 const keys = () => [...mock.files.keys()];
 const text = (k) => mock.files.get(k).data.toString('latin1');
@@ -40,6 +47,35 @@ const stored = (p) => p.evaluate(async () => {
 });
 let spare = '';
 let W, w;
+/** 화면에 뜬 QR을 카메라처럼 그림으로 읽는다 */
+const reader = await (await device({ fresh: true, bypassCSP: true })).page;
+async function read(p) {
+  const png = (await p.locator('svg.qr').first().screenshot()).toString('base64');
+  const { data, w, h } = await reader.evaluate(async (b) => {
+    const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${b}`)).blob());
+    const c = new OffscreenCanvas(i.width, i.height).getContext('2d');
+    c.drawImage(i, 0, 0);
+    return { data: [...c.getImageData(0, 0, i.width, i.height).data], w: i.width, h: i.height };
+  }, png);
+  return jsQR(Uint8ClampedArray.from(data), w, h)?.data ?? '';
+}
+const shownNumber = (p) => p.locator('.qr-pair .pair-number').first().innerText();
+/** QR의 주소를 휴대폰의 Journal이 연 것처럼 한다. @returns 허용 창 */
+async function scan(p, url) {
+  if (!url) { await p.locator('svg.qr').first().waitFor(); url = await read(p); }
+  await M.evaluate((pair) => { window.phone.next = { actions: [], openId: null, query: null, go: null, pair }; window.wakes.forEach((f) => f()); }, url.split('#in=')[1] ?? url);
+  const d = M.getByRole('dialog', { name: '로그인 허용' });
+  await d.waitFor();
+  return d;
+}
+const yes = (d) => d.getByRole('button', { name: '같습니다. 허용' }).click();
+/** 드롭박스 화면에 다녀오는 로그인 */
+async function dropboxLogin(p, scope = p) {
+  await allow(mock, p.context());
+  const key = scope.getByLabel('App key', { exact: true });
+  if (await key.count()) await key.fill('testkey');
+  await scope.getByRole('button', { name: 'Dropbox로 로그인' }).first().click();
+}
 const write = async (p, t) => {
   await p.getByRole('button', { name: '새 메모' }).first().click();
   await p.locator('.ProseMirror').click();
@@ -53,6 +89,8 @@ await step('준비', async () => {
   await synced(P);
   await connect(M);
   await synced(M);
+  await connect(T);
+  await synced(T);
 });
 
 await step('Claude에게 보이지 않기', async () => {
@@ -91,20 +129,6 @@ await step('암호화 준비', async () => {
   await d.getByText('연결하지 못했습니다').waitFor();
   await d.getByLabel('암호화 폴더 코드').fill('app-code');
   await d.getByRole('button', { name: '다음' }).click();
-  const [a, b] = [d.getByLabel('암호화 암호', { exact: true }), d.getByLabel('암호화 암호 한 번 더')];
-  const next = d.getByRole('button', { name: '다음' });
-  await a.fill('짧은암호');
-  await next.click();
-  ok('짧은 암호는 받지 않는다', await d.getByText('8자리 이상으로 정해 주세요').count() === 1);
-  await a.fill('20261226');
-  await next.click();
-  ok('숫자만으로 된 암호는 받지 않는다', await d.getByText('숫자로만 된 암호').count() === 1);
-  await a.fill(PW);
-  await b.fill('다른 암호입니다');
-  await next.click();
-  ok('두 번 적은 것이 다르면 알린다', await d.getByText('두 암호가 서로 다릅니다').count() === 1);
-  await b.fill(PW);
-  await next.click();
   await d.getByRole('list', { name: '복구 열쇠' }).waitFor();
   const parts = await d.locator('.spare b').allInnerTexts();
   spare = parts.join('');
@@ -127,10 +151,10 @@ await step('기기 확인', async () => {
   const list = d.getByRole('list', { name: 'Journal을 쓴 기기' });
   await list.waitFor();
   const all = await list.innerText();
-  ok('쓴 기기와 버전을 보여 준다', /휴대폰/.test(all) && /Journal 8\.1/.test(all) && /태블릿 SM-X910/.test(all) && /8\.0이나 그 전/.test(all), all);
+  ok('쓴 기기와 버전을 보여 준다', /휴대폰/.test(all) && /Journal 8\.2/.test(all) && /태블릿 SM-X910/.test(all) && /8\.0이나 그 전/.test(all), all);
   const go = d.getByRole('button', { name: '암호화 시작' });
   await d.getByLabel('위 목록에 없는 기기에서는 Journal을 쓰지 않습니다').check();
-  ok('옛 버전을 쓰는 기기가 있으면 시작하지 못한다', await go.isDisabled() && await d.getByText('태블릿 SM-X910에서 Journal을 8.1로 올리고').count() === 1);
+  ok('옛 버전을 쓰는 기기가 있으면 시작하지 못한다', await go.isDisabled() && await d.getByText('태블릿 SM-X910에서 Journal을 8.2로 올리고').count() === 1);
   await pc.shot('safe-05-devices');
   await d.getByLabel('이제 쓰지 않는 기기입니다').check();
   ok('쓰지 않는 기기로 정하면 시작할 수 있다', await go.isEnabled());
@@ -153,112 +177,126 @@ await step('옮기기', async () => {
   ok('암호화한 폴더의 파일은 모두 감싼 것이다', sealed.length > 4 && sealed.every((k) => text(k).startsWith('JNS1')), sealed.filter((k) => !text(k).startsWith('JNS1')).join());
   const plain = keys().filter((k) => !k.startsWith('/journal/claude/')).filter((k) => /배수 펌프|가족 여행|층마다/.test(mock.files.get(k).data.toString('utf8')));
   ok('Claude용 사본이 아니면 어디에도 글이 그대로 남지 않는다', plain.length === 0, plain.join());
-  ok('열쇠 파일에 암호와 복구 열쇠가 없다', !new RegExp(`${PW}|${spare}`).test(mock.files.get(`${BOX.toLowerCase()}/vault.json`).data.toString('utf8')));
+  ok('열쇠 파일에 복구 열쇠가 없다', !new RegExp(spare).test(mock.files.get(`${BOX.toLowerCase()}/vault.json`).data.toString('utf8')));
   await P.keyboard.press('Escape');
   ok('메모는 그대로 보인다', await row(P, '배수 펌프 점검').count() === 1);
 });
 
-await step('다른 기기의 암호', async () => {
+await step('쓰던 휴대폰을 복구 열쇠로 열기', async () => {
   await write(M, '휴대폰에서 쓰던 글');
   await M.locator('button.sync').dispatchEvent('click');
-  const d = M.getByRole('dialog', { name: '암호화한 메모의 암호' });
+  const d = M.getByRole('dialog', { name: '암호화한 메모 열기' });
   await d.waitFor({ timeout: 8000 });
   await ph.shot('safe-07-ask');
   const plain = keys().filter((k) => /휴대폰에서 쓰던 글/.test(mock.files.get(k).data.toString('utf8')));
-  ok('암호를 넣기 전에는 글을 올리지 않는다', plain.length === 0, plain.join());
-  await d.getByLabel('암호화한 메모의 암호').fill('틀린 암호입니다');
+  ok('열기 전에는 글을 올리지 않는다', plain.length === 0, plain.join());
+  await d.getByLabel('복구 열쇠').fill('0000-0000-0000-0000-0000-0000-0000');
   await d.getByRole('button', { name: '열기' }).click();
-  await d.getByText('암호가 맞지 않습니다').waitFor({ timeout: 8000 });
+  await d.getByText('복구 열쇠가 맞지 않습니다').waitFor({ timeout: 8000 });
   await d.getByRole('button', { name: '나중에' }).click();
   await d.waitFor({ state: 'detached' });
   ok('나중에 하면 왼쪽 메뉴에 알린다', await M.locator('button.sync.locked').count() === 1);
   const s = await setting(M, TAB);
-  await s.getByLabel('암호화한 메모의 암호').fill(PW);
+  await s.getByLabel('복구 열쇠').fill(spare.toLowerCase());
   await ph.shot('safe-08-phone-setting');
   await s.getByRole('button', { name: '열기' }).click();
   await s.getByText('폴더에 저장합니다').waitFor({ timeout: 15000 });
+  await s.getByText('다른 기기에서 로그인하기').scrollIntoViewIfNeeded();
+  await s.getByRole('button', { name: 'QR을 Journal로 바로 열기' }).click();
+  ok('휴대폰 설정에서 링크를 켜는 화면을 연다', await M.evaluate(() => window.calls.links) === 1);
+  await ph.shot('safe-09-phone-on');
   await M.keyboard.press('Escape');
   await M.keyboard.press('Escape');
   await synced(M);
   await synced(P);
   await row(P, '휴대폰에서 쓰던 글').waitFor();
-  ok('넣기 전에 쓴 글도 암호화해 올라가 다른 기기에 나온다', true);
+  ok('열기 전에 쓴 글도 암호화해 올라가 다른 기기에 나온다', true);
 });
 
-const lock = (p) => p.getByLabel('브라우저 잠금 암호');
-await step('회사 PC 연결', async () => {
-  const d = await setting(P, TAB);
-  const url = await d.locator('.copy-line').innerText();
-  ok('회사 PC에서 여는 주소에 App key만 들어 있다', url.endsWith('#work=safekey12345abc'), url);
-  await d.getByRole('heading', { name: '회사 PC에서 쓰기' }).evaluate((e) => e.scrollIntoView());
-  await pc.shot('safe-09-help');
-  await P.keyboard.press('Escape');
-  w = await device({ viewport: { width: 1280, height: 860 } });
+await step('쓰던 태블릿을 QR로 열기', async () => {
+  await T.locator('button.sync').dispatchEvent('click');
+  const d = T.getByRole('dialog', { name: '암호화한 메모 열기' });
+  await d.waitFor({ timeout: 8000 });
+  await d.locator('svg.qr').waitFor();
+  const n = await shownNumber(T);
+  await tab.shot('safe-10-tablet-qr');
+  const url = await read(T);
+  ok('QR에는 웹 주소와 한 번 쓰는 열쇠만 들어 있다', /^http.*\/#in=[\w-]{86}\.d$/.test(url), url);
+  const a = await scan(T, url);
+  ok('두 화면에 같은 숫자가 보인다', /^[1-9]\d$/.test(n) && await a.locator('.pair-number').innerText() === n, n);
+  await ph.shot('safe-11-allow');
+  // 지문을 취소하면 아무것도 건네지 않는다
+  await M.evaluate(() => { window.phone.answer = 'cancel'; });
+  await yes(a);
+  await a.getByText('본인 확인을 취소했습니다').waitFor();
+  ok('지문을 취소하면 건네지 않는다', !keys().some((k) => k.includes('/in/')) && await M.evaluate(() => window.calls.confirm.length) === 1);
+  await M.evaluate(() => { window.phone.answer = 'ok'; });
+  await yes(a);
+  await a.getByText('로그인했습니다').waitFor({ timeout: 15000 });
+  await ph.shot('safe-12-allowed');
+  await a.getByRole('button', { name: '닫기' }).last().click();
+  await d.waitFor({ state: 'detached' });
+  await synced(T);
+  await row(T, '휴대폰에서 쓰던 글').waitFor();
+  ok('쓰던 기기는 클로드 연결이 그대로다', /Drive/.test(await T.locator('.side').innerText()));
+  ok('건넨 것은 받은 뒤에 지운다', !keys().some((k) => k.includes('/in/')));
+});
+
+/** 새 PC에서 로그인한다 */
+async function newPc() {
+  w = await device({ viewport: { width: 1280, height: 860 }, fresh: true });
   W = w.page;
-  await W.goto(`${W.url()}#work`);
-  await W.getByLabel('회사 PC용 App key').fill('safekey12345abc');
-  await W.getByRole('button', { name: '다음' }).click();
-  await W.locator('.qr').waitFor();
-  await w.shot('safe-10-qr');
-  const old = await W.locator('.qr path').last().getAttribute('d');
-  await W.getByLabel('회사 PC용 드롭박스 코드').fill('expired-code');
-  await W.getByRole('button', { name: '다음' }).click();
-  await W.getByText('코드가 맞지 않거나 시간이 지났습니다').waitFor();
-  ok('틀리면 새 그림을 보여 준다', await W.locator('.qr path').last().getAttribute('d') !== old);
-  await W.getByLabel('회사 PC용 드롭박스 코드').fill('good-code');
-  await W.getByRole('button', { name: '다음' }).click();
-  await W.getByText('드롭박스 전체를 볼 수 있는 연결입니다').waitFor();
-  ok('드롭박스 전체를 보는 연결은 받지 않는다', true);
-  await W.getByLabel('회사 PC용 드롭박스 코드').fill('app-code');
-  await W.getByRole('button', { name: '다음' }).click();
-  await W.getByLabel('암호화한 메모의 암호').fill('틀린 암호입니다');
-  await W.getByRole('button', { name: '연결' }).click();
-  await W.getByText('암호가 맞지 않습니다').waitFor({ timeout: 8000 });
-  await w.shot('safe-11-pass');
-  await W.getByLabel('암호화한 메모의 암호').fill(PW);
-  await W.getByRole('button', { name: '연결' }).click();
+  await W.getByRole('main', { name: '로그인' }).waitFor();
+}
+async function bySpare(p) {
+  if (RELAY && !await p.getByLabel('복구 열쇠').count()) await p.getByText('휴대폰이 없을 때').click();
+  await dropboxLogin(p);
+  await p.getByLabel('복구 열쇠').waitFor({ timeout: 10000 });
+}
+
+await step('새 PC에서 QR로 로그인', async () => {
+  await newPc();
+  ok('회사 PC라는 말이 없다', !/회사 PC/.test(await W.locator('body').innerText()));
+  if (!RELAY) {
+    await bySpare(W);
+    await W.getByLabel('복구 열쇠').fill(spare);
+    await W.getByRole('button', { name: '열기' }).click();
+  } else {
+    await W.locator('svg.qr').waitFor();
+    const n = await shownNumber(W);
+    await w.shot('safe-13-signin');
+    const a = await scan(W);
+    ok('새 PC의 숫자와 같은지 묻는다', await a.locator('.pair-number').innerText() === n, n);
+    await yes(a);
+    await a.getByText('로그인했습니다').waitFor({ timeout: 15000 });
+    await a.getByRole('button', { name: '닫기' }).last().click();
+    ok('전달함에 남는 것이 없다', mock.relay.size === 0);
+  }
   await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
   await W.locator('button.sync.idle').waitFor({ state: 'attached' });
-  ok('연결하면 메모를 받아 온다', !W.url().includes('#work'), W.url());
-  await w.shot('safe-12-work');
+  await w.shot('safe-14-lite');
   const side = await W.locator('.side').innerText();
   ok('일기, 가계부, 업무위키, Drive, 제안이 메뉴에 없다', !/Diary|일기|가계부|Wiki|Drive|Proposal/.test(side), side.replace(/\n/g, ' '));
+  ok('메뉴 맨 아래에 클로드 연결이 있다', /클로드 연결$/.test(side.trim()), side.replace(/\n/g, ' '));
   const seen = await stored(W);
-  ok('이 브라우저에 글이 그대로 남지 않는다', !/배수 펌프|가족 여행|층마다|refresh-app/.test(seen), /배수 펌프|가족 여행|층마다|refresh-app/.exec(seen)?.[0]);
-  ok('암호화한 폴더 밖은 건드리지 않는다', !keys().some((k) => /회사|work/.test(k)));
-});
-
-await step('회사 PC에서 열 때마다', async () => {
+  ok('이 브라우저에 글이 그대로 남지 않는다', !/배수 펌프|가족 여행|층마다|refresh-/.test(seen), /배수 펌프|가족 여행|층마다|refresh-\w+/.exec(seen)?.[0]);
   await W.reload();
-  await lock(W).waitFor();
-  await w.shot('safe-13-lock');
-  ok('새로 열면 암호를 묻는다', await W.locator('article').count() === 0);
-  await lock(W).fill('틀린 암호입니다');
-  await W.keyboard.press('Enter');
-  await W.getByText('암호가 맞지 않습니다').waitFor();
-  await lock(W).fill(PW);
-  await W.keyboard.press('Enter');
   await row(W, '배수 펌프 점검').waitFor({ timeout: 10000 });
-  await W.reload();
-  await lock(W).fill(spare);
-  await W.keyboard.press('Enter');
-  await row(W, '배수 펌프 점검').waitFor({ timeout: 10000 });
-  ok('복구 열쇠로도 열린다', true);
+  ok('로그아웃할 때까지 다시 묻지 않는다', await W.locator('svg.qr').count() === 0);
   await write(W, '회사에서 쓴 글');
   await synced(W);
   await synced(P);
   await row(P, '회사에서 쓴 글').waitFor();
-  ok('회사에서 쓴 글이 집에도 온다', true);
+  ok('여기서 쓴 글이 다른 기기에도 온다', true);
 });
 
-await step('회사 PC에서 숨기기', async () => {
+await step('숨길 것 고르기', async () => {
   const d = await setting(W, TAB);
   const tabs = await d.getByRole('tab').allInnerTexts();
   ok('메모 전체를 다루는 설정과 Claude 설정이 없다', !/찾기와 복구|백업|Claude/.test(tabs.join()), tabs.join());
-  ok('시간이 지나면 잠그는 설정이 없다', await d.getByText('쓰지 않으면 잠그기').count() === 0);
   ok('일기와 가계부는 처음부터 숨긴다', await d.getByLabel('일기와 가계부').isChecked());
   await d.getByLabel('집안일').check();
-  await w.shot('safe-14-hide');
+  await w.shot('safe-15-hide');
   await W.keyboard.press('Escape');
   const find = W.getByRole('textbox', { name: 'Search' });
   await find.fill('가족 여행');
@@ -267,7 +305,6 @@ await step('회사 PC에서 숨기기', async () => {
   await find.fill('방화문');
   await row(W, '방화문 기록').waitFor();
   await W.keyboard.press('Escape');
-  ok('다른 기기에는 그대로 보인다', mock.files.size > 0 && await P.evaluate(() => true));
   const d2 = await setting(W, TAB);
   await d2.getByLabel('일기와 가계부').uncheck();
   await W.keyboard.press('Escape');
@@ -275,53 +312,172 @@ await step('회사 PC에서 숨기기', async () => {
   ok('숨김을 풀면 일기 메뉴가 나온다', true);
 });
 
-await step('암호 바꾸기', async () => {
-  const d = await setting(P, TAB);
-  await d.getByRole('button', { name: '암호 바꾸기' }).click();
-  await d.getByLabel('암호화 암호', { exact: true }).fill(PW2);
-  await d.getByLabel('암호화 암호 한 번 더').fill(PW2);
-  await d.getByRole('button', { name: '바꾸기', exact: true }).click();
-  await P.getByText('암호를 바꿨습니다').waitFor({ timeout: 10000 });
-  await P.keyboard.press('Escape');
-  await synced(W);
-  await W.reload();
-  await lock(W).fill(PW);
-  await W.keyboard.press('Enter');
-  await W.getByText('암호가 맞지 않습니다').waitFor();
-  await lock(W).fill(PW2);
-  await W.keyboard.press('Enter');
-  await row(W, '배수 펌프 점검').waitFor({ timeout: 10000 });
-  ok('회사 PC는 새 암호로 연다', true);
-  await synced(M);
-  ok('집의 다른 기기는 묻지 않고 이어서 쓴다', await M.locator('button.sync.idle').count() === 1);
+const claudeBtn = (p) => p.locator('.side').getByRole('button', { name: /클로드 연결/ });
+await step('클로드 연결과 끊기', async () => {
+  await claudeBtn(W).click();
+  const d = W.getByRole('dialog', { name: '클로드 연결' });
+  await w.shot('safe-16-claude');
+  await dropboxLogin(W, d);
+  await W.locator('.side', { hasText: 'Drive' }).waitFor({ timeout: 15000 });
+  await W.locator('button.sync.idle').waitFor({ state: 'attached' });
+  const side = await W.locator('.side').innerText();
+  ok('연결하면 Drive, Wiki, Proposal까지 나온다', /Drive/.test(side) && /Wiki/.test(side) && /Proposal/.test(side) && /클로드 연결\s*켜짐$/.test(side.trim()), side.replace(/\n/g, ' '));
+  await w.shot('safe-17-claude-on');
+  await W.locator('.side').getByRole('button', { name: 'Drive' }).click();
+  const was = mock.state.revoked;
+  await claudeBtn(W).click();
+  await d.getByRole('button', { name: '연결 끊기' }).click();
+  await d.waitFor({ state: 'detached', timeout: 15000 });
+  await W.locator('.side', { hasText: 'Drive' }).waitFor({ state: 'detached' });
+  await row(W, '배수 펌프 점검').waitFor();
+  ok('끊으면 드롭박스 전체를 보는 연결을 없애고 암호화한 메모만 남긴다', mock.state.revoked === was + 1 && await W.locator('button.sync.idle').count() === 1);
+  const seen = await stored(W);
+  ok('끊은 뒤에도 글이 그대로 남지 않는다', !/배수 펌프|가족 여행|refresh-/.test(seen), /배수 펌프|가족 여행|refresh-\w+/.exec(seen)?.[0]);
 });
 
-await step('회사 PC의 연결이 풀렸을 때', async () => {
+await step('QR로 로그인한 기기 모두 로그아웃', async () => {
+  const s = await setting(M, TAB);
+  await s.getByText('로그인한 PC를 잃어버렸거나').click();
+  await s.getByRole('button', { name: 'QR로 로그인한 기기 모두 로그아웃' }).click();
+  await M.getByText('모두 로그아웃시켰습니다').waitFor();
+  await M.keyboard.press('Escape');
+  await M.keyboard.press('Escape');
   mock.state.appLost = true;
   await W.reload();
-  await lock(W).fill(PW2);
-  await W.keyboard.press('Enter');
   await W.locator('button.sync.lost').waitFor({ timeout: 10000 });
   await W.locator('button.sync.lost').click();
   const d = W.getByRole('dialog', { name: 'Setting' });
-  await d.locator('.qr').waitFor();
+  await d.getByText('이 기기는 로그아웃되었습니다').waitFor();
   ok('드롭박스 전체에 로그인하는 단추가 없다', await d.getByRole('button', { name: /Dropbox로 로그인|코드 받기/ }).count() === 0);
   mock.state.appLost = false;
-  await d.getByLabel('회사 PC용 드롭박스 코드').fill('app-code');
-  await d.getByRole('button', { name: '다음' }).click();
-  await W.getByText('다시 연결했습니다').waitFor({ timeout: 15000 });
+  if (!RELAY) {
+    // 전달함이 없으면 코드로 이어 준다
+    await d.locator('svg.qr').waitFor();
+    return;
+  }
+  await M.evaluate(() => { window.open = (u) => ((window.__auth = u), null); });
+  const a = await scan(W);
+  await yes(a);
+  await a.getByText('건넬 연결이 없습니다').waitFor();
+  await a.getByLabel('암호화 폴더 App key').fill('safekey12345abc');
+  await a.getByRole('button', { name: '드롭박스에서 허용하기' }).click();
+  await a.getByLabel('암호화 폴더 코드').fill('app-code');
+  await ph.shot('safe-18-relink');
+  await a.getByRole('button', { name: '다음' }).click();
+  await a.getByText('로그인했습니다').waitFor({ timeout: 15000 });
+  await a.getByRole('button', { name: '닫기' }).last().click();
+  await W.getByText('다시 로그인했습니다').waitFor({ timeout: 10000 });
   await W.keyboard.press('Escape');
   await synced(W);
-  ok('다시 허용하면 이어서 동기화한다', await row(W, '배수 펌프 점검').count() === 1);
+  ok('다시 허용하면 그 자리에서 이어서 쓴다', await row(W, '배수 펌프 점검').count() === 1);
 });
 
-await step('회사 PC 연결 끊기', async () => {
-  const d = await setting(W, TAB);
-  await d.getByRole('button', { name: '이 PC의 연결 끊기' }).click();
-  await W.getByRole('button', { name: /^(드롭박스 연결|Dropbox로 로그인)$/ }).first().waitFor({ timeout: 15000 });
+await step('로그아웃', async () => {
+  if (!RELAY) return;
+  const d = await setting(W, '동기화');
+  await d.getByRole('button', { name: '이 기기에서 로그아웃' }).click();
+  await W.getByRole('main', { name: '로그인' }).waitFor({ timeout: 15000 });
   const seen = await stored(W);
-  ok('이 브라우저에 아무것도 남기지 않는다', await W.locator('article').count() === 0 && !/JNS1|safekey|vault/.test(seen), /JNS1|safekey|vault/.exec(seen)?.[0]);
-  ok('집의 메모는 그대로다', keys().filter((k) => inBox(k) && k.includes('/notes/')).length === 6, String(keys().filter((k) => inBox(k) && k.includes('/notes/')).length));
+  ok('이 브라우저에 아무것도 남기지 않는다', !/JNS1|safekey|vault|refresh-/.test(seen), /JNS1|safekey|vault|refresh-\w+/.exec(seen)?.[0]);
+  ok('다른 기기의 메모는 그대로다', keys().filter((k) => inBox(k) && k.includes('/notes/')).length === 6, String(keys().filter((k) => inBox(k) && k.includes('/notes/')).length));
+});
+
+if (RELAY) {
+  await step('전달함이 막힌 곳에서 코드로 로그인', async () => {
+    mock.state.relayDown = 'blocked';
+    expected.push('ERR_EMPTY_RESPONSE');
+    await newPc();
+    await W.getByLabel('휴대폰에 나온 코드').waitFor({ timeout: 10000 });
+    await w.shot('safe-19-code');
+    await M.evaluate(() => { window.open = (u) => ((window.__auth = u), null); });
+    const a = await scan(W);
+    await yes(a);
+    await a.getByRole('button', { name: '드롭박스에서 코드 보기' }).click();
+    await ph.shot('safe-20-code-phone');
+    const u = new URL(await M.evaluate(() => window.__auth));
+    ok('휴대폰은 새 PC에서만 통하는 코드를 받는다', u.searchParams.get('client_id') === 'safekey12345abc' && (await read(W)).endsWith(`.${u.searchParams.get('code_challenge')}`), u.href);
+    await a.getByRole('button', { name: '끝냈습니다' }).click();
+    await W.getByLabel('암호화 폴더 App key').fill('safekey12345abc');
+    const old = await read(W);
+    await W.getByLabel('휴대폰에 나온 코드').fill('wrong');
+    await W.getByRole('button', { name: '로그인', exact: true }).click();
+    await W.getByText('코드가 맞지 않거나').waitFor();
+    await W.waitForTimeout(300);
+    ok('틀리면 새 QR을 보인다', await read(W) !== old);
+    const b = await scan(W);
+    await yes(b);
+    await b.getByRole('button', { name: '끝냈습니다' }).click();
+    await W.getByLabel('휴대폰에 나온 코드').fill('app-code');
+    await W.getByRole('button', { name: '로그인', exact: true }).click();
+    await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
+    ok('코드로도 로그인된다', !/Drive/.test(await W.locator('.side').innerText()));
+    mock.state.relayDown = undefined;
+  });
+
+  await step('시간이 지난 QR과 허용하지 않은 QR', async () => {
+    const x = await device({ viewport: { width: 1280, height: 860 }, fresh: true });
+    const X = x.page;
+    await X.clock.install();
+    await X.reload();
+    await X.locator('svg.qr').waitFor();
+    const old = await read(X);
+    const a = await scan(X, old);
+    await a.getByRole('button', { name: '아니요' }).click();
+    ok('아니요를 누르면 아무것도 건네지 않는다', mock.relay.size === 0);
+    await X.clock.runFor(125_000);
+    await X.getByText('시간이 지났습니다').waitFor();
+    await x.shot('safe-21-late');
+    await X.getByRole('button', { name: '새 QR 보이기' }).click();
+    await X.locator('svg.qr').waitFor();
+    ok('2분이 지나면 치우고 새 QR을 만든다', await read(X) !== old);
+    await X.getByRole('button', { name: '로그인하지 않고 이 기기에서만 쓰기' }).click();
+    await X.getByRole('button', { name: '새 메모' }).first().waitFor();
+    ok('로그인하지 않고도 쓸 수 있다', true);
+    // 휴대폰의 카메라가 브라우저로 열었다
+    await X.goto(old);
+    await X.reload();
+    const link = X.getByRole('link', { name: 'Journal로 열기' });
+    ok('브라우저가 열면 앱으로 넘기는 단추를 보인다', (await link.getAttribute('href')) === `intent://in/${old.split('#in=')[1]}#Intent;scheme=journal;package=app.journal.personal;end`);
+    await x.shot('safe-22-open-app');
+    const c = await scan(X, 'https://example.com/#in=abc').catch(() => null);
+    ok('Journal의 QR이 아니면 알린다', !!c && await c.getByText('Journal의 로그인 QR이 아닙니다').count() === 1);
+    await c?.getByRole('button', { name: '닫기' }).click();
+  });
+
+  await step('휴대폰 없이 로그인', async () => {
+    await newPc();
+    await bySpare(W);
+    await w.shot('safe-23-spare');
+    ok('복구 열쇠를 넣기 전에는 메모가 보이지 않는다', await W.locator('article').count() === 0);
+    const was = mock.state.revoked;
+    await W.getByLabel('복구 열쇠').fill(spare);
+    await W.getByRole('button', { name: '열기' }).click();
+    await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
+    await W.waitForTimeout(300);
+    ok('드롭박스 전체를 보는 연결은 바로 끊는다', mock.state.revoked === was + 1 && !/Drive/.test(await W.locator('.side').innerText()), `${mock.state.revoked - was}`);
+  });
+}
+
+await step('복구 열쇠 다시 만들기', async () => {
+  const d = await setting(P, TAB);
+  await d.getByRole('button', { name: '복구 열쇠 다시 만들기' }).click();
+  const parts = await d.locator('.spare b').allInnerTexts();
+  await d.getByRole('button', { name: '적었습니다' }).click();
+  for (const n of await d.locator('input[aria-label^="복구 열쇠"]').evaluateAll((l) => l.map((x) => Number(/(\d)번째/.exec(x.ariaLabel)[1])))) await d.getByLabel(`복구 열쇠 ${n}번째 묶음`).fill(parts[n - 1]);
+  await d.getByRole('button', { name: '확인', exact: true }).click();
+  await P.getByText('복구 열쇠를 새로 만들었습니다').waitFor({ timeout: 10000 });
+  await P.keyboard.press('Escape');
+  await synced(M);
+  ok('로그인한 기기는 묻지 않고 이어서 쓴다', await M.locator('button.sync.idle').count() === 1);
+  await newPc();
+  await bySpare(W);
+  await W.getByLabel('복구 열쇠').fill(spare);
+  await W.getByRole('button', { name: '열기' }).click();
+  await W.getByText('복구 열쇠가 맞지 않습니다').waitFor({ timeout: 8000 });
+  await W.getByLabel('복구 열쇠').fill(parts.join(' '));
+  await W.getByRole('button', { name: '열기' }).click();
+  await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
+  ok('새 복구 열쇠로만 열린다', true);
 });
 
 await finish();

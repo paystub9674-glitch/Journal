@@ -3,16 +3,14 @@ import type { Vault } from './model';
 import { fromB64, toB64, unwrap, wrap } from './vault';
 
 /*
- * 암호화의 열쇠. 무작위로 만든 데이터 열쇠 하나로 모든 파일을 감싸고, 그 열쇠를 암호와 복구 열쇠로 따로따로 감싸 암호화한 폴더의 vault.json에 둔다.
- * 암호를 바꾸면 vault.json만 다시 쓴다. 암호와 복구 열쇠는 어디에도 저장하지 않는다. 둘 다 잃으면 아무도 열 수 없다.
- * 암호를 넣은 집의 기기는 데이터 열쇠를 이 기기에 두고, 회사 PC는 열 때마다 암호로 푼다.
+ * 암호화의 열쇠. 무작위로 만든 데이터 열쇠 하나로 모든 파일을 감싸고, 그 열쇠를 복구 열쇠로 감싸 암호화한 폴더의 vault.json에 둔다.
+ * 데이터 열쇠는 로그인한 기기마다 하나씩 가지고 있고, 새 기기에는 QR로 건넨다(pair.ts). 외워야 하는 암호는 없다.
+ * 복구 열쇠는 종이에만 적는다. 로그인한 기기를 모두 잃고 복구 열쇠도 잃으면 아무도 열 수 없다.
  */
 export interface VaultFile {
   v: 1;
   id: string;
-  /** 암호로 감싼 것 */
-  pass: Vault;
-  /** 복구 열쇠로 감싼 것 */
+  /** 복구 열쇠로 감싼 데이터 열쇠 */
   spare: Vault;
   at: number;
 }
@@ -26,35 +24,24 @@ export interface Where {
   /** vault.json의 고유 번호(id:…). 폴더를 옮겨도 바뀌지 않는다 */
   file: string;
   id: string;
-  /** 앱 폴더만 보는 드롭박스 앱의 App key. 회사 PC를 연결할 때 쓴다 */
+  /** 앱 폴더만 보는 드롭박스 앱의 App key */
   key: string;
   by: string;
   at: number;
 }
 /** 이 기기가 가진 것 */
 export interface Safe {
-  /** 데이터 열쇠. 회사 PC에는 브라우저 잠금으로 감싸진 채로만 있다 */
+  /** 데이터 열쇠 */
   raw: string;
   root: string;
   vault: VaultFile;
-  /** 집의 기기만 */
+  /** 클로드를 연결한 기기만 */
   where?: Where;
-  /** 회사 PC처럼 암호화한 폴더만 볼 수 있다 */
-  work?: true;
+  /** 암호화한 메모만 연결했다. 처음 로그인하면 이렇다. 클로드를 연결하면 드롭박스 전체를 본다. */
+  lite?: true;
 }
 export const loadSafe = async () => (await kvGet<Safe | null>('safe')) ?? null;
 export const saveSafe = (s: Safe | null) => kvSet('safe', s);
-
-export const PASS_MIN = 8;
-/** 고칠 것이 있으면 까닭 */
-export function weak(password: string): string | null {
-  const p = password.normalize('NFC');
-  if ([...p].length < PASS_MIN) return `${PASS_MIN}자리 이상으로 정해 주세요`;
-  if (/^\d+$/.test(p)) return '숫자로만 된 암호는 금방 풀립니다. 글자를 섞어 주세요';
-  if (new Set(p).size < 5) return '같은 글자가 너무 많습니다';
-  if (/^(password|qwerty|asdf|abcd|1234)/i.test(p) && [...p].length < 12) return '너무 흔한 암호입니다';
-  return null;
-}
 
 /* ---------- 복구 열쇠 ---------- */
 /** 헷갈리는 I, L, O, U를 뺀 서른두 글자 */
@@ -79,10 +66,9 @@ export function readSpare(s: string): string | null {
 
 /* ---------- 열쇠 파일 ---------- */
 const newId = () => toB64(crypto.getRandomValues(new Uint8Array(12))).replace(/[+/=]/g, 'x');
-export async function makeVault(password: string, spare: string): Promise<{ vault: VaultFile; raw: string }> {
+export async function makeVault(spare: string): Promise<{ vault: VaultFile; raw: string }> {
   const raw = crypto.getRandomValues(new Uint8Array(32));
-  const [pass, back] = await Promise.all([wrap(password, raw), wrap(readSpare(spare)!, raw)]);
-  return { raw: toB64(raw), vault: { v: 1, id: newId(), pass, spare: back, at: Date.now() } };
+  return { raw: toB64(raw), vault: { v: 1, id: newId(), spare: await wrap(readSpare(spare)!, raw), at: Date.now() } };
 }
 export function parseVault(text: string): VaultFile {
   let v: VaultFile | null = null;
@@ -91,14 +77,13 @@ export function parseVault(text: string): VaultFile {
   } catch {
     /* 아래에서 알린다 */
   }
-  if (!v?.id || !v.pass?.wrapped || !v.spare?.wrapped) throw new Error('암호화한 폴더의 열쇠 파일이 깨져 있습니다. 드롭박스 홈페이지에서 vault.json의 이전 버전을 되돌려 주세요');
+  if (!v?.id || !v.spare?.wrapped) throw new Error('암호화한 폴더의 열쇠 파일이 깨져 있습니다. 드롭박스 홈페이지에서 vault.json의 이전 버전을 되돌려 주세요');
   return v;
 }
-/** 암호나 복구 열쇠로 연다. 틀리면 null */
+/** 복구 열쇠로 연다. 틀리면 null */
 export async function openWith(v: VaultFile, typed: string): Promise<string | null> {
   const spare = readSpare(typed);
-  const raw = (await unwrap(v.pass, typed)) ?? (spare && (await unwrap(v.spare, spare)));
+  const raw = spare && (await unwrap(v.spare, spare));
   return raw ? toB64(raw) : null;
 }
-export const rewrap = async (v: VaultFile, raw: string, password: string): Promise<VaultFile> => ({ ...v, pass: await wrap(password, fromB64(raw)), at: Date.now() });
 export const respare = async (v: VaultFile, raw: string, spare: string): Promise<VaultFile> => ({ ...v, spare: await wrap(readSpare(spare)!, fromB64(raw)), at: Date.now() });

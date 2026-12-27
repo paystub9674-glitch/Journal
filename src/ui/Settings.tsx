@@ -1,7 +1,5 @@
 import { Archive, ArrowLeft, Bell, CalendarDays, Check, Cloud, FileSearch, Keyboard, LockKeyhole, MessageCircleQuestion, NotebookPen, Palette, Smartphone, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { beginAuth, finishAuth } from '../core/dropbox';
-import { APP_KEY, backTo, canLogin, login, SCOPES } from '../core/login';
 import { importKeep, type ImportResult } from '../core/keepImport';
 import { importPdfs, SAMSUNG, type PdfImportResult } from '../core/pdfImport';
 import { isNative, Native, type FinderState, type HeardApp, type HeardState, type NativeStatus } from '../core/native';
@@ -27,7 +25,10 @@ import { Backdrop } from './Modal';
 import { SafePart } from './SafePart';
 import { VersionPart } from './UpdatePart';
 import { WebLockPart } from './WebLockSettings';
-import { WorkRelink } from './WorkSetup';
+import { beginAuth, finishAuth } from '../core/dropbox';
+import { DropboxLogin } from './DropboxLogin';
+import { canQr, QrLogin } from './QrLogin';
+import { askLogout } from './SignIn';
 
 export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe';
 type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
@@ -55,9 +56,9 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
   const off = useStore((s) => s.sync.status === 'off' || s.sync.status === 'lost');
   const bad = useStore((s) => s.bad.length > 0 || s.sync.status === 'error' || s.sync.status === 'lost');
   const { phone } = useDevice();
-  /** 회사 PC에는 메모 전체를 다루는 것과 Claude에 관한 것이 없다 */
-  const work = useStore((s) => s.safe.work);
-  const tabs = work ? TABS.filter(([k]) => !['find', 'backup', 'claude'].includes(k)) : TABS;
+  /** 암호화한 메모만 연결한 기기에는 메모 전체를 다루는 것과 Claude에 관한 것이 없다 */
+  const lite = useStore((s) => s.safe.lite);
+  const tabs = lite ? TABS.filter(([k]) => !['find', 'backup', 'claude'].includes(k)) : TABS;
   const [tab, setTab] = useState<Tab | null>(part ?? (off ? 'sync' : null));
   useEffect(() => { if (part) setTab(part); }, [part]);
   const at = tab ?? (phone ? null : 'look');
@@ -112,8 +113,8 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
               {at === 'sync' && <><DropboxPart /><BadPart /><DevicePart /></>}
               {at === 'notes' && <><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
-              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!work && <AlertPart />}</>}
-              {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && !work && <WebLockPart />}{isNative && <FingerPart />}</>}
+              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!lite && <AlertPart />}</>}
+              {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
               {at === 'find' && <><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
               {at === 'backup' && <><BackupPart /><KeepPart /><SamsungPart /></>}
               {at === 'claude' && <><TidySettings /><ClaudePart /></>}
@@ -384,22 +385,14 @@ function FinderPart() {
   );
 }
 
-const PENDING = 'journal-auth';
-
 function DropboxPart() {
   const auth = useStore((s) => s.auth);
   const sync = useStore((s) => s.sync);
-  // 휴대폰에서는 브라우저로 나갔다 오는 사이 앱이 다시 시작될 수 있어 진행 상태를 남겨 둔다
-  const saved = JSON.parse(localStorage.getItem(PENDING) ?? 'null') as { appKey: string; verifier: string } | null;
-  const [appKey, setAppKey] = useState(APP_KEY || saved?.appKey || auth?.appKey || '');
-  const [verifier, setVerifier] = useState(saved?.verifier ?? '');
-  const [code, setCode] = useState('');
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const relink = sync.status === 'lost';
-  const work = useStore((s) => s.safe.work);
+  const { on, lite } = useStore((s) => s.safe);
+  const lost = sync.status === 'lost';
+  const out = <button type="button" className="btn ghost" onClick={() => void askLogout()}>이 기기에서 로그아웃</button>;
 
-  if (auth && !relink)
+  if (auth && !lost)
     return (
       <section>
         <h3>드롭박스 동기화</h3>
@@ -407,96 +400,33 @@ function DropboxPart() {
           <Check size={16} className="inline-ok" /> 연결됨
           {sync.at && <span className="dim"> · 마지막 동기화 {new Date(sync.at).toLocaleString('ko-KR')}</span>}
         </p>
-        {work && <p className="dim">암호화한 폴더만 연결했습니다. 연결을 끊으려면 ‘잠금과 암호화’로 가세요.</p>}
+        {lite && <p className="dim">암호화한 메모만 연결했습니다. 로그아웃하면 이 기기에 받아 둔 것을 모두 지웁니다.</p>}
         {!isNative && <p className="dim">글은 모두 이 브라우저에 두고, 30일 동안 열지 않은 사진과 파일은 이 브라우저에서만 비웁니다. 드롭박스에는 그대로 있어 다시 열면 받아 옵니다.</p>}
         {sync.status === 'error' && <p className="error">{sync.message}</p>}
-        <div className="field-row">
+        <div className="field-row wrap">
           <button type="button" className="btn" disabled={sync.status === 'busy'} onClick={() => void syncNow()}>{sync.status === 'busy' ? '동기화하는 중…' : '지금 동기화'}</button>
-          {!work && <button type="button" className="btn ghost" onClick={() => window.confirm('이 기기의 연결을 끊고 드롭박스 접근 권한을 없앨까요? 이 기기와 드롭박스에 있는 메모는 그대로 남습니다.') && void disconnect()}>연결 끊기</button>}
+          {on ? out : <button type="button" className="btn ghost" onClick={() => window.confirm('이 기기의 연결을 끊고 드롭박스 접근 권한을 없앨까요? 이 기기와 드롭박스에 있는 메모는 그대로 남습니다.') && void disconnect()}>연결 끊기</button>}
         </div>
       </section>
     );
 
-  // 회사 PC를 드롭박스 전체에 연결하지 않게 처음 허용한 앱으로만 다시 잇는다
-  if (work) return <WorkRelink appKey={auth!.appKey} />;
-
-  const start = async () => {
-    const k = appKey.trim();
-    const a = await beginAuth(k);
-    localStorage.setItem(PENDING, JSON.stringify({ appKey: k, verifier: a.verifier }));
-    setVerifier(a.verifier);
-    window.open(a.url, '_blank');
-  };
-  const finish = async () => {
-    setBusy(true);
-    setMsg('');
-    try {
-      const a = await finishAuth(appKey.trim(), verifier, code);
-      localStorage.removeItem(PENDING);
-      await connect(a);
-      toast('드롭박스에 연결했습니다');
-    } catch (e) {
-      setMsg(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : String(e instanceof Error ? e.message : e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const byCode = (
-    <>
-      <div className="field-row"><button type="button" className="btn ghost" disabled={!appKey.trim()} onClick={() => void start()}>코드 받기</button></div>
-      {verifier && (
-        <>
-          <p>열린 드롭박스 화면에서 <b>허용</b>을 누르고, 나온 코드를 붙여 넣으세요.</p>
-          <div className="field-row">
-            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="드롭박스 코드" aria-label="드롭박스 코드" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            <button type="button" className="btn" disabled={!code.trim() || busy} onClick={() => void finish()}>{busy ? '연결하는 중…' : '연결'}</button>
-          </div>
-        </>
-      )}
-    </>
-  );
+  // 다른 기기에서 로그아웃시킨 것이다. 드롭박스 전체에 연결하지 않게 QR로만 다시 연다
+  if (lite)
+    return (
+      <section>
+        <h3>드롭박스 동기화</h3>
+        <p className="warn">이 기기는 로그아웃되었습니다. 휴대폰으로 QR을 다시 찍으면 이어서 동기화합니다.</p>
+        <QrLogin done={() => toast('다시 로그인했습니다')} />
+        <div className="field-row">{out}</div>
+      </section>
+    );
 
   return (
     <section>
       <h3>드롭박스 동기화</h3>
-      {relink && <p className="warn">연결이 만료되었습니다. 다시 연결하면 이어서 동기화합니다.</p>}
-      {!APP_KEY && (
-        <details open={!appKey}>
-          <summary>처음 한 번만: 앱 키 만들기</summary>
-          <ol>
-            <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener noreferrer">드롭박스 앱 만들기</a>를 열고 로그인합니다.</li>
-            <li><b>Scoped access</b>, <b>Full Dropbox</b>를 고르고 원하는 이름을 적은 뒤 <b>Create app</b>을 누릅니다.</li>
-            <li><b>Permissions</b> 탭에서 {SCOPES.map((s, i) => <span key={s}>{i > 0 && ', '}<code>{s}</code></span>)}를 켜고 <b>Submit</b>을 누릅니다.</li>
-            <li><b>Settings</b> 탭의 <b>App key</b>를 복사해 아래에 붙여 넣습니다.</li>
-            {canLogin && <li>같은 화면의 <b>OAuth 2</b> → <b>Redirect URIs</b>에 <code>{backTo()}</code>를 넣고 <b>Add</b>를 누릅니다. 그러면 코드를 옮겨 적지 않고 로그인할 수 있습니다.</li>}
-          </ol>
-          <p className="dim">앱 키는 비밀번호가 아니며, PC와 휴대폰에 같은 키를 씁니다. Full Dropbox를 고르는 것은 이미 만들어 둔 <b>업무위키</b> 폴더를 함께 쓰기 위해서입니다. Journal은 드롭박스의 <b>Journal</b>과 <b>업무위키</b> 두 폴더만 읽고 씁니다.</p>
-        </details>
-      )}
-      {APP_KEY && canLogin ? (
-        <>
-          <div className="field-row"><button type="button" className="btn" onClick={() => void login(APP_KEY)}>Dropbox로 로그인</button></div>
-          <p className="dim">아이디와 비밀번호, 2단계 인증 번호는 드롭박스 화면에만 적습니다. Journal에는 전해지지 않습니다.</p>
-          <details open={!!verifier || undefined}>
-            <summary>로그인이 되지 않을 때</summary>
-            <p>드롭박스 화면에 <b>redirect_uri</b> 오류가 나오면 <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noopener noreferrer">드롭박스 앱 설정</a>의 <b>OAuth 2</b> → <b>Redirect URIs</b>에 <code>{backTo()}</code>를 넣고 <b>Add</b>를 누릅니다. 코드를 받아 연결할 수도 있습니다.</p>
-            {byCode}
-          </details>
-        </>
-      ) : (
-        <>
-          {!APP_KEY && (
-            <div className="field-row">
-              <input value={appKey} onChange={(e) => { setAppKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-              {canLogin && <button type="button" className="btn" disabled={!appKey.trim()} onClick={() => void login(appKey.trim())}>Dropbox로 로그인</button>}
-            </div>
-          )}
-          {byCode}
-        </>
-      )}
-      {msg && <p className="error">{msg}</p>}
-      {canLogin && !auth && <p className="dim">회사 PC라면 여기서 로그인하지 말고 <a href="#work">회사 PC에서 쓰기</a>로 암호화한 메모만 연결하세요.</p>}
+      {lost && <p className="warn">연결이 만료되었습니다. 다시 연결하면 이어서 동기화합니다.</p>}
+      {!auth && canQr && <><h4>휴대폰으로 QR 찍기</h4><QrLogin done={() => toast('로그인했습니다')} /><h4>드롭박스에 로그인하기</h4></>}
+      <DropboxLogin fresh={!auth} done={async (a) => { await connect(a, !auth); toast('드롭박스에 연결했습니다'); }} />
     </section>
   );
 }

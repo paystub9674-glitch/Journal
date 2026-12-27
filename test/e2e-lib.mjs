@@ -22,7 +22,9 @@ const LANG = { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
  */
 export async function stage(mock, port, outDir) {
   if (!LIVE) {
-    process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
+    process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = process.env.VITE_RELAY_API = mock.url;
+    // 전달함도 가짜를 쓴다. 진짜 Firebase에는 닿지 않는다
+    process.env.VITE_RELAY ??= '';
     // 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
     process.env.VITE_DBX_KEY ??= '';
     await build({ logLevel: 'error', build: { outDir } });
@@ -30,7 +32,7 @@ export async function stage(mock, port, outDir) {
     return { url: `http://localhost:${port}/`, browser: await chromium.launch({ env: LANG }), ext: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] }, close: () => srv.close() };
   }
   const dir = mkdtempSync(join(tmpdir(), 'journal-live-'));
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=mock', '-addext', 'subjectAltName=DNS:api.dropboxapi.com,DNS:content.dropboxapi.com', '-keyout', `${dir}/key.pem`, '-out', `${dir}/cert.pem`], { stdio: 'ignore' });
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=mock', '-addext', 'subjectAltName=DNS:api.dropboxapi.com,DNS:content.dropboxapi.com,DNS:firestore.googleapis.com', '-keyout', `${dir}/key.pem`, '-out', `${dir}/cert.pem`], { stdio: 'ignore' });
   const cert = readFileSync(`${dir}/cert.pem`);
   const to = new URL(mock.url);
   const srv = createServer({ key: readFileSync(`${dir}/key.pem`), cert }, (q, s) => {
@@ -41,7 +43,7 @@ export async function stage(mock, port, outDir) {
   await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   // 방금 만든 이 인증서 하나만 믿게 한다. 다른 주소의 인증서는 그대로 확인한다.
   const spki = createHash('sha256').update(new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
-  const hosts = ['api.dropboxapi.com', 'content.dropboxapi.com'];
+  const hosts = ['api.dropboxapi.com', 'content.dropboxapi.com', 'firestore.googleapis.com'];
   const net = {
     ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: [...hosts, '*.test'].join(',') } } : {}),
     args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h}:443 127.0.0.1:${port}`).join(',')},MAP *.test 127.0.0.1`, `--ignore-certificate-errors-spki-list=${spki}`]
@@ -50,7 +52,7 @@ export async function stage(mock, port, outDir) {
 }
 
 /** 드롭박스의 허용 화면. 바로 허용한 것으로 하고 돌려보낸다. */
-const allow = (mock, ctx) => ctx.route('https://www.dropbox.com/**', (r) => {
+export const allow = (mock, ctx) => ctx.route('https://www.dropbox.com/**', (r) => {
   const q = Object.fromEntries(new URL(r.request().url()).searchParams);
   mock.state.asked = q;
   return r.fulfill({ status: 302, headers: { location: `${q.redirect_uri}?${new URLSearchParams({ state: q.state, code: 'login-code' })}` } });
@@ -175,10 +177,15 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
         await f();
       } catch (e) {
         ok(what, false, e.message.split('\n').slice(0, process.env.LONG ? 30 : 4).join(' | '));
+        // 고치면서 볼 때는 첫 실패에서 멈춘다
+        if (process.env.STOP) process.exit(1);
       }
     },
-    /** @param ext PC 확장 프로그램을 설치한 브라우저를 따로 띄운다 */
-    async device({ init, ext, ...opts }) {
+    /**
+     * @param ext PC 확장 프로그램을 설치한 브라우저를 따로 띄운다
+     * @param fresh 처음 여는 기기다. 로그인 화면부터 나온다
+     */
+    async device({ init, ext, fresh, ...opts }) {
       // 움직임은 e2e-motion이 따로 본다. MOTION=1이면 모든 시험을 움직임을 켜고 돌린다.
       const base = { locale: 'ko-KR', reducedMotion: process.env.MOTION ? 'no-preference' : 'reduce', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'], ...opts };
       let ctx;
@@ -196,6 +203,8 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
         extra.push(ctx);
       } else ctx = await browser.newContext(base);
       ctx.setDefaultTimeout(4000);
+      // 다른 시험은 로그인 화면을 거치지 않고 시작한다. 로그인 화면은 e2e-safe와 e2e-login이 본다
+      if (!fresh) await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('solo-set')) { sessionStorage.setItem('solo-set', '1'); localStorage.setItem('journal-solo', '1'); } } catch { /* 저장소가 없는 화면 */ } });
       // 앱보다 먼저 실행할 것(안드로이드 흉내 등)
       if (init) await ctx.addInitScript(init);
       const page = await ctx.newPage();
@@ -254,6 +263,7 @@ export function fakeAndroid() {
       finderState: async () => ({ marks: {}, asked: 0 }), setFinder: async () => {},
       setAll: async () => {}, setAuth: async () => {}, clearAuth: async () => {}, askNotifications: async () => {}, askExactAlarm: async () => {}, askBattery: async () => {},
       takeActions: async () => { const n = P.next; P.next = { actions: [], openId: null, query: null, go: null }; return n; },
+      linkState: async () => ({ on: !!P.links, can: true }), openLinkSettings: async () => { C.links = (C.links ?? 0) + 1; },
       status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true }),
       takeShared: async () => ({ list: P.shared.splice(0) }),
       doneShared: async (o) => { C.done.push(o); },
@@ -269,7 +279,8 @@ export function fakeAndroid() {
       calApply: async (o) => { P.cal.done.push(o.edit); const x = P.cal.list.find((y) => y.id === o.edit.feed); if (!x || P.cal.lost) return { ok: false }; if (P.cal.next) { x.text = P.cal.next; P.cal.next = null; } return { ok: true }; }
     },
     Lock: {
-      state: async () => lock(),
+      state: async () => ({ ...lock(), screen: P.screen !== false }),
+      confirm: async (o) => { (C.confirm ??= []).push(o); touch(); },
       setApp: async (o) => { touch(); P.app = o.on; return lock(); },
       keepVault: async (o) => { touch(); P.key = o.key; sessionStorage.setItem('key', o.key); return lock(); },
       openVault: async () => { if (!P.key) return {}; C.opened = (C.opened ?? 0) + 1; touch(); return { key: P.key }; },
