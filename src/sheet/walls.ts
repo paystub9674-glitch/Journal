@@ -237,9 +237,12 @@ function fitRoom(g: Extract<Geo, { k: 'poly' }>, walls: readonly Wall[], r: numb
   return { g: { ...g, p: to.flat() }, marks };
 }
 
-/** 치수를 잴 점이 달라붙을 자리: 모서리, 칸막이가 닿은 곳, 문과 창의 가장자리(more), 벽 */
-export function catchWall(p: V, walls: readonly Wall[], r: number, prev?: V, more: readonly V[] = []): { at: V; k: Catch['k'] | null } {
-  const spots = [...more, ...walls.flatMap((w) => [w.a, w.b, ...joints(w, walls).map((t): V => [w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t])])];
+/**
+ * 치수를 잴 점이 달라붙을 자리: 모서리, 칸막이가 닿은 곳, 문과 창의 가장자리(more), 벽
+ * @param only 벽의 위만 본다. 모서리는 따로 찾은 것이다.
+ */
+export function catchWall(p: V, walls: readonly Wall[], r: number, prev?: V, more: readonly V[] = [], only = false): { at: V; k: Catch['k'] | null } {
+  const spots = only ? [] : [...more, ...walls.flatMap((w) => [w.a, w.b, ...joints(w, walls).map((t): V => [w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t])])];
   const c = closest(p, spots, r);
   if (c && !(prev && dist(c.at, prev) < TOUCH)) return { at: c.at, k: 'end' };
   const near = walls.map((w) => ({ w, ...onWall(p, w) })).filter((x) => x.d < r).sort((a, b) => a.d - b.d);

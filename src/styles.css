@@ -871,6 +871,7 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .kit-line { display: flex; gap: 2px; scrollbar-width: none; background: var(--surface); }
 .kit-line:first-child { position: relative; z-index: 1; }
 .kit button { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; padding: 4px 0; border-radius: 12px; font-size: 12.5px; line-height: 1.25; white-space: nowrap; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
+.kit-gap { flex: none; } .kit-gap::after { content: ''; display: block; margin: 5px 10px; border-top: 1px solid var(--line); }
 .kit button.on { background: var(--accent-soft); font-weight: 600; }
 .kit button:disabled { opacity: 0.35; }
 /* 켜고 끄는 단추. 켜져 있으면 아래에 줄이 그어진다. */
@@ -895,7 +896,7 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 @media (orientation: portrait) {
   .sheet-body.sketch, .sheet-body.sketch.right { flex-direction: column; }
   .kit { flex-direction: column; border-bottom: 1px solid var(--line); }
-  .kit-line { justify-content: safe center; padding: 4px 6px; overflow: auto hidden; }
+  .kit-line { justify-content: safe center; padding: 4px 6px; overflow: auto hidden; } .kit-gap::after { height: 60%; margin: 10px 4px; border: 0; border-left: 1px solid var(--line); }
   .kit button { flex: 1 1 0; min-width: calc(6px + 52px * var(--tz)); max-width: 92px; min-height: calc(33px + 17px * var(--tz)); }
   .kit-mode { flex: 2 1 0; max-width: 184px; min-width: calc(8px + 80px * var(--tz)); } .kit-mode button { min-width: 0; }
   .kit-line.draw { animation: kit-down 0.18s ease-out; }
@@ -919,7 +920,8 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .tray .pen-kinds { flex: 1 0 100%; margin-bottom: 4px; } .tray .pen-kinds button { flex: 1 1 0; }
 .sheet-tools .pen-kinds { flex: none; gap: 2px; } .sheet-tools .pen-kinds button { min-width: calc(8px + 50px * var(--tz)); padding: 1px 3px 2px; font-size: 11px; line-height: 1.15; } .sheet-tools .pen-kinds .pen-sample { height: 22px !important; }
 .tray.dims { display: grid; gap: 8px; width: min(372px, calc(100% - 20px)); } .tray p { font-size: 13.5px; }
-.tray-row { display: flex; gap: 6px; } .tray-row .btn { flex: 1; border: 1px solid var(--line); }
+.tray-row, .tray-checks, .tray-write { display: flex; gap: 6px; } .tray-checks { flex-wrap: wrap; gap: 4px 6px; } .tray-checks .btn { border: 1px solid var(--line); } .tray-check { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; } .tray-check input { width: 20px; height: 20px; accent-color: var(--accent); } .tray-write input { flex: 1; width: 0; min-width: 0; } .tray-write .btn { flex: none; }
+.tray-row .btn { flex: 1; border: 1px solid var(--line); }
 .dim-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 6px; }
 .dim-kinds button { display: grid; justify-items: center; gap: 3px; padding: 5px 0 6px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; overflow: hidden; } .dim-kinds button.on { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
 .dim-kinds canvas { max-width: 100%; }

@@ -7,7 +7,7 @@ import type { Unit } from './cad/snap';
 export interface Spot { k: number; x: number; y: number }
 
 /** 재는 점이 달라붙은 자리 */
-export interface Catch { k: 'end' | 'mid' | 'cross' | 'perp' | 'near'; x: number; y: number }
+export interface Catch { k: 'end' | 'mid' | 'center' | 'cross' | 'perp' | 'near' | 'track'; x: number; y: number }
 
 /** 필기의 바탕이 되는 것(PDF, 도면, 사진, 종이) */
 export interface PageSource {

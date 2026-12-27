@@ -3,6 +3,7 @@ import { dimEnds, dimStroke, dimText, firstRow, normal, redim, upright, type Dim
 import { fixDims, type Draft, type Field } from './field';
 import { place, type Stroke } from './ink';
 import { MM } from './look';
+import type { Guide } from './osnap';
 import { dist, meet, onWall, openSide, TOUCH, unit, type V } from './walls';
 
 /*
@@ -51,7 +52,14 @@ export interface LineInfo {
   /** 시작점과 조금 어긋났을 때 알릴 말 */
   note: string;
 }
+/** 달라붙을 길이(종이의 좌표). from은 그 길이와 나란한 점 */
+export type Halt = Pick<Guide, 'l'> & Partial<Guide>;
+const LEVEL = '시작점과 나란히';
 interface Host {
+  /** a에서 u 쪽으로 긋다가 펜 끝 p에 가까운 점과 나란해지는 길이들 */
+  halts: (a: V, u: V, p: V, first: V | null) => Halt[];
+  /** 달라붙게 해 두었는지 */
+  snapping: () => boolean;
   pages: () => Record<number, readonly Stroke[]>;
   field: () => Field;
   /** 쪽 하나의 높이 */
@@ -116,21 +124,30 @@ export class LinePen {
   /**
    * 방향과 길이를 잡는다.
    * @param v 끝점에서 펜까지, 또는 펜으로 그은 만큼. 길이는 이것의 방향 쪽 길이다.
-   * @param reach 맞은편 벽이나 시작점과 나란한 자리에 이만큼 가까우면 달라붙는다
+   * @param reach 멈출 자리에 이만큼 가까우면 달라붙는다
    * @param to 방향을 따로 읽은 것
-   * @returns 달라붙었는지
+   * @returns 달라붙은 자리
    */
-  aim(v: V, reach: number, done: boolean, to = v): boolean {
-    const way = wayOf(to);
-    const l = v[0] * way[0] + v[1] * way[1];
+  aim(v: V, reach: number, done: boolean, to = v): Halt | null {
+    const { way, mm, stop } = this.peek(v, reach, to);
     this.way = way;
     this.typed = null;
     this.moving = !done;
-    const stop = this.stops().filter((s) => Math.abs(s.mm / MM - l) < reach).sort((x, y) => Math.abs(x.mm / MM - l) - Math.abs(y.mm / MM - l))[0];
-    this.drawn = stop?.mm ?? Math.max(ROUND, Math.round((l * MM) / ROUND) * ROUND);
+    this.drawn = mm;
     if (done) this.n++;
     this.tell();
-    return !!stop;
+    return stop;
+  }
+  /** 그 자리에서 펜을 떼면 놓일 방향과 길이 */
+  peek(v: V, reach: number, to = v): { way: V; mm: number; stop: Halt | null } {
+    const way = wayOf(to);
+    const l = v[0] * way[0] + v[1] * way[1];
+    const a = this.from!;
+    const near = ({ l: x }: Halt) => Math.abs(x - l);
+    const stop = this.host.halts(a, way, [a[0] + v[0], a[1] + v[1]], this.pts.length > 2 ? this.first : null)
+      .concat(this.host.snapping() ? this.stops(way).filter((s) => s.label !== LEVEL).map((s): Halt => ({ l: s.mm / MM })) : [])
+      .filter((x) => near(x) < reach).sort((x, y) => near(x) - near(y))[0] ?? null;
+    return { way, mm: stop ? Math.round(stop.l * MM) : Math.max(ROUND, Math.round((l * MM) / ROUND) * ROUND), stop };
   }
   key(d: string) {
     if (this.asking) this.type(((this.typed ?? '') + d).replace(/^0+/, '').slice(0, 6));
@@ -202,13 +219,13 @@ export class LinePen {
     return same && dist(same, a) > TOUCH ? [...same] : p;
   }
   /** 이 방향으로 가다가 시작점과 나란해지거나 벽에 닿는 길이 */
-  private stops(): Stop[] {
-    const [a, u, s] = [this.from!, this.way!, this.first!];
+  private stops(u = this.way!): Stop[] {
+    const [a, s] = [this.from!, this.first!];
     const out: Stop[] = [];
     const far = (p: V): V => [(p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], Math.abs((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0])];
     if (this.pts.length > 2) {
       const [l, off] = far(s);
-      if (l > 1) out.push({ label: off < TOUCH ? '시작점까지' : '시작점과 나란히', mm: Math.round(l * MM) });
+      if (l > 1) out.push({ label: off < TOUCH ? '시작점까지' : LEVEL, mm: Math.round(l * MM) });
     }
     let least = Infinity;
     for (const w of this.host.field().walls) {

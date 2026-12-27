@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { alignDims, offDims } from '../src/sheet/align';
+import { guides, SNAPS, TRACK } from '../src/sheet/osnap';
 import { dimEnds } from '../src/sheet/dims';
 import { LinePen, readWay, wayOf, type LineInfo } from '../src/sheet/draft';
 import { fieldOf } from '../src/sheet/field';
@@ -16,7 +17,8 @@ function paper(start: Record<number, Stroke[]> = {}) {
   let info: LineInfo | null = null;
   const pen = new LinePen({
     pages: () => pages, field: () => fieldOf(pages, H), high: () => H, style: () => ({ k: 'tick', h: 16 }), pen: () => ({ c: '#00e070', w: 2.5 }),
-    commit: (d) => { if ('draft' in d) throw new Error(); for (const [i, l] of d as Map<number, Stroke[]>) pages[i] = l; }, changed: (i) => { info = i; }
+    commit: (d) => { if ('draft' in d) throw new Error(); for (const [i, l] of d as Map<number, Stroke[]>) pages[i] = l; }, changed: (i) => { info = i; }, snapping: () => true,
+    halts: (a, u, p, first) => (first ? guides(a, u, p, 15, { spots: [], held: [{ at: first, k: 'end', out: [] }], snaps: SNAPS, track: TRACK }) : [])
   });
   const all = () => Object.entries(pages).flatMap(([i, l]) => l.map((s): [number, Stroke] => [+i * H, s]));
   return {
@@ -105,9 +107,9 @@ describe('제도펜', () => {
     p.pen.start([100, 100]);
     p.go([1, 0], 6000);
     p.go([0, 1], 4000);
-    expect(p.pen.aim([-590, 4], 15, true)).toBe(true);
+    expect(p.pen.aim([-590, 4], 15, true)).toBeTruthy();
     expect(p.pen.long).toBe(6000);
-    expect(p.pen.aim([-500, 4], 15, true)).toBe(false);
+    expect(p.pen.aim([-500, 4], 15, true)).toBeNull();
   });
   it('쪽이 나뉘는 데를 지나도 이어진다', () => {
     const p = paper();

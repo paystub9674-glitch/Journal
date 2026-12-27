@@ -128,7 +128,7 @@ export function blocked(a: V, b: V, walls: readonly Wall[]): boolean {
   });
 }
 
-const tens = (mm: number) => Math.round(mm / STEP10) * STEP10;
+export const tens = (mm: number) => Math.round(mm / STEP10) * STEP10;
 /** 그린 길이가 적은 값과 같은지 */
 export const agrees = (v: number, a: V, b: V) => Math.abs(dist(a, b) * MM - v) <= OFF;
 /**

@@ -1,5 +1,5 @@
 import { dimEnds, dimStroke, firstRow, measures, normal, redim, restack, sameSpan, upright } from './dims';
-import { revalue, trail } from './gaps';
+import { agrees, revalue, tens, trail } from './gaps';
 import { place, type Stroke } from './ink';
 import { clearSide, isOpen, openEnds, reopen, seatOn, type OpenAt } from './opens';
 import { isSym, type SymAt } from './symbols';
@@ -103,9 +103,14 @@ export function fixDims(before: Pages, draft: Draft, h: number): Draft {
       if (next === s) { const r = trail(s, old, now); if (r !== undefined) next = r; }
       if (next !== s) to.set(s.id, next);
     }
-    // 미루어 안 값은 벽을 끌어 옮긴 만큼 바뀐다
+    // 미루어 안 값은 벽을 끌어 옮긴 만큼 바뀐다. 아직 치수에 맞추지 않은 벽이면 같은 비율로 바꾼다.
     const q = to.has(s.id) ? to.get(s.id) : s;
-    if (q?.d!.by === 'guess') { const x = dimEnds(q); const d = revalue(q.d!, x, x); if (d !== q.d) to.set(s.id, redim(q, d)); }
+    if (o && q?.d!.by === 'guess') {
+      const [x, y] = [dimEnds(o), dimEnds(q)];
+      if (dist(x.a, y.a) < 0.01 && dist(x.b, y.b) < 0.01) continue;
+      const d = agrees(o.d!.v, x.a, x.b) ? revalue(q.d!, y, y) : q.d!.v === o.d!.v ? { ...q.d!, v: tens((q.d!.v * dist(y.a, y.b)) / dist(x.a, x.b)) } : q.d!;
+      if (d.v !== q.d!.v) to.set(s.id, redim(q, d));
+    }
   }
   const lined = now.dims.flatMap(({ s }) => { const q = to.get(s.id); return q === null ? [] : [q ?? s]; });
   for (const [id, s] of restack(lined)) to.set(id, s);

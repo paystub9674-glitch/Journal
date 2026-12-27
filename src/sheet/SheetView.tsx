@@ -37,6 +37,7 @@ import { Reads } from './Reads';
 import type { RoomInfo } from './rooms';
 import { openSource, type PageSource } from './source';
 import { shelf } from './symbase';
+import { CutTray, ExtendIcon, FilletIcon, FilletTray, OsnapIcon, OtrackIcon, SnapTray, TrackTray, TrimIcon } from './SnapTray';
 import { SymDrawer, Thumb, useSymbols } from './SymDrawer';
 import { SIZE, type SymItem } from './symbols';
 import type { Tune } from './tune';
@@ -60,7 +61,9 @@ const shared = (o: PenSettings) => Object.fromEntries(SAME.map((k) => [k, o[k]])
 const READY: Record<Mode, readonly Tool[]> = { note: ['pen', 'mark', 'erase'], plan: ['line', 'pen', 'mark', 'erase'] };
 
 /** 펼쳐 볼 설정이 있는 도구 */
-const TRAYS: Tool[] = ['line', 'pen', 'mark', 'erase', 'dim'];
+const TRAYS: Tool[] = ['line', 'pen', 'mark', 'erase', 'dim', 'trim', 'extend', 'fillet'];
+/** 도구가 아니라 켜고 끄는 것의 설정 */
+type Flip = 'osnap' | 'otrack';
 
 const UNIT_NAMES: Record<Unit, string> = { mm: 'mm', cm: 'cm', m: 'm', in: '인치', ft: '피트' };
 const NO_GAUGE: GaugeInfo = { page: 0, points: 0, scale: null, length: 0, closing: 0, area: 0, crossed: false, rough: 0 };
@@ -129,7 +132,11 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   /** 치수에 맞추려다 찾은 어긋난 치수 */
   const [clash, setClash] = useState<Clash[] | null>(null);
   /** 설정을 펼쳐 둔 도구 */
-  const [tray, setTray] = useState<Tool | null>(null);
+  const [tray, setTray] = useState<Tool | Flip | null>(null);
+  /** Fillet에서 첫 벽을 골랐는지 */
+  const [half, setHalf] = useState(false);
+  /** Trim, Extend, Fillet을 써 보았는지. 쓰는 법을 더 알리지 않는다. */
+  const [cutOnce, setCutOnce] = useState(false);
   /** 블록 서랍이 열려 있는지 */
   const [drawer, setDrawer] = useState(false);
   /** 서랍에서 골라 이제 놓을 블록. 하나를 놓으면 비고, 다음 것은 다시 서랍에서 고른다. */
@@ -266,6 +273,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           noWall: () => toast('반듯한 벽 위를 눌러 주세요'),
           noSym: () => { if (!shutting.current) setDrawer(true); },
           twin: setTwin,
+          say: (text) => toast(text),
+          cut: (half, done) => { setHalf(half); if (done) setCutOnce(true); },
           back: (id) => shelved.current.get(id)?.back,
           turned: (id, back) => { const s = shelved.current.get(id); if (s && !s.free && s.back !== back) void saveSymbols([{ ...s, back }]); },
           placed: (id) => { setArmed(null); const { syms } = latest.current; if (syms[0] !== id) set({ syms: [id, ...syms.filter((x) => x !== id)].slice(0, 12) }); },
@@ -609,9 +618,11 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           <button type="button" className="btn ghost" onClick={() => setDrawer(true)}>{symNow ? '다른 블록' : '블록 고르기'}</button>
         </>
       )
+      : o.tool === 'trim' ? !cutOnce && `${by}없앨 벽 토막을 누르세요` : o.tool === 'extend' ? !cutOnce && `${by}늘일 끝을 누르세요`
+      : o.tool === 'fillet' ? (half || !cutOnce) && `${by}${half ? '이을 다른 벽을' : '이을 첫 벽을'} 누르세요${o.round ? ` · 반지름 ${o.round.toLocaleString('ko-KR')}` : ''}`
       : o.tool === 'dim' && !used((s) => s.d) && '벽을 누르거나, 두 곳 사이를 그으세요';
   /** 도구의 설정이 펼쳐져 있는지 */
-  const over = !!tray && tray === o.tool;
+  const over = !!tray && (tray === o.tool || tray === 'osnap' || tray === 'otrack');
   /** 종이 위에 숫자판이나 창이 떠 있는지 */
   const busy = !!(pad || room || making || widing || drawer || twin === 'ask' || (line && !line.waiting));
   /** 도구를 고른다. 켜져 있는 것을 한 번 더 누르거나 길게(held) 누르면 설정이 펼쳐진다. 펜은 바로 종류를 고를 수 있게 처음부터 펼친다. */
@@ -633,7 +644,13 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   const fill = () => board.current?.fill();
   /** 필기의 도구. 제도에서도 그대로 쓴다. */
   const writers = () => <>{R('pen', Pen, '펜', o.ink)}{R('mark', Highlighter, '형광펜', o.markInk)}{R('erase', Eraser, '지우개')}{R('lasso', Lasso, '올가미')}</>;
-  const drafts = () => <>{R('line', DraftingCompass, '제도펜', o.ink)}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}</>;
+  /** AutoCAD처럼 추적은 달라붙을 점이 있어야 하므로, 켜면 OSNAP도 함께 켠다 */
+  const tracking = (on: boolean, all = o.track.all) => set({ track: { on, all }, ...(on && !o.snaps.on && { snaps: { ...o.snaps, on: true } }) });
+  const drafts = () => <>{R('line', DraftingCompass, '제도펜', o.ink)}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}
+    <i className="kit-gap" />
+    {R('trim', TrimIcon, 'Trim')}{R('extend', ExtendIcon, 'Extend')}{R('fillet', FilletIcon, 'Fillet')}
+    <KitKey label="OSNAP" icon={OsnapIcon} lit={o.snaps.on} open={tray === 'osnap'} tap={() => set({ snaps: { ...o.snaps, on: !o.snaps.on } })} hold={() => setTray('osnap')} />
+    <KitKey label="객체 추적" name="OTRACK" icon={OtrackIcon} lit={o.snaps.on && o.track.on} open={tray === 'otrack'} tap={() => tracking(!(o.snaps.on && o.track.on))} hold={() => setTray('otrack')} /></>;
   const more = (close: () => void) => (
     <div className="menu">
       {plan && !readOnly && (
@@ -758,8 +775,11 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           {ready && paper && !readOnly && (
             <>
               {over && (
-                <div className={`tray${o.tool === 'dim' ? ' dims' : ''}`} role="group" aria-label="도구 설정">
-                  {o.tool === 'dim' ? <DimTray dark={plan} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} clear={board.current!.guessed ? () => { board.current?.dropGuessed(); bump((n) => n + 1); } : undefined} />
+                <div className={`tray${tray === 'line' || tray === 'pen' || tray === 'mark' || tray === 'erase' ? '' : ' dims'}`} role="group" aria-label="도구 설정">
+                  {tray === 'osnap' ? <SnapTray now={o.snaps} set={(snaps) => set({ snaps })} /> : tray === 'otrack' ? <TrackTray now={o.track} set={(t) => tracking(true, t.all)} />
+                    : o.tool === 'trim' || o.tool === 'extend' ? <CutTray now={o.cut} set={(cut) => set({ cut })} extend={o.tool === 'extend'} />
+                    : o.tool === 'fillet' ? <FilletTray now={o.round} only={o.roundOnly} set={set} />
+                    : o.tool === 'dim' ? <DimTray dark={plan} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} clear={board.current!.guessed ? () => { board.current?.dropGuessed(); bump((n) => n + 1); } : undefined} />
                     : o.tool === 'erase' ? eraseOptions : penOptions}
                 </div>
               )}

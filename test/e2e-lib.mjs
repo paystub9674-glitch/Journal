@@ -361,7 +361,7 @@ export const greenBox = (page) => page.evaluate(() => {
  * 화면의 자리 = 종이의 좌표 × 배율 + 왼쪽(위)
  */
 export async function planView(page, strokes) {
-  const pts = strokes.filter((s) => s.g && !s.d && !s.y && !s.r).map((s) => s.g.p);
+  const pts = strokes.filter((s) => s.g && !s.d && !s.y && !s.r).map((s) => (s.g.k === 'arc' ? s.p.filter((_, i) => i % 3 < 2) : s.g.p));
   const [xs, ys] = [0, 1].map((k) => pts.flatMap((p) => p.filter((_, i) => i % 2 === k)));
   const seen = await greenBox(page);
   const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
