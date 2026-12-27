@@ -1,0 +1,228 @@
+/* 메모와 첨부 받기, 합치기, 올리기 */
+import { updateRec, dropFile, kvGet, markFilesPending, kvSet, getRec, editRecs, allRecs, pendingFileIds, getFile, putFile } from '../db';
+import { Dropbox, DbxError, pool, type WriteMode } from '../dropbox';
+import { loadGone, mark, loadGraves, isDead, isRisen, wrote, revive, type GoneMap } from '../gone';
+import { log } from '../log';
+import { sameNote, mergeNote } from '../merge';
+import { uid, webFiles, type Note } from '../model';
+import { mustRedo, noteChanged } from '../pack';
+import { settle } from '../reminders';
+import { SealError, SafeBox } from '../safe';
+import { isThin, fill } from '../thin';
+import { FOLDER, OLD, ROOT, filePath, notePath } from './paths';
+import { queueDelete } from './meta';
+import { apart, markBad, onlyThis, parseNote } from './bad';
+import { freshGone, pushGone, takeStray, vanished } from './gone';
+import { forgetRemote } from './round';
+
+/** 풀리지 않는 파일은 글이 깨진 파일처럼 다룬다. 이 기기에 멀쩡한 것이 있으면 그것으로 고쳐 쓴다. */
+export const take = (dbx: Dropbox, path: string): Promise<{ blob: Blob; rev: string }> =>
+  dbx.download(path).catch((e) => {
+    if (e instanceof SealError && e.rev) return { blob: new Blob([]), rev: e.rev };
+    throw e;
+  });
+
+/** 밀려난 글을 따로 남긴다 */
+export async function leaveCopy(l: Note, web: Note['web']): Promise<void> {
+  const copy: Note = {
+    ...l,
+    id: uid(),
+    title: `${l.title || '제목 없음'} (겹친 수정본)`,
+    reminder: null,
+    snoozeAt: null,
+    firedAt: null,
+    record: null,
+    alert: undefined,
+    // 같은 결제가 합계에 두 번 들어가지 않게 한다
+    ledger: undefined,
+    asked: undefined,
+    web,
+    updatedAt: Date.now()
+  };
+  await updateRec(copy.id, () => ({ id: copy.id, note: copy, base: null, rev: null, dirty: true }));
+  await log('copy', [copy], '두 기기에서 같은 메모를 함께 고쳐 밀려난 글을 따로 남겼습니다');
+}
+
+/** 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다. */
+async function absorb(id: string, remote: Note, rev: string): Promise<void> {
+  let loser: Note | null = null;
+  let spare: string[] = [];
+  let web: Note['web'];
+  const g = (await loadGone()).gone[id];
+  /** 지운 기기가 보고 지운 글이고, 그 뒤로 고치지 않았다 */
+  const erased = (n: Note) => !!g?.h.includes(mark(n)) && n.editedAt <= g.e;
+  await updateRec(id, (r) => {
+    loser = null;
+    spare = [];
+    if (!r) return { id, note: remote, base: remote, rev, dirty: false };
+    if (r.rev === rev) {
+      // 덜 받은 메모에서 빠진 것만 채운다
+      if (!isThin(r.note) && !(r.base && isThin(r.base))) return undefined;
+      const note = r.dirty ? fill(r.note, remote) : remote;
+      return { ...r, note, base: remote, dirty: r.dirty && !sameNote(note, remote) };
+    }
+    if (!r.dirty) return { id, note: remote, base: remote, rev, dirty: false };
+    // 연결을 끊었다가 다시 이은 기기는 끊기 전의 내용을 기준으로 삼는다. 그보다 옛것이 있는 다른 계정이면 기준이 될 수 없다.
+    const base = r.base ?? (r.was && remote.updatedAt >= r.was.updatedAt ? r.was : null);
+    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)), erased(r.note) && !erased(remote));
+    loser = m.loser;
+    web = m.note.web;
+    // 두 기기가 같은 웹페이지를 저장했으면 하나만 남긴다
+    const kept = new Set(webFiles(m.note.web));
+    spare = [...webFiles(r.note.web), ...webFiles(remote.web)].filter((f) => !kept.has(f) && !m.note.locked);
+    const note = settle(m.note, Date.now()) ?? m.note;
+    return { id, note, base: remote, rev, dirty: !sameNote(note, remote) };
+  });
+  if (spare.length) {
+    for (const f of spare) await dropFile(f);
+    await queueDelete(spare.map(filePath));
+  }
+  if (loser) await leaveCopy(loser, web);
+}
+
+/** 옛 이름의 폴더를 새 이름으로 바꾸고, 이 기기의 동기화 기록도 새 폴더에 맞춘다. 연결할 때마다 한 번만 한다. */
+export async function moveHome(dbx: Dropbox) {
+  if (dbx instanceof SafeBox || (await kvGet<string>('root')) === ROOT) return;
+  const deletes = ((await kvGet<string[]>('deletes')) ?? []).map((p) => (p.startsWith(`${OLD}/`) ? ROOT + p.slice(OLD.length) : p));
+  // 새 폴더가 생긴 뒤에 옛 버전 앱이 옛 폴더를 다시 만들었다. 이 기기의 메모가 '지워진 메모'가 되지 않게 새 폴더와 합친다.
+  if ((await dbx.move(OLD, FOLDER)) === 'both') {
+    await forgetRemote();
+    await markFilesPending();
+  }
+  await kvSet('cursor', null);
+  await kvSet('deletes', deletes);
+  await kvSet('root', ROOT);
+}
+/**
+ * 메모 하나를 차례를 기다리지 않고 받는다. 덜 받은 메모면 빠진 것을 채운다.
+ * @param gone 이미 읽어 둔 삭제 기록
+ */
+export async function fetchNote(dbx: Dropbox, id: string, gone?: GoneMap): Promise<void> {
+  // 이 기기가 지우는 중이다. 되살릴 것인지는 지울 때 가린다.
+  if ((await loadGraves())[id]) return;
+  try {
+    const d = await take(dbx, notePath(id));
+    let n: Note;
+    try {
+      n = await parseNote(d.blob);
+    } catch (e) {
+      // 이 기기에 멀쩡한 글이 있으면 그것으로 고쳐 쓴다
+      let mine: Note | null = null;
+      await updateRec(id, (r) => ((mine = r?.note ?? null), r && { ...r, rev: d.rev, dirty: true }));
+      if (!mine) throw e;
+      return log('bad', [mine], '드롭박스의 파일이 깨져 있어 이 기기의 글로 다시 올립니다');
+    }
+    if (n.id.toLowerCase() !== id) return await takeStray(notePath(id), n);
+    const g = (gone ?? (await loadGone()).gone)[id];
+    const back = isDead(g) && (isRisen(n, g) || (await getRec(id).then((r) => !!r?.dirty && !!(r.base ?? r.was) && wrote(r.note, (r.base ?? r.was)!))));
+    if (back) await revive([id]);
+    await absorb(id, n, d.rev);
+    // 지운 메모를 7.3까지의 앱이 다시 올렸다. 다른 목록에 끼어들지 않게 Deleted에 둔다.
+    if (isDead(g) && !back) {
+      const now = Date.now();
+      await updateRec(id, (r) => (r && !r.note.trashed ? { ...r, note: { ...r.note, trashed: true, trashedAt: now, firedAt: null }, dirty: true } : undefined));
+    }
+  } catch (e) {
+    if (!(e instanceof DbxError && e.notFound)) throw e;
+    // 드롭박스에 없으면 채울 데가 없다. 미리보기는 이 기기에서 다시 만든다.
+    await updateRec(id, (r) => (r && isThin(r.note) ? { ...r, note: fill(r.note, null) } : undefined));
+  }
+}
+
+export const modeFor = (rev: string | null): WriteMode => (rev ? { '.tag': 'update', update: rev } : 'add');
+
+/** 올리는 동안 사용자가 또 고쳤을 수 있으므로, 올린 내용과 지금 내용을 비교해 남은 변경을 판단한다 */
+const uploaded = (id: string, sent: Note, rev: string) =>
+  updateRec(id, (r) => r && { id, note: r.note, base: sent, rev, dirty: !sameNote(r.note, sent) });
+
+/**
+ * 답을 받지 못해도 나중에 드롭박스에서 이 글을 보면 이 기기가 올린 것임을 알 수 있게, 올리기 전에 적어 둔다.
+ * @returns 아직 있는 메모의 id. 그 사이 완전히 지운 메모는 올리면 안 된다.
+ */
+export async function markSent(notes: Note[]): Promise<Set<string>> {
+  const by = new Map(notes.map((n) => [n.id, mark(n)]));
+  const here = new Set<string>();
+  await editRecs([...by.keys()], (r) => {
+    here.add(r.id);
+    return r.sent?.includes(by.get(r.id)!) ? undefined : { ...r, sent: [...(r.sent ?? []), by.get(r.id)!].slice(-6) };
+  });
+  return here;
+}
+
+export async function pushNotes(dbx: Dropbox) {
+  /** 드롭박스가 받지 않은 메모. 다음 동기화에서 다시 해 본다 */
+  const stuck = new Set<string>();
+  const refuse = async (id: string, e: unknown) => {
+    if (!onlyThis(e)) throw e;
+    stuck.add(id);
+    await markBad(notePath(id), e);
+  };
+  for (let round = 0; round < 4; round++) {
+    let dirty = (await allRecs()).filter((r) => r.dirty);
+    // 덜 받은 메모를 그대로 올리면 빠진 것이 사라진다
+    const thin = dirty.filter((r) => isThin(r.note));
+    if (thin.length) {
+      await pool(thin, 8, (r) => apart(notePath(r.id), () => fetchNote(dbx, r.id)));
+      dirty = (await allRecs()).filter((r) => r.dirty && !isThin(r.note));
+    }
+    dirty = dirty.filter((r) => !stuck.has(r.id));
+    if (!dirty.length) return;
+    if (dirty.some((r) => r.note.locked && r.base && !r.base.locked)) await mustRedo();
+    await noteChanged(dirty.map((r) => ({ note: r.note, at: null })));
+    let conflicts = 0;
+    const resolve = async (id: string) => {
+      conflicts++;
+      try {
+        await take(dbx, notePath(id));
+      } catch (e) {
+        if (!(e instanceof DbxError && e.notFound)) throw e;
+        // 올리는 사이 다른 기기가 지웠다
+        await freshGone(dbx);
+        await vanished(dbx, id);
+        await pushGone(dbx);
+        return;
+      }
+      await fetchNote(dbx, id);
+    };
+    for (let i = 0; i < dirty.length; i += 200) {
+      const part = dirty.slice(i, i + 200);
+      const here = await markSent(part.map((r) => r.note));
+      const chunk = part.filter((r) => here.has(r.id));
+      // 드롭박스는 지워진 파일이면 예전 판을 대고 올려도 받아 준다. strict라야 다른 기기가 지운 메모를 되살리지 않는다.
+      if (chunk.length > 4) {
+        const res = await dbx.uploadMany(
+          chunk.map((r) => ({ path: notePath(r.id), body: JSON.stringify(r.note), mode: modeFor(r.rev), strict: !!r.rev }))
+        );
+        for (let k = 0; k < chunk.length; k++) {
+          const x = res[k];
+          if (typeof x === 'string') await uploaded(chunk[k].id, chunk[k].note, x);
+          else if (x.conflict) await resolve(chunk[k].id);
+          else if (x.summary.includes('too_many_write_operations')) conflicts++;
+          else await refuse(chunk[k].id, x);
+        }
+      } else {
+        for (const r of chunk) {
+          try {
+            await uploaded(r.id, r.note, await dbx.upload(notePath(r.id), JSON.stringify(r.note), modeFor(r.rev), !!r.rev));
+          } catch (e) {
+            if (e instanceof DbxError && e.conflict) await resolve(r.id);
+            else await refuse(r.id, e);
+          }
+        }
+      }
+    }
+    if (!conflicts) return;
+  }
+}
+
+export async function pushFiles(dbx: Dropbox) {
+  for (const id of await pendingFileIds()) {
+    await apart(filePath(id), async () => {
+      const f = await getFile(id);
+      if (!f) return;
+      await dbx.upload(filePath(id), f.blob, 'overwrite');
+      const now = await getFile(id);
+      if (now) await putFile({ ...now, uploaded: true });
+    });
+  }
+}
