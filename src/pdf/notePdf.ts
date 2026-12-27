@@ -1,8 +1,9 @@
 import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib';
 import { layPaper, type Paper } from '../ui/printNote';
 // 글꼴의 글자마다 4바이트에 맞춘 것이다. 맞추지 않으면 fontkit이 쓴 글자만 추릴 때 글자가 사라진다.
-import bold from './NanumSquareRoundB.ttf.gz?url';
-import regular from './NanumSquareRoundR.ttf.gz?url';
+// gzip으로 줄인 것인데 이름을 .gz로 끝내면 안드로이드가 앱을 만들면서 풀고 이름까지 바꾸어 찾지 못한다.
+import bold from './NanumSquareRoundB.ttfz?url';
+import regular from './NanumSquareRoundR.ttfz?url';
 
 /*
  * 메모 하나를 글자를 찾고 복사할 수 있는 PDF 파일로 만든다. 인쇄 화면을 거치지 않으므로 드롭박스에 바로 올릴 수 있다.

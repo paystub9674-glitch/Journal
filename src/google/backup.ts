@@ -9,7 +9,6 @@ import { hash } from '../core/records';
 import { filler, ledgerTitle } from '../core/diary';
 import { repeatLabel } from '../core/reminders';
 import { getState, readAttachment, readPage, setSettings, toast, touchVault } from '../core/store';
-import { fullNote } from '../pdf/noteFiles';
 import { bigPages } from '../sheet/derive';
 import { sheetKind } from '../sheet/kind';
 import { filesFor, safeName } from '../ui/carry';
@@ -200,6 +199,7 @@ function lost(e: unknown) {
 }
 
 async function one(w: Work, id: string, stop: Stop) {
+  const { fullNote } = await import('../pdf/noteFiles');
   const n = await fullNote(id);
   if (n.locked) touchVault();
   const { meta, notes } = getState();
