@@ -492,6 +492,7 @@ await step('암호화 끄기', async () => {
   await off.scrollIntoViewIfNeeded();
   await pc.shot('safe-24-off');
   // 도중에 인터넷이 끊긴다
+  expected.push('ERR_EMPTY_RESPONSE');
   mock.state.cut = (url) => (url.includes('finish_batch') ? 'before' : null);
   await go.click();
   await off.getByText('암호화를 끄다가 멈췄습니다').waitFor({ timeout: 30000 });
@@ -520,9 +521,12 @@ await step('암호화 끄기', async () => {
   ok('두 기기가 계속 주고받는다', await row(P, '암호화를 끈 뒤에 쓴 글').count() === 1);
   await W.reload();
   await W.locator('button.sync').first().waitFor();
+  // 앱 폴더만 보는 기기는 끈 것을 알 길이 없어 로그아웃되고, 드롭박스에 로그인한 기기는 저절로 이어진다
+  const then = RELAY ? 'lost' : 'idle';
   await W.waitForTimeout(1200);
+  await W.locator(`button.sync.${then}`).waitFor({ timeout: 15000 }).catch(() => {});
   await w.shot('safe-27-out');
-  ok('복구 열쇠로 연 PC는 로그아웃된다', await W.locator('button.sync.lost').count() === 1 && await row(W, '배수 펌프 점검').count() === 1, await W.locator('button.sync').first().getAttribute('class'));
+  ok(RELAY ? 'QR로 로그인한 PC는 로그아웃된다' : '드롭박스와 복구 열쇠로 연 PC는 저절로 이어진다', await W.locator(`button.sync.${then}`).count() === 1 && await row(W, '배수 펌프 점검').count() === 1, await W.locator('button.sync').first().getAttribute('class'));
 });
 
 await finish();

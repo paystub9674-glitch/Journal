@@ -93,8 +93,8 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {!open && item(<BookOpenText size={18} />, note.readOnly ? '읽기 모드 끄기' : '읽기 모드', () => { close(); void setReadOnly(note.id, !note.readOnly); })}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
       {(note.events?.length || meta.feeds.some((f) => !f.deleted)) && item(<CalendarDays size={18} />, '일정 잇기', () => setPage('event'), note.events?.length ? `${note.events.length}개` : '', true)}
-      {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {letters && <p className="menu-item said"><Sigma size={18} /><span className="grow">{letters.picked ? '고른 글자 수' : '글자 수'}</span><span className="dim">{letters.said}</span></p>}
+      {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {open && item(<History size={18} />, '이전 버전', () => { close(); open.past(); })}
       {item(<Trash2 size={18} />, '메모 삭제', () => { close(); const drop = () => setTrashed([note.id], true); void (open ? open.leave(drop) : drop()); }, phone || !open ? '' : 'Ctrl+D', false, true)}
     </div>
