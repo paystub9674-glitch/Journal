@@ -131,7 +131,8 @@ export function deriveAll(): Promise<void> {
   busy = (async () => {
     do {
       more = false;
-      for (const { id } of getState().notes) {
+      for (const { id } of getState().notes.filter((x) => !x.locked && x.attachments.some((a) => needsThumb(a, x.derived?.[a.id])))) {
+        // 앞의 것을 만드는 사이 바뀌었을 수 있다
         const n = getState().notes.find((x) => x.id === id);
         if (!n || n.locked) continue;
         for (const a of n.attachments) {

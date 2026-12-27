@@ -27,7 +27,7 @@ export async function stage(mock, port, outDir) {
     process.env.VITE_RELAY ??= '';
     // 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
     process.env.VITE_DBX_KEY ??= '';
-    await build({ logLevel: 'error', build: { outDir } });
+    await build({ logLevel: 'error', build: { outDir, ...(process.env.PLAIN ? { minify: false } : {}) } });
     const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port, strictPort: true } });
     return { url: `http://localhost:${port}/`, browser: await chromium.launch({ env: LANG }), ext: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] }, close: () => srv.close() };
   }

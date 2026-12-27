@@ -232,8 +232,11 @@ async function vanished(dbx: Dropbox, id: string, quiet = false): Promise<Rec | 
     gone = kept = null;
     if (!r) return undefined;
     const from = r.base ?? r.was ?? null;
-    const known = !!g?.h.includes(mark(r.note)) && isDead(g);
-    const own = from ? r.dirty && !known && wrote(r.note, from) : !isDead(g) || isRisen(r.note, g);
+    const now = mark(r.note);
+    const known = !!g?.h.includes(now) && isDead(g);
+    // 올렸다는 답을 받지 못한 채 이어 쓴 글은 드롭박스에 간 적이 없다. 지운 기기가 비슷한 때에 고쳤어도 몰랐던 글이다.
+    const unsaid = !!r.sent?.length && r.dirty && !r.sent.includes(now) && !known && !g?.o?.includes(now);
+    const own = from ? r.dirty && !known && wrote(r.note, from) : !isDead(g) || unsaid || isRisen(r.note, g);
     if (own) {
       if (r.rev || isDead(g)) kept = r.note;
       return { id, note: r.note, base: null, rev: null, dirty: true, ...(from ? { was: from } : {}), ...(r.sent ? { sent: r.sent } : {}) };

@@ -257,13 +257,20 @@ async function writing<T>(fn: () => Promise<T>): Promise<T> {
  * 저장소에서 화면 상태를 다시 읽는다. 읽는 사이에 쓰기가 끼어들었으면 읽은 값이 이미 옛것이므로
  * 버리고 다시 읽는다. 그러지 않으면 방금 입력한 글이 화면에서 되돌아간다.
  */
+let seenMeta: { text: string; meta: Meta | null } = { text: '', meta: null };
 async function reload() {
   for (;;) {
     const v = version;
     const [recs, meta] = await Promise.all([allRecs(), loadMeta()]);
     if (v === version && !writes) {
       for (const r of recs) revs.set(r.id, r.rev);
-      set({ notes: recs.map((r) => r.note), meta: shape(meta.meta) });
+      // 바뀐 것이 없으면 있던 것을 그대로 두어 화면을 다시 그리지 않게 한다
+      const notes = recs.map((r) => r.note);
+      const text = JSON.stringify(meta.meta);
+      const p: Partial<State> = {};
+      if (notes.length !== state.notes.length || notes.some((n, i) => n !== state.notes[i])) p.notes = notes;
+      if (text !== seenMeta.text || state.meta !== seenMeta.meta) seenMeta = { text, meta: (p.meta = shape(meta.meta)) };
+      if (p.notes || p.meta) set(p);
       return armTimer();
     }
     await new Promise((r) => setTimeout(r, 15));

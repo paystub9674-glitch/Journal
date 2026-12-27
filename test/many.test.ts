@@ -17,7 +17,7 @@ import { startMock } from './mock-dropbox.mjs';
  *   5. 한 기기에서만 고쳤으면 인터넷이 끊겨도 겹친 수정본이 생기지 않는다.
  *   6. 암호화한 뒤에는 옛 자리에 암호화하지 않은 메모가 남지 않는다.
  * 셋 가운데 하나는 처음부터 암호화한 채로, 하나는 도중에 어느 기기가 암호화하면서 한다. 다른 기기는 제멋대로 늦게 암호를 넣는다.
- * MANY로 횟수를, SEED로 첫 씨앗을 정한다. 틀린 씨앗은 SEED=그 번호 MANY=1로 되풀이할 수 있다.
+ * MANY로 횟수를, SEED로 첫 씨앗을 정한다. 틀린 씨앗은 SEED=그 번호 SAME=1로 되풀이할 수 있다. TRACE=1이면 한 일을 모두 보여 준다.
  */
 const MANY = Number(process.env.MANY ?? 60);
 const SEED = Number(process.env.SEED ?? 1);
@@ -73,7 +73,7 @@ async function clean() {
   for (const d of devices) {
     await d.store.disconnect();
     const x = await d.db.db();
-    for (const s of ['notes', 'files', 'kv', 'versions', 'wiki', 'drive'] as const) await x.clear(s);
+    for (const s of ['notes', 'files', 'kv', 'versions', 'wiki', 'drive', 'turns'] as const) await x.clear(s);
     await d.store.addNotes([]);
     await d.store.setSettings({ webFrom: Date.now() });
     d.on = false;
@@ -251,7 +251,7 @@ describe('무작위로 겹친 동기화', () => {
     const wrong: string[] = [];
     let notes = 0;
     for (let i = 0; i < MANY && wrong.length < 3; i++) {
-      const seed = SEED + i;
+      const seed = process.env.SAME ? SEED : SEED + i;
       const { fail, trace, count } = await play(seed, { steps: 12 + (seed % 20), solo: seed % 5 === 0, seal: (process.env.SEAL as Seal | undefined) ?? (['never', 'before', 'during'] as const)[seed % 3] });
       notes += count;
       if (fail.length) wrong.push(`씨앗 ${seed}\n  ${[...new Set(fail)].slice(0, 8).join('\n  ')}\n  ${process.env.TRACE ? trace.join('\n  ') : ''}`);
