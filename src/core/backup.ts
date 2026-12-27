@@ -313,7 +313,8 @@ export async function openBackup(file: Blob, password: string): Promise<Opened> 
       notes,
       broken: rows.length - notes.length,
       meta: await json('data/meta.json', fixMeta),
-      settings: await json('data/settings.json', (v) => (isObj(v) ? v : {})),
+      // 화면 설정이 깨졌다고 메모를 되살리지 못하면 안 된다
+      settings: await json('data/settings.json', (v) => (isObj(v) ? v : {})).catch(() => ({})),
       read,
       paths: [...at.keys()],
       close: () => zip.close()

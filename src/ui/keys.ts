@@ -19,7 +19,8 @@ const codeOf = (e: KeyboardEvent) =>
 export function commandOf(e: KeyboardEvent): Cmd | null {
   if (e.metaKey || e.ctrlKey === e.altKey) return null;
   const map = e.altKey ? (e.shiftKey ? {} : ALT) : e.shiftKey ? CTRL_SHIFT : CTRL;
-  return map[codeOf(e)] ?? null;
+  const code = codeOf(e);
+  return Object.hasOwn(map, code) ? map[code] : null;
 }
 
 /** 글을 치는 중인지. 이때 Ctrl+A와 Ctrl+Z는 글에 쓰인다. */

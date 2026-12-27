@@ -86,6 +86,7 @@ describe('암호화한 폴더', () => {
   const place = (o: Partial<Place> = {}): Place => ({ root: '/앱/Journal Safe', only: false, id: 'v1', vault: '{"id":"v1"}', ...o });
   beforeEach(async () => {
     mock = await startMock();
+    vi.stubEnv('VITE_NET_PACE', '0.1');
     vi.stubEnv('VITE_DBX_API', mock.url);
     vi.stubEnv('VITE_DBX_CONTENT', mock.url);
     // 드롭박스 주소는 불러올 때 정해진다
@@ -195,4 +196,26 @@ describe('암호화한 폴더', () => {
     await box.restore('/journal/notes/a.json', a.rev!);
     expect(await text((await box.download('/journal/notes/a.json')).blob)).toBe('{"n":1}');
   });
+
+  it('암호화한 곳을 적은 파일이 없는 것, 깨진 것, 인터넷이 끊긴 것을 가려낸다', async () => {
+    const { Dropbox } = await import('../src/core/dropbox');
+    const { isOffline } = await import('../src/core/net');
+    const { readWhere } = await import('../src/core/safe');
+    const { readAt } = await import('../src/core/move');
+    const { Broken, isObj } = await import('../src/core/shape');
+    const bare = new Dropbox(auth);
+    expect(await readWhere(bare)).toBeNull();
+    // 깨진 것을 없는 것으로 보면 암호화하지 않은 글을 올리게 된다
+    for (const bad of ['', '{', 'null', '[]', '{"root":3}', '{"root":"/앱/Journal Safe"}']) {
+      mock.put('/Journal/where.json', bad);
+      await expect(readWhere(bare), bad).rejects.toBeInstanceOf(Broken);
+    }
+    const obj = (v: unknown) => (isObj(v) ? v : null);
+    mock.put('/Journal/hand.json', '깨짐');
+    expect([await readAt(bare, '/Journal/hand.json', obj), await readAt(bare, '/Journal/없음.json', obj)]).toEqual([null, null]);
+    mock.state.cut = () => 'before';
+    const lost = await readWhere(bare).catch((e: unknown) => e);
+    expect([lost instanceof Broken, isOffline(lost)]).toEqual([false, true]);
+    await expect(readAt(bare, '/Journal/hand.json', obj)).rejects.toSatisfy(isOffline);
+  }, 20_000);
 });

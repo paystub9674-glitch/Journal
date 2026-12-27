@@ -642,7 +642,7 @@ function SamsungPart() {
         <div className="result">
           <p><b>필기 {res.added}개를 가져왔습니다.</b></p>
           {res.skipped > 0 && <p className="dim">이미 있는 {res.skipped}개는 건너뛰었습니다.</p>}
-          {res.bad.length > 0 && <p className="warn">PDF가 아닌 파일은 옮기지 않았습니다: {res.bad.join(', ')}</p>}
+          {res.bad.length > 0 && <p className="warn">PDF가 아니거나 읽지 못한 파일은 옮기지 않았습니다: {res.bad.join(', ')}</p>}
         </div>
       )}
     </section>

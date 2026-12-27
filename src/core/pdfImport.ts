@@ -24,9 +24,10 @@ export async function importPdfs(files: File[], onStep: (s: string) => void): Pr
   let folderId = getState().meta.folders.find((f) => f.name === SAMSUNG)?.id;
   for (const [i, f] of files.entries()) {
     onStep(`옮기는 중… ${i + 1} / ${files.length}`);
-    const bytes = await f.arrayBuffer();
+    // 고른 뒤에 지웠거나 클라우드에서 아직 받지 않은 파일은 읽히지 않는다
+    const bytes = await f.arrayBuffer().catch(() => null);
     // 규격상 앞쪽 1024바이트 안에 표시가 있으면 PDF다
-    if (!new TextDecoder('latin1').decode(bytes.slice(0, 1024)).includes('%PDF-')) {
+    if (!bytes || !new TextDecoder('latin1').decode(bytes.slice(0, 1024)).includes('%PDF-')) {
       res.bad.push(f.name);
       continue;
     }

@@ -1,4 +1,5 @@
 import { deflateSync, inflateSync } from 'fflate';
+import { quietly } from '../core/errors';
 import type { Tone } from './look';
 import type { V, Wall } from './walls';
 
@@ -68,11 +69,25 @@ export function pack({ w, h, xy, from, fill, words }: Plate): string {
   return btoa(s);
 }
 let last: { d: string; plate: Plate } | null = null;
+/** 깨진 도면은 아무것도 깔지 않은 것으로 본다. 여기서 던지면 그 위에 그린 스케치까지 열리지 않는다 */
 export function unpack(d: string): Plate {
   if (last?.d === d) return last.plate;
+  let plate: Plate;
+  try {
+    plate = decode(d);
+  } catch (e) {
+    quietly('밑그림 읽기')(e);
+    plate = { w: 0, h: 0, xy: new Float32Array(0), from: new Uint32Array(1), fill: new Uint8Array(0), words: [] };
+  }
+  last = { d, plate };
+  return plate;
+}
+function decode(d: string): Plate {
   const all = inflateSync(Uint8Array.from(atob(d), (c) => c.charCodeAt(0)));
   const size = new DataView(all.buffer, all.byteOffset).getUint32(0);
   const { w, h, n, p, t } = JSON.parse(new TextDecoder().decode(all.subarray(4, 4 + size))) as { w: number; h: number; n: number; p: number; t: [string, number, number, number, number, number, 1?][] };
+  // 선 하나와 점 하나는 적어도 한 바이트씩 차지한다
+  if (![w, h].every(Number.isFinite) || ![n, p].every((x) => Number.isInteger(x) && x >= 0 && x <= all.length)) throw new Error('밑그림의 크기가 맞지 않습니다');
   let at = 4 + size;
   const get = () => {
     let [v, k] = [0, 1];
@@ -85,13 +100,12 @@ export function unpack(d: string): Plate {
   for (let i = 0; i < n; i++) {
     const c = get();
     plate.fill[i] = c % 2;
-    for (let e = j + Math.floor(c / 2); j < e; j++) {
+    for (let e = Math.min(p, j + Math.floor(c / 2)); j < e; j++) {
       plate.xy[j * 2] = (x += get()) / GRAIN;
       plate.xy[j * 2 + 1] = (y += get()) / GRAIN;
     }
     plate.from[i + 1] = j;
   }
-  last = { d, plate };
   return plate;
 }
 

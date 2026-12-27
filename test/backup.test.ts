@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startMock } from './mock-dropbox.mjs';
 
@@ -283,4 +284,55 @@ it('쓴 것을 견주는 값은 zip의 CRC-32와 같다', async () => {
   t.add(new TextEncoder().encode('56789'));
   expect([t.size, t.crc]).toEqual([9, 0xcbf43926]);
   expect((await backup.tallyOf(new Blob(['123456789']))).crc).toBe(0xcbf43926);
+});
+
+describe('일부가 깨진 백업', () => {
+  const INFO = 'data/backup.json';
+  /** 바깥을 이미 풀어 둔 안쪽 zip. 글은 그대로, 나머지는 JSON으로 넣는다 */
+  const zip = (o: Record<string, unknown>) =>
+    new Blob([zipSync(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, strToU8(typeof v === 'string' ? v : JSON.stringify(v))]))) as Uint8Array<ArrayBuffer>]);
+  const parts = async () => {
+    const { newNote, emptyMeta } = await import('../src/core/model');
+    return {
+      [INFO]: { app: 'Journal', format: 1, at: Date.now(), notes: 1, versions: 0, files: {}, missing: [] },
+      'data/notes.json': [newNote({ id: 'a', title: '가', text: '글' })],
+      'data/meta.json': { ...emptyMeta(), folders: [{ id: 'f', name: '현장', parentId: null, updatedAt: 1 }] },
+      'data/settings.json': {}
+    };
+  };
+
+  it('메모 하나, 배운 글씨, 이전 버전 묶음이 깨져 있어도 나머지를 되살리고 몇 개인지 알린다', async () => {
+    const d = await device();
+    const p = await parts();
+    const file = zip({
+      ...p,
+      'data/notes.json': [...p['data/notes.json'], null, { id: '../x' }, 3],
+      'data/settings.json': '{',
+      'data/hand.json': '[',
+      'data/symbols.json': 'null',
+      'data/versions/0.json': '깨짐',
+      'data/versions/1.json': [{ note: 'a', saved: 5, edited: 5, body: { title: '예전', content: null, text: '예전 글', locked: false, enc: null, attachments: [] } }, 7]
+    });
+    const r = await d.load(file, '');
+    expect(r).toMatchObject({ added: 1, broken: 6, versions: 1 });
+    expect(d.note('a')).toMatchObject({ title: '가', text: '글' });
+    expect(d.store.getState().meta.folders.some((f) => f.name === '현장')).toBe(true);
+    expect(await d.past('a')).toContain('예전 글');
+  });
+
+  it('꼭 있어야 하는 것이 없거나 더 새 판이면 아무것도 바꾸지 않는다', async () => {
+    const d = await device();
+    const p = await parts();
+    for (const [o, says] of [
+      [{ ...p, [INFO]: undefined }, '백업이 아니거나'], [{ ...p, [INFO]: { app: '다른 앱', format: 1 } }, '백업이 아니거나'], [{ ...p, [INFO]: { app: 'Journal', format: '1' } }, '백업이 아니거나'],
+      [{ ...p, [INFO]: { app: 'Journal', format: 999 } }, '더 새로운 Journal'], [{ ...p, 'data/notes.json': undefined }, '백업이 아니거나'], [{ ...p, 'data/notes.json': {} }, '백업이 아니거나'], [{ ...p, 'data/meta.json': '' }, '백업이 아니거나']
+    ] as [Record<string, unknown>, string][]) await expect(d.load(zip(o), '')).rejects.toThrow(says);
+    expect(d.store.getState().notes).toEqual([]);
+  });
+
+  it('메모가 하나도 없는 백업도 연다', async () => {
+    const d = await device();
+    const p = await parts();
+    expect(await d.load(zip({ ...p, 'data/notes.json': [] }), '')).toMatchObject({ added: 0, broken: 0 });
+  });
 });
