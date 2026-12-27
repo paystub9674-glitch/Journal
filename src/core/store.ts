@@ -676,6 +676,12 @@ const binnedHere = new Set<string>();
 const binned = (ids: string[], trashed: boolean, why?: string) => (ids.forEach((id) => (trashed ? binnedHere.add(id) : binnedHere.delete(id))), log(trashed ? 'trash' : 'back', ids.map(findNote).filter((n) => !!n), why));
 /** @param why 직접 누른 것이 아니면 그 까닭 */
 export async function setTrashed(ids: string[], trashed: boolean, why?: string) {
+  if (trashed) {
+    const blank = ids.filter((id) => { const n = findNote(id); return !!n && isBlank(n); });
+    const kept = blank.length ? await clearBlanks(blank, why) : 0;
+    ids = ids.filter((id) => !blank.includes(id));
+    if (!ids.length) return void (blank.length && toast(kept ? 'Deleted로 옮겼습니다' : '빈 메모를 지웠습니다'));
+  }
   await binned(ids, trashed, why);
   await patchNotes(ids, { trashed, trashedAt: trashed ? Date.now() : null, ...(trashed ? { firedAt: null } : {}) });
   toast(trashed ? 'Deleted로 옮겼습니다' : '메모를 되살렸습니다', {
@@ -716,6 +722,46 @@ export const deleteForever = async (ids: string[], why?: string) => {
 async function emptyOldTrash() {
   const old = state.notes.filter((n) => trashExpired(n)).map((n) => n.id);
   if (old.length) await deleteForever(old, `Deleted에서 ${TRASH_DAYS}일이 지났습니다`);
+  await sweepBlanks();
+}
+
+/* ---------- 빈 메모 ---------- */
+/** 지금 열려 있는 편집기의 수. 화면을 나누거나 돌리면 같은 메모의 편집기가 새로 만들어진다. */
+export const openHere = new Map<string, number>();
+/** 비어 있어도 알림을 걸어 둔 메모는 남긴다 */
+const rings = (n: Note) => !!n.reminder || !!n.snoozeAt || !!n.firedAt;
+/**
+ * 빈 메모를 치운다. 처음부터 비어 있던 것은 흔적 없이 지우고, 쓰던 글을 모두 지운 것은 지우기 전의 글을 되돌려 담아 Deleted에 둔다.
+ * @returns 글을 되돌려 Deleted에 둔 메모의 수
+ */
+async function clearBlanks(ids: string[], why?: string): Promise<number> {
+  await keeping;
+  const [never, once] = [[] as string[], [] as [string, VersionBody | null][]];
+  for (const id of ids) {
+    const n = findNote(id);
+    if (!n) continue;
+    const old = (await versionsOf(id)).reverse();
+    if (!old.length) never.push(id);
+    else if (!n.trashed) {
+      let was: VersionBody | null = null;
+      for (const v of old) {
+        const b = await loadBody(v, dbx).catch(() => null);
+        if (b && !b.locked && !isBlank({ ...n, ...b })) { was = b; break; }
+      }
+      once.push([id, was]);
+    }
+  }
+  if (never.length) await deleteForever(never);
+  for (const [id, was] of once)
+    await mutate(id, (n) => ({ ...n, ...(was && isBlank({ ...n, attachments: [] }) ? { title: was.title, content: was.content, text: was.text, attachments: was.attachments } : {}), trashed: true, trashedAt: Date.now(), firedAt: null }));
+  if (once.length) await binned(once.map(([id]) => id), true, why);
+  return once.length;
+}
+/** 열어 두지 않은 빈 메모가 남아 있으면 치운다. 다른 기기에서 막 만들어 쓰려는 것일 수 있으므로 한 시간은 둔다. */
+async function sweepBlanks() {
+  const old = Date.now() - 3_600_000;
+  const list = state.notes.filter((n) => isBlank(n) && !n.pinned && !rings(n) && n.updatedAt < old && !openHere.get(n.id)).map((n) => n.id);
+  if (list.length) await clearBlanks(list, '글이 없는 메모입니다');
 }
 
 /** 다른 메모(겹친 수정본 등)나 이전 버전이 아직 쓰는 첨부는 남긴다. note는 첨부가 있던 메모 */
@@ -737,8 +783,11 @@ export async function finishEditing(id: string, isNew: boolean) {
   const doc = n.locked ? (key && n.enc ? (await unseal(key, n.enc)).content : undefined) : n.content;
   if (doc === undefined) return;
   const used = docAttachmentIds(doc);
-  // 넣었다가 뺀 첨부만 남은 새 메모도 빈 메모다
-  if (isNew && isBlank({ ...n, attachments: n.attachments.filter((a) => used.has(a.id)) })) return deleteForever([id]);
+  // 넣었다가 뺀 첨부만 남은 메모도 빈 메모다. 새로 만들면서 저절로 걸린 알림은 보지 않는다.
+  if (!n.trashed && !n.readOnly && isBlank({ ...n, attachments: n.attachments.filter((a) => used.has(a.id)) }) && !(isNew ? belled.has(id) : rings(n))) {
+    if (await clearBlanks([id], '글을 모두 지웠습니다')) toast('글을 모두 지운 메모를 Deleted로 옮겼습니다', { label: '되돌리기', run: () => void setTrashed([id], false) });
+    return;
+  }
   // 본문에서 빠진 주소는 카드도 치운다. 통째로 저장해 둔 페이지는 직접 지울 때까지 남긴다.
   if (!n.locked && n.web) {
     const urls = new Set(urlsOf(n));
@@ -753,7 +802,9 @@ export async function finishEditing(id: string, isNew: boolean) {
 }
 
 /* ---------- 알림 ---------- */
-export const setReminder = (id: string, reminder: Reminder) => mutate(id, (n) => ({ ...n, reminder, snoozeAt: null, firedAt: null }));
+/** 이 기기를 켠 뒤 사람이 알림을 건 메모 */
+const belled = new Set<string>();
+export const setReminder = (id: string, reminder: Reminder) => (belled.add(id), mutate(id, (n) => ({ ...n, reminder, snoozeAt: null, firedAt: null })));
 /** Claude가 시킨 알림. 시각이 지났거나 규칙에 맞는 때가 더 없으면 적힌 시각에 울린 것으로 본다. */
 const bellFor = (o: { at?: number | null; repeat: Repeat; rule?: Rule }): Reminder | null =>
   o.at ? (makeReminder(o.at, o.repeat, o.rule, Date.now()) ?? { start: o.at, at: o.at, repeat: 'none' }) : null;

@@ -18,7 +18,7 @@ import { isNative } from '../core/native';
 import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
 import {
-  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
+  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, openHere, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
   setContent, setFav, setPinned, setReadOnly, setSettings, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
@@ -113,9 +113,6 @@ const storedOf = (n: Note | undefined): string | undefined => {
   if (s === undefined) texts.set(v, (s = JSON.stringify(v)));
   return s;
 };
-
-/** 지금 열려 있는 편집기의 수. 화면을 나누거나 돌리면 같은 메모의 편집기가 새로 만들어진다. */
-const mounted = new Map<string, number>();
 
 function Loaded(p: Props) {
   const [doc, setDoc] = useState<JSONContent | null>(p.note.locked ? null : (p.note.content ?? EMPTY));
@@ -303,13 +300,13 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     const hide = () => void flush();
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);
-    mounted.set(id, (mounted.get(id) ?? 0) + 1);
+    openHere.set(id, (openHere.get(id) ?? 0) + 1);
     return () => {
-      mounted.set(id, mounted.get(id)! - 1);
+      openHere.set(id, openHere.get(id)! - 1);
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', hide);
       // 자리만 옮긴 것이면 아직 빈 메모라도 지우지 않는다
-      void flush().then(() => (mounted.get(id) ? undefined : finishEditing(id, isNew))).then(() => webSoon());
+      void flush().then(() => (openHere.get(id) ? undefined : finishEditing(id, isNew))).then(() => webSoon());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -428,7 +425,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} open={{ leave, flush, find: again, print, past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
       {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );
