@@ -2,28 +2,37 @@ import { stopShutting, useKey, whenLocked } from './atrest';
 import { dropLock, readLock, turnAll, wipe, writeLock } from './db';
 import { turnQuick, wipeQuick } from './draft';
 import type { Vault } from './model';
-import { readSpare, type VaultFile } from './keys';
-import { localKey } from './safe';
-import { changePassword, fromB64, makeKey, unwrap } from './vault';
+import { changePassword, fromB64, makeKey, toB64, unwrap, wrap } from './vault';
 
 /*
  * PC 웹 잠금. Journal을 열 때 암호를 묻고, 한동안 쓰지 않으면 다시 잠그며, 이 브라우저에 저장하는 것을 모두 암호화한다.
  * 이 브라우저에만 해당한다. 드롭박스와 다른 기기의 메모는 그대로다. 휴대폰 앱에는 지문 잠금이 따로 있다.
+ *
+ * QR로 로그인한 브라우저는 묻지 않아도 언제나 감싸서 저장한다(shelter). 푸는 열쇠가 같은 브라우저에 있으므로 이 PC를 쓰는 사람을 막지는 못하고,
+ * 파일을 훑는 프로그램이나 PC의 백업에 글이 그대로 드러나지 않게 할 뿐이다. 사람도 막으려면 여기에 암호를 더한다.
  */
 export interface WebLock extends Vault {
   /** 이만큼(분) 쓰지 않으면 잠근다 */
   idle: number;
   /** 예전에 적힌 것까지 모두 감쌌는지. 도중에 꺼졌으면 다음에 열 때 마저 한다. */
   done: boolean;
-  /** 회사 PC. 암호화한 폴더의 암호로 열고, 복구 열쇠로도 열린다. 시간이 지나도 잠그지 않고 열 때마다 묻는다. */
-  work?: { spare: Vault };
+  /** 암호를 없애도 계속 감싸서 저장한다 */
+  kept?: true;
 }
+interface Shelter {
+  self: string;
+  done: boolean;
+}
+/** 로그인하지 않고 쓰기로 했다는 표시(localStorage) */
+export const SOLO = 'journal-solo';
 export const IDLE = [5, 15, 30, 60];
 export const PASSWORD_MIN = 8;
 
-let lock: WebLock | null = null;
-export const webLock = () => lock;
-const put = (l: WebLock) => writeLock((lock = l));
+let lock: WebLock | Shelter | null = null;
+/** 암호를 묻는 잠금 */
+export const webLock = () => (lock && !('self' in lock) ? lock : null);
+const put = (l: WebLock | Shelter) => writeLock((lock = l));
+const read = async () => (lock = (await readLock<WebLock | Shelter>()) ?? null);
 
 const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('journal-lock');
 let used = Date.now();
@@ -33,14 +42,21 @@ const reopen = () => location.reload();
 whenLocked(() => void readLock().then((l) => l && reopen()));
 
 /** 잠겨 있으면 잠금 정보. 이때는 openLock으로 열기 전까지 저장소를 읽지 않는다. */
-export const loadLock = async () => (lock = (await readLock<WebLock>()) ?? null);
+export async function loadLock() {
+  await read();
+  if (lock && 'self' in lock) {
+    useKey(fromB64(lock.self));
+    if (!lock.done) void finish();
+  }
+  return webLock();
+}
 
 export async function openLock(password: string): Promise<boolean> {
-  const spare = lock?.work && readSpare(password);
-  const raw = lock && ((await unwrap(lock, password)) ?? (spare ? await unwrap(lock.work!.spare, spare) : null));
+  const l = webLock();
+  const raw = l && (await unwrap(l, password));
   if (!raw) return false;
-  useKey(lock!.work ? localKey(raw) : raw);
-  if (!lock!.done) void finish();
+  useKey(raw);
+  if (!l.done) void finish();
   return true;
 }
 /** 다른 탭이 새로 열리기 직전에 적은 것까지 바꾸도록 한 번 더 훑는다 */
@@ -53,10 +69,18 @@ async function turnEach() {
 async function finish() {
   await turnEach();
   // 그 사이 다른 탭에서 암호를 바꿨을 수 있다
-  if (await loadLock()) await put({ ...lock!, done: true });
+  if (await read()) await put({ ...lock!, done: true });
 }
 
 export async function turnOn(password: string, idle: number) {
+  await read();
+  if (lock && 'self' in lock) {
+    // 이미 감싸 두었으므로 그 열쇠를 암호로 잠그기만 한다
+    const { self, done } = lock;
+    await put({ ...(await wrap(password, fromB64(self))), idle, done, kept: true });
+    tabs?.postMessage('reopen');
+    return watch();
+  }
   const { vault, raw } = await makeKey(password);
   await put({ ...vault, idle, done: false });
   useKey(raw);
@@ -65,20 +89,26 @@ export async function turnOn(password: string, idle: number) {
   await finish();
   watch();
 }
-/** 회사 PC로 연결할 때. 무엇이든 적기 전에 불러, 처음부터 감싼 것만 남긴다. */
-export async function turnOnWork(v: VaultFile, raw: string) {
-  await put({ ...v.pass, work: { spare: v.spare }, idle: 0, done: false });
-  useKey(localKey(fromB64(raw)));
+/** 이제부터 언제나 감싸서 저장한다. 무엇이든 적기 전에 불러, 이 브라우저에 글이 그대로 남지 않게 한다. */
+export async function shelter() {
+  await read();
+  if (lock) return 'self' in lock ? undefined : put({ ...lock, kept: true });
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  await put({ self: toB64(raw), done: false });
+  useKey(raw);
   tabs?.postMessage('reopen');
   await finish();
 }
-/** 집에서 암호를 바꿨다. 다음에 열 때부터 새 암호를 묻는다. */
-export async function followVault(v: VaultFile) {
-  if ((await loadLock())?.work) await put({ ...lock!, ...v.pass, work: { spare: v.spare } });
-}
 export async function turnOff(password: string): Promise<boolean> {
-  if (!(await loadLock()) || !(await unwrap(lock!, password))) return false;
-  await put({ ...lock!, done: false });
+  await read();
+  const l = webLock();
+  const raw = l && (await unwrap(l, password));
+  if (!raw) return false;
+  if (l.kept) {
+    await put({ self: toB64(raw), done: l.done });
+    return true;
+  }
+  await put({ ...l, done: false });
   // 열쇠를 가진 다른 탭이 계속 감싸서 적으면 끈 뒤에 읽지 못하므로 먼저 새로 열게 한다
   tabs?.postMessage('reopen');
   stopShutting();
@@ -90,18 +120,23 @@ export async function turnOff(password: string): Promise<boolean> {
   return true;
 }
 export async function changeLock(old: string, next: string): Promise<boolean> {
-  const v = (await loadLock()) && (await changePassword(lock!, old, next));
-  if (v) await put({ ...lock!, ...v });
+  await read();
+  const l = webLock();
+  const v = l && (await changePassword(l, old, next));
+  if (v) await put({ ...l, ...v });
   return !!v;
 }
 export async function setIdle(idle: number) {
-  if (await loadLock()) await put({ ...lock!, idle });
+  await read();
+  const l = webLock();
+  if (l) await put({ ...l, idle });
 }
 
-/** 암호를 잊었을 때. 이 브라우저에 둔 것을 모두 지우고 처음 상태로 돌린다. */
+/** 로그아웃하거나 암호를 잊었을 때. 이 기기에 둔 것을 모두 지우고 처음 상태로 돌린다. */
 export async function forget() {
   await wipe();
   wipeQuick();
+  localStorage.removeItem(SOLO);
   tabs?.postMessage('reopen');
   reopen();
 }
@@ -111,7 +146,7 @@ let hide: () => void = () => {};
 export const onHide = (f: () => void) => (hide = f);
 let closing = false;
 export function lockWeb(all = true) {
-  if (!lock || closing) return;
+  if (!webLock() || closing) return;
   closing = true;
   if (all) tabs?.postMessage('lock');
   hide();
@@ -125,7 +160,7 @@ export function watch() {
   if (watching) return;
   watching = true;
   used = Date.now();
-  const idle = () => !!lock?.idle && Date.now() - used >= lock.idle * 60_000;
+  const idle = () => !!webLock()?.idle && Date.now() - used >= webLock()!.idle * 60_000;
   const use = () => {
     // 잠들었다 깨어난 컴퓨터에서 마우스를 먼저 움직여도 지난 시간을 잊지 않는다
     if (idle()) return lockWeb();

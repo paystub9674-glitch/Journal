@@ -168,7 +168,7 @@ final class Tidy {
     /** 이 차례를 이 기기가 맡는다고 드롭박스에 적는다. 다른 기기가 먼저 적었으면 false */
     private static boolean claim(Context c, long slot) throws IOException, JSONException {
         SharedPreferences p = Reminders.prefs(c);
-        // 다른 기기에서 암호화한 뒤 암호를 넣기 전에는 누가 맡았는지 볼 수 없으므로 다른 기기에 맡긴다
+        // 다른 기기에서 암호화한 뒤 이 기기를 열기 전에는 누가 맡았는지 볼 수 없으므로 다른 기기에 맡긴다
         if (Safe.waiting(p)) return false;
         SyncWorker.Box box = SyncWorker.ready(p);
         // 드롭박스에 연결하지 않았으면 나눠 맡을 다른 기기도 없다

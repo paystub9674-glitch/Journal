@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync, zipSync } from 'fflate';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { PROJECT, relayUrl } from './src/core/relay.ts';
 
 const dir = (p: string) => new URL(`./node_modules/${p}`, import.meta.url);
 const file = (p: string) => new Uint8Array(readFileSync(dir(p)));
@@ -88,7 +89,7 @@ const offline = (): Plugin => ({
 });
 
 /**
- * 화면이 드롭박스 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
+ * 화면이 드롭박스와 QR 로그인의 전달함(relay.ts) 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
  * 메모나 가져온 파일에 나쁜 내용이 섞여 있어도 밖으로 새지 않게 하는 마지막 울타리다.
  */
 const guard = (): Plugin => ({
@@ -105,6 +106,7 @@ const guard = (): Plugin => ({
       // 파일 하나짜리 PC판은 코드가 화면 안에 들어 있어 그 내용만 허용한다
       const own = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].filter((m) => m[1]).map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
       const dropbox = [process.env.VITE_DBX_API ?? 'https://api.dropboxapi.com', process.env.VITE_DBX_CONTENT ?? 'https://content.dropboxapi.com'];
+      const relay = relayUrl(process.env.VITE_RELAY ?? PROJECT, process.env.VITE_RELAY_API);
       const csp = [
         "default-src 'none'",
         // DWG를 읽는 라이브러리가 실행 중에 함수를 만들어 쓰므로 'unsafe-eval'이 필요하다
@@ -116,7 +118,7 @@ const guard = (): Plugin => ({
         "media-src 'self' blob: data:",
         // 저장한 웹페이지를 펼치는 자리. 그 안에도 이 규칙이 그대로 걸린다.
         'frame-src blob:',
-        ["connect-src 'self' blob: data:", ...new Set(dropbox)].join(' '),
+        ["connect-src 'self' blob: data:", ...new Set(dropbox), ...(relay ? [relay] : [])].join(' '),
         "manifest-src 'self'",
         "base-uri 'none'",
         "form-action 'none'"

@@ -39,6 +39,7 @@ let failed = 0;
 const ok = (name, cond, extra = '') => { if (!cond) failed++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond ? '' : ` ${extra}`}`); };
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+await ctx.addInitScript(() => { try { localStorage.setItem('journal-solo', '1'); } catch { /* 빈 화면 */ } });
 const page = await ctx.newPage();
 page.setDefaultTimeout(5000);
 const errors = [];

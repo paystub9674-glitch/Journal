@@ -63,22 +63,20 @@ export class AuthLostError extends Error {}
 const b64url = (b: Uint8Array) =>
   btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+/** 코드를 청한 쪽만 그 코드를 쓸 수 있게 하는 한 쌍. challenge는 드롭박스에 알리고, verifier는 코드를 쓸 때 낸다. */
+export async function newProof(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  return { verifier, challenge: b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))) };
+}
+/** 드롭박스의 허용 화면 */
+export const allowUrl = (appKey: string, challenge: string, more: Record<string, string> = {}) =>
+  `https://www.dropbox.com/oauth2/authorize?${new URLSearchParams({ client_id: appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', token_access_type: 'offline', ...more })}`;
 /** @param back 로그인한 뒤 돌아올 주소. 없으면 드롭박스 화면에 코드가 나온다. */
 /** @param scope 정하면 앱이 가진 권한 가운데 이것만 받는다 */
 export async function beginAuth(appKey: string, back?: string, scope?: string): Promise<{ url: string; verifier: string; state: string }> {
-  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const { verifier, challenge } = await newProof();
   const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  const q = new URLSearchParams({
-    client_id: appKey,
-    response_type: 'code',
-    code_challenge: b64url(new Uint8Array(hash)),
-    code_challenge_method: 'S256',
-    token_access_type: 'offline',
-    ...(scope && { scope }),
-    ...(back && { redirect_uri: back, state })
-  });
-  return { url: `https://www.dropbox.com/oauth2/authorize?${q}`, verifier, state };
+  return { url: allowUrl(appKey, challenge, { ...(scope && { scope }), ...(back && { redirect_uri: back, state }) }), verifier, state };
 }
 
 export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth & { scope: string }> {
