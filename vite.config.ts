@@ -84,34 +84,37 @@ const noWasmUrl = (): Plugin => ({
 const places = (): Plugin => ({
   name: 'places',
   apply: 'build',
-  enforce: 'post',
-  generateBundle(_, bundle) {
-    for (const [name, c] of Object.entries(bundle)) {
-      if (name.endsWith('.map')) delete bundle[name];
-      if (c.type !== 'chunk' || !c.map) continue;
-      const files: string[] = [];
-      const at = c.map.sources.map((s) => {
-        const own = /(?:^|\/)(src\/.+)$/.exec(s)?.[1];
-        const lib = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(s)?.[1];
-        const file = own ?? lib ?? 'vite';
-        const i = files.indexOf(file);
-        return { i: i < 0 ? files.push(file) - 1 : i, own: !!own };
-      });
-      const lines = decode(c.map.mappings).map((l) => {
-        const out: number[] = [];
-        let was = '';
-        for (const [col, src, line] of l) {
-          if (src === undefined) continue;
-          const { i, own } = at[src];
-          // 라이브러리는 이름만 남긴다
-          const n = own ? line! + 1 : 0;
-          if (was === `${i}:${n}`) continue;
-          was = `${i}:${n}`;
-          out.push(col, i, n);
-        }
-        return out;
-      });
-      this.emitFile({ type: 'asset', fileName: `places/${name.replace(/^assets\//, '')}.json`, source: JSON.stringify({ files, lines }) });
+  // vite가 맨 앞에 한 줄을 더 넣은 다음의 표를 읽어야 줄이 맞는다
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      for (const [name, c] of Object.entries(bundle)) {
+        if (name.endsWith('.map')) delete bundle[name];
+        if (c.type !== 'chunk' || !c.map) continue;
+        const files: string[] = [];
+        const at = c.map.sources.map((s) => {
+          const own = /(?:^|\/)(src\/.+)$/.exec(s)?.[1];
+          const lib = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(s)?.[1];
+          const file = own ?? lib ?? 'vite';
+          const i = files.indexOf(file);
+          return { i: i < 0 ? files.push(file) - 1 : i, own: !!own };
+        });
+        const lines = decode(c.map.mappings).map((l) => {
+          const out: number[] = [];
+          let was = '';
+          for (const [col, src, line] of l) {
+            if (src === undefined) continue;
+            const { i, own } = at[src];
+            // 라이브러리는 이름만 남긴다
+            const n = own ? line! + 1 : 0;
+            if (was === `${i}:${n}`) continue;
+            was = `${i}:${n}`;
+            out.push(col, i, n);
+          }
+          return out;
+        });
+        this.emitFile({ type: 'asset', fileName: `places/${name.replace(/^assets\//, '')}.json`, source: JSON.stringify({ files, lines }) });
+      }
     }
   }
 });
@@ -122,7 +125,8 @@ const offline = (): Plugin => ({
   apply: 'build',
   enforce: 'post',
   generateBundle(_, bundle) {
-    const files = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
+    // 소스맵은 places가 표를 만든 다음 지우므로 여기서는 아직 남아 있다
+    const files = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !f.endsWith('.map')).sort();
     const version = createHash('sha256').update(files.join()).digest('hex').slice(0, 10);
     const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8').replace('__VERSION__', version).replace('__FILES__', JSON.stringify(files.map((f) => `./${f}`)));
     this.emitFile({ type: 'asset', fileName: 'sw.js', source });

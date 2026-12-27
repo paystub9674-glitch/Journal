@@ -1,6 +1,6 @@
 // 내보낸 모양 그대로의 시험: 오프라인, 새 버전으로 바뀌기, 파일 하나짜리 PC판
 // node test/e2e-ship.mjs [스크린샷 폴더]   (npm run build 와 build:single 을 먼저 한다)
-import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -166,6 +166,15 @@ try {
   await ctx.close();
 
   const assets = readdirSync('dist/assets');
+  const kept = JSON.parse(/const FILES = (\[.*?\]);/.exec(readFileSync('dist/sw.js', 'utf8'))[1]);
+  const lost = kept.filter((x) => !existsSync(join('dist', x)));
+  ok('오프라인 보관 목록의 파일이 모두 있다', kept.length > 5 && !lost.length, lost.join());
+  // 오류 메모에 원본의 자리가 맞게 적히는지. 빌드 도구가 코드를 옮기면 어긋날 수 있다
+  const wrong = readdirSync('dist/places').flatMap((f) => {
+    const code = readFileSync(join('dist/assets', f.slice(0, -5)), 'utf8').split('\n');
+    return code.length === JSON.parse(readFileSync(join('dist/places', f), 'utf8')).lines.length ? [] : [f];
+  });
+  ok('원본의 자리를 찾는 표가 코드와 줄이 맞는다', !wrong.length, wrong.join());
   ok('안드로이드가 풀어서 이름을 바꾸는 .gz가 없다', !assets.some((x) => x.endsWith('.gz')) && assets.filter((x) => x.endsWith('.ttfz')).length === 2, assets.filter((x) => /gz|ttf/.test(x)).join());
 
   // 2. 파일 하나짜리 PC판
