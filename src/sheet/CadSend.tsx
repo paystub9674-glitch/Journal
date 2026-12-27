@@ -109,8 +109,8 @@ export function CadSend({ ink, name, locked, fix, close }: { ink: InkDoc; name: 
         ) : <p>{fit ? '치수가 맞지 않아 현장에서 그린 모양만 담습니다.' : '벽에 적은 치수가 없어 그린 모양만 담습니다.'} 크기는 어림한 것이니 재어 쓰지 마세요.</p>}
         {locked && <p className="dim">잠근 메모입니다. 보낸 파일은 잠기지 않습니다.</p>}
         <button type="button" className="btn" disabled={busy} onClick={() => void share()}>{busy ? '보내는 중…' : isNative ? '공유' : '이 기기에 저장'}</button>
-        {/* 회사 PC의 연결은 암호화한 폴더만 볼 수 있어 다른 폴더에 저장하지 못한다 */}
-        {!safe.work && (
+        {/* QR로 로그인한 PC는 암호화한 폴더만 볼 수 있어 다른 폴더에 저장하지 못한다 */}
+        {!safe.lite && (
           <>
             <button type="button" className="btn ghost" disabled={busy || !linked || dir === undefined} onClick={() => (dir === null ? setChoosing(true) : void drop(dir!))}>드롭박스{dir ? ` ‘${nameOf(dir)}’` : ''}에 저장</button>
             {!linked ? <p className="dim">드롭박스를 연결하면 드롭박스에 바로 저장할 수 있습니다.</p>

@@ -39,10 +39,11 @@ const follow = () => {
 setSyncedHandler(follow);
 async function endLogin(q: URLSearchParams) {
   try {
-    const auth = await finishLogin(q);
-    if (!auth) return toast('로그인을 취소했습니다');
-    await connect(auth);
-    toast('드롭박스에 연결했습니다');
+    const got = await finishLogin(q);
+    if (!got) return toast('로그인을 취소했습니다');
+    const lite = getState().safe.lite;
+    await connect(got.auth, got.guest);
+    if (!getState().safe.need) toast(lite ? '클로드를 연결했습니다' : '드롭박스에 연결했습니다');
   } catch (e) {
     toast(e instanceof TypeError ? '인터넷 연결을 확인하고 다시 로그인해 주세요' : (e as Error).message);
   }

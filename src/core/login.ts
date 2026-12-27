@@ -11,7 +11,7 @@ import { isNative } from './native';
  */
 const BUILT = 'ztwhuw2ugtlrafi';
 export const APP_KEY: string = import.meta.env?.VITE_DBX_KEY ?? BUILT;
-/** 암호화한 폴더만 보는 드롭박스 앱(App folder)의 App key. 이것도 비밀값이 아니다. 비어 있으면 화면에서 직접 적는다. */
+/** 암호화한 메모를 두는 드롭박스 앱(App folder)의 App key. 이것도 비밀값이 아니다. 비어 있으면 화면에서 직접 적는다. */
 export const SAFE_KEY: string = import.meta.env?.VITE_SAFE_KEY ?? '';
 /** 연결을 허용할 때 드롭박스 앱이 가져야 하는 권한 */
 export const SCOPES = ['files.metadata.read', 'files.content.read', 'files.content.write'];
@@ -31,12 +31,14 @@ interface Going {
   state: string;
   back: string;
   at: number;
+  /** 이 기기를 새로 쓰려고 로그인하는 것이다(store.ts의 connect) */
+  guest?: boolean;
 }
 
-export async function login(appKey: string) {
+export async function login(appKey: string, guest = false) {
   const back = backTo();
   const { url, verifier, state } = await beginAuth(appKey, back);
-  localStorage.setItem(GOING, JSON.stringify({ appKey, verifier, state, back, at: Date.now() } satisfies Going));
+  localStorage.setItem(GOING, JSON.stringify({ appKey, verifier, state, back, at: Date.now(), guest } satisfies Going));
   location.assign(url);
 }
 
@@ -50,7 +52,7 @@ export function takeReply(): URLSearchParams | null {
 }
 
 /** @returns 연결 정보. 드롭박스 화면에서 취소했으면 null */
-export async function finishLogin(q: URLSearchParams): Promise<Auth | null> {
+export async function finishLogin(q: URLSearchParams): Promise<{ auth: Auth; guest: boolean } | null> {
   const going = JSON.parse(localStorage.getItem(GOING) ?? 'null') as Going | null;
   localStorage.removeItem(GOING);
   // 내가 누른 로그인의 답이 아니면 받지 않는다. 남의 계정으로 연결시키려는 주소일 수 있다.
@@ -58,5 +60,5 @@ export async function finishLogin(q: URLSearchParams): Promise<Auth | null> {
   if (q.get('error') === 'access_denied') return null;
   const code = q.get('code');
   if (!code) throw new DbxError(400, q.get('error_description') ?? q.get('error') ?? '');
-  return finishAuth(going.appKey, going.verifier, code, going.back);
+  return { auth: await finishAuth(going.appKey, going.verifier, code, going.back), guest: !!going.guest };
 }

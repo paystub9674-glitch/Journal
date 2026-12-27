@@ -31,6 +31,13 @@ public class LockPlugin extends Plugin {
         call.resolve(now());
     }
 
+    /** 다른 기기의 로그인을 허용하기 전에 본인인지 확인한다 */
+    @PluginMethod
+    public void confirm(PluginCall call) {
+        ask(call, new BiometricPrompt.PromptInfo.Builder().setTitle(call.getString("title", getContext().getString(R.string.lock_title))).setSubtitle(call.getString("text"))
+            .setAllowedAuthenticators(Lock.screen()).build(), null, (x) -> call.resolve());
+    }
+
     /** 켤 때도 끌 때도 본인인지 확인한다 */
     @PluginMethod
     public void setApp(PluginCall call) {

@@ -155,4 +155,46 @@ describe('브라우저 잠금', () => {
     expect(await t.allRecs()).toEqual([]);
     expect(await t.allDrafts()).toEqual([]);
   });
+
+  it('QR로 로그인한 기기는 암호 없이 열리되, 글을 그대로 적지는 않는다', async () => {
+    let t = await tab();
+    await fill(t);
+    await t.shelter();
+    expect(await raw()).not.toMatch(/비밀/);
+    await same(t);
+    t = await tab();
+    expect(await t.loadLock()).toBeNull();
+    await same(t);
+    await t.putRecs([rec('c', '비밀 셋째')]);
+    expect(await raw()).not.toMatch(/비밀/);
+  });
+
+  it('그 기기에 브라우저 잠금을 켰다 꺼도 글이 그대로 적히지 않는다', async () => {
+    let t = await tab();
+    await fill(t);
+    await t.shelter();
+    await t.turnOn(PW, 15);
+    t = await tab();
+    expect(await t.loadLock()).toBeTruthy();
+    expect(await t.openLock('틀린 암호 1234')).toBe(false);
+    expect(await t.openLock(PW)).toBe(true);
+    await same(t);
+    expect(await t.turnOff(PW)).toBe(true);
+    expect(await raw()).not.toMatch(/비밀/);
+    t = await tab();
+    expect(await t.loadLock()).toBeNull();
+    await same(t);
+  });
+
+  it('잠금을 켜 둔 브라우저에서 로그인하면, 나중에 잠금을 꺼도 글이 그대로 적히지 않는다', async () => {
+    let t = await tab();
+    await fill(t);
+    await t.turnOn(PW, 15);
+    await t.shelter();
+    expect(await t.turnOff(PW)).toBe(true);
+    expect(await raw()).not.toMatch(/비밀/);
+    t = await tab();
+    expect(await t.loadLock()).toBeNull();
+    await same(t);
+  });
 });
