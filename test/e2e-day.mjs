@@ -156,6 +156,9 @@ await step('일정에서 메모 잇기', async () => {
   await card.waitFor();
   await card.getByRole('button', { name: '메모 잇기' }).click();
   const m = P.getByRole('dialog', { name: '메모 잇기' });
+  const best = m.getByRole('group', { name: '비슷한 메모' }).getByRole('checkbox');
+  ok('제목이 비슷한 메모를 먼저 권한다', (await best.first().innerText()).trim() === '현장 확인 준비물', (await best.allInnerTexts()).join('|'));
+  await pc.shot('804-near');
   await m.getByLabel('이을 메모 찾기').fill('준비물');
   await m.getByRole('checkbox', { name: '현장 확인 준비물' }).click();
   await P.waitForTimeout(200);
@@ -207,6 +210,9 @@ await step('메모에서 일정 잇기', async () => {
   await ed.waitFor();
   await ed.getByRole('button', { name: '메뉴', exact: true }).click();
   await P.getByRole('button', { name: '일정 잇기' }).click();
+  await P.locator('.tie-menu').getByRole('checkbox').first().waitFor();
+  await pc.shot('806-near-event');
+  ok('메모의 글에 나온 말(별관)이 든 일정을 먼저 권한다', (await P.getByRole('group', { name: '비슷한 일정' }).getByRole('checkbox').allInnerTexts()).join('|').startsWith('현장 확인 | 별관'), await P.locator('.tie-menu').innerText());
   await P.getByLabel('이을 일정 찾기').fill('크리스마스');
   await P.getByRole('checkbox', { name: '크리스마스' }).waitFor();
   await pc.shot('806-pick-event');

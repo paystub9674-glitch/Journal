@@ -2,8 +2,8 @@ import { App as CapApp } from '@capacitor/app';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { JSONContent } from '@tiptap/core';
 import {
-  Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, Columns2, Combine, EllipsisVertical, Folder, FolderPlus, LayoutGrid, Menu as Burger, MessageCircleQuestion, Palette, Pin,
-  Plus, Rows3, Search, Star, Tag, Trash2, X, Eye, EyeOff
+  Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, CheckCheck, Columns2, Combine, EllipsisVertical, Folder, FolderPlus, LayoutGrid, Menu as Burger, MessageCircleQuestion, Palette, Pin,
+  Plus, Rows3, Search, Star, Tag, Trash2, X, Eye, EyeOff, Sigma
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { morningOf, onceAt } from '../core/bells';
@@ -20,6 +20,7 @@ import { passes, sameFilter, toggleFilter, withChildren, type Filter } from '../
 import { josa } from '../core/josa';
 import { lockWeb, SOLO } from '../core/lock';
 import { isNative, Native, type Go } from '../core/native';
+import { letterText, lettersOf } from '../core/letters';
 import { nextDue } from '../core/reminders';
 import {
   addFolder, addNote, attach, deleteForever, getState, isAway, mergeNotes, moveToFolder, onToast, openDiary, placeNotes, putAway, remindNotes, setAlertHandler, setColor, setContent, setFav, setFiredHandler, setGoHandler, setOpenHandler, setPairHandler, setPinned, setReadOnly, setSearchHandler, setSettings, setSort,
@@ -1029,7 +1030,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   const joined = topTitle && view === 'split' && !!noteBar && fits;
   /** 메모를 고르면 맨 위 줄이 고른 메모에 할 일로 바뀐다. 고른 메모를 두고 Claude에게 묻는 동안에는 찾기 칸을 둔다. */
   const selecting = topTitle && picked.size > 0 && !ask;
-  const selection = <SelectionBar ids={[...picked]} trash={trash} merge={() => void merge()} clear={() => setPicked(new Set())} />;
+  const selection = <SelectionBar ids={[...picked]} all={() => run('all')} full={groups.every((g) => g.notes.every((n) => picked.has(n.id)))} trash={trash} merge={() => void merge()} clear={() => setPicked(new Set())} />;
   const emptyTrash = trash && total > 0 && !searching && (
     <button type="button" className="btn ghost" onClick={() => window.confirm(`Deleted의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>Deleted 비우기</button>
   );
@@ -1375,7 +1376,7 @@ function Empty({ section, q, none }: { section: Section; q: boolean; none: boole
   return <p className="empty">{text}</p>;
 }
 
-function SelectionBar({ ids, trash, merge, clear }: { ids: string[]; trash: boolean; merge: () => void; clear: () => void }) {
+function SelectionBar({ ids, all, full, trash, merge, clear }: { ids: string[]; all: () => void; /** 목록의 것을 모두 골랐는지 */ full: boolean; trash: boolean; merge: () => void; clear: () => void }) {
   const notes = useNotes();
   const sel = notes.filter((n) => ids.includes(n.id));
   const act = (f: () => Promise<unknown>) => () => { void f(); clear(); };
@@ -1402,11 +1403,19 @@ function SelectionBar({ ids, trash, merge, clear }: { ids: string[]; trash: bool
           <PopButton label="색상" icon={<Palette size={19} />}>{(close) => <ColorMenu value={null} onPick={(c) => { close(); act(() => setColor(ids, c))(); }} />}</PopButton>
           <PopButton label="폴더" title="폴더 (Ctrl+M)" icon={<Folder size={19} />}>{(close) => <FolderMenu value={sel.every((n) => n.folderId === sel[0]?.folderId) ? (sel[0]?.folderId ?? null) : ''} onPick={(f) => { close(); act(() => moveToFolder(ids, f))(); }} />}</PopButton>
           <PopButton label="태그" icon={<Tag size={19} />}>{() => <TagMenu notes={sel} />}</PopButton>
-          {!lite && <button type="button" className="icon" onClick={act(() => setUnseen(ids, !allUnseen))} data-t="/claude" aria-label={allUnseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기'} title={allUnseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기'}>{allUnseen ? <Eye size={19} /> : <EyeOff size={19} />}</button>}
           <button type="button" className="icon" onClick={act(() => (allArchived ? takeOut(ids) : putAway(ids)))} aria-label={allArchived ? 'Archive에서 꺼내기' : '보관'} title={`${allArchived ? 'Archive에서 꺼내기' : '보관'} (Ctrl+E)`}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
           <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} data-t="/삭제" aria-label="Deleted로" title="Deleted로 (Ctrl+D)"><Trash2 size={19} /></button>
         </>
       )}
+      <PopButton label="더보기" t=".." icon={<EllipsisVertical size={19} />}>
+        {(close) => (
+          <div className="menu">
+            <button type="button" className="menu-item" onClick={() => { close(); if (full) clear(); else all(); }}>{full ? <><X size={17} /> 전체 선택 해제</> : <><CheckCheck size={17} /> 전체 선택</>}</button>
+            {!trash && !lite && <button type="button" className="menu-item" onClick={() => { close(); act(() => setUnseen(ids, !allUnseen))(); }}>{allUnseen ? <><Eye size={17} /> Claude에게 보이기</> : <><EyeOff size={17} /> Claude에게 보이지 않기</>}</button>}
+            <p className="menu-item said"><Sigma size={17} /><span className="grow">글자 수</span><span className="dim">{letterText(lettersOf(sel.map((n) => n.text).join('\n')))}</span></p>
+          </div>
+        )}
+      </PopButton>
     </div>
   );
 }

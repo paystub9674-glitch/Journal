@@ -274,12 +274,13 @@ export function pressStart(e: React.PointerEvent, src: Source) {
   const still = (ev: TouchEvent) => { if (armed && ev.cancelable) ev.preventDefault(); };
   if (touch) el0.addEventListener('touchmove', still, { passive: false });
 
-  const hold = touch
+  // 마우스와 펜은 누르자마자 끌 수 있으므로, 가만히 누르고 있을 때만 고르기가 된다
+  const hold = touch || src.onHold
     ? setTimeout(() => {
         armed = true;
-        buzz('lift');
+        if (e.pointerType !== 'mouse') buzz('lift');
         src.onHold?.();
-      }, HOLD_MS)
+      }, touch ? HOLD_MS : 550)
     : undefined;
 
   const move = (ev: PointerEvent) => {
@@ -288,6 +289,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
     if (!drag) {
       if (!far) return;
       if (touch && !armed) return end();
+      clearTimeout(hold);
       emit({ kind: src.kind, ids: src.ids(), label: src.label(), x: ev.clientX, y: ev.clientY, over: null });
       document.body.classList.add('dragging');
       if (e.pointerType === 'pen') buzz('lift');

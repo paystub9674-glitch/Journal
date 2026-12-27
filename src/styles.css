@@ -826,7 +826,6 @@ html[data-theme='dark'] { --sat: #7fb2ec; --sun: #ff8a80; }
 span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 /* 고르는 동안에는 메모를 고를 때처럼 고른 것에 할 일만 보인다. 그대로 두고 찾거나 물을 때는 찾기 칸을 함께 보인다. */
 .topbar:has(.drive-bar > .head.select) { background: var(--accent-soft); &:not(.typing) .search-box { display: none; } }
-.pick-all { flex: none; white-space: pre; i { font-style: normal; } }
 .choosing .drive-pick { display: grid; } @media (hover: hover) and (pointer: fine) { .drive-pick { display: grid; } }
 .drive-pick ~ .drive-open { padding-left: 8px; } .drive-row.picked { background: var(--accent-soft); outline: 0; } .drive-bar > .head.select { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 2px; min-height: 0; padding: 0; background: none; }
  .drive-row > .icon { flex: none; }
@@ -1133,10 +1132,11 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
   .bar-end .search-box { flex: 0 0 42px; margin: 0; }
   /* 찾는 동안에는 제목 자리까지 찾기 칸이 쓴다 */
   .topbar.small.typing { display: flex; > .bar-title { display: none; } > .bar-end { flex: 1; min-width: 0; } .search-box { flex: 1 1 0; } }
+  .topbar.small.picking { display: flex; }
   .topbar.small:has(.drive-bar > .head.select) { display: flex; &:not(.typing) > .bar-end { display: none; } }
   .search { margin: 0 4px; }
   .search-box.tight .search { margin: 0; }
-  .topbar:has(.drive-bar > .head.select) > .burger, .pick-all i { display: none; } .pick-all { padding-inline: 10px; }
+  .topbar:has(.drive-bar > .head.select) > .burger { display: none; }
   /* 맨 위 줄에 적은 제목은 목록 위에 다시 적지 않는다 */
   &:not([data-theme='terminal']) .main:is(.diary, .ledger, .wiki, .suggest) .head > h1 { display: none; }
   &:not([data-theme='terminal']) .main:is(.wiki, .suggest) .list-pane > .head:not(:has(button)) { display: none; }

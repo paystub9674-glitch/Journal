@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowUpDown, ChevronRight, CornerLeftUp, Download, File as FileIcon, FileImage, FileSpreadsheet, FileText, Film, Folder, FolderInput, FolderPlus, HardDriveDownload, MoreVertical, Music, Pencil, Plus, Share2, Trash2, Upload, X
+  ArrowLeft, ArrowUpDown, CheckCheck, ChevronRight, CornerLeftUp, Download, File as FileIcon, FileImage, FileSpreadsheet, FileText, Film, Folder, FolderInput, FolderPlus, HardDriveDownload, MoreVertical, Music, Pencil, Plus, Share2, Trash2, Upload, X
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -316,11 +316,13 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
     <div className="head select">
       <button type="button" className="icon" onClick={unpick} data-unpick data-t="x" aria-label="선택 끝내기"><X size={20} /></button>
       <b>{chosen.length}개 선택</b>
-      <button type="button" className="btn ghost pick-all" onClick={() => (allIn ? unpick() : setPicked(new Set(order)))} aria-label={allIn ? '모두 빼기' : '모두 고르기'}>{allIn ? <><i>모두 </i>빼기</> : <>모두<i> 고르기</i></>}</button>
       <span className="grow" />
       <button type="button" className="icon" onClick={() => downloadAll(chosen)} disabled={!chosen.some((x) => !x.folder && !x.web)} data-t="/다운로드" aria-label="고른 파일 다운로드" title="고른 파일 다운로드"><Download size={19} /></button>
       {!ours && <button type="button" className="icon" onClick={() => setMoving(chosen)} data-t="/옮기기" aria-label="다른 폴더로 옮기기" title="다른 폴더로 옮기기"><FolderInput size={19} /></button>}
       {!ours && <button type="button" className="icon danger" onClick={() => removeAll(chosen)} data-t="/삭제" aria-label="고른 것 삭제" title="고른 것 삭제"><Trash2 size={19} /></button>}
+      <PopButton label="더보기" t=".." icon={<MoreVertical size={19} />}>
+        {(close) => <div className="menu"><button type="button" className="menu-item" onClick={() => { close(); if (allIn) unpick(); else setPicked(new Set(order)); }}>{allIn ? <><X size={17} /> 전체 선택 해제</> : <><CheckCheck size={17} /> 전체 선택</>}</button></div>}
+      </PopButton>
     </div>
   ) : <>{heading ?? crumbs}{toolBar ? createPortal(tools, toolBar) : <><span className="grow" />{tools}</>}</>;
   const marquee = (e: React.PointerEvent) => {
@@ -370,7 +372,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
                           onChange={() => {}} onClick={(e) => setPicked(pickByClick({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false }, x.path, order, picked, anchor)!)} /></label>
                       ) : <span className="drive-pick" />}
                       <button type="button" className="drive-open" onClick={(e) => click(e, x)}
-                        onPointerDown={(e) => { if (e.pointerType !== 'mouse' && canPick(x) && !some) holdStart(e, () => { anchor.current = { id: x.path, base: new Set([x.path]) }; setPicked(new Set([x.path])); }); }}>
+                        onPointerDown={(e) => { if (canPick(x) && !some) holdStart(e, () => { anchor.current = { id: x.path, base: new Set([x.path]) }; setPicked(new Set([x.path])); }); }}>
                         <I size={21} />
                         <span className="row-main">
                           <b>{x.name}</b>
