@@ -10,7 +10,7 @@ const PENDING = 'journal-auth';
 
 /**
  * 드롭박스에 로그인하는 칸. 웹에서는 드롭박스 화면으로 다녀오고, 휴대폰 앱에서는 나온 코드를 옮겨 적는다.
- * @param fresh 이 기기를 새로 쓰려는 것이다(store.ts의 connect)
+ * @param fresh 이 기기를 새로 쓰려는 것이다(store/enter.ts의 connect)
  */
 export function DropboxLogin({ fresh, done }: { fresh: boolean; done: (a: Auth) => Promise<void> }) {
   const known = useStore((s) => (s.safe.lite ? '' : s.auth?.appKey));

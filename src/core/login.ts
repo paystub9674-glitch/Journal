@@ -32,7 +32,7 @@ interface Going {
   state: string;
   back: string;
   at: number;
-  /** 이 기기를 새로 쓰려고 로그인하는 것이다(store.ts의 connect) */
+  /** 이 기기를 새로 쓰려고 로그인하는 것이다(store/enter.ts의 connect) */
   guest?: boolean;
 }
 

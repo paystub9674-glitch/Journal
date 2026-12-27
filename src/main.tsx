@@ -93,7 +93,7 @@ try {
   indexedDB.deleteDatabase('rememo');
   localStorage.removeItem('rememo-auth');
 } catch {
-  /* 저장소를 막아 둔 브라우저다. 시작할 때 화면에 알린다(store.ts의 init) */
+  /* 저장소를 막아 둔 브라우저다. 시작할 때 화면에 알린다(store/start.ts의 init) */
 }
 
 // 새 버전이 올라간 뒤 옛 화면에서 나중에 받는 파일을 찾으면 이미 없다. 새 화면으로 바꾼다.

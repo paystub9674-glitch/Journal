@@ -37,7 +37,7 @@ import org.json.JSONObject;
  * 알림과 정리 주기에 필요한 것만 읽고, 다른 기기에서 고친 일정(Calendars)을 휴대폰의 캘린더에 옮긴다. 결제 알림(Heard)과 정리 주기(Tidy)도 여기의 드롭박스 연결을 함께 쓴다.
  */
 public class SyncWorker extends Worker {
-    /** src/core/sync.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
+    /** src/core/sync/paths.ts의 ROOT와 같아야 한다. 목록의 path_lower와 견주므로 소문자로 쓴다. */
     private static final String NOTES = "/journal/notes/";
     private static final String ALERTS = "/journal/alerts/";
     private static final String META = "/journal/meta.json";
@@ -229,7 +229,7 @@ public class SyncWorker extends Worker {
         }
         // 암호화했다가 껐다
         if (w.getString("state").equals("off")) return false;
-        // 하다가 만 것이면 기다리지 않는다. src/core/sync.ts의 PATIENCE와 같다
+        // 하다가 만 것이면 기다리지 않는다. src/core/sync/moved.ts의 PATIENCE와 같다
         return System.currentTimeMillis() - w.optLong("at") < 30 * 60_000L;
     }
 

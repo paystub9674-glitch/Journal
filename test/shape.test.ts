@@ -37,6 +37,10 @@ describe('메모', () => {
     expect(fixNote(n)).toEqual({ ...n, text: '' });
     expect(fixNote({ ...full(), reminder: { ...full().reminder!, sound: 'bell' }, text: null })).toMatchObject({ reminder: { sound: 'bell' } });
   });
+  it('알림이 온 메모는 온 곳을 모르게 되어도 알림이 왔다는 것을 남긴다', () => {
+    expect(fixNote({ ...full(), alert: { at: 9, count: 2 } }).alert).toEqual({ key: '', source: '', at: 9, brief: '', count: 2, seen: [] });
+    expect(fixNote({ ...full(), alert: '깨짐' }).alert).toBeUndefined();
+  });
   it('작은 값은 고치고 나머지는 남긴다', () => {
     const n = fixNote({
       ...full(), text: 5, pinned: 'yes', color: null, tags: [null, 't', 3], attachments: [null, {}, { id: '../meta.json', name: 'x' }, { id: 'ok.png' }], web: { a: null, b: 'x', 'https://b.kr/': { title: 3, thumb: 'https://tracker.kr/x.png', at: 'x' } }, events: 'x',

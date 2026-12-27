@@ -172,7 +172,8 @@ const NOTE: Record<string, Fix> = {
   todos: some(list(shape({ id: opt(isText), date: opt(isDay), time: some(opt(isClock)), text, done: flag }, ['id', 'date']))),
   events: some(list(shape({ feed: opt(isText), uid: opt(isText), begin: some(opt(isTime)), date: opt(isText), time: optText, title: optText }, ['feed', 'uid', 'date']))),
   record: maybe(shape({ file: opt(isText), hash: text, at: time, ids: (v) => texts(v) ?? [] }, ['file'])),
-  alert: some(shape({ key: opt(isText), source: text, at: time, brief: text, count: or(isNum, 1), seen: (v) => texts(v) ?? [] }, ['key'])),
+  // 어디서 온 것인지 모르게 되었어도 알림이 온 메모라는 것은 남긴다
+  alert: some(shape({ key: text, source: text, at: time, brief: text, count: or(isNum, 1), seen: (v) => texts(v) ?? [] })),
   diary: some(opt(isDay)),
   ledger: some(shape({ date: opt(isDay), time: some(opt(isClock)), kind: one('out', 'in', 'cancel'), amount: (v) => (isNum(v) ? v : isText(v) && /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replaceAll(',', '')) : undefined), cur: optText, shop: text, read: optText, item: optText, category: optText, method: optText, transfer: flag }, ['date', 'kind', 'amount'])),
   asked: some(list(shape({ id: opt(isText), at: time, what: text, why: optText, undo: opt(isObj), want: (v) => (v === undefined ? v : shape({ title: optText, body: optText, append: flag, trash: flag })(v)) }, ['id']))),

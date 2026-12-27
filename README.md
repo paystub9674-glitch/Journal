@@ -71,7 +71,7 @@
 - 드롭박스 암호화: 메모, 사진, 파일, 필기, 블록, 일정, 폴더 이름을 기기에서 암호화한 다음 드롭박스에 올린다. 다른 PC는 휴대폰으로 QR을 찍어 로그인하고 암호화한 메모만 본다(아래 '드롭박스 암호화'와 'QR로 로그인').
 - 백업: 메모, 첨부, 필기, 이전 버전, 업무위키 문서를 암호(AES-256)를 건 zip 하나에 담고, 그 파일에서 되살린다.
 - 구글 드라이브로 백업: 모든 메모를 내 구글 드라이브에 구글 문서로 옮겨 둔다(아래 '구글 드라이브로 백업').
-- 클립보드: 메모, 일정, 첨부, Drive의 파일을 화면 오른쪽 아래로 끌면 잠깐 올려 두는 칸이 나온다. 다른 폴더나 날짜, Drive로 가서 내려놓으면 이동할지 복사할지 묻고, 메모와 일정을 서로의 위에 놓으면 잇는다. 메모를 Drive로 옮길 때는 PDF와 글 파일 가운데 고른다. 올려 둔 것은 그 기기에만 남는다.
+- 클립보드: 메모, 일정, 첨부, Drive의 파일을 화면 오른쪽 아래로 끌면 잠깐 올려 두는 칸이 나온다. 다른 폴더나 날짜, Drive로 가서 내려놓으면 이동할지 복사할지 묻고, 메모와 일정을 서로의 위에 놓으면 잇는다. 메모를 Drive로 옮길 때는 PDF와 글 파일 가운데 고른다. 꺼내 옮기거나 복사하거나 이은 것은 클립보드에서 빠지고, 다 쓰면 클립보드가 사라진다. 올려 둔 것은 그 기기에만 남는다.
 - 미팅 불가 날짜: 캘린더에서 안 되는 날을 눌러 고르면 날짜만 표시한 PNG를 만든다. 일정의 이름이나 시각은 그림에 들어가지 않는다.
 - 페이지의 이미지 저장: 주소가 든 메모에서 그 페이지의 이미지를 늘어놓고 골라 한꺼번에 받는다. 작은 아이콘과 배너는 빼고 400픽셀 이상만 보여 주며, 기준은 화면에서 바꾼다.
 - 가져오기: 구글 킵(테이크아웃 zip), 삼성 노트(PDF). 킵의 라벨은 폴더가 된다. 라벨이 여러 개면 첫째가 폴더, 나머지는 태그다.
@@ -220,6 +220,16 @@ service cloud.firestore {
 - 처음에는 금융 앱과 문자, 카카오톡만 듣는다. 설정에서 앱마다 켜고 끈다.
 - 잠금 화면에서 내용을 숨기는 앱의 알림은 읽을 글이 없을 수 있다.
 
+## 오류 메모
+
+프로그램이 잘못되면 Inbox 맨 위에 고정된 메모로 알린다. 메모를 그대로 Claude에게 보여 주면 어디를 고칠지 찾을 수 있다.
+
+- 적는 것: 처음과 마지막 시각, 몇 번 났는지, Journal의 버전, 기기와 브라우저, 보고 있던 화면, 바로 앞에 한 일, 오류의 말과 코드의 자리(`src/…:줄`).
+- 적지 않는 것: 메모의 제목과 글, 폴더와 파일의 이름, 이메일, 드롭박스와 구글의 로그인 정보, 캘린더의 비공개 주소. 오류의 말에 섞여 나와도 가린다.
+- 같은 오류는 메모 하나에 횟수와 시각을 더한다. 인터넷이 끊긴 것처럼 고장이 아닌 일은 적지 않는다.
+- 화면의 한 부분이 멈추면 그 부분만 안내로 바뀌고 나머지는 그대로 쓸 수 있다. 저장소를 열지 못하면 까닭과 다시 여는 방법을 화면에 적는다.
+- 기기의 앱이 닫혀 있을 때 뒤에서 난 오류도 다음에 열 때 옮겨 적는다.
+
 ## 가계부가 배우는 것
 
 - 거래처 이름: 알림에 적힌 이름을 고치면 다음부터 고친 이름으로 적는다. 지점 두 곳을 같은 이름으로 고치면 처음 가는 지점도 그 이름으로 적는다.
@@ -258,6 +268,8 @@ python journal_alert.py run --source 백업 -- python backup.py
 
 ## 저장소의 보안 설정
 
+- 올릴 때마다 타입, ESLint, 파이썬(ruff, mypy), 알려진 취약점(npm audit)을 살피고 단위 시험을 돌린다. 하나라도 걸리면 게시하지 않는다(`Dockerfile`, `.github/workflows/pages.yml`). 다른 사람이 보낸 요청에는 같은 검사만 하고 게시할 권한은 주지 않는다(`check.yml`).
+- 프로그램에 든 비밀값은 없다. 서명 열쇠와 `.env`는 `.gitignore`와 `.dockerignore`가 막는다.
 - 올릴 때마다 CodeQL이 코드를 살피고(`.github/workflows/codeql.yml`), 라이브러리에 보안 문제가 알려지면 Dependabot이 고치는 요청을 올린다(`.github/dependabot.yml`).
 - 워크플로가 쓰는 동작은 커밋으로 고정하고, 의존성의 코드가 도는 작업에는 게시할 권한을 주지 않는다. 설치할 때 패키지의 스크립트는 실행하지 않는다.
 - 아래는 저장소 설정에서 한 번 켠다. Settings > Advanced Security의 Dependabot alerts와 security updates, Settings > Rules의 main 보호(지우기와 강제 푸시 막기).
@@ -265,7 +277,11 @@ python journal_alert.py run --source 백업 -- python backup.py
 ## 구조
 
 - `src/core/reminders.ts` 알림과 보관함 규칙 (`settle`)
-- `src/core/sync.ts`, `merge.ts` 드롭박스 동기화와 기기 간 병합
+- `src/core/store.ts`, `store/` 화면이 보는 상태와 그것을 바꾸는 일. `disk.ts`의 `mutate`를 거쳐 저장소에 먼저 적고 화면에 보인다. 나머지는 하는 일마다 나누어 두었다
+- `src/core/sync.ts`, `sync/`, `merge.ts` 드롭박스 동기화와 기기 간 병합. 폴더 구조는 `sync/paths.ts`에 있다
+- `src/core/net.ts` 시간 제한과 다시 시도, 막힌 회사망 알아보기. 드롭박스와 구글에 보내는 것은 모두 여기를 거친다
+- `src/core/shape.ts` 받은 자료의 모양 검사. 드롭박스, 백업, 기기에 적어 둔 값이 깨져 있으면 고치거나 그것만 건너뛴다
+- `src/core/errors.ts`, `src/ui/Fence.tsx` 오류 메모, 한 부분이 멈춰도 나머지를 쓰게 하는 울타리
 - `src/core/pack.ts`, `thin.ts` 새 기기가 먼저 받는 글 묶음, 덜 받은 메모 채우기
 - `src/core/address.ts` 메모마다의 주소
 - `src/core/records.ts`, `wiki.ts`, `routine.ts` 업무 기록 내보내기, 업무위키 읽기, 예약 작업 시작
@@ -295,9 +311,10 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `src/core/keepImport.ts`, `pdfImport.ts` 구글 킵과 삼성 노트 가져오기
 - `src/sheet` 도면·PDF 보기와 필기. `board.ts`는 필기판과 올가미, `ink.ts`와 `nibs.ts`는 펜, `ribbon.ts`는 만년필과 볼펜의 획 모양, `pencil.ts`는 연필의 심과 결, `cad`는 DWG·DXF를 읽어 그리는 부분, `shapes.ts`는 반듯한 도형, `walls.ts`는 벽을 찾고 끝을 붙이는 부분, `dims.ts`와 `field.ts`는 치수선, `pad.ts`와 `Keypad.tsx`는 숫자판, `opens.ts`는 문과 창, `rooms.ts`는 방 이름, `symbols.ts`와 `symbase.ts`는 블록, `SymDrawer.tsx`는 블록 서랍, `cad/blocks.ts`는 도면에서 블록을 꺼내는 부분, `export.ts`는 PDF와 사진으로 내보내기, `measure.ts`와 `cad/snap.ts`는 재기, `read.ts`는 글자 인식, `learn.ts`와 `teach.ts`는 고친 글에서 배우기, `tune.ts`는 필압과 손떨림
 - `src/web`, `extension` 사이트 제목과 그림, MHTML 저장과 보기, PC용 확장 프로그램
-- `src/editor`, `src/ui` 화면
+- `src/editor`, `src/ui` 화면. 틀은 `src/ui/app`, 설정은 `src/ui/settings`, 메모 편집은 `src/editor/note`에 있다
 - `android/app/src/main/java/app/journal/personal` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인, 글자 인식(`ReaderPlugin`), 웹페이지 저장(`WebPagesPlugin`), 정한 시각에 정리 시작(`Tidy`), 펜 옆 버튼(`PenButton`), 프로그램 알림(`Alerts`), 삼성 Finder(`FinderProvider`, `NoteIndex`), 결제 알림(`HeardService`, `Heard`, `Money`), 산 물품 묻기(`Bought`, `Learn`), 공유로 받기(`ShareActivity`, `Shared`), 위젯(`Widgets`, `SnapActivity`), 지문(`Lock`), 파일 저장(`SaverPlugin`)
 - `tools/alert` 알림을 보내는 스크립트
+- `tools/lint` ESLint와 파이썬 검사의 설정
 - `tools/tablet` PC에 연결한 태블릿에서 앱을 점검하는 순서와 스크립트
 
 드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, 새 버전의 설치 파일을 넣는 `/Journal/app`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 스케치의 블록 서랍 `/Journal/symbols.json`, 새 기기가 먼저 받는 글 묶음 `/Journal/pack/{때}-1.json.gz`와 `-2.json.gz`(잠겨진 메모는 암호화된 채로 넣는다)로 저장된다. 7.1이 만들던 `/Journal/index.json.gz`는 비운다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 Claude가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
@@ -312,6 +329,20 @@ npm run dev                  # 개발용 실행
 npm run build                # 웹 배포용 (dist)
 npm run build:single         # HTML 파일 하나로 (dist-single)
 npx cap sync android && cd android && ./gradlew :app:assembleRelease   # APK
+```
+
+검사와 빌드 환경은 `Dockerfile`에 고정해 두었다. GitHub도 이것으로 게시하므로, Docker가 있으면 어느 PC에서든 같은 결과가 나온다.
+
+```bash
+docker build --target check .             # 타입, ESLint, 파이썬, 취약점, 단위 시험
+docker build --output dist .              # 검사한 다음 웹 빌드까지
+```
+
+Docker 없이 할 때:
+
+```bash
+npm ci --prefix tools/lint   # 처음 한 번
+npm run check                # 타입, ESLint, 파이썬, 취약점, 단위 시험. ruff와 mypy가 있어야 한다
 ```
 
 시험:
@@ -363,6 +394,7 @@ node test/e2e-shelf.mjs      # 클립보드에 올렸다가 다른 곳에 놓기
 node test/e2e-busy.mjs       # 미팅 불가 날짜 그림
 node test/e2e-pics.mjs       # 페이지의 이미지 골라 저장하기
 node test/e2e-phone.mjs      # 공유로 받기, 위젯, 지문, 휴대폰에 저장
+node test/e2e-faults.mjs     # 깨진 자료, 끊긴 인터넷, 막힌 저장소, 오류 메모
 node test/e2e-ship.mjs       # 빌드한 결과물 (두 가지 build를 먼저 한다)
 cd android && ./gradlew :app:testDebugUnitTest
 ```
