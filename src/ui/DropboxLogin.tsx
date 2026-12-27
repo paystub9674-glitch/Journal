@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { beginAuth, finishAuth, type Auth } from '../core/dropbox';
 import { APP_KEY, backTo, canLogin, login, SAFE_KEY, SCOPES } from '../core/login';
 import { useStore } from '../core/store';
+import { tell } from '../core/errors';
 
-export const say = (e: unknown) => (e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : e instanceof Error ? e.message : String(e));
+export const say = (e: unknown) => tell(e, '드롭박스 로그인', '인터넷 연결을 확인해 주세요');
 const PENDING = 'journal-auth';
 
 /**

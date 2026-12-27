@@ -20,6 +20,7 @@ import { DriveText } from './DriveText';
 import { pickFiles, saveBlob } from './files';
 import { typing } from './keys';
 import { Backdrop } from './Modal';
+import { Fence } from './Fence';
 import { MoveBox } from './MoveBox';
 import { PopButton } from './Popover';
 import { saveAs } from './saveStream';
@@ -440,7 +441,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
           done={(v) => { const x = naming; setNaming(null); void change(x === 'folder' ? '폴더를 만드는 중' : '이름을 바꾸는 중', () => (x === 'folder' ? addDriveFolder(path, v) : renameDrive(x, v))); }} />
       )}
       {moving && <MoveBox items={moving} close={() => setMoving(null)} done={(dir) => { const list = moving; setMoving(null); move(list, dir); }} />}
-      {view?.k === 'sheet' && createPortal(<SheetView key={view.file.key} attId={view.file.key} file={view.file} onClose={() => setView(null)} />, document.body)}
+      {view?.k === 'sheet' && createPortal(<Fence where="Drive의 필기장" close={() => setView(null)}><SheetView key={view.file.key} attId={view.file.key} file={view.file} onClose={() => setView(null)} /></Fence>, document.body)}
       {view?.k === 'text' && createPortal(<DriveText item={view.item} blob={view.blob} rev={view.rev} fixed={isOurs(view.item.path)} close={() => { setView(null); void reload(); }} download={() => download(view.item)} />, document.body)}
       {view && 'url' in view && createPortal(
         <div className={`sheet ${view.k === 'page' ? 'pageview' : 'drive-play'}`} role="dialog" aria-label={`${view.item.name} 보기`}>

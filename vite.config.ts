@@ -1,10 +1,11 @@
 import react from '@vitejs/plugin-react';
+import { decode } from '@jridgewell/sourcemap-codec';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync, zipSync } from 'fflate';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-import { PROJECT, relayUrl } from './src/core/relay.ts';
+import { PROJECT, relayUrl } from './src/core/relayApp.ts';
 import { driveUrls, GOOGLE_ID } from './src/google/app.ts';
 
 const dir = (p: string) => new URL(`./node_modules/${p}`, import.meta.url);
@@ -76,6 +77,45 @@ const noWasmUrl = (): Plugin => ({
   }
 });
 
+/**
+ * 오류가 났을 때 줄여 놓은 코드의 자리로 원본의 파일과 줄을 찾는 표(core/errors.ts의 Places).
+ * 소스맵에는 필요 없는 것이 많아, 줄이 바뀌는 자리만 추려 작은 파일로 만든다. 소스의 내용은 넣지 않는다.
+ */
+const places = (): Plugin => ({
+  name: 'places',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    for (const [name, c] of Object.entries(bundle)) {
+      if (name.endsWith('.map')) delete bundle[name];
+      if (c.type !== 'chunk' || !c.map) continue;
+      const files: string[] = [];
+      const at = c.map.sources.map((s) => {
+        const own = /(?:^|\/)(src\/.+)$/.exec(s)?.[1];
+        const lib = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(s)?.[1];
+        const file = own ?? lib ?? 'vite';
+        const i = files.indexOf(file);
+        return { i: i < 0 ? files.push(file) - 1 : i, own: !!own };
+      });
+      const lines = decode(c.map.mappings).map((l) => {
+        const out: number[] = [];
+        let was = '';
+        for (const [col, src, line] of l) {
+          if (src === undefined) continue;
+          const { i, own } = at[src];
+          // 라이브러리는 이름만 남긴다
+          const n = own ? line! + 1 : 0;
+          if (was === `${i}:${n}`) continue;
+          was = `${i}:${n}`;
+          out.push(col, i, n);
+        }
+        return out;
+      });
+      this.emitFile({ type: 'asset', fileName: `places/${name.replace(/^assets\//, '')}.json`, source: JSON.stringify({ files, lines }) });
+    }
+  }
+});
+
 /** 오프라인 보관 목록을 채운 서비스 워커를 함께 내보낸다 */
 const offline = (): Plugin => ({
   name: 'offline',
@@ -90,7 +130,7 @@ const offline = (): Plugin => ({
 });
 
 /**
- * 화면이 드롭박스, QR 로그인의 전달함(relay.ts), 구글 드라이브(google/app.ts) 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
+ * 화면이 드롭박스, QR 로그인의 전달함(relayApp.ts), 구글 드라이브(google/app.ts) 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
  * 메모나 가져온 파일에 나쁜 내용이 섞여 있어도 밖으로 새지 않게 하는 마지막 울타리다.
  */
 const guard = (): Plugin => ({
@@ -134,7 +174,7 @@ const guard = (): Plugin => ({
 export default defineConfig(({ mode }) => ({
   base: './',
   define: { __APP__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [offline(), extension(), alerts()]), guard()],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts()]), guard()],
   worker: { plugins: () => [noWasmUrl()] },
-  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4000 }
+  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', sourcemap: mode === 'single' ? false : 'hidden', chunkSizeWarningLimit: 4000 }
 }));

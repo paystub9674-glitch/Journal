@@ -1,4 +1,5 @@
 /** 필요한 기능만 담은 드롭박스 API 클라이언트. 토큰은 이 기기에만 저장된다. */
+import { again, backoff, BlockedError, looksHtml, NetError, request, REST, restOf, sleep, type Reply } from './net';
 
 const API = import.meta.env?.VITE_DBX_API ?? 'https://api.dropboxapi.com';
 const CONTENT = import.meta.env?.VITE_DBX_CONTENT ?? 'https://content.dropboxapi.com';
@@ -29,6 +30,10 @@ export interface Watch {
   on?: (done: number, all: number) => void;
 }
 
+/** 답은 왔지만 있어야 할 것이 없다 */
+const ODD = 'odd_answer';
+const odd = () => new DbxError(0, ODD);
+
 /** 설정하면서 흔히 하는 실수는 무엇을 고치면 되는지 알려준다 */
 function explain(status: number, summary: string): string {
   if (summary.includes('invalid_client')) return '앱 키가 맞지 않습니다. 드롭박스 앱의 Settings 탭에서 App key를 다시 복사해 주세요.';
@@ -36,6 +41,9 @@ function explain(status: number, summary: string): string {
   if (summary.includes('missing_scope'))
     return '드롭박스 앱의 권한이 빠져 있습니다. Permissions 탭에서 안내된 권한을 켜고 Submit을 누른 뒤, 연결을 끊고 다시 연결해 주세요.';
   if (summary.includes('insufficient_space')) return '드롭박스 저장 공간이 부족합니다.';
+  if (summary === ODD) return '드롭박스가 알 수 없는 답을 보냈습니다. 조금 뒤에 다시 합니다';
+  if (status === 429) return '드롭박스가 잠시 쉬었다가 하라고 합니다. 조금 뒤에 이어서 합니다';
+  if (status >= 500) return `드롭박스에 잠시 문제가 있습니다. 조금 뒤에 다시 합니다 (${status})`;
   return `드롭박스 오류 ${status}: ${summary}`;
 }
 
@@ -80,7 +88,7 @@ export async function beginAuth(appKey: string, back?: string, scope?: string): 
 }
 
 export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth & { scope: string }> {
-  const r = await fetch(`${API}/oauth2/token`, {
+  const r = await request(`${API}/oauth2/token`, {
     method: 'POST',
     body: new URLSearchParams({
       grant_type: 'authorization_code',
@@ -90,19 +98,35 @@ export async function finishAuth(appKey: string, verifier: string, code: string,
       ...(back && { redirect_uri: back })
     })
   });
-  const j = await r.json().catch(() => ({}));
+  const j = tokenOf(await r.json());
   if (!r.ok || !j.refresh_token) throw new DbxError(r.status, j.error_description ?? j.error ?? '연결하지 못했습니다');
   return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '', scope: j.scope ?? '' };
 }
+type Token = Partial<Record<'access_token' | 'refresh_token' | 'account_id' | 'scope' | 'error' | 'error_description', string>> & { expires_in?: number };
+/** 받은 것에서 모양이 맞는 것만 남긴다 */
+const tokenOf = (j: unknown): Token =>
+  Object.fromEntries(Object.entries(j && typeof j === 'object' ? j : {}).filter(([k, v]) => typeof v === (k === 'expires_in' ? 'number' : 'string')));
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** 헤더에는 ASCII만 쓸 수 있다 */
 const headerJson = (v: unknown) =>
   JSON.stringify(v).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 export type WriteMode = 'add' | 'overwrite' | { '.tag': 'update'; update: string };
 
+type Page = { entries: Entry[]; cursor: string; has_more: boolean };
+/** 목록 한 쪽의 모양을 살핀다. 경로가 없는 것은 다룰 수 없어 뺀다. */
+function pageOf(p: Page | null): Page {
+  if (!p || !Array.isArray(p.entries) || typeof p.cursor !== 'string') throw odd();
+  return { ...p, entries: p.entries.filter((e) => typeof e?.path_lower === 'string') };
+}
+const entryOf = (e: Entry | null): Entry => {
+  if (typeof e?.rev !== 'string') throw odd();
+  return e;
+};
+
 export class Dropbox {
+  /** 드롭박스가 이때까지 쉬라고 했다 */
+  private until = 0;
   private token: string | null = null;
   private expires = 0;
   private refreshing: Promise<string> | null = null;
@@ -113,29 +137,34 @@ export class Dropbox {
     if (this.token && Date.now() < this.expires) return this.token;
     return (this.refreshing ??= (async () => {
       try {
-        const r = await fetch(`${API}/oauth2/token`, {
-          method: 'POST',
-          body: new URLSearchParams({
-            grant_type: 'refresh_token',
-            refresh_token: this.auth.refreshToken,
-            client_id: this.auth.appKey
-          })
+        const { r, j } = await again(async () => {
+          const r = await request(`${API}/oauth2/token`, {
+            method: 'POST',
+            body: new URLSearchParams({
+              grant_type: 'refresh_token',
+              refresh_token: this.auth.refreshToken,
+              client_id: this.auth.appKey
+            })
+          });
+          // 막는 화면이 400으로 와도 로그인이 끝난 것으로 여기지 않는다. 드롭박스의 답이 아니면 여기서 BlockedError가 난다.
+          return { r, j: r.status >= 500 ? {} : tokenOf(await r.json()) };
         });
-        const j = await r.json().catch(() => ({}));
-        if (r.status === 400 || r.status === 401) throw new AuthLostError(j.error_description ?? '연결이 해지되었습니다');
+        if ((r.status === 400 || r.status === 401) && j.error) throw new AuthLostError(j.error_description ?? '연결이 해지되었습니다');
         if (!r.ok) throw new DbxError(r.status, 'token');
-        this.expires = Date.now() + (j.expires_in - 300) * 1000;
-        return (this.token = j.access_token as string);
+        if (!j.access_token) throw odd();
+        this.expires = Date.now() + ((j.expires_in ?? 3600) - 300) * 1000;
+        return (this.token = j.access_token);
       } finally {
         this.refreshing = null;
       }
     })());
   }
 
-  private async send(url: string, init: { headers: Record<string, string>; body?: BodyInit; signal?: AbortSignal }): Promise<Response> {
+  private async send(url: string, init: { headers: Record<string, string>; body?: BodyInit; signal?: AbortSignal }): Promise<Reply> {
     for (let i = 0; ; i++) {
+      if (Date.now() < this.until) throw new DbxError(429, 'too_many_requests');
       const token = await this.access();
-      const r = await fetch(url, {
+      const r = await request(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, ...init.headers },
         body: init.body,
@@ -143,9 +172,10 @@ export class Dropbox {
       });
       if (r.ok) return r;
       const text = await r.text();
-      let summary = text;
+      let summary = text.slice(0, 500);
       try {
-        summary = JSON.parse(text).error_summary ?? text;
+        const s: unknown = (JSON.parse(text) as { error_summary?: unknown } | null)?.error_summary;
+        if (typeof s === 'string') summary = s;
       } catch {
         /* 본문이 JSON이 아닌 오류도 있다 */
       }
@@ -154,10 +184,14 @@ export class Dropbox {
         continue;
       }
       const busy = r.status === 429 || r.status >= 500 || summary.includes('too_many_write_operations');
-      if (busy && i < 6) {
-        await sleep(Math.max(Number(r.headers.get('Retry-After') ?? 0) * 1000, 500 * 2 ** i));
+      const rest = busy ? restOf(r.headers.get('Retry-After')) : 0;
+      // 오래 쉬라고 하면 그때까지는 묻지도 않는다. 동기화는 몇십 초마다 다시 하므로 때가 되면 저절로 이어진다.
+      if (rest > REST) this.until = Date.now() + rest;
+      else if (busy && i < 6) {
+        await sleep(Math.max(rest, backoff(i)), init.signal);
         continue;
       }
+      if (r.status < 500 && looksHtml(text)) throw new BlockedError('드롭박스', r.status);
       throw new DbxError(r.status, summary);
     }
   }
@@ -167,7 +201,23 @@ export class Dropbox {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(arg)
     });
-    return (await r.json()) as T;
+    return r.json<T>();
+  }
+  /** 읽기만 하는 요청. 끊기면 그 자리에서 몇 번 다시 한다. 고치는 요청은 되었는지 알 수 없어 다음 동기화가 견주어 보고 한다. */
+  private look = <T>(path: string, arg: unknown) => again(() => this.rpc<T>(path, arg));
+  /** 끝까지 넘겨 받은 목록 */
+  private async pages(arg: Record<string, unknown> | string): Promise<{ entries: Entry[]; cursor: string }> {
+    const next = async (cursor: string) => pageOf(await this.look<Page>('files/list_folder/continue', { cursor }));
+    let page = typeof arg === 'string' ? await next(arg) : pageOf(await this.look<Page>('files/list_folder', { ...arg, limit: 2000 }));
+    const entries = [...page.entries];
+    while (page.has_more) {
+      const more = await next(page.cursor);
+      // 나아가지 않으면 끝나지 않는다
+      if (more.has_more && more.cursor === page.cursor && !more.entries.length) throw odd();
+      page = more;
+      for (const e of page.entries) entries.push(e);
+    }
+    return { entries, cursor: page.cursor };
   }
 
   /** 이 기기에 준 접근 권한을 드롭박스 쪽에서 없앤다. 다른 기기의 연결은 그대로다. */
@@ -176,35 +226,25 @@ export class Dropbox {
   }
 
   /** cursor가 없으면 폴더 안 전체 목록을 받는다 */
-  async list(path: string, cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
-    type Page = { entries: Entry[]; cursor: string; has_more: boolean };
-    let page = cursor
-      ? await this.rpc<Page>('files/list_folder/continue', { cursor })
-      : await this.rpc<Page>('files/list_folder', { path, recursive: true, include_deleted: false, limit: 2000 });
-    const entries = [...page.entries];
-    while (page.has_more) {
-      page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
-      entries.push(...page.entries);
-    }
-    return { entries, cursor: page.cursor };
+  list(path: string, cursor: string | null): Promise<{ entries: Entry[]; cursor: string }> {
+    return this.pages(cursor || { path, recursive: true, include_deleted: false });
   }
 
   /** 폴더 바로 안에 있는 것만. 맨 위 폴더는 빈 글이다. */
   async children(path: string): Promise<Entry[]> {
-    type Page = { entries: Entry[]; cursor: string; has_more: boolean };
-    let page = await this.rpc<Page>('files/list_folder', { path, recursive: false, include_deleted: false, limit: 2000 });
-    const out = [...page.entries];
-    while (page.has_more) {
-      page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
-      out.push(...page.entries);
-    }
-    return out;
+    return (await this.pages({ path, recursive: false, include_deleted: false })).entries;
   }
 
   async download(path: string, w: Watch = {}): Promise<{ blob: Blob; rev: string }> {
-    const r = await this.send(`${CONTENT}/2/files/download`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal });
-    const meta = JSON.parse(r.headers.get('dropbox-api-result') ?? '{}');
-    return { blob: await drain(r, w, meta.size ?? 0), rev: meta.rev };
+    return again(async () => {
+      const r = await this.send(`${CONTENT}/2/files/download`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal });
+      const meta = metaOf(r);
+      // 드롭박스가 보냈다는 표시가 없으면 파일이 아니라 다른 곳이 대신 보낸 화면이다. 메모로 저장하면 안 된다.
+      if (!meta) { r.drop(); throw new BlockedError('드롭박스', r.status); }
+      const blob = await r.blob(w.on && ((n) => w.on!(n, meta.size ?? 0)));
+      if (typeof meta.size === 'number' && meta.size !== blob.size) throw new NetError('cut');
+      return { blob, rev: meta.rev! };
+    }, 2, w.signal);
   }
 
   /** 그 자리에 있던 파일의 지난 판. 지운 것도 읽는다 */
@@ -214,9 +254,7 @@ export class Dropbox {
 
   /** 드롭박스가 만들어 주는 미리보기. 문서는 PDF, 표는 HTML로 온다. */
   async preview(path: string, w: Watch = {}): Promise<Blob> {
-    const r = await this.send(`${CONTENT}/2/files/get_preview`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal });
-    const type = (r.headers.get('content-type') ?? '').split(';')[0];
-    return new Blob([await drain(r, w, 0)], { type });
+    return again(async () => (await this.send(`${CONTENT}/2/files/get_preview`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal })).blob(w.on && ((n) => w.on!(n, 0))), 2, w.signal);
   }
 
   /** strict: 원본이 옮겨졌거나 지워졌으면 새로 만들지 않고 충돌로 알린다 */
@@ -233,7 +271,7 @@ export class Dropbox {
       },
       body: typeof body === 'string' ? new Blob([body]) : body
     });
-    return (await r.json()) as Entry;
+    return entryOf(await r.json<Entry>());
   }
 
   /** 화면이 닫히는 중에 답을 기다리지 않고 작은 파일 하나를 올린다. 브라우저가 창을 닫은 뒤에도 마저 보낸다. */
@@ -255,7 +293,9 @@ export class Dropbox {
         headers: { 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': headerJson({ close: true }) },
         body: blob
       });
-      return { session_id: (await r.json()).session_id as string, offset: blob.size };
+      const { session_id } = await r.json<{ session_id?: string }>();
+      if (typeof session_id !== 'string') throw odd();
+      return { session_id, offset: blob.size };
     });
     type Result = { '.tag': 'success'; rev: string } | { '.tag': 'failure'; failure: unknown };
     const res = await this.rpc<{ entries: Result[] }>('files/upload_session/finish_batch_v2', {
@@ -264,12 +304,13 @@ export class Dropbox {
         commit: { path: it.path, mode: it.mode, autorename: false, mute: true, strict_conflict: !!it.strict }
       }))
     });
+    if (!Array.isArray(res?.entries) || res.entries.length !== items.length) throw odd();
     return res.entries.map((e) => (e['.tag'] === 'success' ? e.rev : new DbxError(409, JSON.stringify(e.failure))));
   }
 
   /** 파일이나 폴더 하나의 정보. 경로 대신 고유 번호(id:…)로도 찾는다. */
   meta(path: string): Promise<Entry> {
-    return this.rpc<Entry>('files/get_metadata', { path });
+    return this.look<Entry>('files/get_metadata', { path });
   }
 
   /** @returns 이미 있었으면 false */
@@ -342,18 +383,12 @@ export class Dropbox {
 
   /** 폴더 바로 안에서 지운 파일들. 드롭박스가 지운 파일을 남겨 두는 동안만 되살릴 수 있다. */
   async deleted(path: string): Promise<Entry[]> {
-    type Page = { entries: Entry[]; cursor: string; has_more: boolean };
-    let page = await this.rpc<Page>('files/list_folder', { path, recursive: false, include_deleted: true, limit: 2000 });
-    const out = [...page.entries];
-    while (page.has_more) {
-      page = await this.rpc<Page>('files/list_folder/continue', { cursor: page.cursor });
-      out.push(...page.entries);
-    }
-    return out.filter((e) => e['.tag'] === 'deleted');
+    return (await this.pages({ path, recursive: false, include_deleted: true })).entries.filter((e) => e['.tag'] === 'deleted');
   }
   /** 파일의 지난 판들. 새것부터. gone: 지운 때 */
   async revisions(path: string, limit = 10): Promise<{ entries: Entry[]; gone: number | null }> {
-    const r = await this.rpc<{ is_deleted: boolean; server_deleted?: string; entries: Entry[] }>('files/list_revisions', { path, mode: 'path', limit });
+    const r = await this.look<{ is_deleted: boolean; server_deleted?: string; entries: Entry[] }>('files/list_revisions', { path, mode: 'path', limit });
+    if (!Array.isArray(r?.entries)) throw odd();
     return { entries: r.entries, gone: r.is_deleted ? Date.parse(r.server_deleted ?? '') || 0 : null };
   }
   /** 지난 판을 이 자리에 되살린다 */
@@ -362,18 +397,14 @@ export class Dropbox {
   }
 }
 
-/** 받은 만큼 알리면서 끝까지 받는다 */
-async function drain(r: Response, w: Watch, all: number): Promise<Blob> {
-  if (!w.on || !r.body) return r.blob();
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  let n = 0;
-  for (const reader = r.body.getReader(); ;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    w.on((n += value.length), all);
+/** 받은 파일의 정보. 드롭박스가 보낸 것이 아니면 null */
+function metaOf(r: Reply): { rev?: string; size?: number } | null {
+  try {
+    const m = JSON.parse(r.headers.get('dropbox-api-result') ?? 'null') as { rev?: string; size?: number } | null;
+    return typeof m?.rev === 'string' ? m : null;
+  } catch {
+    return null;
   }
-  return new Blob(parts);
 }
 
 /** 동시에 n개씩 처리하고 결과는 원래 순서로 돌려준다 */

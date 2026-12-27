@@ -1,8 +1,10 @@
 import { createRoot } from 'react-dom/client';
+import { followErrors, quietly, report, tell } from './core/errors';
 import { isNative } from './core/native';
 import { loadLock, onHide, watch } from './core/lock';
 import { finishLogin, takeReply } from './core/login';
 import { followTidy } from './core/routine';
+import { followSteps } from './core/trail';
 import { addAutoKeywords, connect, getState, init, setSyncedHandler, toast } from './core/store';
 import { readSuggestions } from './core/suggest';
 import { takeGoogle } from './google/login';
@@ -11,6 +13,7 @@ import './sheet/read';
 import './styles.css';
 import './terminal.css';
 import { App } from './ui/App';
+import { Fence } from './ui/Fence';
 import { LockScreen } from './ui/LockScreen';
 import { installCarry } from './ui/carry';
 import { followKeyboard } from './ui/keyboard';
@@ -22,10 +25,16 @@ import { listenExtension } from './web/grab';
 /** 구글 로그인을 마치고 돌아온 작은 창. 답만 넘기고 아무것도 시작하지 않는다. */
 const passing = takeGoogle();
 const reply = takeReply();
+followErrors();
+followSteps();
 installNames();
 followKeyboard();
 installCarry();
-const root = createRoot(passing ? document.createElement('div') : document.getElementById('root')!);
+const root = createRoot(passing ? document.createElement('div') : document.getElementById('root')!, {
+  // 막아 둔 자리(Fence)에서 난 것은 그쪽에서 적는다
+  onUncaughtError: (e, info) => { console.error(e); report(e, '화면 그리기', info.componentStack); },
+  onRecoverableError: (e, info) => { console.warn(e); report((e as Error).cause ?? e, '화면을 다시 그려 넘긴 오류', info.componentStack); }
+});
 /** 정리할 때 Claude가 고른 키워드를 메모에 붙인다 */
 async function applyKeywords() {
   const { wiki, notes } = getState();
@@ -48,12 +57,13 @@ async function endLogin(q: URLSearchParams) {
     await connect(got.auth, got.guest);
     if (!getState().safe.need) toast(lite ? '클로드를 연결했습니다' : '드롭박스에 연결했습니다');
   } catch (e) {
-    toast(e instanceof TypeError ? '인터넷 연결을 확인하고 다시 로그인해 주세요' : (e as Error).message);
+    toast(tell(e, '드롭박스 로그인', '인터넷 연결을 확인하고 다시 로그인해 주세요'));
   }
 }
 function start() {
-  root.render(<App />);
-  void init().then(() => {
+  root.render(<Fence whole where="Journal 전체"><App /></Fence>);
+  void init().then((ok) => {
+    if (!ok) return;
     if (reply) void endLogin(reply);
     follow();
     listenExtension(() => {
@@ -72,14 +82,19 @@ if (!passing) void (isNative ? Promise.resolve(null) : loadLock().catch(() => nu
 window.addEventListener('online', () => webSoon());
 
 if (!isNative && import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('./sw.js');
+  // 오프라인에서 열거나 브라우저가 막아 두었으면 등록하지 못한다. 앱은 그대로 쓸 수 있다
+  navigator.serviceWorker.register('./sw.js').catch(quietly('오프라인 준비'));
   // 옛 주소(/rememo/)에 보관된 옛 버전이 열려 메모를 옛 폴더에 올리지 않게 치운다
   if (!location.pathname.startsWith('/rememo/'))
-    void navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => new URL(r.scope).pathname === '/rememo/' && void r.unregister()));
+    navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => new URL(r.scope).pathname === '/rememo/' && void r.unregister()), quietly('옛 버전 치우기'));
 }
 // 이름을 Journal로 바꾸기 전의 저장소에는 드롭박스 연결 정보가 남아 있으므로 지운다
-indexedDB.deleteDatabase('rememo');
-localStorage.removeItem('rememo-auth');
+try {
+  indexedDB.deleteDatabase('rememo');
+  localStorage.removeItem('rememo-auth');
+} catch {
+  /* 저장소를 막아 둔 브라우저다. 시작할 때 화면에 알린다(store.ts의 init) */
+}
 
 // 새 버전이 올라간 뒤 옛 화면에서 나중에 받는 파일을 찾으면 이미 없다. 새 화면으로 바꾼다.
 // 이 이벤트는 파일을 받은 뒤 그 안에서 난 오류에도 온다. 그런 오류는 부른 쪽이 알린다.

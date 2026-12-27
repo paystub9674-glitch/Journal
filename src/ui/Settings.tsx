@@ -30,6 +30,8 @@ import { beginAuth, finishAuth } from '../core/dropbox';
 import { DropboxLogin } from './DropboxLogin';
 import { canQr, QrLogin } from './QrLogin';
 import { askLogout } from './SignIn';
+import { tell } from '../core/errors';
+import { isOffline } from '../core/net';
 
 export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe';
 type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
@@ -181,7 +183,7 @@ function AlertPart() {
   const copy = () => void navigator.clipboard.writeText(appKey!).then(() => toast('앱 키를 복사했습니다'), () => toast(`앱 키: ${appKey}`));
   const test = () => {
     setBusy(true);
-    void testAlert().then(() => toast('Inbox 맨 위에 시험 알림이 왔는지 확인해 주세요'), (e: Error) => toast(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : e.message)).finally(() => setBusy(false));
+    void testAlert().then(() => toast('Inbox 맨 위에 시험 알림이 왔는지 확인해 주세요'), (e) => toast(tell(e, '알림 시험', '인터넷 연결을 확인해 주세요'))).finally(() => setBusy(false));
   };
   return (
     <section>
@@ -242,7 +244,7 @@ function AlertKey({ appKey }: { appKey: string }) {
       setWide(/files\.content\.read/.test(a.scope));
       setVerifier('');
     } catch (e) {
-      setMsg(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : `만들지 못했습니다. 코드를 다시 받아 주세요 (${(e as Error).message})`);
+      setMsg(isOffline(e) ? '인터넷 연결을 확인해 주세요' : `만들지 못했습니다. 코드를 다시 받아 주세요 (${tell(e, '연결 값 만들기')})`);
     } finally {
       setBusy(false);
     }

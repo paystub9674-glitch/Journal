@@ -10,6 +10,7 @@ import { MM } from './look';
 import type { PlanPdf } from './pdf';
 import { findScale, PT_MM, type ScaleFound } from './scale';
 import { pack, paintUnder, type Plate, type Under } from './under';
+import { quietly, tell } from '../core/errors';
 
 type Step = { k: 'from' } | { k: 'drive' } | { k: 'page'; pdf: PlanPdf; name: string } | { k: 'scale'; pdf: PlanPdf; name: string; page: number; plate: Plate; found: ScaleFound };
 const isPdf = (name: string, mime = '') => sheetKind({ name, mime }) === 'pdf';
@@ -45,7 +46,7 @@ export function UnderPick({ noteId, done, close }: { noteId: string; done: (u: O
       if (plate.cut) toast('선이 너무 많아 아주 짧은 선은 뺐습니다');
       setStep({ k: 'scale', pdf, name, page, plate, found: findScale(plate) });
     } catch (e) {
-      console.warn(e);
+      quietly('밑그림의 선 읽기')(e);
       toast('도면을 읽지 못했습니다');
     } finally {
       if (live.current) setBusy('');
@@ -66,7 +67,7 @@ export function UnderPick({ noteId, done, close }: { noteId: string; done: (u: O
     } catch (e) {
       if (!live.current) return;
       setBusy('');
-      toast(e instanceof TypeError ? '인터넷에 연결되어 있어야 받을 수 있습니다' : e instanceof Error ? e.message : 'PDF를 열지 못했습니다');
+      toast(tell(e, '밑그림 PDF 열기', '인터넷에 연결되어 있어야 받을 수 있습니다'));
     }
   };
   const choose = async () => {

@@ -4,6 +4,7 @@ import { josa } from './josa';
 import { outside, safeRoot } from './store';
 import { ROOT } from './sync';
 import { WIKI } from './wiki';
+import { quietly, tell } from './errors';
 
 /*
  * 드롭박스의 모든 폴더를 그대로 보여 주는 Drive.
@@ -42,7 +43,7 @@ const toItem = (e: Entry & { is_downloadable?: boolean }, dir: string): DriveIte
   return { path: `${dir}/${name}`, name, folder: e['.tag'] === 'folder', size: e.size ?? 0, at: e.server_modified ? Date.parse(e.server_modified) : 0, rev: e.rev ?? '', ...(e.is_downloadable === false && { web: true }) };
 };
 /** 화면에 보일 까닭 */
-export const why = (e: unknown) => (e instanceof TypeError ? '인터넷에 연결되어 있지 않습니다' : e instanceof DbxError && e.notFound ? '드롭박스에서 옮겨졌거나 지워졌습니다' : e instanceof Error ? e.message : '하지 못했습니다');
+export const why = (e: unknown) => (e instanceof DbxError && e.notFound ? '드롭박스에서 옮겨졌거나 지워졌습니다' : tell(e, 'Drive', '인터넷에 연결되어 있지 않습니다'));
 
 export const keptList = (path: string) => kvGet<DriveItem[]>(LIST + driveKey(path));
 export async function listDrive(path: string): Promise<DriveItem[]> {
@@ -73,7 +74,7 @@ export const previewDrive = (item: DriveItem, w: Watch = {}) => outside().previe
   throw e;
 });
 /** 저장할 틈이 없어도 여는 데는 지장이 없다 */
-const keep = (path: string, blob: Blob, rev: string) => putDriveFile({ key: driveKey(path), rev, size: blob.size, at: Date.now(), blob }, KEEP).catch((e) => console.warn(e));
+const keep = (path: string, blob: Blob, rev: string) => putDriveFile({ key: driveKey(path), rev, size: blob.size, at: Date.now(), blob }, KEEP).catch(quietly('Drive에서 받은 파일 보관'));
 
 const split = (name: string): [string, string] => {
   const i = name.lastIndexOf('.');

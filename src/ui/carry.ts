@@ -10,6 +10,7 @@ import { isSheet, sheetKind } from '../sheet/kind';
 import { openSource } from '../sheet/source';
 import { holding, pressStart, putDrag } from './dnd';
 import { attItem, shelve } from './shelf';
+import { tell } from '../core/errors';
 
 /*
  * 메모에 붙인 사진과 파일을 끌어 다른 메모나 Drive로 옮기고 바탕 화면에 저장하는 것, 바깥에서 끌어 온 파일을 받는 것.
@@ -109,7 +110,7 @@ export async function toDrive(c: Carry, dir: string, copy = false): Promise<bool
     toast(copy ? `${what}${josa(labelOf(c), '을')} ${where} 폴더에 복사했습니다` : whole ? `${what}${josa(labelOf(c), '을')} ${where} 폴더로 옮겼습니다` : `${what}${josa(labelOf(c), '을')} ${where} 폴더에 올렸습니다. 필기는 다시 고칠 수 있게 메모에도 그대로 두었습니다`);
     return true;
   } catch (e) {
-    toast(e instanceof TypeError ? '인터넷에 연결되어 있지 않아 올리지 못했습니다' : (e as Error).message);
+    toast(tell(e, '첨부를 Drive에 올리기', '인터넷에 연결되어 있지 않아 올리지 못했습니다'));
     return false;
   }
 }

@@ -1421,3 +1421,9 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
   html.printing body > :not(#print-note) { display: none !important; }
   html.printing #print-note { display: block; }
 }
+
+/* 화면의 한 부분에서 오류가 났을 때(Fence.tsx) */
+.fence { display: grid; align-content: center; justify-items: center; gap: 10px; min-width: 0; min-height: 160px; padding: 24px; text-align: center; background: var(--bg); color: var(--text); }
+.fence p { margin: 0; max-width: 460px; line-height: 1.6; } .fence-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+.fence.whole { min-height: 100dvh; } .fence.over { position: fixed; inset: 0; z-index: 80; }
+.fence.small { display: block; width: 100%; min-height: 0; padding: 14px; background: none; color: var(--dim); font-size: 14px; text-align: left; }

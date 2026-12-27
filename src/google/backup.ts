@@ -4,6 +4,7 @@ import { addressOf } from '../core/address';
 import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
 import { DbxError, AuthLostError } from '../core/dropbox';
+import { BlockedError, isOffline } from '../core/net';
 import { allKeywords, COLORS, folderTree, isBlank, type Folder, type Note } from '../core/model';
 import { hash } from '../core/records';
 import { filler, ledgerTitle } from '../core/diary';
@@ -194,7 +195,7 @@ async function folder(w: Work, path: string[], stop: Stop): Promise<string> {
 /** 첨부를 받지 못했을 때, 기다리면 될 일이면 여기서 멈춘다 */
 function lost(e: unknown) {
   if (e instanceof GoogleError || (e as Error)?.name === 'AbortError') throw e;
-  if (e instanceof AuthLostError || (e instanceof DbxError && (e.status >= 500 || e.status === 429)) || !navigator.onLine || (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)))
+  if (e instanceof AuthLostError || (e instanceof DbxError && (e.status >= 500 || e.status === 429)) || !navigator.onLine || e instanceof BlockedError || isOffline(e))
     throw new GoogleError('net', '드롭박스에서 첨부를 받지 못했습니다. 연결을 확인한 다음 이어서 해 주세요');
 }
 

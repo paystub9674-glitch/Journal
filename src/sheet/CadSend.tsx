@@ -11,6 +11,7 @@ import { dimText } from './dims';
 import { totals, type Clash } from './fit';
 import type { InkDoc } from './ink';
 import { checkCad, toDxf } from './todxf';
+import { tell } from '../core/errors';
 
 /** 지난번에 저장한 드롭박스 폴더. 기기마다 따로 기억한다. */
 const DIR = 'cad:dir';
@@ -73,7 +74,7 @@ export function CadSend({ ink, name, locked, fix, close }: { ink: InkDoc; name: 
       await f();
       close();
     } catch (e) {
-      toast(e instanceof TypeError ? '인터넷에 연결되어 있어야 드롭박스에 저장할 수 있습니다' : e instanceof Error ? e.message : '도면을 만들지 못했습니다');
+      toast(tell(e, '스케치를 CAD로 내보내기', '인터넷에 연결되어 있어야 드롭박스에 저장할 수 있습니다'));
       setBusy(false);
     }
   };

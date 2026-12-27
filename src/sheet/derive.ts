@@ -5,6 +5,8 @@ import { sheetKind } from './kind';
 import { frameOf, modeOf, PAPER, type Look, type Tone } from './look';
 import { openSource, type PageSource } from './source';
 import { paintUnder } from './under';
+import { quietly } from '../core/errors';
+import { isOffline } from '../core/net';
 
 export async function loadInk(a: Attachment): Promise<InkDoc> {
   const raw = await readInk(a);
@@ -145,9 +147,9 @@ async function derive(note: Note, a: Attachment) {
       }
     }
   } catch (e) {
-    console.warn(a.name, e, (e as Error).cause);
+    quietly('첨부의 미리보기 만들기')(e);
     // 인터넷이 끊겨 뷰어나 파일을 받지 못했다. 다음에 다시 한다.
-    if (e instanceof TypeError) return;
+    if (isOffline(e)) return;
     // 읽지 못한 파일을 동기화할 때마다 다시 시도하지 않는다
     p.thumb = '';
   }

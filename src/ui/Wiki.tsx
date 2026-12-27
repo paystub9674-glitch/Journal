@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { kvGet, kvSet, type WikiFile } from '../core/db';
 import { docText, newNote } from '../core/model';
+import { asset } from '../core/net';
 import { kst } from '../core/records';
 import { canFire, cycleOf, cycleText, fireRoutine, lastRun, loadRoutine, nextRun, routinePage, type Routine } from '../core/routine';
 import { addNotes, addTag, editWiki, openWiki, syncNow, toast, useStore } from '../core/store';
@@ -16,6 +17,7 @@ import roundR from '../fonts/NanumSquareRoundR.woff2?url';
 import { saveBlob, toBase64 } from './files';
 import { checkItems, Markdown, type MdHandlers } from './Markdown';
 import { Backdrop } from './Modal';
+import { tell } from '../core/errors';
 
 export interface WikiNav {
   tab: WikiTab;
@@ -133,7 +135,7 @@ function DocView({ file, files, back, openDoc, openRecord }: { file: WikiFile; f
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (file.text !== null) return setText(file.text);
-    openWiki(file).then(setText, (e: Error) => setErr(e instanceof TypeError ? '인터넷에 연결되면 열 수 있습니다' : e.message));
+    openWiki(file).then(setText, (e: Error) => setErr(tell(e, '업무위키 문서 열기', '인터넷에 연결되면 열 수 있습니다')));
   }, [file]);
 
   const old = file.path.startsWith('99_');
@@ -156,14 +158,14 @@ function DocView({ file, files, back, openDoc, openRecord }: { file: WikiFile; f
       setEdit(null);
       toast('문서를 저장했습니다. 이전 판은 정리 이력에 있습니다');
     } catch (e) {
-      toast(e instanceof TypeError ? '인터넷에 연결되어 있어야 저장할 수 있습니다' : (e as Error).message);
+      toast(tell(e, '업무위키 문서 저장', '인터넷에 연결되어 있어야 저장할 수 있습니다'));
     } finally {
       setBusy(false);
     }
   };
   const html = async () => {
     // 글꼴이 없는 컴퓨터에서 열어도 같은 글꼴로 보이게 파일 안에 넣는다
-    const face = async (url: string, weight: number) => `@font-face{font-family:'NanumSquareRound';font-weight:${weight};src:url(data:font/woff2;base64,${await toBase64(await (await fetch(url)).blob())}) format('woff2')}`;
+    const face = async (url: string, weight: number) => `@font-face{font-family:'NanumSquareRound';font-weight:${weight};src:url(data:font/woff2;base64,${await toBase64(new Blob([await asset(url, '글꼴을 받지 못했습니다')]))}) format('woff2')}`;
     const fonts = await Promise.all([face(roundR, 400), face(roundB, 700)]).then((f) => f.join(''), () => '');
     const c = body.current!.cloneNode(true) as HTMLElement;
     c.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
@@ -421,7 +423,7 @@ export function TidyBar({ count, openSettings, suggest = false }: { count: numbe
       setLink(await fireRoutine(r, suggest));
       setStep('started');
     } catch (e) {
-      setErr(e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : (e as Error).message);
+      setErr(tell(e, '업무위키 정리 시작', '인터넷 연결을 확인해 주세요'));
       setStep('idle');
     }
   };

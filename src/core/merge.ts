@@ -99,8 +99,9 @@ function mergeSet(base: string[] = [], local: string[] = [], remote: string[] = 
 /**
  * base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다
  * @param own remote의 글은 이 기기가 전에 올린 것이다. 올렸다는 답을 받지 못했을 뿐이므로 다른 기기가 고친 글로 보지 않는다.
+ * @param erased local의 글은 다른 기기가 보고 지운 글이다. 그 뒤에 살아난 remote의 글과 겨루지 않는다.
  */
-export function mergeNote(base: Note | null, local: Note, remote: Note, own = false): MergeResult {
+export function mergeNote(base: Note | null, local: Note, remote: Note, own = false, erased = false): MergeResult {
   const localNewer = local.updatedAt > remote.updatedAt;
   const winner = localNewer ? local : remote;
   const out: Note = { ...remote };
@@ -116,10 +117,11 @@ export function mergeNote(base: Note | null, local: Note, remote: Note, own = fa
   if (local.events || remote.events) out.events = mergeTies(base?.events, local.events, remote.events);
 
   let loser: Note | null = null;
-  const lc = changed(local, base, CONTENT_CMP);
+  const lc = !erased && changed(local, base, CONTENT_CMP);
   const rc = !own && changed(remote, base, CONTENT_CMP);
   // 버리는 사이 다른 기기가 고친 글이 있으면 그쪽을 살린다
-  const live = unTrashed(base, local, remote, lc, rc);
+  // 버린 기기가 이미 본 글(이 기기가 올린 것)이면 새로 고친 글이 아니다. 답을 받지 못해 이 기기만 모르고 있었다.
+  const live = unTrashed(base, local, remote, own ? changed(local, remote, CONTENT_CMP) : lc, rc);
   if (live) take(out, live, ['trashed', 'trashedAt']);
   if (lc && rc && !CONTENT_CMP.every((k) => eq(local[k], remote[k]))) {
     // 같은 날 일기를 두 기기에서 열기만 해도 겹치므로, 아무것도 쓰지 않은 쪽은 남기지 않는다
@@ -177,6 +179,9 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     : local.vault.updatedAt > remote.vault.updatedAt ? local.vault
     : remote.vault;
   return {
+    // 더 새로운 앱이 적은 모르는 칸도 남긴다
+    ...local,
+    ...remote,
     folders: mergeList(local.folders, remote.folders),
     tags: mergeList(local.tags, remote.tags),
     vault,

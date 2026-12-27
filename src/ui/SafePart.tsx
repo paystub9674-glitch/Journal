@@ -10,6 +10,7 @@ import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, se
 import { SafeAppHelp, say } from './DropboxLogin';
 import { flatFolders } from './menus';
 import { SafeOpen } from './SafeAsk';
+import { isOffline } from '../core/net';
 
 /** 드롭박스에 다녀오는 사이 휴대폰이 앱을 닫아도 이어서 하도록 남겨 둔다. 허용한 코드와 짝이 되는 값일 뿐 열쇠가 아니다. */
 const GOING = 'journal-safe';
@@ -93,7 +94,7 @@ export function AppStep({ why, first, done, back }: { why: string; first?: boole
       await done(a);
       localStorage.removeItem(GOING);
     } catch (e) {
-      setMsg(e instanceof TypeError ? say(e) : `연결하지 못했습니다. 코드를 다시 받아 주세요 (${say(e)})`);
+      setMsg(isOffline(e) ? say(e) : `연결하지 못했습니다. 코드를 다시 받아 주세요 (${say(e)})`);
     } finally {
       setBusy(false);
     }

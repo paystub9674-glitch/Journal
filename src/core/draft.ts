@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { isShutText, open, openText, shut, shutText } from './atrest';
-import { db, kvAll, kvDrop } from './db';
+import { db, kvAll, kvDrop, lose, run } from './db';
 
 /*
  * 글자를 칠 때마다 이 기기에 바로 적어 두는 초안.
@@ -38,14 +38,20 @@ void Promise.resolve().then(db).then((d) => (base = d), () => {});
  * 쓰기와 마치기를 한 번에 보낸다. 답을 기다리지 않으므로, 이 함수가 끝난 뒤에는 화면이 바로 꺼져도 적힌다.
  */
 export async function putNow(key: string, value: unknown): Promise<void> {
-  base ??= await db();
-  try {
-    const tx = base.transaction('kv', 'readwrite', { durability: 'relaxed' });
-    void tx.store.put(shut(value), key).catch(() => {});
-    tx.commit();
-    await tx.done;
-  } catch {
-    // 다른 탭이 저장소를 새 판으로 바꾸는 중이다. 곧 화면이 새로 열린다.
+  for (let i = 0; i < 2; i++) {
+    const d = base ?? await db();
+    base = d;
+    try {
+      const tx = d.transaction('kv', 'readwrite', { durability: 'relaxed' });
+      tx.done.catch(() => {});
+      void tx.store.put(shut(value), key).catch(() => {});
+      tx.commit();
+      return await tx.done;
+    } catch (e) {
+      // 연결이 끊겼으면 새로 열어 한 번 더 적는다. 다른 탭이 저장소를 새 판으로 바꾸는 중이면 곧 화면이 새로 열린다.
+      if (!lose(d, e)) return;
+      if (base === d) base = null;
+    }
   }
 }
 /*
@@ -119,9 +125,11 @@ export async function dropDraft(id: string, at?: number): Promise<void> {
   }
   quick.drop(id, at);
   if (at === undefined) return kvDrop(KEY + id);
-  const tx = (await db()).transaction('kv', 'readwrite');
-  if ((open((await tx.store.get(KEY + id)) as Draft | undefined)?.at ?? Infinity) <= at) await tx.store.delete(KEY + id);
-  await tx.done;
+  await run(async (d) => {
+    const tx = d.transaction('kv', 'readwrite');
+    if ((open((await tx.store.get(KEY + id)) as Draft | undefined)?.at ?? Infinity) <= at) await tx.store.delete(KEY + id);
+    await tx.done;
+  });
 }
 /** 두 곳에 적힌 것 가운데 나중 것 */
 export async function allDrafts(): Promise<Draft[]> {

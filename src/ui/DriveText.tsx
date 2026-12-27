@@ -9,6 +9,7 @@ import { toast } from '../core/store';
 import { AskSave } from './AskSave';
 import { Markdown } from './Markdown';
 import { PopButton } from './Popover';
+import { isOffline } from '../core/net';
 
 /** 드롭박스의 글 파일을 보고 고친다. 글자 방식과 줄 끝은 원래 파일의 것을 지킨다. */
 export function DriveText({ item, blob, rev, fixed, close, download }: { item: DriveItem; blob: Blob; rev: string; /** 보기만 한다 */ fixed: boolean; close: () => void; download: () => void }) {
@@ -54,7 +55,7 @@ export function DriveText({ item, blob, rev, fixed, close, download }: { item: D
       setFile({ text, rev: r.item.rev });
       setAsking(false);
     } catch (e) {
-      toast(e instanceof TypeError ? '인터넷에 연결되어 있어야 저장할 수 있습니다. 쓴 것은 이 기기에 남아 있습니다' : why(e));
+      toast(isOffline(e) ? '인터넷에 연결되어 있어야 저장할 수 있습니다. 쓴 것은 이 기기에 남아 있습니다' : why(e));
     } finally {
       setBusy(false);
     }

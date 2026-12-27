@@ -8,6 +8,7 @@ import { isDead, type GoneMap } from './gone';
 import { HANDS, kindOf, LINK, MOVED, unfence, VAULT, WHERE, type SafeBox } from './safe';
 import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, noteIdOf, notePath, parseNote, ROOT } from './sync';
+import { quietly } from './errors';
 
 /*
  * 암호화를 끄고 원래 자리(/Journal)로 되돌린다. move.ts와 반대로 간다.
@@ -93,7 +94,7 @@ export async function undoAll(box: SafeBox, on: (s: Step) => void): Promise<void
   // 8.2는 때를 보고 기다리므로 적지 않는다
   where = { ...where, state: 'off', by, at: 0 };
   await bare.put(shown(WHERE), JSON.stringify(where), { mode: 'overwrite' });
-  await mark(box, { by, at: Date.now(), done: true }).catch((e) => console.warn(e));
+  await mark(box, { by, at: Date.now(), done: true }).catch(quietly('암호화를 끈 뒤 정리'));
   // 하던 동기화를 마치던 기기가 폴더를 비우고 막았을 수 있다. 암호화한 것을 지우기 전에 한 번 더 본다. 그 사이 다른 기기에서 지운 메모는 되살리지 않는다
   await unfence(bare);
   const seen = await there();

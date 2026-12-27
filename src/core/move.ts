@@ -12,6 +12,7 @@ import { FENCES, HANDS, isFence, kindOf, LINK, MOVED, OVER, SafeBox, VAULT, WHER
 import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, feedPath, filePath, leaveCopy, notePath, parseNote, remapMeta, ROOT } from './sync';
 import { fromB64 } from './vault';
+import { isOffline } from './net';
 
 /*
  * 암호화하기 전의 자리(/Journal)에서 암호화한 폴더로 옮긴다.
@@ -261,7 +262,7 @@ export async function absorbLate(box: SafeBox, late: Note, was: string | undefin
     await revive([late.id]);
   }
   // 옮길 때의 글을 기준으로 삼는다. 드롭박스가 그 판을 더 가지고 있지 않으면 두 글을 모두 남긴다
-  const base = was ? await box.download(`rev:${was}`).then((d) => parseNote(d.blob)).catch((e) => { if (e instanceof TypeError) throw e; return null; }) : null;
+  const base = was ? await box.download(`rev:${was}`).then((d) => parseNote(d.blob)).catch((e) => { if (isOffline(e)) throw e; return null; }) : null;
   let loser: Note | null = null;
   await updateRec(late.id, (r) => {
     loser = null;

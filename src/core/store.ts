@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import type { JSONContent } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
-import { file as fileAlert, sendAlert } from './alerts';
+import { file as fileAlert, sendAlert, type Alert } from './alerts';
 import { markOrder, type Order, type OrderFile } from './claude';
 import {
   allFeeds, allRecs, allWiki, clearDrive, clearWiki, dropFeed, dropFile, editFeed, editVersions, getFile, getRec, idleFiles, kvGet, kvSet, kvSetAll, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
@@ -13,6 +13,7 @@ import { allDrafts, dropDraft } from './draft';
 import { AuthLostError, DbxError, Dropbox, pool, type Auth } from './dropbox';
 import type { Made, Opened, Progress, Restored } from './backup';
 import { extend, markdownDoc, rewrite } from './fromMarkdown';
+import { about, quietly, report, startFiling, tell } from './errors';
 import { bury, dropLost, mark, unbury } from './gone';
 import { darkFolders, isHidden, NO_FOLDERS, visible, type Hide } from './hide';
 import { heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
@@ -30,6 +31,7 @@ import { sealFor, type Ask, type Bundle } from './pair';
 import { drop, leave, look } from './relay';
 import { OffError, SafeBox, VAULT, WHERE } from './safe';
 import { comeBack, keepSealed, sealedLeft, undoAll, undoing } from './back';
+import { isOffline } from './net';
 import { fromTodos, longWhen, onceAt } from './bells';
 import { nameOf } from './calendar';
 import { isTied, retie, tieKey, tieOf } from './ties';
@@ -130,6 +132,8 @@ export interface SafeState {
 export interface State {
   safe: SafeState;
   ready: boolean;
+  /** 이 기기의 저장소를 열지 못해 메모를 보일 수 없다 */
+  broken: { error: unknown; text: string } | null;
   /** 모든 메모 */
   notes: Note[];
   /** 화면에 보일 메모. 이 기기에서 숨긴 것이 빠진다 */
@@ -164,6 +168,7 @@ const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, ne
 let state: State = {
   safe: noSafe,
   ready: false,
+  broken: null,
   notes: [],
   shown: [],
   hide: null,
@@ -1984,7 +1989,7 @@ async function narrow(app: Auth, raw: string, vault: VaultFile) {
   set({ auth: app });
   await loadWiki();
   await started();
-  await old.revoke().catch((e) => console.warn(e));
+  await old.revoke().catch(quietly('예전 연결 끊기'));
 }
 /** 암호화한 메모만 보던 기기에 클로드를 연결한다. full은 드롭박스 전체를 보는 연결이다. */
 async function widen(full: Auth) {
@@ -2357,7 +2362,7 @@ async function runSync() {
     // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
     await emptyOldTrash();
     await sweepVersions();
-    await dropUnused().catch((e) => console.warn(e));
+    await dropUnused().catch(quietly('안 쓰는 파일 비우기'));
     // 암호화하지 않은 드롭박스다. 나중에 암호화하더라도 이 기기는 연결한 그대로 둔다
     if (state.safe.guest) await setGuest(false);
     // 열쇠를 기다리는 사이 다른 기기에서 암호화를 껐다
@@ -2378,11 +2383,16 @@ async function runSync() {
     }
     clearTimeout(partial);
     partial = undefined;
-    await Promise.all([reload(), loadWiki()]);
-    await showLeft();
-    const message = e instanceof Error ? e.message : String(e);
-    if (e instanceof MovedError && state.auth && !(await loadSafe())) set({ safe: { ...state.safe, need: e.where } });
-    const status = e instanceof MovedError ? 'locked' : e instanceof MovingError ? 'wait' : e instanceof AuthLostError ? 'lost' : e instanceof TypeError ? 'offline' : 'error';
+    const status = e instanceof MovedError ? 'locked' : e instanceof MovingError ? 'wait' : e instanceof AuthLostError ? 'lost' : isOffline(e) ? 'offline' : 'error';
+    const message = status === 'error' ? tell(e, '동기화') : (e as Error).message;
+    // 저장소까지 잘못되었더라도 '동기화 중'에서 멈추지 않는다
+    try {
+      await Promise.all([reload(), loadWiki()]);
+      await showLeft();
+      if (e instanceof MovedError && state.auth && !(await loadSafe())) set({ safe: { ...state.safe, need: e.where } });
+    } catch (x) {
+      report(x, '동기화가 멈춘 뒤 메모 다시 읽기');
+    }
     set({ sync: { ...state.sync, status, message }, first: null });
   }
 }
@@ -2505,7 +2515,34 @@ export async function reviveNote(last: Note, typed: Partial<Note>): Promise<void
   syncSoon();
 }
 
-export async function init() {
+/** Journal을 연다. 메모를 읽지 못하면 화면에 알리고(broken), 읽은 뒤의 일이 잘못되면 적어 두고 계속한다. */
+export async function init(): Promise<boolean> {
+  about.state = facts;
+  try {
+    await begin();
+    return true;
+  } catch (e) {
+    report(e, 'Journal 열기');
+    if (!state.ready) set({ broken: { error: e, text: tell(e, 'Journal 열기') } });
+    return state.ready;
+  }
+}
+/** 오류 기록에 적을 지금의 모습. 메모의 제목이나 글을 넣지 않는다 */
+const facts = (): string[] => [
+  `메모: ${state.notes.length}개, 폴더 ${state.meta.folders.filter((f) => !f.deleted).length}개`,
+  `동기화: ${state.auth ? state.sync.status : '연결 안 함'}${state.sync.at ? `, 마지막 ${Math.round((Date.now() - state.sync.at) / 1000)}초 전` : ''}, 암호화 ${state.safe.on ? (state.safe.lite ? '켬(암호화한 메모만)' : '켬') : '끔'}, 잠금 ${state.unlocked ? '풀림' : '잠김'}`
+];
+/** 오류를 Inbox의 고정한 메모에 적는다 */
+const fileFault = async (a: Alert, first: boolean) => {
+  await fileAlert(a, new Set(state.meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
+  await reload();
+  syncSoon();
+  if (first) toast('프로그램 오류가 있어 Inbox에 적어 두었습니다');
+};
+/** 되지 않아도 메모를 보고 쓰는 데는 지장이 없는 일 */
+const soft = (where: string, fn: () => Promise<unknown>): Promise<unknown> => fn().catch((e: unknown) => report(e, `Journal 열기: ${where}`));
+
+async function begin() {
   begun = true;
   await showSafe();
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
@@ -2522,22 +2559,20 @@ export async function init() {
     await kvSet('sort73', true);
   }
   if (!state.settings.webFrom) await setSettings({ webFrom: Date.now() });
-  await Promise.all([reload(), loadWiki(), loadFeeds()]);
-  await restoreDrafts();
-  set({ bad: Object.values(await loadBad()) });
+  await Promise.all([reload(), soft('업무위키', loadWiki), soft('구독하는 달력', loadFeeds)]);
+  await soft('치던 글 되살리기', restoreDrafts);
+  await soft('건너뛴 파일', async () => set({ bad: Object.values(await loadBad()) }));
   // 지난번에 창을 닫으면서 올렸을 수 있는 메모
-  if (auth) await markSent((await allRecs()).filter((r) => r.dirty).map((r) => r.note));
-  await settleAll();
-  await takeNativeActions();
-  if (!auth) {
-    await emptyOldTrash();
-    await sweepVersions();
-  }
+  if (auth) await soft('올린 메모 표시', async () => markSent((await allRecs()).filter((r) => r.dirty).map((r) => r.note)));
+  await soft('알림', settleAll);
+  await soft('휴대폰에서 온 일', takeNativeActions);
+  if (!auth) await soft('오래된 것 비우기', async () => { await emptyOldTrash(); await sweepVersions(); });
   set({ ready: true });
+  startFiling({ file: fileFault, full: toast });
   void navigator.storage?.persist?.();
   if (auth) {
     dbx = await boxFor(auth);
-    if (isNative) await nativeAuth(auth, await loadSafe());
+    if (isNative) await soft('뒤쪽 동기화에 연결 넘기기', async () => nativeAuth(auth, await loadSafe()));
     void syncNow();
   }
   pushNativeSoon();

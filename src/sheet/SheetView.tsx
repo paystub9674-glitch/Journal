@@ -46,6 +46,7 @@ import { SIZE, type SymItem } from './symbols';
 import type { Tune } from './tune';
 import type { Under } from './under';
 import { UnderPick } from './UnderPick';
+import { quietly, tell } from '../core/errors';
 
 const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
 const MARKS = ['#ffd400', '#7bd15a', '#5cc7f2', '#ff8fb5', '#ffa64d'];
@@ -411,7 +412,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       onClose(false);
     } catch (e) {
       setAsking('ask');
-      toast(e instanceof TypeError ? '인터넷에 연결되어 있어야 저장할 수 있습니다. 쓴 것은 이 기기에 남아 있습니다' : e instanceof Error ? e.message : '필기를 저장하지 못했습니다');
+      toast(tell(e, 'Drive의 파일에 필기 저장', '인터넷에 연결되어 있어야 저장할 수 있습니다. 쓴 것은 이 기기에 남아 있습니다'));
     }
   };
   const readRaw = () => (file ? Promise.resolve(file.blob) : readAttachment(a));
@@ -482,7 +483,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
 
   const learnWords = () => {
     const w = words;
-    if (w?.from && w.text && !note?.locked) void import('./learn').then((m) => m.learnFrom(w.from!, w.text!)).catch((e) => console.warn(e));
+    if (w?.from && w.text && !note?.locked) void import('./learn').then((m) => m.learnFrom(w.from!, w.text!)).catch(quietly('필기 인식 배우기'));
   };
   /** 쓰던 필기를 먼저 저장해야 읽은 글이 어느 필기의 것인지 맞는다 */
   const showReads = async () => {

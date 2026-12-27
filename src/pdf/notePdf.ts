@@ -1,4 +1,5 @@
 import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib';
+import { asset } from '../core/net';
 import { layPaper, type Paper } from '../ui/printNote';
 // 글꼴의 글자마다 4바이트에 맞춘 것이다. 맞추지 않으면 fontkit이 쓴 글자만 추릴 때 글자가 사라진다.
 // gzip으로 줄인 것인데 이름을 .gz로 끝내면 안드로이드가 앱을 만들면서 풀고 이름까지 바꾸어 찾지 못한다.
@@ -25,7 +26,7 @@ interface Pic { x: number; top: number; w: number; h: number; img: HTMLImageElem
 
 async function face(url: string): Promise<Uint8Array> {
   const { gunzipSync } = await import('fflate');
-  const b = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const b = await asset(url, 'PDF에 넣을 글꼴을 받지 못했습니다. 인터넷 연결을 확인해 주세요');
   // 서버가 압축을 풀어 보내기도 한다
   return b[0] === 0x1f && b[1] === 0x8b ? gunzipSync(b) : b;
 }

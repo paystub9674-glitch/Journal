@@ -6,12 +6,13 @@ import { folderPath, type Note } from '../core/model';
 import { allLogs, bringBack, searchLost, setTrashed, toast, useStore } from '../core/store';
 import { findTwins, keepAll, loadOk, onlyHere, pickKeep, type Twins } from '../core/twins';
 import { nameOf } from '../core/calendar';
+import { tell } from '../core/errors';
 
 const n = (x: number) => x.toLocaleString('ko-KR');
 const day = (t: number) => new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
 const when = (t: number) => new Date(t).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short', hour12: false });
 const hm = (t: number) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-const why = (e: unknown) => (e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : (e as Error).message);
+const why = (e: unknown) => tell(e, '메모 찾기와 기록', '인터넷 연결을 확인해 주세요');
 
 const Bar = ({ done, all, what }: { done: number; all: number; what: string }) => (
   <div className="progress" role="status">

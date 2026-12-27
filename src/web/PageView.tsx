@@ -4,6 +4,7 @@ import type { WebPage } from '../core/model';
 import { readPage, useStore } from '../core/store';
 import { saveBlob } from '../ui/files';
 import { openMhtml, parseMhtml } from './mhtml';
+import { tell } from '../core/errors';
 
 /** 저장한 페이지를 iframe에 넣을 주소로 바꾼다. @param on 아직 펼치지 않았으면 읽지 않는다 */
 function usePage(page: WebPage, on = true) {
@@ -25,7 +26,7 @@ function usePage(page: WebPage, on = true) {
         setSrc(v.src);
         setErr('');
       } catch (e) {
-        if (live) setErr(e instanceof TypeError ? '인터넷에 연결되면 열 수 있습니다' : (e as Error).message);
+        if (live) setErr(tell(e, '저장한 페이지 열기', '인터넷에 연결되면 열 수 있습니다'));
       }
     })();
     return () => {

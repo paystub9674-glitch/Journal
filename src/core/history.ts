@@ -1,6 +1,7 @@
 import { editVersions, kvGet, kvUpdate, markVersion, versionsOf, type Version, type VersionBody } from './db';
 import { DbxError, pool, type Dropbox, type Entry } from './dropbox';
 import { docAttachmentIds, fileIdsOf, type Note } from './model';
+import { isOffline } from './net';
 
 /*
  * 메모의 이전 버전. 고치기 시작할 때마다 그 직전의 내용을 하나씩 남긴다.
@@ -140,7 +141,7 @@ export async function sweep(dbx: Dropbox | null, live: Set<string>, drop: (files
       done.add(note);
     } catch (e) {
       // 다른 기기가 방금 지운 버전이면 다음 동기화에서 목록이 맞춰진다
-      if (!dbx || e instanceof TypeError || (e instanceof DbxError && e.notFound)) continue;
+      if (!dbx || isOffline(e) || (e instanceof DbxError && e.notFound)) continue;
       throw e;
     }
   }

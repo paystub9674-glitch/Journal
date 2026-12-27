@@ -24,6 +24,10 @@ export interface Alert {
   title: string;
   body: string;
   at: number;
+  /** 한꺼번에 적는 횟수. 없으면 한 번 */
+  times?: number;
+  /** 먼저 적은 것은 첫 줄만 남기고 접는다. 같은 오류의 긴 설명이 쌓이지 않게 한다. */
+  fold?: boolean;
 }
 
 /** 윈도우 프로그램은 글을 UTF-8 말고 UTF-16이나 옛 한글 부호로 적기도 한다 */
@@ -97,19 +101,24 @@ function trim(blocks: JSONContent[]): JSONContent[] {
   });
 }
 
+/** 이미 적은 알림을 시각과 첫 줄만 남긴다 */
+const folded = (blocks: JSONContent[]): JSONContent[] =>
+  blocks.map((b, i) => (b.type === 'codeBlock' && i && isStamp(blocks[i - 1]) ? { type: 'paragraph', content: textNode(docText(b).split('\n')[0] || '…') } : b));
+
 export const alertKey = (a: Pick<Alert, 'source' | 'title'>) => `${a.source}\n${a.title}`;
 
 /** 알림을 메모에 적는다. 맨 위에 더하고 다시 고정한다. */
 export function writeAlert(n: Note, a: Alert, now = Date.now()): Note {
   if (n.alert?.seen.includes(a.id)) return n;
-  const content: JSONContent = { type: 'doc', content: trim([...entry(a), ...(n.content?.content ?? [])]) };
+  const had = n.content?.content ?? [];
+  const content: JSONContent = { type: 'doc', content: trim([...entry(a), ...(a.fold ? folded(had) : had)]) };
   return {
     ...n,
     content,
     text: docText(content),
     pinned: true,
     rank: now,
-    alert: { key: alertKey(a), source: a.source, at: a.at, brief: a.body.slice(0, 300), count: (n.alert?.count ?? 0) + 1, seen: [...(n.alert?.seen ?? []), a.id].slice(-100) },
+    alert: { key: alertKey(a), source: a.source, at: a.at, brief: a.body.slice(0, 300), count: (n.alert?.count ?? 0) + (a.times ?? 1), seen: [...(n.alert?.seen ?? []), a.id].slice(-100) },
     editedAt: now,
     updatedAt: now
   };

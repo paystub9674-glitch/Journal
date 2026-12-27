@@ -85,54 +85,129 @@ interface Schema extends DBSchema {
   turns: { key: string; value: Turns };
 }
 
-let dbp: Promise<IDBPDatabase<Schema>> | null = null;
+type Base = IDBPDatabase<Schema>;
+/** 이보다 오래 열리지 않으면 열 수 없는 것으로 본다 */
+const OPEN = Number(import.meta.env?.VITE_DB_WAIT ?? 20_000);
 
-export function db() {
-  return (dbp ??= openDB<Schema>('journal', 4, {
-    upgrade(d, old) {
-      if (old < 1) {
-        d.createObjectStore('notes', { keyPath: 'id' });
-        d.createObjectStore('files', { keyPath: 'id' });
-        d.createObjectStore('kv');
-        d.createObjectStore('wiki', { keyPath: 'key' });
-      }
-      if (old < 2) d.createObjectStore('versions', { keyPath: 'key' });
-      if (old < 3) d.createObjectStore('drive', { keyPath: 'key' });
-      d.createObjectStore('turns');
-    },
-    // 다른 탭에 옛 화면이 열려 있어도 새 화면이 멈추지 않게 자리를 비켜 준다
-    blocking(_cur, _next, e) {
-      (e.target as IDBDatabase).close();
-      globalThis.location?.reload();
-    }
-  }));
+/** 이 기기의 저장소를 열지 못했다. slow: 답이 없다, newer: 다른 탭에 더 새로운 Journal이 열려 있다 */
+export class StoreError extends Error {
+  override name = 'StoreError';
+  constructor(readonly why: 'open' | 'slow' | 'newer', cause?: unknown) {
+    super(why === 'newer' ? '다른 탭에 더 새로운 Journal이 열려 있습니다. 이 화면을 새로 고쳐 주세요'
+      : why === 'slow' ? '이 기기의 저장소가 답하지 않습니다. 다른 탭에 열린 Journal을 닫고 다시 열어 주세요'
+      : '이 기기의 저장소를 열지 못했습니다. 저장 공간이 가득 찼거나, 브라우저가 저장을 막고 있을 수 있습니다', cause === undefined ? undefined : { cause });
+  }
 }
+
+let dbp: Promise<Base> | null = null;
+/** 지금 열려 있는 연결 */
+let live: Base | null = null;
+/** 연결이 끊기거나 열지 못했으면 다음에 부를 때 새로 연다 */
+export function db(): Promise<Base> {
+  if (dbp) return dbp;
+  const mine: Promise<Base> = new Promise((ok, no) => {
+    const drop = () => { if (dbp === mine) dbp = live = null; };
+    const late = setTimeout(() => { drop(); no(new StoreError('slow')); }, OPEN);
+    const fail = (e: unknown) => { clearTimeout(late); drop(); no(new StoreError((e as Error)?.name === 'VersionError' ? 'newer' : 'open', e)); };
+    // 저장소를 아예 쓸 수 없는 브라우저에서는 부르자마자 오류가 난다
+    void Promise.resolve().then(() => openDB<Schema>('journal', 4, {
+      upgrade(d, old) {
+        if (old < 1) {
+          d.createObjectStore('notes', { keyPath: 'id' });
+          d.createObjectStore('files', { keyPath: 'id' });
+          d.createObjectStore('kv');
+          d.createObjectStore('wiki', { keyPath: 'key' });
+        }
+        if (old < 2) d.createObjectStore('versions', { keyPath: 'key' });
+        if (old < 3) d.createObjectStore('drive', { keyPath: 'key' });
+        d.createObjectStore('turns');
+      },
+      // 다른 탭에 옛 화면이 열려 있어도 새 화면이 멈추지 않게 자리를 비켜 준다
+      blocking(_cur, _next, e) {
+        (e.target as IDBDatabase).close();
+        globalThis.location?.reload();
+      },
+      // 브라우저가 저장소를 닫았다(메모리나 디스크 문제, 사이트 자료 비우기)
+      terminated: drop
+    })).then((d) => {
+      clearTimeout(late);
+      // 이미 포기하고 새로 연 뒤에 늦게 열렸다
+      if (dbp !== mine) { d.close(); return no(new StoreError('slow')); }
+      ok(live = d);
+    }, fail);
+  });
+  dbp = mine;
+  return mine;
+}
+/** 연결이 끊겨서 난 오류면 그 연결을 버린다. 다음에 부르면 새로 연다. @returns 끊긴 것이었는지 */
+export function lose(d: Base, e: unknown): boolean {
+  if (nameOf(e) !== 'InvalidStateError') return false;
+  try { d.close(); } catch { /* 이미 닫혔다 */ }
+  // 여럿이 한꺼번에 끊긴 것을 알아도 새로 연 연결은 건드리지 않는다
+  if (live === d) dbp = live = null;
+  return true;
+}
+const nameOf = (e: unknown) => (e as { name?: string } | null)?.name;
+
+/**
+ * 저장소에 하는 일은 모두 여기를 거친다. 연결이 끊겨 있으면 새로 열어 한 번 더 하고,
+ * 공간이 모자라면 언제든 다시 받을 수 있는 Drive 파일을 비우고 한 번 더 한다.
+ * 도중에 실패한 트랜잭션은 통째로 없던 일이 되므로 다시 해도 두 번 적히지 않는다.
+ */
+export async function run<T>(fn: (d: Base) => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    const d = await db();
+    try {
+      return await fn(d);
+    } catch (e) {
+      if (i) throw e;
+      if (!lose(d, e) && !(nameOf(e) === 'QuotaExceededError' && (await relieve(d)))) throw e;
+    }
+  }
+}
+const relieve = async (d: Base) => {
+  try {
+    if (!(await d.count('drive'))) return false;
+    await d.clear('drive');
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** 적다가 실패하면 부른 쪽의 기다림이 알린다. 같은 오류를 두 번 알리지 않는다. */
+const quiet = <T extends { done: Promise<void> }>(tx: T): T => {
+  tx.done.catch(() => {});
+  return tx;
+};
 
 export async function kvGet<T>(key: string): Promise<T | undefined> {
-  return open((await (await db()).get('kv', key)) as T | undefined);
+  return open((await run((d) => d.get('kv', key))) as T | undefined);
 }
 export async function kvSet(key: string, value: unknown) {
-  await (await db()).put('kv', shut(value), key);
+  await run((d) => d.put('kv', shut(value), key));
 }
 /** 함께 바뀌어야 하는 것을 한꺼번에 적는다. 도중에 꺼져도 하나만 바뀌지 않는다. */
 export async function kvSetAll(all: Record<string, unknown>) {
-  const tx = (await db()).transaction('kv', 'readwrite');
-  for (const [k, v] of Object.entries(all)) void tx.store.put(shut(v), k);
-  await tx.done;
+  await run(async (d) => {
+    const tx = quiet(d.transaction('kv', 'readwrite'));
+    await Promise.all([...Object.entries(all).map(([k, v]) => tx.store.put(shut(v), k)), tx.done]);
+  });
 }
 export async function kvDrop(key: string) {
-  await (await db()).delete('kv', key);
+  await run((d) => d.delete('kv', key));
 }
 export async function kvUpdate<T>(key: string, fallback: T, fn: (v: T) => T): Promise<T> {
-  const tx = (await db()).transaction('kv', 'readwrite');
-  const next = fn(open((await tx.store.get(key)) as T | undefined) ?? fallback);
-  await tx.store.put(shut(next), key);
-  await tx.done;
-  return next;
+  return run(async (d) => {
+    const tx = quiet(d.transaction('kv', 'readwrite'));
+    const next = fn(open((await tx.store.get(key)) as T | undefined) ?? fallback);
+    await tx.store.put(shut(next), key);
+    await tx.done;
+    return next;
+  });
 }
 
 /** 이름이 이렇게 시작하는 것 모두 */
-export const kvAll = async <T>(start: string) => openAll((await (await db()).getAll('kv', IDBKeyRange.bound(start, `${start}\uffff`))) as T[]);
+export const kvAll = async <T>(start: string) => openAll((await run((d) => d.getAll('kv', IDBKeyRange.bound(start, `${start}\uffff`)))) as T[]);
 
 /** 구독하는 달력에서 받아 둔 일정 */
 export interface FeedRec {
@@ -177,8 +252,8 @@ const firm = <T>(v: T): T => {
   return Object.freeze(v);
 };
 
-export async function allRecs(): Promise<Rec[]> {
-  const tx = (await db()).transaction(['notes', 'turns']);
+export const allRecs = (): Promise<Rec[]> => run(async (d) => {
+  const tx = quiet(d.transaction(['notes', 'turns']));
   const store = tx.objectStore('notes');
   const t = await tx.objectStore('turns').get('notes');
   const [of, n] = [t?.of ?? '', t?.n ?? 0];
@@ -197,16 +272,14 @@ export async function allRecs(): Promise<Rec[]> {
   // 읽는 사이 더 새것을 들었으면 그대로 둔다
   if (held?.of !== of || held.n < n) held = { of, n, by, list };
   return [...list];
-}
-export const getRec = async (id: string) => open(await (await db()).get('notes', id));
+});
+export const getRec = async (id: string) => open(await run((d) => d.get('notes', id)));
 
 /** 메모를 적는 일은 모두 여기를 거친다. fn은 적은 것을 돌려준다. null이면 지운 것이다. */
-async function writeRecs(fn: (store: { get(id: string): Promise<Rec | undefined>; put(r: Rec): Promise<unknown>; delete(id: string): Promise<void>; keys(): Promise<string[]> }) => Promise<Map<string, Rec | null>>) {
-  const tx = (await db()).transaction(['notes', 'turns'], 'readwrite');
+const writeRecs = (fn: (store: { get(id: string): Promise<Rec | undefined>; put(r: Rec): Promise<unknown>; delete(id: string): Promise<void>; keys(): Promise<string[]> }) => Promise<Map<string, Rec | null>>): Promise<void> => run(async (d) => {
+  const tx = quiet(d.transaction(['notes', 'turns'], 'readwrite'));
   const store = tx.objectStore('notes');
   const turns = tx.objectStore('turns');
-  // 적다가 실패하면 아래의 기다림이 알린다
-  tx.done.catch(() => {});
   const wrote = await fn({ get: async (id) => open(await store.get(id)), put: (r) => store.put(shut(r, 'id')), delete: (id) => store.delete(id), keys: () => store.getAllKeys() });
   let [of, n] = ['', 0];
   if (wrote.size) {
@@ -220,7 +293,7 @@ async function writeRecs(fn: (store: { get(id: string): Promise<Rec | undefined>
   const by = new Map(held.by);
   for (const [id, r] of wrote) if (r) by.set(id, firm(r)); else by.delete(id);
   held = { of, n, by, list: listOf(by, held.by) };
-}
+});
 
 /** 한 트랜잭션 안에서 읽고 고친다. 다른 탭이나 동기화 작업이 방금 쓴 값을 덮지 않기 위해서다. */
 export async function updateRec(id: string, fn: (r: Rec | undefined) => Rec | null | undefined): Promise<Rec | null> {
@@ -268,130 +341,131 @@ export const putRecs = (recs: Rec[]) =>
   });
 
 export async function getFile(id: string): Promise<FileRec | undefined> {
-  const f = await (await db()).get('files', id);
+  const f = await run((d) => d.get('files', id));
   return f?.sealed === undefined ? f : { id, uploaded: f.uploaded, at: f.at, blob: await openBlob(f.blob, f.sealed) };
 }
 /** 오늘 열었다고 적는다 */
-export const touchFile = async (id: string) => {
-  const tx = (await db()).transaction('files', 'readwrite');
+export const touchFile = (id: string) => run(async (d) => {
+  const tx = quiet(d.transaction('files', 'readwrite'));
   const f = await tx.store.get(id);
   if (f) await tx.store.put({ ...f, at: Date.now() });
   await tx.done;
-};
+});
 /** 드롭박스에 올렸고 before 뒤로 열지 않은 파일. 언제 열었는지 적혀 있지 않으면 from에 연 것으로 본다. 감싸 둔 파일은 원래 크기를 모른다. */
-export async function idleFiles(before: number, from: number): Promise<{ id: string; size: number | null }[]> {
-  const out = [];
-  let c = await (await db()).transaction('files').store.openCursor();
+export const idleFiles = (before: number, from: number): Promise<{ id: string; size: number | null }[]> => run(async (d) => {
+  const out: { id: string; size: number | null }[] = [];
+  let c = await quiet(d.transaction('files')).store.openCursor();
   while (c) {
     const f = c.value;
     if (f.uploaded && (f.at ?? from) < before) out.push({ id: f.id, size: f.sealed === undefined ? f.blob.size : null });
     c = await c.continue();
   }
   return out;
-}
-export const hasFile = async (id: string) => (await (await db()).getKey('files', id)) !== undefined;
+});
+export const hasFile = async (id: string) => (await run((d) => d.getKey('files', id))) !== undefined;
 export const putFile = async (f: FileRec) => {
-  const rec = { at: Date.now(), ...f };
-  await (await db()).put('files', shutting() ? { ...rec, blob: await shutBlob(f.blob), sealed: f.blob.type } : rec);
+  const rec: FileRec = { at: Date.now(), ...f, ...(shutting() ? { blob: await shutBlob(f.blob), sealed: f.blob.type } : {}) };
+  await run((d) => d.put('files', rec));
 };
 export const dropFile = async (id: string) => {
-  await (await db()).delete('files', id);
+  await run((d) => d.delete('files', id));
 };
-export async function pendingFileIds(): Promise<string[]> {
+export const pendingFileIds = (): Promise<string[]> => run(async (d) => {
   const out: string[] = [];
-  let c = await (await db()).transaction('files').store.openCursor();
+  let c = await quiet(d.transaction('files')).store.openCursor();
   while (c) {
     if (!c.value.uploaded) out.push(c.value.id);
     c = await c.continue();
   }
   return out;
-}
+});
 /** 다시 올리게 한다 */
-export async function markFilesPending(which: (id: string) => boolean = () => true) {
-  const tx = (await db()).transaction('files', 'readwrite');
+export const markFilesPending = (which: (id: string) => boolean = () => true): Promise<void> => run(async (d) => {
+  const tx = quiet(d.transaction('files', 'readwrite'));
   let c = await tx.store.openCursor();
   while (c) {
     if (c.value.uploaded && which(c.value.id)) await c.update({ ...c.value, uploaded: false });
     c = await c.continue();
   }
   await tx.done;
-}
+});
 
 /** note를 주면 그 메모의 것만, 오래된 것부터 */
-export const versionsOf = async (note?: string) => openAll(await (await db()).getAll('versions', note === undefined ? undefined : IDBKeyRange.bound(`${note}/`, `${note}/\uffff`)));
+export const versionsOf = async (note?: string) => openAll(await run((d) => d.getAll('versions', note === undefined ? undefined : IDBKeyRange.bound(`${note}/`, `${note}/\uffff`))));
 export async function editVersions(put: Version[], drop: string[] = []) {
   if (!put.length && !drop.length) return;
-  const tx = (await db()).transaction('versions', 'readwrite');
-  await Promise.all([...put.map((v) => tx.store.put(shut(v, 'key'))), ...drop.map((k) => tx.store.delete(k)), tx.done]);
+  await run(async (d) => {
+    const tx = quiet(d.transaction('versions', 'readwrite'));
+    await Promise.all([...put.map((v) => tx.store.put(shut(v, 'key'))), ...drop.map((k) => tx.store.delete(k)), tx.done]);
+  });
 }
 
 /** 올렸다고 적는다. @returns 올리는 사이 지워졌으면 false */
-export async function markVersion(key: string): Promise<boolean> {
-  const tx = (await db()).transaction('versions', 'readwrite');
+export const markVersion = (key: string): Promise<boolean> => run(async (d) => {
+  const tx = quiet(d.transaction('versions', 'readwrite'));
   const v = open(await tx.store.get(key));
   if (v) await tx.store.put(shut({ ...v, uploaded: true }, 'key'));
   await tx.done;
   return !!v;
-}
+});
 
-export const allWiki = async () => openAll(await (await db()).getAll('wiki'));
+export const allWiki = async () => openAll(await run((d) => d.getAll('wiki')));
 export const putWiki = async (f: WikiFile) => {
-  await (await db()).put('wiki', shut(f, 'key'));
+  await run((d) => d.put('wiki', shut(f, 'key')));
 };
 export const dropWiki = async (key: string) => {
-  await (await db()).delete('wiki', key);
+  await run((d) => d.delete('wiki', key));
 };
 export const clearWiki = async () => {
-  await (await db()).clear('wiki');
+  await run((d) => d.clear('wiki'));
 };
 
 /* ---------- Drive ---------- */
 export async function getDriveFile(key: string): Promise<DriveFile | undefined> {
-  const f = await (await db()).get('drive', key);
+  const f = await run((d) => d.get('drive', key));
   return f?.sealed === undefined ? f : { ...f, blob: await openBlob(f.blob, f.sealed) };
 }
 /** 받아 둔 파일을 더한다. 모두 합쳐 max를 넘으면 오래 열지 않은 것부터 지운다. */
 export async function putDriveFile(f: DriveFile, max: number) {
   if (f.size > max / 2) return;
   const rec = shutting() ? { ...f, blob: await shutBlob(f.blob), sealed: f.blob.type } : f;
-  await (await db()).put('drive', rec);
+  await run((d) => d.put('drive', rec));
   const all = (await driveFiles()).sort((a, b) => b.at - a.at);
   let sum = 0;
   for (const x of all) if ((sum += x.size) > max) await dropDriveFile(x.key);
 }
-export const touchDriveFile = async (key: string) => {
-  const tx = (await db()).transaction('drive', 'readwrite');
+export const touchDriveFile = (key: string) => run(async (d) => {
+  const tx = quiet(d.transaction('drive', 'readwrite'));
   const f = await tx.store.get(key);
   if (f) await tx.store.put({ ...f, at: Date.now() });
   await tx.done;
-};
+});
 export const dropDriveFile = async (key: string) => {
-  await (await db()).delete('drive', key);
+  await run((d) => d.delete('drive', key));
 };
 /** 내용은 빼고 무엇이 있는지만 */
-export async function driveFiles(): Promise<{ key: string; rev: string; size: number; at: number }[]> {
-  const out = [];
-  let c = await (await db()).transaction('drive').store.openCursor();
+export const driveFiles = (): Promise<{ key: string; rev: string; size: number; at: number }[]> => run(async (d) => {
+  const out: { key: string; rev: string; size: number; at: number }[] = [];
+  let c = await quiet(d.transaction('drive')).store.openCursor();
   while (c) {
     const { key, rev, size, at } = c.value;
     out.push({ key, rev, size, at });
     c = await c.continue();
   }
   return out;
-}
+});
 /** 받아 둔 파일과, lists면 기억해 둔 목록과 쓰다 만 것까지 지운다 */
 export async function clearDrive(lists: boolean) {
-  const d = await db();
-  await d.clear('drive');
-  if (lists) await d.delete('kv', IDBKeyRange.bound('drive:', 'drive:\uffff'));
+  await run((d) => d.clear('drive'));
+  if (lists) await run((d) => d.delete('kv', IDBKeyRange.bound('drive:', 'drive:\uffff')));
 }
 
 /* ---------- 브라우저 잠금 ---------- */
 /** 잠금 정보는 암호를 묻기 전에 읽어야 하므로 이것만 감싸지 않는다 */
 const LOCK = 'lock';
-export const readLock = async <T>() => (await (await db()).get('kv', LOCK)) as T | undefined;
+export const readLock = async <T>() => (await run((d) => d.get('kv', LOCK))) as T | undefined;
 export const writeLock = async (v: unknown) => {
-  await (await db()).put('kv', v, LOCK);
+  await run((d) => d.put('kv', v, LOCK));
 };
 export const dropLock = () => kvDrop(LOCK);
 
@@ -425,8 +499,9 @@ export async function turnAll() {
 
 /** 이 브라우저에 둔 것을 모두 지운다 */
 export async function wipe() {
-  (await db()).close();
-  dbp = null;
+  // 열리지 않는 저장소도 지울 수 있어야 한다
+  await dbp?.then((d) => d.close(), () => {});
+  dbp = live = null;
   held = null;
   await deleteDB('journal');
 }

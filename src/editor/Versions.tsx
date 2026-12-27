@@ -12,6 +12,7 @@ import { openAttachment } from '../ui/files';
 import { extensions } from './extensions';
 import { EditorContext, type EditorCtx } from './nodeViews';
 import { Backdrop } from '../ui/Modal';
+import { tell } from '../core/errors';
 
 const EMPTY: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 const size = (b: { text: string }) => `${b.text.replace(/\s/g, '').length.toLocaleString('ko-KR')}자`;
@@ -65,7 +66,7 @@ function Preview({ v, note }: { v: Version; note: Note }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    readVersion(v).then((b) => live && setBody(b), (e: Error) => live && setError(e instanceof TypeError ? '인터넷에 연결되면 볼 수 있습니다' : e.message));
+    readVersion(v).then((b) => live && setBody(b), (e: Error) => live && setError(tell(e, '이전 버전 열기', '인터넷에 연결되면 볼 수 있습니다')));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

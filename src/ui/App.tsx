@@ -8,6 +8,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { morningOf, onceAt } from '../core/bells';
 import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
+import { about } from '../core/errors';
+import { Broken } from './Broken';
+import { Fence } from './Fence';
 import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, placeOf, sortOf, TODO, TRASH_DAYS, type EventLink, type Note, type SortKey } from '../core/model';
 import { tieOf } from '../core/ties';
 import type { FeedEvent } from '../core/ics';
@@ -93,6 +96,7 @@ function recentGroups(list: Note[]): { title: string; notes: Note[] }[] {
 export function App() {
   const theme = useStore((s) => s.settings.theme);
   const ready = useStore((s) => s.ready);
+  const broken = useStore((s) => s.broken);
   const auth = useStore((s) => !!s.auth);
   const used = useStore((s) => s.notes.length > 0);
   /** 로그인하는 중이라 아직 복구 열쇠를 받지 못했거나, 받아야 하는지 모른다 */
@@ -125,7 +129,8 @@ export function App() {
   const inside = useRef(false);
   if (solo || used || (auth && !half)) inside.current = true;
   // 앱을 알림이나 위젯에서 열었을 때 그 일을 놓치지 않게 휴대폰에서는 먼저 Journal을 그린다
-  const page = ask ? <OpenApp ask={ask} close={() => setAsk(null)} />
+  const page = broken ? <Broken {...broken} />
+    : ask ? <OpenApp ask={ask} close={() => setAsk(null)} />
     : inside.current || (isNative && !ready) ? <Journal asker={asker} answered={() => setAsker(null)} />
     : ready && <SignIn solo={() => setSolo(true)} />;
   return <>{page}{asker && ready && !inside.current && <LetIn text={asker} close={() => setAsker(null)} />}<Toasts /></>;
@@ -311,6 +316,14 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   }, [openNote]);
 
   useEffect(() => { if (s.ready) warmUp(); }, [s.ready]);
+  // 오류 기록에 적을 지금의 화면. 폴더나 메모의 이름은 적지 않는다
+  useEffect(() => {
+    about.scene = () => [
+      `${section.k}${section.k === 'wiki' ? ` ${section.id}` : ''}`, view, term && '터미널', phone && '휴대폰', tablet && '태블릿', lying && '눕힘',
+      dual ? '두 메모' : shown && `메모 열림(${shown.locked ? '잠겨진 메모, ' : ''}첨부 ${shown.attachments.length}개, 글 ${shown.text.length}자)`,
+      searching && '찾는 중', picked.size && `${picked.size}개 고름`, showSettings && '설정', document.querySelector('.sheet') && '필기장이나 뷰어'
+    ].filter(Boolean).join(', ');
+  });
   // 클로드 연결을 끊으면 없어지는 화면에 머물지 않는다
   useEffect(() => { if (lite) setSection((x) => (['drive', 'wiki', 'suggest'].includes(x.k) ? { k: 'inbox' } : x)); }, [lite]);
 
@@ -1055,7 +1068,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
-    <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} />
+    <Fence key={n.id} where="메모 편집기" of={n.id} close={() => (inline ? closePane(i) : fold())} inline={inline}><NoteEditor note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} /></Fence>
   );
   const burger = (!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
   const viewSwitch = !term && !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
@@ -1169,10 +1182,11 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
 
       {slides && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
-        <Sidebar section={section} go={go} away={slides && !drawer} icons={icons} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openClaude={() => { setLinking(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
+        <Fence where="왼쪽 메뉴"><Sidebar section={section} go={go} away={slides && !drawer} icons={icons} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openClaude={() => { setLinking(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} /></Fence>
       </aside>
       {!slides && !halves && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={term ? SIDE_MIN : SIDE_ICONS} />}
 
+      <Fence where={`${section.k} 화면`} of={`${sectionKey(section)} ${view} ${q}`}>
       {dual ? (
         <main className="main dual">
           {panes.map((o, i) => {
@@ -1234,6 +1248,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
         {view === 'split' && !term && <><ListGrip frame={frame} />{shown && !rail && <NoteGrip frame={frame} side="split" />}</>}
       </main>
       )}
+      </Fence>
 
       {view !== 'split' && fab}
 
@@ -1241,17 +1256,17 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
         <Backdrop close={fold}><EditorSlot />{!phone && !rail && <><NoteGrip frame={frame} side="left" /><NoteGrip frame={frame} side="right" /></>}</Backdrop>
       )}
       {!dual && shown && hosted(editor(open, shown, active, view === 'split'))}
-      {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => smooth('fade', () => setRecord(null))} openNote={openNote} />}
-      {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
-      {toUpload && <MoveBox name={toUpload.name} what={toUpload.what} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); toUpload.done(dir); }} />}
-      <UpdateAsk />
-      <SafeAsk />
-      {showSettings && <Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} />}
+      {record && <Fence where="업무 기록 창" close={() => setRecord(null)}><RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => smooth('fade', () => setRecord(null))} openNote={openNote} /></Fence>}
+      {presets && <Fence where="캘린더 프리셋 창" close={() => setPresets(false)}><Presets close={() => smooth('fade', () => setPresets(false))} /></Fence>}
+      {toUpload && <Fence where="Drive 폴더 고르기" close={() => setToUpload(null)}><MoveBox name={toUpload.name} what={toUpload.what} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); toUpload.done(dir); }} /></Fence>}
+      <Fence where="새 버전 알림" hide><UpdateAsk /></Fence>
+      <Fence where="암호화 안내" hide><SafeAsk /></Fence>
+      {showSettings && <Fence where="설정" close={() => setShowSettings(false)}><Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} /></Fence>}
       <DragGhost />
-      <ShelfAsk />
-      <Shelf open={openHeld} phone={phone} />
-      {linking && <ClaudeLink close={() => smooth('fade', () => setLinking(false))} toSafe={() => setShowSettings('safe')} />}
-      {asker && s.ready && <LetIn text={asker} close={() => smooth('fade', answered)} toSafe={() => setShowSettings('safe')} />}
+      <Fence where="클립보드 물음" hide><ShelfAsk /></Fence>
+      <Fence where="클립보드" hide><Shelf open={openHeld} phone={phone} /></Fence>
+      {linking && <Fence where="클로드 연결" close={() => setLinking(false)}><ClaudeLink close={() => smooth('fade', () => setLinking(false))} toSafe={() => setShowSettings('safe')} /></Fence>}
+      {asker && s.ready && <Fence where="로그인 허용" close={answered}><LetIn text={asker} close={() => smooth('fade', answered)} toSafe={() => setShowSettings('safe')} /></Fence>}
     </div>
   );
 }
@@ -1509,7 +1524,7 @@ function NoteList({ groups, view, picked, active, term, click, press, openNote, 
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) click(e as unknown as React.MouseEvent, n.id); }}
         onPointerDown={(e) => press(e, n)}
         onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
-        {term ? <TermRow note={n} showFolder={showFolder} /> : cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}
+        <Fence small where="메모 카드" of={n}>{term ? <TermRow note={n} showFolder={showFolder} /> : cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}</Fence>
         {cards && <PickBadge note={n} on={on} pick={(e) => click({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false, currentTarget: e.currentTarget } as unknown as React.MouseEvent, n.id)} />}
         {(cards || !term) && <HoverTools note={n} picking={picked.size > 0} openNote={openNote} />}
       </article>

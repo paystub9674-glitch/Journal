@@ -149,6 +149,9 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
   let loser: Note | null = null;
   let spare: string[] = [];
   let web: Note['web'];
+  const g = (await loadGone()).gone[id];
+  /** 지운 기기가 보고 지운 글이고, 그 뒤로 고치지 않았다 */
+  const erased = (n: Note) => !!g?.h.includes(mark(n)) && n.editedAt <= g.e;
   await updateRec(id, (r) => {
     loser = null;
     spare = [];
@@ -162,7 +165,7 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
     if (!r.dirty) return { id, note: remote, base: remote, rev, dirty: false };
     // 연결을 끊었다가 다시 이은 기기는 끊기 전의 내용을 기준으로 삼는다. 그보다 옛것이 있는 다른 계정이면 기준이 될 수 없다.
     const base = r.base ?? (r.was && remote.updatedAt >= r.was.updatedAt ? r.was : null);
-    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)));
+    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)), erased(r.note) && !erased(remote));
     loser = m.loser;
     web = m.note.web;
     // 두 기기가 같은 웹페이지를 저장했으면 하나만 남긴다

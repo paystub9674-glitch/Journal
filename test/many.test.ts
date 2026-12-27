@@ -39,6 +39,8 @@ beforeAll(async () => {
   mock = await startMock();
   vi.stubEnv('VITE_DBX_API', mock.url);
   vi.stubEnv('VITE_DBX_CONTENT', mock.url);
+  // 끊겼을 때 다시 하기 전에 쉬는 시간을 줄인다
+  vi.stubEnv('VITE_NET_PACE', '0.1');
   for (const name of ['PC', '휴대폰', '태블릿']) {
     vi.resetModules();
     globalThis.indexedDB = new IDBFactory();

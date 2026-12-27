@@ -8,6 +8,7 @@ import { look, PROJECT, RelayError, take } from '../core/relay';
 import { enter, handedToMe, useStore } from '../core/store';
 import { say } from './DropboxLogin';
 import { Qr } from './Qr';
+import { isOffline } from '../core/net';
 
 /** QR이 살아 있는 시간. 열어 두고 자리를 비운 화면이 남의 손에서 열리지 않게 짧게 둔다. */
 const LIFE = 120_000;
@@ -63,7 +64,7 @@ export function QrLogin({ done }: { done?: () => void }) {
         } catch (e) {
           if (!live) return;
           // 잠깐 끊긴 것이면 다시 본다
-          if (!(e instanceof RelayError || e instanceof TypeError)) { setMsg(say(e)); return setState('late'); }
+          if (!(e instanceof RelayError || isOffline(e))) { setMsg(say(e)); return setState('late'); }
         }
         timer = setTimeout(see, EVERY);
       };
@@ -77,7 +78,7 @@ export function QrLogin({ done }: { done?: () => void }) {
     setMsg('');
     try {
       const temp = new Dropbox(await finishAuth(key.trim(), verifier.current, code).catch((e) => {
-        if (e instanceof TypeError) throw e;
+        if (isOffline(e)) throw e;
         throw new Error('코드가 맞지 않거나 시간이 지났습니다. 새 QR을 찍어 다시 해 주세요');
       }));
       try {
@@ -92,7 +93,7 @@ export function QrLogin({ done }: { done?: () => void }) {
     } catch (e) {
       setMsg(say(e));
       // 코드는 한 번만 쓸 수 있다
-      if (e instanceof TypeError) setState('show');
+      if (isOffline(e)) setState('show');
       else { setCode(''); setRound(round + 1); }
     }
   };

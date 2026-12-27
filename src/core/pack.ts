@@ -3,6 +3,7 @@ import { DbxError, pool, type Dropbox, type Entry } from './dropbox';
 import { loadGraves } from './gone';
 import type { Note } from './model';
 import { addWords, isUnread, slim, wordsOf, type Words } from './thin';
+import { quietly } from './errors';
 
 /*
  * 글 묶음(/Journal/pack). 새 기기가 메모를 하나씩 받지 않고 한꺼번에 받아, 바로 찾고 열고 고칠 수 있게 한다.
@@ -163,7 +164,7 @@ async function childrenOf(dbx: Dropbox): Promise<Entry[]> {
  * @returns notes: 글을 다 받은 때, words: 읽은 글자까지 다 받은 때
  */
 export function takePacks(dbx: Dropbox, on: { got: (recs: Rec[]) => void | Promise<void>; read: () => void }): { notes: Promise<void>; words: Promise<void> } {
-  const skip = (e: unknown) => console.warn(e);
+  const skip = quietly('글 묶음 받기');
   const found = childrenOf(dbx).then((l) => l.filter((e) => e['.tag'] === 'file' && read(e.path_lower)).map((e) => e.path_lower).sort((a, b) => Number(read(b)![1]) - Number(read(a)![1])), (e) => (skip(e), []));
   const get = (part: string, n: number, use: (x: { v: number; notes?: { rev: string; note: Note }[]; words?: Words[] }) => Promise<void>) =>
     found.then((l) => pool(l.filter((p) => read(p)![2] === part), n, async (p) => {

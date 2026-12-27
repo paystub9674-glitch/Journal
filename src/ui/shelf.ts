@@ -19,6 +19,8 @@ import { findEvent } from '../web/feeds';
 import { hands, nodeFor, putNode, toDrive, toNote, whyNot, type Carry } from './carry';
 import { dayAt, pressStart, type Source } from './dnd';
 import { copyEvent, moveEvent } from './events';
+import { quietly } from '../core/errors';
+import { isOffline } from '../core/net';
 
 /*
  * 클립보드. 메모, 일정, 첨부, Drive의 파일을 화면 오른쪽 아래에 끌어다 올려 두고, 다른 폴더나 캘린더, Drive를 연 다음 끌어 내려놓는다.
@@ -71,7 +73,7 @@ export const useShelf = () => useSyncExternalStore(watch, () => items);
 export const shelved = () => items;
 const save = (next: Item[]) => {
   put(next);
-  void kvSet(KEY, next).catch((e) => console.warn(e));
+  void kvSet(KEY, next).catch(quietly('클립보드에 올려 둔 것 적기'));
 };
 let read = false;
 /** 앱을 다시 열어도 올려 둔 것이 남아 있게 한다 */
@@ -184,7 +186,7 @@ const countOf = (list: Item[]) => {
   const [notes, events, files] = [n((i) => i.k === 'note'), n((i) => i.k === 'event'), n((i) => i.k === 'att' || i.k === 'drive')];
   return `${[notes && `메모 ${notes}개`, events && `일정 ${events}개`, files && `파일 ${files}개`].filter(Boolean).join(', ')}를`;
 };
-const said = (e: unknown, no: string) => toast(e instanceof TypeError ? '인터넷에 연결되어 있지 않아 하지 못했습니다' : e instanceof Error && e.message ? why(e) : no);
+const said = (e: unknown, no: string) => toast(isOffline(e) ? '인터넷에 연결되어 있지 않아 하지 못했습니다' : e instanceof Error && e.message ? why(e) : no);
 
 /** 놓았다. 옮길지 복사할지 물어야 하면 묻는다. */
 export async function land(t: string, all: Item[], at: { x: number; y: number }): Promise<void> {

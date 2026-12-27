@@ -1,4 +1,5 @@
 import { API } from './app';
+import { backoff, BlockedError, NetError, request, REST, restOf, type Ask, type Reply } from '../core/net';
 import { GoogleError } from './error';
 import { bearer, renew } from './login';
 
@@ -26,9 +27,9 @@ const sleep = (ms: number, { soft }: Stop) =>
     const t = setTimeout(() => { soft.removeEventListener('abort', end); ok(); }, ms);
     soft.addEventListener('abort', end, { once: true });
   });
-const pause = (i: number, stop: Stop, after = 0) => sleep(Math.max(after * 1000, 500 * 2 ** i * (1 + Math.random() / 2)), stop);
+const pause = (i: number, stop: Stop, rest = 0) => sleep(Math.max(rest, backoff(i)), stop);
 
-async function explain(r: Response): Promise<GoogleError & { slow?: boolean }> {
+async function explain(r: Reply): Promise<GoogleError & { slow?: boolean }> {
   const j = (await r.json().catch(() => null)) as { error?: { message?: string; errors?: { reason?: string }[]; details?: { reason?: string }[] } } | null;
   const why = j?.error?.errors?.[0]?.reason ?? j?.error?.details?.find((d) => d.reason)?.reason ?? '';
   const of = (kind: ConstructorParameters<typeof GoogleError>[0], m: string) => new GoogleError(kind, m, r.status);
@@ -42,14 +43,14 @@ async function explain(r: Response): Promise<GoogleError & { slow?: boolean }> {
 }
 
 /** @param once 다시 보내면 두 번 만들어질 수 있는 요청. 구글이 받았는지 모르는 채로 끊기면 다시 보내지 않는다. */
-async function ask(url: string, init: RequestInit & { headers?: Record<string, string> }, stop: Stop, once = false): Promise<Response> {
+async function ask(url: string, init: Omit<Ask, 'signal' | 'headers'> & { headers?: Record<string, string> }, stop: Stop, once = false): Promise<Reply> {
   let renewed = false;
   for (let i = 0; ; i++) {
     stop.soft.throwIfAborted();
     const token = await bearer();
-    let r: Response | null = null;
+    let r: Reply | null = null;
     try {
-      r = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` }, signal: stop.hard, cache: 'no-store', credentials: 'omit' });
+      r = await request(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` }, signal: stop.hard, cache: 'no-store', credentials: 'omit' });
     } catch (e) {
       if (stop.hard.aborted) throw e;
     }
@@ -61,10 +62,20 @@ async function ask(url: string, init: RequestInit & { headers?: Record<string, s
       await renew(token);
       continue;
     }
-    if (i >= TRIES || !(e.slow || (e.kind === 'net' && !once))) throw e;
-    await pause(i, stop, Number(r?.headers.get('Retry-After') ?? 0));
+    const rest = restOf(r?.headers.get('Retry-After'));
+    if (i >= TRIES || rest > REST || !(e.slow || (e.kind === 'net' && !once))) throw e;
+    await pause(i, stop, rest);
   }
 }
+
+/** 답의 본문을 읽는다. 받다가 끊기거나 엉뚱한 것이 오면 끊긴 것으로 다룬다. */
+const read = <T>(r: Reply): Promise<T> =>
+  r.json<T>().catch((e) => { throw e instanceof NetError || e instanceof BlockedError ? new GoogleError('net', e instanceof BlockedError ? e.message : '인터넷 연결이 끊겼습니다. 연결되면 이어서 합니다') : e; });
+const made = async (r: Reply): Promise<GFile> => {
+  const f = await read<GFile | null>(r);
+  if (typeof f?.id !== 'string') throw new GoogleError('net', '구글 드라이브가 알 수 없는 답을 보냈습니다. 조금 뒤에 이어서 해 주세요');
+  return f;
+};
 
 const quote = (s: string) => `'${s.replace(/[\\']/g, '\\$&')}'`;
 const has = (key: string, value: string) => `appProperties has { key=${quote(key)} and value=${quote(value)} }`;
@@ -75,7 +86,7 @@ export async function mine(props: Record<string, string>, stop: Stop): Promise<G
   let page = '';
   do {
     const q = new URLSearchParams({ q: [...Object.entries(props).map(([k, v]) => has(k, v)), 'trashed=false'].join(' and '), pageSize: '1000', fields: `nextPageToken,files(${FIELDS})`, spaces: 'drive', ...(page ? { pageToken: page } : {}) });
-    const j = (await (await ask(`${FILES}?${q}`, {}, stop)).json()) as { files?: GFile[]; nextPageToken?: string };
+    const j = await read<{ files?: GFile[]; nextPageToken?: string }>(await ask(`${FILES}?${q}`, {}, stop));
     out.push(...(j.files ?? []));
     page = j.nextPageToken ?? '';
   } while (page);
@@ -83,19 +94,19 @@ export async function mine(props: Record<string, string>, stop: Stop): Promise<G
 }
 
 export async function about(stop: Stop): Promise<{ who: string; /** 남은 공간(바이트). 끝이 없으면 null */ free: number | null }> {
-  const j = (await (await ask(`${API}/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)`, {}, stop)).json()) as { user?: { emailAddress?: string }; storageQuota?: { limit?: string; usage?: string } };
+  const j = await read<{ user?: { emailAddress?: string }; storageQuota?: { limit?: string; usage?: string } }>(await ask(`${API}/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)`, {}, stop));
   const { limit, usage } = j.storageQuota ?? {};
   return { who: j.user?.emailAddress ?? '', free: limit ? Math.max(0, Number(limit) - Number(usage ?? 0)) : null };
 }
 
 async function send(meta: NewFile, body: Blob | null, stop: Stop): Promise<GFile> {
   const json = { 'Content-Type': 'application/json; charset=UTF-8' };
-  if (!body) return (await (await ask(`${FILES}?fields=${FIELDS}`, { method: 'POST', headers: json, body: JSON.stringify(meta) }, stop, true)).json()) as GFile;
+  if (!body) return made(await ask(`${FILES}?fields=${FIELDS}`, { method: 'POST', headers: json, body: JSON.stringify(meta) }, stop, true));
   const type = body.type || 'application/octet-stream';
   if (body.size <= WHOLE) {
     const edge = `journal${crypto.randomUUID()}`;
     const whole = new Blob([`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${edge}\r\nContent-Type: ${type}\r\n\r\n`, body, `\r\n--${edge}--`]);
-    return (await (await ask(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, body: whole }, stop, true)).json()) as GFile;
+    return made(await ask(`${UPLOAD}?uploadType=multipart&fields=${FIELDS}`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, body: whole }, stop, true));
   }
   const start = await ask(`${UPLOAD}?uploadType=resumable&fields=${FIELDS}`, { method: 'POST', headers: { ...json, 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(body.size) }, body: JSON.stringify(meta) }, stop);
   const to = start.headers.get('Location');
@@ -103,7 +114,7 @@ async function send(meta: NewFile, body: Blob | null, stop: Stop): Promise<GFile
   for (let at = 0; ; ) {
     const end = Math.min(body.size, at + PART);
     const r = await ask(to, { method: 'PUT', headers: { 'Content-Range': `bytes ${at}-${end - 1}/${body.size}` }, body: body.slice(at, end) }, stop);
-    if (r.status !== 308) return (await r.json()) as GFile;
+    if (r.status !== 308) return made(r);
     const got = /-(\d+)$/.exec(r.headers.get('Range') ?? '');
     at = got ? Number(got[1]) + 1 : end;
     if (at >= body.size) throw new GoogleError('net', '구글 드라이브가 파일을 다 받지 못했습니다');
@@ -127,9 +138,9 @@ export async function create(meta: NewFile, body: Blob | null, stop: Stop): Prom
 /** 구글 문서로 바꾸는 동안 고친 때가 오늘로 바뀌었으면 되돌린다 */
 export async function setTime(f: GFile, modified: string, stop: Stop) {
   if (Math.abs(Date.parse(f.modifiedTime ?? '') - Date.parse(modified)) < 1000) return;
-  await ask(`${FILES}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modifiedTime: modified }) }, stop);
+  (await ask(`${FILES}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modifiedTime: modified }) }, stop)).drop();
 }
 /** 두 번 만들어진 것을 드라이브의 휴지통으로 보낸다 */
-export const discard = async (f: GFile, stop: Stop) => void (await ask(`${FILES}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }, stop));
+export const discard = async (f: GFile, stop: Stop) => (await ask(`${FILES}/${f.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }, stop)).drop();
 export const folderUrl = (id: string) => `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
 export const fileUrl = (f: GFile) => f.webViewLink ?? `https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view`;

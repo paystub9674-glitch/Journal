@@ -21,6 +21,7 @@ import {
   addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, openHere, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
   setContent, setFav, setPinned, setReadOnly, setSettings, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
+import { Fence } from '../ui/Fence';
 import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
 import { AskSketch } from '../sheet/AskSketch';
@@ -478,10 +479,12 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
           /></div>
           <EditorContent editor={editor} />
+          <Fence small where="메모 아래쪽" of={note}>
           <WebCards note={note} web={web} open={setPage} pics={setPics} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
           <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
+          </Fence>
           {term && <div className="tildes" aria-hidden="true">{'~\n'.repeat(80)}</div>}
         </div>
         {term && <Status note={note} />}
@@ -492,11 +495,11 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           </div>
         )}
       </div>
-      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} under={made?.id === sheet && made.under} onClose={closeSheet} />}
+      {sheet && <Fence key={sheet} where="필기장" close={() => closeSheet(false)}><SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} under={made?.id === sheet && made.under} onClose={closeSheet} /></Fence>}
       {sketching && createPortal(<AskSketch pick={(m, under) => void addDrawing(m, under)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
-      {past && <Versions note={note} phone={phone} close={() => setPast(false)} />}
-      {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
-      {pics && <PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} />}
+      {past && <Fence where="이전 버전" close={() => setPast(false)}><Versions note={note} phone={phone} close={() => setPast(false)} /></Fence>}
+      {page && web?.[page] && <Fence where="저장한 페이지" close={() => setPage(null)}><PageView url={page} page={web[page]} onClose={() => setPage(null)} /></Fence>}
+      {pics && <Fence where="페이지의 이미지" close={() => setPics(null)}><PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} /></Fence>}
     </EditorContext.Provider>
   );
 }

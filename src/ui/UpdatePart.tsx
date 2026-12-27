@@ -6,8 +6,9 @@ import { findUpdate, getUpdate, VERSION, type Update } from '../core/update';
 import { fileSize } from '../editor/nodeViews';
 import { Backdrop } from './Modal';
 import { pickTarget } from './saveStream';
+import { tell } from '../core/errors';
 
-const why = (e: unknown) => (e instanceof TypeError ? '인터넷에 연결되어 있지 않습니다' : (e as Error).message);
+const why = (e: unknown) => tell(e, '새 버전 받기', '인터넷에 연결되어 있지 않습니다');
 
 /** 새 버전을 받아 안드로이드의 설치 화면을 연다 */
 function Install({ u, later }: { u: Update; later?: () => void }) {

@@ -7,6 +7,7 @@ import type { Stroke } from './ink';
 import { sheetKind } from './kind';
 import { inkSheets, known, loadTeacher, readRows, rowsOf, writeLines } from './learn';
 import { openSource } from './source';
+import { quietly } from '../core/errors';
 
 /** 글자 인식은 안드로이드 앱에서만 한다. 읽은 글자는 메모와 함께 동기화되어 PC에서도 찾을 수 있다. */
 interface ReaderPlugin {
@@ -145,12 +146,12 @@ async function attempt(a: Attachment, run: () => Promise<void>, giveUp?: () => P
   try {
     await run();
   } catch (e) {
-    console.warn(a.name, e);
+    quietly('글자 읽기')(e);
     if (giveUp && (await hasFile(a.id))) await giveUp();
   }
 }
 
-if (isNative) setAfterDerive(() => readAll().catch((e) => console.warn(e)));
+if (isNative) setAfterDerive(() => readAll().catch(quietly('글자 읽기')));
 
 /** 데이터 연결에서도 지금 바로 받아 읽는다 */
 export async function prepareNow() {

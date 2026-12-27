@@ -124,7 +124,7 @@ describe('드롭박스에서 받기', () => {
     const real = globalThis.fetch;
     let cut = true;
     globalThis.fetch = (u, o) => (cut && String(u) === `${url}/2/files/delete_v2` ? ((cut = false), Promise.reject(new TypeError('끊김'))) : real(u, o));
-    await expect(pc.run()).rejects.toThrow('끊김');
+    await expect(pc.run()).rejects.toThrow('끊겼습니다');
     globalThis.fetch = real;
     expect(left()).toHaveLength(1);
     await pc.run();

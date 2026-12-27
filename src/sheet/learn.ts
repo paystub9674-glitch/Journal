@@ -6,6 +6,7 @@ import { getState, learnHand, setDerived } from '../core/store';
 import { loadInk } from './derive';
 import { inkLines, place, type InkDoc, type Stroke } from './ink';
 import { lessons, teacher, words, type Teacher } from './teach';
+import { quietly } from '../core/errors';
 
 /** 필기에서 읽은 글을 줄마다 보고 고친다. 인식은 휴대 기기에서만 하지만 고치고 배우는 것은 PC에서도 한다. */
 
@@ -98,7 +99,7 @@ async function spread(samples: readonly Sample[], T: Teacher) {
     if (n.locked || n.trashed) continue;
     for (const a of n.attachments) {
       const lines = n.derived?.[a.id]?.inkLines;
-      if (a.ink && lines?.some((l) => !l.fixed && reads.some((r) => l.r?.[0].includes(r)))) await again(n, a, T).catch((e) => console.warn(a.name, e));
+      if (a.ink && lines?.some((l) => !l.fixed && reads.some((r) => l.r?.[0].includes(r)))) await again(n, a, T).catch(quietly('필기 다시 읽기'));
     }
   }
 }

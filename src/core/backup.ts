@@ -13,6 +13,7 @@ import { editMeta, filePath, loadMeta, notePath } from './sync';
 import { fill } from './thin';
 import { unseal } from './vault';
 import { fetchWiki } from './wiki';
+import { isOffline } from './net';
 
 /*
  * 전체 백업. 압축 파일 두 겹이다.
@@ -105,7 +106,7 @@ async function fetchOr<T>(f: () => Promise<T>): Promise<T | null> {
       if (e instanceof AuthLostError || (e instanceof DOMException && e.name === 'AbortError')) throw e;
       if (e instanceof DbxError && e.notFound) return null;
       if (i >= 2) {
-        if (e instanceof TypeError) throw new Error('인터넷이 끊겨 백업을 멈췄습니다. 이 기기에 없는 파일은 드롭박스에서 받아야 합니다', { cause: e });
+        if (isOffline(e)) throw new Error('인터넷이 끊겨 백업을 멈췄습니다. 이 기기에 없는 파일은 드롭박스에서 받아야 합니다', { cause: e });
         return null;
       }
       await new Promise((r) => setTimeout(r, 700 * 3 ** i));
