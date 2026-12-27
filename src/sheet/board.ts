@@ -1,8 +1,10 @@
 import { uid } from '../core/model';
 import { buzz } from '../ui/haptic';
-import { dimEnds, redim, sameSpan, type DimKind, type DimStyle } from './dims';
-import { alignDims, offDims } from './align';
+import { dimEnds, given, redim, sameSpan, type DimKind, type DimStyle } from './dims';
+import { alignDims, offDims, type Aligned } from './align';
 import { AT_END, LinePen, readWay, wayOf, type LineInfo } from './draft';
+import { edgeWalls, regrow, tieOf } from './gaps';
+import { sizeDims } from './infer';
 import { dimsOf, fieldOf, fixDims, hitDim, tied, type Field } from './field';
 import type { Clash } from './fit';
 import { AREA_ALPHA, boxOf, enclosed, erase, hitStroke, inkBounds, lastUsed, paintInk, paintLabel, paintPattern, place, roomOf, spanOf, tidy, trails, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
@@ -378,7 +380,7 @@ export class Board {
     this.sized = this.paper && isPlan(doc);
     this.layout();
     this.pad = new Pad({
-      pages: () => doc.pages, field: () => this.fieldNow(), high: () => this.slots[0].ph, style: () => this.dimStyle, as: (s) => this.as(s), widen: (o, mm) => this.widen(o, mm),
+      pages: () => doc.pages, field: () => this.fieldNow(), high: () => this.slots[0].ph, style: () => this.dimStyle, as: (s) => this.as(s), widen: (o, mm) => this.widen(o, mm), grow: (a, b, mm) => this.growTo(a, b, mm),
       commit: (d) => this.commit([...d].map(([page, after]) => ({ page, before: doc.pages[page] ?? [], after }))),
       changed: (i) => { this.measureRoom(); this.redraw(); this.drawLive(); hook.pad(i); }
     });
@@ -1922,8 +1924,8 @@ export class Board {
 
   /** 치수 도구로 짚은 자리가 달라붙을 곳 */
   private nearWall(p: { x: number; y: number }, prev?: V) {
-    const { walls, opens } = this.fieldNow();
-    return catchWall(this.onPaper(p), walls, this.reachOf(CATCH_PX), prev, opens.flatMap((o) => [o.a, o.b]));
+    const { walls, opens, syms } = this.fieldNow();
+    return catchWall(this.onPaper(p), [...walls, ...edgeWalls(syms)], this.reachOf(CATCH_PX), prev, opens.flatMap((o) => [o.a, o.b]));
   }
   private dimDown(e: PointerEvent, p: { x: number; y: number }) {
     this.unpick();
@@ -1943,9 +1945,54 @@ export class Board {
     this.ends = this.mark = null;
     if (e.pointerType === 'pen') this.penAt = performance.now();
     this.touches.delete(e.pointerId);
-    if (!l.to) this.pad.tap(this.onPaper(l.from), this.reachOf(l.touch ? FINGER_PX : PEN_PX));
+    const [at, r] = [this.onPaper(l.from), this.reachOf(l.touch ? FINGER_PX : PEN_PX)];
+    if (!l.to) this.bodyAt(at, r) || this.pad.tap(at, r);
     else if (dist(l.a, l.to) > this.reachOf(SLOP)) this.pad.between(l.a, l.to);
     this.drawLive();
+  }
+  /** 짚은 블록의 가로와 세로를 적는다. 이미 적었으면 지운다. */
+  private bodyAt(at: V, r: number): boolean {
+    const field = this.fieldNow();
+    const dim = hitDim(field.dims, at, Math.min(r, this.reachOf(6)), (s) => this.as(s));
+    if (dim && dim.s.d!.by !== 'exact') return false;
+    const t = dim && tieOf(dim.s, field);
+    const o = t?.k === 'own' ? field.syms.find((q) => q.s.id === t.id) : this.symAt(at, r);
+    if (!o) return false;
+    this.pad.close();
+    const own = field.dims.filter(({ s }) => { const q = tieOf(s, field); return q?.k === 'own' && q.id === o.s.id; });
+    const gone = own.filter(({ s }) => !given(s));
+    const h = this.slots[0].ph;
+    const pages = new Map<number, readonly Stroke[]>();
+    const now = (page: number) => pages.get(page) ?? this.doc.pages[page] ?? [];
+    if (gone.length) for (const { page, s } of gone) pages.set(page, now(page).filter((q) => q.id !== s.id));
+    else for (const s of sizeDims(o, field, this.dimStyle)) {
+      const e = dimEnds(s);
+      if (own.some((q) => Math.abs(dimEnds(q.s).n[0] * e.n[0] + dimEnds(q.s).n[1] * e.n[1]) > 0.99)) continue;
+      const page = Math.max(0, Math.floor((e.a[1] + e.b[1]) / 2 / h));
+      pages.set(page, [...now(page), page ? place(s, 1, 0, -page * h) : s]);
+    }
+    if (pages.size) this.commit([...pages].map(([page, after]) => ({ page, before: this.doc.pages[page] ?? [], after })));
+    return true;
+  }
+  /** 크기가 자유로운 블록을 적은 크기로 바꾼 것 */
+  private growTo(a: V, b: V, mm: number) {
+    if (!this.sized) return null;
+    const { syms, walls } = this.fieldNow();
+    for (const o of syms) { const to = regrow(o, a, b, mm, walls); if (to) return { page: o.page, ...to }; }
+    return null;
+  }
+  /** 마지막으로 바꾼 것. 그 뒤로 더 그리지 않았는지 볼 때 쓴다. */
+  get last(): unknown {
+    return this.past[this.past.length - 1];
+  }
+  /** 노란 치수가 있는지 */
+  get guessed() {
+    return this.fieldNow().dims.some(({ s }) => s.d!.by === 'guess');
+  }
+  /** 노란 치수를 모두 지운다 */
+  dropGuessed() {
+    this.shut();
+    this.commit(Object.entries(this.doc.pages).filter(([, l]) => l.some((s) => s.d?.by === 'guess')).map(([page, before]) => ({ page: +page, before, after: before.filter((s) => s.d?.by !== 'guess') })));
   }
   private dropEnds() {
     if (!this.ends) return;
@@ -3173,17 +3220,16 @@ export class Board {
     this.hook.changed();
     this.moved();
   }
-  /** 적은 치수대로 벽을 맞춘다. @returns 맞지 않는 치수들. 맞췄으면 null, 맞출 것이 없으면 undefined */
-  align(): Clash[] | null | undefined {
+  /** 그린 것을 적은 치수에 맞춘다. @returns 서로 맞지 않는 치수가 있으면 그것들이고, 기준으로 삼을 것이 없으면 null */
+  align(): Aligned | { clash: Clash[] } | null {
     this.shut();
     this.unpick();
-    const to = alignDims(this.doc.pages, this.slots[0].ph);
-    if (!to) return undefined;
-    if ('clash' in to) return to.clash;
+    const to = alignDims(this.doc.pages, this.slots[0].ph, this.dimStyle);
+    if (!to || 'clash' in to || !to.draft.size) return to;
     this.commit([...to.draft].map(([page, after]) => ({ page, before: this.doc.pages[page] ?? [], after })));
     this.framed = false;
     this.fit();
-    return null;
+    return to;
   }
 
   setPattern(bg: Pattern) {

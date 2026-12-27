@@ -1,4 +1,4 @@
-// 제도: 1/200 축척, 제도펜, 문 너비, 치수대로 맞추기, 필기와 오가기, 도구줄 자리
+// 제도: 1/200 축척, 제도펜, 문 너비, 치수에 맞추기, 필기와 오가기, 도구줄 자리
 import { fakeAndroid, greenBox, newSketch, planStrokes, planView, start, takePen } from './e2e-lib.mjs';
 
 const t = await start('draft', 9075);
@@ -216,7 +216,7 @@ await step('블록', async () => {
   ok('블록은 실제 크기로 놓인다', Math.max(...p.filter((_, i) => !(i % 2))) - Math.min(...p.filter((_, i) => !(i % 2))) === 1200, JSON.stringify(p));
   await back();
 });
-await step('대강 그은 방을 치수대로 맞추기', async () => {
+await step('대강 그은 방을 치수에 맞추기', async () => {
   // 두 손가락을 오므려 멀리 본다
   await wait(560);
   const c = [X(700), Y(400)];
@@ -236,7 +236,7 @@ await step('대강 그은 방을 치수대로 맞추기', async () => {
   await press('확인');
   await tb.shot('09-rough');
   const chip = P.locator('.align-now');
-  ok('맞추지 않은 치수의 수를 알린다', (await chip.innerText()).replace(/\s+/g, ' ').includes('치수대로 맞추기 2'), await chip.innerText());
+  ok('맞추지 않은 치수의 수를 알린다', (await chip.innerText()).replace(/\s+/g, ' ').includes('치수에 맞추기 2'), await chip.innerText());
   await chip.tap();
   await wait(400);
   await tb.shot('10-aligned');
@@ -265,7 +265,8 @@ await step('대강 그은 방을 치수대로 맞추기', async () => {
 await step('필기와 오가기', async () => {
   await tool('지우개').tap();
   await tool('필기').tap();
-  await wait(300);
+  // 치수에 맞췄다는 알림이 그릴 자리를 덮고 있다
+  await P.locator('.toast').first().waitFor({ state: 'hidden', timeout: 12000 });
   for (const x of ['제도펜', '문', '블록', '치수']) ok(`필기에는 ${x} 단추가 없다`, !(await tool(x).count()));
   ok('필기에서는 도구가 한 줄이다', await P.locator('.kit-line').count() === 1);
   await tool('펜').tap();

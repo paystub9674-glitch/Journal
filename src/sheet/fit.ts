@@ -1,5 +1,6 @@
 import { dimEnds } from './dims';
 import type { Field } from './field';
+import { agrees, tieOf } from './gaps';
 import { dist, meet, onWall, TOUCH, unit, type V, type Wall } from './walls';
 
 /*
@@ -172,11 +173,17 @@ const quarter = (a: number) => a - Math.round(a / (Math.PI / 2)) * (Math.PI / 2)
 /**
  * 벽과 치수가 하나도 없으면 null
  * @param mm 종이 1이 몇 mm인지 정해진 종이(제도)면 그 값. 너비를 적지 않은 문과 창은 놓인 크기 그대로 둔다.
+ * @param any 적은 치수가 없어도 그린 크기를 실제 크기로 보고 맞춘다
  */
-export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: number): Fit | null {
-  const { walls } = field;
-  const dims = field.dims.map(({ s }) => ({ id: s.id, v: s.d!.v, ...dimEnds(s) })).filter((d) => d.v > 0 && dist(d.a, d.b) > TOUCH);
-  if (!walls.length || !dims.length) return null;
+export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'> & Partial<Pick<Field, 'syms'>>, mm?: number, any = false): Fit | null {
+  const { walls, syms = [] } = field;
+  // 블록을 잰 치수는 벽을 다 맞춘 뒤에 블록을 옮겨 맞춘다
+  const read = field.dims.filter(({ s }) => !tieOf(s, { walls, syms })).map(({ s }) => ({ id: s.id, v: s.d!.v, guess: !!s.d!.by, ...dimEnds(s) })).filter((d) => d.v > 0 && dist(d.a, d.b) > TOUCH);
+  const dims = read.filter((d) => !d.guess);
+  // 이미 맞춘 도면이면 미루어 안 치수(노랑)도 그대로 믿는다. 아니면 새로 미루어 본다.
+  const soft = read.filter((d) => d.guess);
+  const firmly = !!mm && dims.every((d) => agrees(d.v, d.a, d.b));
+  if (!walls.length || (!dims.length && !(mm && (any || soft.length)))) return null;
 
   /* ---------- 점 모으기 ---------- */
   const pts: V[] = [];
@@ -193,7 +200,7 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
   });
   /** 여기까지가 벽의 끝과 칸막이가 닿은 점이다. 그 뒤는 치수를 재거나 문을 놓은 점이다. */
   const bones = pts.length;
-  const spans = dims.map((d) => ({ ...d, i: node(d.a), j: node(d.b) }));
+  const spans = [...dims, ...soft].map((d) => ({ ...d, i: node(d.a), j: node(d.b) }));
   const doors = field.opens.map((o) => ({ id: o.s.id, i: node(o.a), j: node(o.b) }));
   /** 벽마다 그 위에 있는 점. 한쪽 끝에서부터 */
   const on = walls.map((w) => pts.map((p, i) => ({ i, ...onWall(p, w) })).filter((q) => q.d < TOUCH * 1.5).sort((x, y) => x.t - y.t).map((q) => q.i));
@@ -215,7 +222,7 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
   for (const d of spans) setOf(d.i).dims.push(d);
 
   const ratio = (l: readonly { v: number; a: V; b: V }[]) => median(l.map((d) => d.v / dist(d.a, d.b)));
-  const scale = ratio(dims);
+  const scale = dims.length ? ratio(dims) : mm!;
   const clash: Clash[] = [];
   const at: V[] = pts.map(() => [0, 0]);
   const known = new Map<string, boolean>();
@@ -224,7 +231,8 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
 
   for (const set of sets.values()) {
     if (!set.walls.length) continue;
-    const s = set.dims.length ? ratio(set.dims) : scale;
+    const sure0 = set.dims.filter((d) => !d.guess);
+    const s = firmly ? mm! : sure0.length ? ratio(sure0) : scale;
     const long = (i: number) => dist(walls[i].a, walls[i].b);
     const tilt = (i: number) => quarter(Math.atan2(walls[i].b[1] - walls[i].a[1], walls[i].b[0] - walls[i].a[0]));
     // 비스듬히 놓인 건물은 그 방향을 가로세로로 삼는다
@@ -272,7 +280,7 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
     let slant: typeof spans = [];
     for (const d of set.dims) {
       const f = level(d.i, d.j);
-      if (f === null) slant.push(d);
+      if (f === null) { if (!d.guess) slant.push(d); }
       else {
         flat.push({ ...d, f });
         const u: V = f ? [0, Math.sign(P(d.j)[1] - P(d.i)[1])] : [Math.sign(P(d.j)[0] - P(d.i)[0]), 0];
@@ -280,7 +288,8 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
       }
     }
     // 긴 치수부터 놓아야 오차가 작은 것끼리는 전체 길이가 적은 값 그대로다
-    for (const d of flat.sort((x, y) => y.v - x.v)) put(d.f, d.i, d.j, d.v * Math.sign(P(d.j)[d.f] - P(d.i)[d.f]), [d]);
+    flat.sort((x, y) => y.v - x.v);
+    for (const d of flat) if (!d.guess) put(d.f, d.i, d.j, d.v * Math.sign(P(d.j)[d.f] - P(d.i)[d.f]), [d]);
     slant.sort((x, y) => y.v - x.v);
     while (slant.length) {
       const rest: typeof slant = [];
@@ -332,6 +341,7 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
         known.set(`${w}:${key(i, j)}`, whole || (!adrift && firm(f, lo, hi)));
       });
     }
+    if (firmly) for (const d of flat) if (d.guess && !ax[d.f].linked(Q(d.f, d.i), Q(d.f, d.j)) && Q(d.f, d.i) !== Q(d.f, d.j)) put(d.f, d.i, d.j, d.v * Math.sign(P(d.j)[d.f] - P(d.i)[d.f]), [d]);
     // 그린 순서대로 토막마다 길이가 남아 있어야 한다. 적은 치수로는 그럴 수 없으면 서로 맞지 않는 것이다.
     const ahead = ([0, 1] as const).map((f) => {
       const list = new Map<string, Step>();
@@ -411,7 +421,10 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
       }
       // 짧은 토막이 끊다가 뒤집히지 않게 한다
       const round = ahead[f].some((e) => !ax[f].linked(e.i, e.j) && base[no.get(ax[f].comp[e.j])!] + ax[f].pos[e.j] - base[no.get(ax[f].comp[e.i])!] - ax[f].pos[e.i] < ROUND * 2) ? 1 : ROUND;
-      return (i: number) => Math.round(base[no.get(ax[f].comp[Q(f, i)])!] / round) * round + ax[f].pos[Q(f, i)];
+      // 맨 앞의 자리에서부터 재어 끊는다. 따로따로 끊으면 길이가 한 단위씩 어긋난다.
+      const zero = own.map((i) => ({ i, x: base[no.get(ax[f].comp[i])!] + ax[f].pos[i] })).reduce((m, q) => (q.x < m.x ? q : m));
+      const from = base[no.get(ax[f].comp[zero.i])!];
+      return (i: number) => Math.round((base[no.get(ax[f].comp[Q(f, i)])!] - from) / round) * round + ax[f].pos[Q(f, i)];
     });
     const spot = new Map(set.pts.map((i): [number, V] => [i, [pos[0](i), pos[1](i)]]));
 
@@ -440,7 +453,8 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
       const fixed = [d.i, d.j].map((i) => ([0, 1] as const).some((f) => Q(f, i) !== Q(f, on[w][0]) && ax[f].size(Q(f, i)) > 1));
       if ((fixed[0] && fixed[1]) || l < DOOR) continue;
       const by = (mm ? Math.round(dist(pts[d.i], pts[d.j]) * mm) : Math.max(DOOR, Math.round(l / DOOR) * DOOR)) - l;
-      const [lo, hi] = fixed[0] ? [0, by] : fixed[1] ? [by, 0] : [Math.round(by / 2), by - Math.round(by / 2)];
+      const half = Math.round(by / 2 / ROUND) * ROUND;
+      const [lo, hi] = fixed[0] ? [0, by] : fixed[1] ? [by, 0] : [half, by - half];
       // 옆의 모서리나 다른 문을 넘지 않을 때만
       const others = on[w].filter((i) => i !== d.i && i !== d.j).map((i) => { const v = spot.get(i)!; return (v[0] - p[0]) * u[0] + (v[1] - p[1]) * u[1]; });
       if (others.some((t) => t > -lo - 1 && t < l + hi + 1)) continue;
@@ -478,7 +492,7 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
   }
 
   // 종이에 적힌 순서대로 보인다
-  const place = new Map(dims.map((d) => [d.id, d.a[0] + d.b[0] + d.a[1] + d.b[1]]));
+  const place = new Map(read.map((d) => [d.id, d.a[0] + d.b[0] + d.a[1] + d.b[1]]));
   for (const c of clash) for (const l of [c.one, c.two]) l.sort((x, y) => place.get(x.id)! - place.get(y.id)!);
   const out: Fit = { clash: once(clash), scale, segs, dims: new Map(), opens: new Map(), carry };
   for (const d of spans) {
@@ -500,6 +514,13 @@ export function fitDims(field: Pick<Field, 'walls' | 'dims' | 'opens'>, mm?: num
   return out;
 }
 
+/** 종이의 한 점이 맞춘 뒤에 어디인지. 벽 위의 점은 벽 위에 남는다. */
+export function spotOn(fit: Fit, p: V): V {
+  const s = fit.segs.find((q) => onWall(p, q).d < TOUCH);
+  if (!s) return fit.carry(p);
+  const { t } = onWall(p, s);
+  return [s.p[0] + (s.q[0] - s.p[0]) * t, s.p[1] + (s.q[1] - s.p[1]) * t];
+}
 /** 같은 치수들을 두고 되풀이된 말은 한 번만 */
 function once(list: Clash[]): Clash[] {
   const seen = new Set<string>();

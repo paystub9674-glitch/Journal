@@ -435,7 +435,8 @@ await step('서랍 정리', async () => {
   const first = (await lately())[0];
   const f = await recent.locator('.sym-tile').first().boundingBox();
   await touch('touchStart', [[f.x + f.width / 2, f.y + f.height / 2]]);
-  await wait(480);
+  // 기계가 바쁘면 0.4초가 늦게 갈 수 있어, 빠질 때까지 누르고 있는다
+  for (let i = 0; i < 40 && (i < 9 || (await lately()).includes(first)); i++) await wait(50);
   await touch('touchEnd', []);
   await wait(150);
   ok('최근에 쓴 것을 길게 누르면 그 목록에서만 빠진다', !(await lately()).includes(first) && await tile(first).count() === 1 && !(await drawer.getByText('1개 고름').isVisible()), first);

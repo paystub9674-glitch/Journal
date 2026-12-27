@@ -1,6 +1,6 @@
 import {
   Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
-  PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, Tag, Trash2, Undo2
+  PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { kvDrop, kvGet, kvSet } from '../core/db';
@@ -126,7 +126,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   const [mode, setMode] = useState<Mode>('note');
   /** 너비를 직접 적는 중인 문이나 창 */
   const [widing, setWiding] = useState<OpenKind | null>(null);
-  /** 벽을 치수대로 맞추려다 찾은 어긋난 치수 */
+  /** 치수에 맞추려다 찾은 어긋난 치수 */
   const [clash, setClash] = useState<Clash[] | null>(null);
   /** 설정을 펼쳐 둔 도구 */
   const [tray, setTray] = useState<Tool | null>(null);
@@ -429,12 +429,16 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     fixing.current = { was: valuesNow(), then };
     if (!board.current?.editDim(id)) fixing.current = null;
   };
-  /** 손으로 대강 그은 벽을 적은 치수대로 맞춘다 */
+  /** 손으로 대강 그은 것을 적은 치수에 맞추고, 알아낸 치수를 노랗게 적는다 */
   const alignIt = () => {
     fixing.current = null;
     const r = board.current?.align();
-    if (r) setClash(r);
-    else toast(r === null ? '벽을 치수대로 맞췄습니다' : '벽에 치수를 적으면 거기에 맞출 수 있습니다', r === null ? { label: '되돌리기', run: () => board.current?.undo() } : undefined);
+    if (!r) return toast('벽에 치수를 적거나 크기가 정해진 블록을 놓으면 거기에 맞출 수 있습니다');
+    if ('clash' in r) return setClash(r.clash);
+    const left = r.left ? ` 치수 ${r.left}곳은 맞추지 못했습니다.` : '';
+    if (!r.draft.size) return toast(left.trim() || '이미 치수에 맞습니다');
+    const mark = board.current?.last;
+    toast(`치수에 맞췄습니다.${r.added ? ` 알아낸 치수 ${r.added}곳은 노란색입니다.` : ''}${left}`, { label: '되돌리기', run: () => { if (board.current?.last === mark) board.current?.undo(); else toast('그 뒤에 그린 것이 있습니다. 도구줄의 되돌리기로 하나씩 되돌려 주세요'); } });
   };
   // 어긋난 치수를 고치고 숫자판을 닫으면 다시 살펴 보인다. 고치지 않고 닫았으면 그만둔 것이다.
   useEffect(() => {
@@ -629,14 +633,13 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   const fill = () => board.current?.fill();
   /** 필기의 도구. 제도에서도 그대로 쓴다. */
   const writers = () => <>{R('pen', Pen, '펜', o.ink)}{R('mark', Highlighter, '형광펜', o.markInk)}{R('erase', Eraser, '지우개')}{R('lasso', Lasso, '올가미')}</>;
-  const drafts = () => <>{R('line', DraftingCompass, '제도펜', o.ink)}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}</>;
+  const drafts = () => <>{R('line', DraftingCompass, '제도펜', o.ink)}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}</>;
   const more = (close: () => void) => (
     <div className="menu">
       {plan && !readOnly && (
         <>
           <button type="button" className="menu-item" onClick={() => { close(); take('window'); }}><Grid2x2 size={17} /> 창 놓기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('room'); }}><Tag size={17} /> 방 이름 적기</button>
-          <button type="button" className="menu-item" onClick={() => { close(); alignIt(); }}><RulerDimensionLine size={17} /> 벽을 치수대로 맞추기</button>
           <div className="menu-item menu-pick" role="group" aria-label="출력 축척">A4 축척 {PERS.map((n) => <button type="button" key={n} className={`btn ghost${doc.current?.per === n ? ' on' : ''}`} aria-pressed={doc.current?.per === n} onClick={() => { board.current?.setPer(n); bump((x) => x + 1); }}>1/{n}</button>)}</div>
           <hr />
         </>
@@ -756,7 +759,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
             <>
               {over && (
                 <div className={`tray${o.tool === 'dim' ? ' dims' : ''}`} role="group" aria-label="도구 설정">
-                  {o.tool === 'dim' ? <DimTray dark={plan} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} />
+                  {o.tool === 'dim' ? <DimTray dark={plan} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} clear={board.current!.guessed ? () => { board.current?.dropGuessed(); bump((n) => n + 1); } : undefined} />
                     : o.tool === 'erase' ? eraseOptions : penOptions}
                 </div>
               )}
@@ -775,7 +778,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
               {!pad && room && <RoomCard info={room} board={board.current!} write={() => set({ tool: 'pen' })} />}
               {line && !line.waiting && <LineCard info={line} board={board.current!} />}
               {widing && !pad && !room && !line && <WideCard label={widing === 'window' ? '창 너비' : '문 너비'} now={o.wide[widing]} board={board.current!} save={(mm) => { set({ wide: { ...o.wide, [widing]: mm } }); setWiding(null); }} close={() => setWiding(null)} />}
-              {plan && info.off > 0 && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><RulerDimensionLine size={18} /> 치수대로 맞추기 <span className="dim">{info.off}곳</span></button>}
+              {plan && info.off > 0 && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><Proportions size={18} /> 치수에 맞추기 <span className="dim">{info.off}곳</span></button>}
               {making && !pad && !room && <MakeCard {...making} sure={plan} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}
               {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
             </>

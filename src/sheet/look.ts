@@ -34,8 +34,8 @@ export const CAD_INKS = ['#00e070', '#ff5a52', '#ffd83d', '#35d0ff', '#ff7be5', 
 /** 색을 따로 고르지 않은 것들. 무엇인지에 따라 색이 정해진다. */
 const AUTO = ['#1d2321', '#46515b'];
 const ROLE = {
-  dark: { dim: '#ff5a52', open: '#00e070', sym: '#b9bcc2', ink: '#f2f2f2' },
-  light: { dim: '#d23f31', open: '#0b8a4a', sym: '#6b7178', ink: '#1d2321' }
+  dark: { dim: '#ff5a52', guess: '#ffd83d', exact: '#4da6ff', open: '#00e070', sym: '#b9bcc2', ink: '#f2f2f2' },
+  light: { dim: '#d23f31', guess: '#a67c00', exact: '#1e6fd0', open: '#0b8a4a', sym: '#6b7178', ink: '#1d2321' }
 } as const;
 
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
@@ -62,7 +62,7 @@ function readable(c: string, tone: 'dark' | 'light'): string {
 export function colorOf(s: Stroke, tone: Tone): string {
   if (s.t === 'mark') return s.c;
   if (tone === 'black') return '#000000';
-  if (AUTO.includes(s.c)) return ROLE[tone][s.d ? 'dim' : s.o ? 'open' : s.y ? 'sym' : 'ink'];
+  if (AUTO.includes(s.c)) return ROLE[tone][s.d ? (s.d.by ?? 'dim') : s.o ? 'open' : s.y ? 'sym' : 'ink'];
   return readable(s.c, tone);
 }
 

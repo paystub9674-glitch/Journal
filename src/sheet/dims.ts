@@ -15,6 +15,8 @@ export interface Dim {
   o: number;
   /** 손으로 옮긴 치수선은 자리를 다시 잡지 않는다 */
   m?: 1;
+  /** 값이 어디서 왔는지. 없으면 사용자가 적은 값(빨강), guess는 다른 치수에서 미루어 안 값(노랑), exact는 블록의 정해진 크기(파랑)다. */
+  by?: 'guess' | 'exact';
 }
 export const DIM_KINDS: [DimKind, string][] = [['tick', '빗금'], ['arrow', '채운 화살표'], ['dot', '점'], ['open', '열린 화살표'], ['mid', '숫자 가운데'], ['near', '벽에 바짝']];
 /** 글자 높이. 제도에서는 화면의 px이고(look.ts), 보통이 인쇄하면 2.5 mm다. */
@@ -62,6 +64,10 @@ export function dimEnds(s: Stroke): { p: V; q: V; a: V; b: V; n: V } {
   const { o } = s.d!;
   return { p, q, a: [p[0] - n[0] * o, p[1] - n[1] * o], b: [q[0] - n[0] * o, q[1] - n[1] * o], n };
 }
+/** 사용자가 적은 값인지 */
+export const given = (s: Stroke) => !!s.d && !s.d.by;
+/** 사용자가 v라고 적은 치수. 미루어 안 값이었으면 이제 정해진 값이 된다. */
+export const said = ({ by: _, ...d }: Dim, v: number): Dim => ({ ...d, v });
 /** 값, 자리, 모양 가운데 일부를 바꾼 새 획 */
 export function redim(s: Stroke, d: Partial<Dim>, h = s.n![0].h): Stroke {
   const { a, b } = dimEnds(s);

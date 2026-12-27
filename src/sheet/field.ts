@@ -1,4 +1,5 @@
-import { dimEnds, dimStroke, firstRow, measures, normal, restack, sameSpan, upright } from './dims';
+import { dimEnds, dimStroke, firstRow, measures, normal, redim, restack, sameSpan, upright } from './dims';
+import { revalue, trail } from './gaps';
 import { place, type Stroke } from './ink';
 import { clearSide, isOpen, openEnds, reopen, seatOn, type OpenAt } from './opens';
 import { isSym, type SymAt } from './symbols';
@@ -49,7 +50,8 @@ export const tied = (list: readonly Stroke[]) => list.some((s) => s.d || s.o);
 
 /**
  * 벽이나 문, 치수를 바꾼 뒤에 서로 맞춘다. 문과 창은 벽에 붙이고, 벽이 없어진 것은 지운다.
- * 재던 벽이 없어진 치수는 지우고, 문의 끝을 재던 치수는 문을 따라가며, 나란한 치수의 줄을 다시 잡는다.
+ * 재던 벽이 없어진 치수는 지우고, 문이나 블록을 재던 치수는 그것을 따라가며, 나란한 치수의 줄을 다시 잡는다.
+ * 재는 자리가 바뀌면 그린 것과 맞던 값은 새로 재어 노랗게 적는다.
  * @param draft 바뀐 쪽들. 맞추느라 더 바뀐 쪽을 보태 돌려준다.
  */
 export function fixDims(before: Pages, draft: Draft, h: number): Draft {
@@ -98,8 +100,12 @@ export function fixDims(before: Pages, draft: Draft, h: number): Draft {
     else if (same) {
       let next: Stroke | null = s;
       for (const m of moved) if (next) { const r = follow(next, m.from, m.to, now.walls); if (r !== undefined) next = r; }
+      if (next === s) { const r = trail(s, old, now); if (r !== undefined) next = r; }
       if (next !== s) to.set(s.id, next);
     }
+    // 미루어 안 값은 벽을 끌어 옮긴 만큼 바뀐다
+    const q = to.has(s.id) ? to.get(s.id) : s;
+    if (q?.d!.by === 'guess') { const x = dimEnds(q); const d = revalue(q.d!, x, x); if (d !== q.d) to.set(s.id, redim(q, d)); }
   }
   const lined = now.dims.flatMap(({ s }) => { const q = to.get(s.id); return q === null ? [] : [q ?? s]; });
   for (const [id, s] of restack(lined)) to.set(id, s);
@@ -124,15 +130,17 @@ function follow(s: Stroke, from: { a: V; b: V }, to: { a: V; b: V; s: Stroke }, 
   if (dist(p, q) < 2) return null;
   const more = { id: s.id, c: s.c, w: s.w, at: s.at };
   const { h } = s.n![0];
+  const d = revalue(s.d!, e, { a: p, b: q });
   const [u, v] = [unit(e.a, e.b), unit(p, q)];
   const level = Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.02 && onLine(p, e.a, u) && onLine(q, e.a, u);
   /** 너비를 적은 치수는 문짝이 없는 쪽으로 비켜난다. 손으로 옮긴 것은 그대로 둔다. */
   const clear = a && b && s.d!.o && !s.d!.m ? clearSide(to.s, normal(p, q)) : null;
   // 같은 벽에서 옮긴 것이면 치수선도 그 줄에 있다
-  if (level) return dimStroke(p, q, clear ? { ...s.d!, o: Math.abs(s.d!.o) * clear } : s.d!, h, more);
+  if (level) return dimStroke(p, q, clear ? { ...d, o: Math.abs(d.o) * clear } : d, h, more);
   // 다른 벽으로 간 문의 너비는 그 벽의 트인 쪽에 놓고, 모서리에서 문까지 잰 것은 뜻이 없어진다
   if (!a || !b) return null;
-  return dimStroke(p, q, { v: s.d!.v, k: s.d!.k, o: (clearSide(to.s, normal(p, q)) ?? openSide(p, q, normal(p, q), walls)) * firstRow({ k: s.d!.k, h }) }, h, more);
+  const { m: _, ...rest } = d;
+  return dimStroke(p, q, { ...rest, o: (clearSide(to.s, normal(p, q)) ?? openSide(p, q, normal(p, q), walls)) * firstRow({ k: s.d!.k, h }) }, h, more);
 }
 const onLine = (p: V, a: V, u: V) => Math.abs((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]) < 1.5;
 

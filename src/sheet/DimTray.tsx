@@ -25,7 +25,7 @@ function Sample({ kind, dark }: { kind: DimKind; dark: boolean }) {
 }
 
 /** 치수선의 모양과 글자 크기. 바꾸면 이 종이의 치수가 모두 바뀐다. */
-export function DimTray({ now, set, dark = false }: { now: DimStyle; set: (s: DimStyle) => void; dark?: boolean }) {
+export function DimTray({ now, set, dark = false, clear }: { now: DimStyle; set: (s: DimStyle) => void; dark?: boolean; /** 노란 치수를 모두 지운다. 없으면 할 것이 없다. */ clear?: () => void }) {
   return (
     <>
       <b>치수선 모양</b>
@@ -39,6 +39,13 @@ export function DimTray({ now, set, dark = false }: { now: DimStyle; set: (s: Di
         {DIM_SIZES.map(([h, name]) => <button type="button" key={h} className={`btn ghost${now.h === h ? ' on' : ''}`} aria-pressed={now.h === h} onClick={() => set({ ...now, h })}>{name}</button>)}
       </div>
       <p className="dim">이 종이의 치수가 모두 바뀌고, 다음 종이도 이 모양으로 시작합니다.</p>
+      <b>색</b>
+      <ul className="dim-by">
+        <li className="typed">직접 적은 값</li>
+        <li className="guess">다른 치수로 알아낸 값</li>
+        <li className="exact">블록의 정해진 크기. 블록을 누르면 적고, 다시 누르면 지웁니다.</li>
+      </ul>
+      {clear && <button type="button" className="btn ghost" onClick={clear}>노란 치수 모두 지우기</button>}
     </>
   );
 }

@@ -38,12 +38,12 @@ const Clashes = ({ list, fix }: { list: readonly Clash[]; fix?: (id: string) => 
     ))}
   </ul>
 );
-/** 벽을 치수대로 맞추려는데 치수가 서로 맞지 않을 때 */
+/** 치수에 맞추려는데 치수가 서로 맞지 않을 때 */
 export const ClashNote = ({ list, fix, close }: { list: readonly Clash[]; fix: (id: string) => void; close: () => void }) => (
   <Backdrop close={close}>
     <div className="ask-save cad-send" role="dialog" aria-label="맞지 않는 치수">
       <h2>맞지 않는 치수가 {list.length > 1 ? `${list.length}곳 ` : ''}있습니다</h2>
-      <p className="dim">숫자를 누르면 그 자리로 가서 고칠 수 있습니다. 모두 맞아야 벽을 치수대로 맞춥니다.</p>
+      <p className="dim">숫자를 누르면 그 자리로 가서 고칠 수 있습니다. 모두 맞아야 치수에 맞출 수 있습니다.</p>
       <Clashes list={list} fix={fix} />
       <button type="button" className="btn ghost" data-close onClick={close}>닫기</button>
     </div>

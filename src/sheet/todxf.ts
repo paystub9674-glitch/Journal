@@ -1,14 +1,15 @@
-import { dimParts, dimText, type DimKind } from './dims';
+import { dimEnds, dimParts, dimText, type DimKind } from './dims';
 import { Dxf, nameOf, wideOf, type DimLook, type Look, type P, type Space } from './dxf';
 import { fieldOf, type Field } from './field';
-import { around, fitDims, type Fit, type Seg } from './fit';
+import { around, fitDims, spotOn, type Fit, type Seg } from './fit';
+import { retie, tieOf } from './gaps';
 import { boxOf, inkBounds, trails, wholeOf, type InkDoc, type Stroke } from './ink';
 import { isPlan, MM } from './look';
 import { isOpen, type OpenKind } from './opens';
 import { roomText } from './rooms';
 import { outline } from './shapes';
 import { corners, frameOf, isSym, onSheet, rdp, SIZE, symStroke, touch, type Frame, type Sym, type SymAt } from './symbols';
-import { dist, isWall, onWall, TOUCH, unit, type V } from './walls';
+import { dist, isWall, onWall, TOUCH, unit, type V, type Wall } from './walls';
 
 /*
  * 스케치를 AutoCAD LT에서 여는 DXF로 만든다. 왼쪽에는 적은 치수대로 맞춘 도면을, 오른쪽에는 현장에서 그린 모양을 그대로 둔다.
@@ -16,10 +17,10 @@ import { dist, isWall, onWall, TOUCH, unit, type V } from './walls';
  */
 
 /* ---------- 도면의 모습 ---------- */
-/** 앱의 제도 화면과 같은 색: 벽과 문은 초록, 치수는 빨강, 가구는 회색 */
+/** 앱의 제도 화면과 같은 색: 벽과 문은 초록, 가구는 회색. 치수는 적은 값이 빨강, 미루어 안 값이 노랑, 정해진 크기가 파랑이다. */
 const LAYERS = {
   벽: { aci: 3, weight: 35 }, 벽_어림: { aci: 3, weight: 25, line: '어림' }, 문창: { aci: 3, weight: 13 }, 가구: { aci: 253, weight: 9 },
-  치수: { aci: 1, weight: 9 }, 글자: { aci: 7, weight: 13 }, 원본: { aci: 9, weight: 13 }
+  치수: { aci: 1, weight: 9 }, 치수_추론: { aci: 2, weight: 9 }, 치수_정확: { aci: 150, weight: 9 }, 글자: { aci: 7, weight: 13 }, 원본: { aci: 9, weight: 13 }
 } as const;
 type LayerName = keyof typeof LAYERS;
 const on = (layer: LayerName): Look => ({ layer });
@@ -124,19 +125,22 @@ function fitted(m: Space, blocks: Blocks, field: Field, shapes: readonly Stroke[
     const wide = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]));
     if (wide > 0) m.insert(blocks.open(k, wide), a, { ...on('문창'), sx: 1, sy: k === 'window' ? 1 : s, turn: degrees(a, b) });
   }
-  for (const [s, f] of settle(field.syms, fit)) blocks.put(m, symStroke(s.y, f), to, '가구');
+  const seats = settle(field.syms, fit);
+  for (const [s, f] of seats) blocks.put(m, symStroke(s.y, f), to, '가구');
+  const frames = new Map([...seats].map(([s, f]) => [s.id, f]));
 
   const h = TEXT * scale;
   for (const { s } of field.dims) {
-    const e = fit.dims.get(s.id);
+    const e = fit.dims.get(s.id) ?? loose(s, field, fit, frames);
     if (!e) continue;
-    const { v, k, o, m: moved } = s.d!;
+    const { v, k, o, m: moved, by } = s.d!;
     const [a, b] = [to(e.a), to(e.b)];
     const along: P | undefined = e.along && [e.along[0], -e.along[1]];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1) continue;
     const long = Math.round(along ? (b[0] - a[0]) * along[0] + (b[1] - a[1]) * along[1] : Math.hypot(b[0] - a[0], b[1] - a[1]));
     // 치수선은 글자 크기에 맞춘 줄에 놓고, 손으로 멀리 옮긴 것은 옮긴 만큼 떼어 놓는다
     const off = moved ? Math.sign(o) * Math.max(Math.abs(o) * fit.scale, (Math.min(Math.abs(o), s.n![0].h) / s.n![0].h) * h) : (o / s.n![0].h) * h;
-    m.dim(a, b, off, DIMS[k][0], { ...on('치수'), along, ...(long !== v && { text: dimText(v) }) });
+    m.dim(a, b, off, DIMS[k][0], { ...on(by === 'guess' ? '치수_추론' : by === 'exact' ? '치수_정확' : '치수'), along, ...(long !== v && { text: dimText(v) }) });
   }
   for (const { s } of field.rooms) {
     const text = roomText(s.r!);
@@ -149,6 +153,15 @@ function fitted(m: Space, blocks: Blocks, field: Field, shapes: readonly Stroke[
     const fits = lo && hi ? (Math.abs(hi.to[0] - lo.to[0]) * 0.9) / wide : high;
     m.text(text, to(fit.carry(at)), Math.round(Math.max(high * 0.5, Math.min(high, fits))), { ...on('글자'), style: FONT });
   }
+}
+/** 블록을 잰 치수의 두 끝. 앉힌 블록과 맞춘 벽에서 다시 잰다. */
+function loose(s: Stroke, field: Field, fit: Fit, frames: ReadonlyMap<string, Frame>): { a: V; b: V; along?: V } | null {
+  const t = tieOf(s, field);
+  const line = (w: Wall) => { const l = fit.segs.filter((q) => q.w.id === w.id && q.w.i === w.i); return l.length ? { a: l[0].p, b: l[l.length - 1].q } : null; };
+  const e = t && retie(t, { sym: (id) => frames.get(id) ?? null, wall: line, free: (p) => spotOn(fit, p) });
+  if (e || s.d!.by) return e;
+  const o = dimEnds(s);
+  return { a: spotOn(fit, o.a), b: spotOn(fit, o.b) };
 }
 const middle = (s: Stroke): V => { const b = boxOf(s); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
 const degrees = (a: P, b: P) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
