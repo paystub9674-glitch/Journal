@@ -1,17 +1,16 @@
 import { Check } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { workAddress } from '../core/address';
 import { beginAuth, finishAuth, type Auth } from '../core/dropbox';
-import { newSpare, PASS_MIN, readSpare, weak } from '../core/keys';
-import { lockWeb } from '../core/lock';
+import { newSpare, readSpare } from '../core/keys';
 import type { Log } from '../core/log';
-import { lacks, SAFE_KEY, SCOPES } from '../core/login';
+import { lacks, SAFE_KEY } from '../core/login';
 import { isRoot } from '../core/model';
-import { disconnect, getState, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, stopSafe, syncNow, toast, useStore, WORK_HIDE } from '../core/store';
+import { isNative, Native } from '../core/native';
+import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, stopSafe, syncNow, toast, useStore } from '../core/store';
+import { SafeAppHelp, say } from './DropboxLogin';
 import { flatFolders } from './menus';
-import { SafeForm, SAFE_WHY } from './SafeAsk';
+import { SafeOpen } from './SafeAsk';
 
-const say = (e: unknown) => (e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : e instanceof Error ? e.message : String(e));
 /** 드롭박스에 다녀오는 사이 휴대폰이 앱을 닫아도 이어서 하도록 남겨 둔다. 허용한 코드와 짝이 되는 값일 뿐 열쇠가 아니다. */
 const GOING = 'journal-safe';
 type Going = { key: string; verifier: string };
@@ -21,34 +20,34 @@ const going = (): Going | null => JSON.parse(localStorage.getItem(GOING) ?? 'nul
 export function SafePart({ toBackup }: { toBackup: () => void }) {
   const safe = useStore((s) => s.safe);
   const auth = useStore((s) => !!s.auth);
-  if (safe.work) return <WorkPart />;
+  if (safe.lite) return <LitePart />;
   if (safe.need)
     return (
       <section>
         <h3>메모 암호화</h3>
-        <p>{SAFE_WHY}</p>
-        <SafeForm />
+        <SafeOpen />
       </section>
     );
-  if (safe.on) return <><SafeOn /><WorkHelp /></>;
+  if (safe.on) return <><SafeOn /><QrPart /></>;
   if (safe.next || safe.step) return <MovePart />;
   return <SafeSetup linked={auth} toBackup={toBackup} />;
 }
 
 /* ---------- 처음 암호화하기 ---------- */
-type Step = 'about' | 'app' | 'pass' | 'spare';
+type Step = 'about' | 'app' | 'spare';
 function SafeSetup({ linked, toBackup }: { linked: boolean; toBackup: () => void }) {
   const [step, setStep] = useState<Step>(going() ? 'app' : 'about');
   const [app, setApp] = useState<Auth | null>(null);
-  const [pass, setPass] = useState('');
+  const quit = () => { localStorage.removeItem(GOING); setStep('about'); };
   return (
     <section className="safe-setup">
       <h3>메모 암호화</h3>
       {step === 'about' && (
         <>
-          <p>메모, 사진과 파일, 필기, 이전 버전, 일정을 이 기기에서 암호화한 다음 드롭박스에 올립니다. 드롭박스 계정에 로그인한 사람도 암호가 없으면 읽을 수 없습니다. 회사 PC에서는 이렇게 암호화한 폴더만 따로 연결해 쓸 수 있습니다.</p>
+          <p>메모, 사진과 파일, 필기, 이전 버전, 일정을 이 기기에서 암호화한 다음 드롭박스에 올립니다. 드롭박스 계정에 로그인한 사람도 읽을 수 없습니다. 외울 암호는 없습니다. 다른 PC에서는 Journal을 설치한 휴대폰의 카메라로 QR을 찍어 로그인하고, 암호화한 메모만 보게 됩니다.</p>
           <ul className="plain-list">
-            <li><b>암호와 복구 열쇠를 둘 다 잃으면 아무도 메모를 되찾을 수 없습니다.</b> Journal에도 드롭박스에도 저장하지 않습니다.</li>
+            <li>휴대폰이 없을 때를 위해 <b>복구 열쇠</b>를 종이에 적어 둡니다. <b>로그인한 기기를 모두 잃고 복구 열쇠도 잃으면 아무도 메모를 되찾을 수 없습니다.</b></li>
+            {!isNative && <li>되도록 <b>휴대폰에서 시작하세요.</b> 그러면 PC와 태블릿은 QR만 찍으면 열립니다. 여기서 시작하면 휴대폰에는 복구 열쇠를 한 번 넣어야 합니다.</li>}
             <li>Claude가 읽는 글 사본(<b>/Journal/claude</b>)과 업무위키 폴더는 Claude가 읽을 수 있도록 암호화하지 않습니다. 보이고 싶지 않은 메모는 메모 메뉴의 <b>Claude에게 보이지 않기</b>로 뺍니다.</li>
             <li>파일의 이름(무작위 번호나 날짜)과 크기, 올린 때는 가려지지 않습니다.</li>
             <li>암호화를 끄고 원래대로 되돌리는 기능은 없습니다. 시작하기 전에 전체 백업을 하나 만들어 두세요.</li>
@@ -61,15 +60,14 @@ function SafeSetup({ linked, toBackup }: { linked: boolean; toBackup: () => void
           )}
         </>
       )}
-      {step === 'app' && <AppStep back={() => { localStorage.removeItem(GOING); setStep('about'); }} done={(a) => { setApp(a); setStep('pass'); }} />}
-      {step === 'pass' && <PassStep label="다음" done={(p) => { setPass(p); setStep('spare'); }} back={() => setStep('about')} />}
-      {step === 'spare' && <SpareStep back={() => setStep('pass')} done={async (spare) => { await prepareSafe(app!, pass, spare); localStorage.removeItem(GOING); }} />}
+      {step === 'app' && <AppStep first why="1단계. 암호화한 메모를 둘 폴더를 만듭니다. 드롭박스가 앱마다 따로 주는 폴더라, 로그인한 다른 기기에는 이 폴더만 보이게 할 수 있습니다." back={quit} done={async (a) => { setApp(a); setStep('spare'); }} />}
+      {step === 'spare' && <SpareStep back={quit} done={(spare) => prepareSafe(app!, spare)} />}
     </section>
   );
 }
 
-/** 암호화한 폴더를 만들 드롭박스 앱을 허용한다 */
-function AppStep({ done, back }: { done: (a: Auth) => void; back: () => void }) {
+/** 암호화한 폴더만 보는 드롭박스 앱을 허용한다 */
+export function AppStep({ why, first, done, back }: { why: string; first?: boolean; done: (a: Auth) => Promise<void>; back: () => void }) {
   const was = going();
   const [key, setKey] = useState(SAFE_KEY || was?.key || '');
   const [verifier, setVerifier] = useState(was?.verifier ?? '');
@@ -89,7 +87,8 @@ function AppStep({ done, back }: { done: (a: Auth) => void; back: () => void }) 
       const a = await finishAuth(key.trim(), verifier, code);
       const no = lacks(a.scope);
       if (no.length) return setMsg(`드롭박스 앱의 Permissions 탭에서 ${no.join(', ')}를 켜고 Submit을 누른 다음, 코드를 다시 받아 주세요`);
-      done(a);
+      await done(a);
+      localStorage.removeItem(GOING);
     } catch (e) {
       setMsg(e instanceof TypeError ? say(e) : `연결하지 못했습니다. 코드를 다시 받아 주세요 (${say(e)})`);
     } finally {
@@ -98,18 +97,8 @@ function AppStep({ done, back }: { done: (a: Auth) => void; back: () => void }) 
   };
   return (
     <>
-      <p><b>1단계.</b> 암호화한 메모를 둘 폴더를 만듭니다. 드롭박스가 앱마다 따로 주는 폴더라, 회사 PC에는 이 폴더만 보이게 할 수 있습니다.</p>
-      {!SAFE_KEY && (
-        <details open={!key}>
-          <summary>드롭박스 앱을 하나 더 만들기</summary>
-          <ol>
-            <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener noreferrer">드롭박스 앱 만들기</a>를 열고 로그인합니다.</li>
-            <li><b>Scoped access</b>, <b>App folder</b>를 고르고 원하는 이름(예: Journal Safe와 숫자 몇 개)을 적은 뒤 <b>Create app</b>을 누릅니다. 이 이름이 폴더의 이름이 됩니다.</li>
-            <li><b>Permissions</b> 탭에서 {SCOPES.map((s, i) => <span key={s}>{i > 0 && ', '}<code>{s}</code></span>)}를 켜고 <b>Submit</b>을 누릅니다.</li>
-            <li><b>Settings</b> 탭의 <b>App key</b>를 복사해 아래에 붙여 넣습니다. App secret은 쓰지 않습니다.</li>
-          </ol>
-        </details>
-      )}
+      <p>{why}</p>
+      {first && <SafeAppHelp open={!key} />}
       {!SAFE_KEY && <div className="field-row"><input value={key} onChange={(e) => { setKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="암호화 폴더 App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} /></div>}
       <div className="field-row">
         <button type="button" className={`btn${verifier ? ' ghost' : ''}`} disabled={!/^[a-z0-9]{10,30}$/i.test(key.trim())} onClick={() => void open()}>{verifier ? '코드 다시 받기' : '드롭박스에서 허용하기'}</button>
@@ -125,30 +114,6 @@ function AppStep({ done, back }: { done: (a: Auth) => void; back: () => void }) 
         </>
       )}
       {msg && <p className="error" role="alert">{msg}</p>}
-    </>
-  );
-}
-
-function PassStep({ label, done, back, busy }: { label: string; done: (p: string) => void; back: () => void; busy?: boolean }) {
-  const [a, setA] = useState('');
-  const [b, setB] = useState('');
-  const [msg, setMsg] = useState('');
-  const go = () => {
-    const bad = weak(a);
-    if (bad) return setMsg(bad);
-    if (a !== b) return setMsg('두 암호가 서로 다릅니다');
-    setMsg('');
-    done(a);
-  };
-  return (
-    <>
-      <p><b>암호</b>를 정합니다. {PASS_MIN}자리 이상이고, 다른 곳에서 쓰지 않는 것이 좋습니다. 낱말 서너 개를 이어 쓰면 외우기 쉽고 풀기 어렵습니다. 한글과 영문 자판이 모두 되는 기기에서 넣기 쉬운지도 생각해 주세요.</p>
-      <form className="vault-form" onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <input type="password" autoFocus value={a} onChange={(e) => setA(e.target.value)} placeholder={`암호 (${PASS_MIN}자리 이상)`} aria-label="암호화 암호" autoComplete="new-password" />
-        <input type="password" value={b} onChange={(e) => setB(e.target.value)} placeholder="한 번 더" aria-label="암호화 암호 한 번 더" autoComplete="new-password" />
-        {msg && <p className="error" role="alert">{msg}</p>}
-        <div className="field-row"><button type="submit" className="btn" disabled={!a || busy}>{busy ? '기다려 주세요…' : label}</button><button type="button" className="btn ghost" onClick={back}>그만두기</button></div>
-      </form>
     </>
   );
 }
@@ -178,7 +143,7 @@ function SpareStep({ done, back }: { done: (spare: string) => Promise<void>; bac
   };
   return (
     <>
-      <p><b>복구 열쇠</b>입니다. 암호를 잊었을 때 메모를 여는 단 하나의 방법입니다. <b>종이에 적어</b> 집의 안전한 곳에 두세요. 화면을 찍거나 메모에 적어 두면 안 됩니다. 닫으면 다시 볼 수 없습니다.</p>
+      <p><b>복구 열쇠</b>입니다. 휴대폰이 없거나 잃어버렸을 때 메모를 여는 단 하나의 방법입니다. <b>종이에 적어</b> 집의 안전한 곳에 두세요. 화면을 찍거나 메모에 적어 두면 안 됩니다. 닫으면 다시 볼 수 없습니다.</p>
       {!wrote ? (
         <>
           <ol className="spare" aria-label="복구 열쇠">{parts.map((p, i) => <li key={i}><small>{i + 1}</small><b>{p}</b></li>)}</ol>
@@ -199,7 +164,7 @@ function SpareStep({ done, back }: { done: (spare: string) => Promise<void>; bac
 
 /* ---------- 옮기기 ---------- */
 /** 암호화를 읽을 줄 모르는 버전 */
-const isOld = (app?: string) => { const [a = 0, b = 0] = (app ?? '').split('.').map(Number); return a < 8 || (a === 8 && b < 1); };
+const isOld = (app?: string) => { const [a = 0, b = 0] = (app ?? '').split('.').map(Number); return a < 8 || (a === 8 && b < 2); };
 const day = (t: number) => (t ? new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }) : '알 수 없음');
 
 function MovePart() {
@@ -215,7 +180,7 @@ function MovePart() {
     setMsg('');
     try {
       await startSafe();
-      toast(getState().safe.left ? '모두 암호화해 옮겼습니다. 원래 파일은 다음 동기화에서 이어서 지웁니다' : '모두 암호화해 옮기고 원래 파일을 지웠습니다. 다른 기기에서 Journal을 열고 암호를 한 번씩 넣어 주세요');
+      toast(getState().safe.left ? '모두 암호화해 옮겼습니다. 원래 파일은 다음 동기화에서 이어서 지웁니다' : '모두 암호화해 옮기고 원래 파일을 지웠습니다. 다른 기기는 Journal을 열면 나오는 QR을 이 휴대폰으로 찍거나 복구 열쇠를 넣어 열어 주세요');
     } catch (e) {
       setMsg(say(e));
     }
@@ -232,8 +197,8 @@ function MovePart() {
   return (
     <section>
       <h3>메모 암호화</h3>
-      <p>암호와 복구 열쇠를 만들었습니다. 이제 드롭박스에 있는 메모를 하나씩 암호화해 옮기고, 다시 받아 풀어서 원래 것과 똑같은지 확인합니다. <b>모두 확인한 다음에 원래 파일을 바로 지웁니다.</b> 지운 파일은 드롭박스의 ‘삭제된 파일’에 요금제에 따라 30일이나 그보다 오래 남습니다.</p>
-      <p>옮긴 뒤에는 8.0까지의 Journal로 동기화할 수 없습니다. 쓰는 기기를 모두 8.1로 올렸는지 확인해 주세요.</p>
+      <p>복구 열쇠를 만들었습니다. 이제 드롭박스에 있는 메모를 하나씩 암호화해 옮기고, 다시 받아 풀어서 원래 것과 똑같은지 확인합니다. <b>모두 확인한 다음에 원래 파일을 바로 지웁니다.</b> 지운 파일은 드롭박스의 ‘삭제된 파일’에 요금제에 따라 30일이나 그보다 오래 남습니다.</p>
+      <p>옮긴 뒤에는 8.1까지의 Journal로 동기화할 수 없습니다. 쓰는 기기를 모두 8.2로 올렸는지 확인해 주세요.</p>
       {logs && (
         <ul className="bads" aria-label="Journal을 쓴 기기">
           {logs.map((l) => (
@@ -245,13 +210,13 @@ function MovePart() {
           ))}
         </ul>
       )}
-      {wait.length > 0 && <p className="warn">{wait.map((l) => l.name).join(', ')}에서 Journal을 8.1로 올리고 한 번 열어 주세요. 그런 다음 ‘기기 다시 확인’을 누르세요.</p>}
+      {wait.length > 0 && <p className="warn">{wait.map((l) => l.name).join(', ')}에서 Journal을 8.2로 올리고 한 번 열어 주세요. 그런 다음 ‘기기 다시 확인’을 누르세요.</p>}
       <label className="check-row"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span className="grow">위 목록에 없는 기기에서는 Journal을 쓰지 않습니다</span></label>
       {msg && <p className="error" role="alert">{msg}</p>}
       <div className="field-row wrap">
         <button type="button" className="btn" disabled={!logs || wait.length > 0 || !sure} onClick={() => void go()}>암호화 시작</button>
         <button type="button" className="btn ghost" onClick={look}>기기 다시 확인</button>
-        <button type="button" className="btn ghost" onClick={() => { if (window.confirm('암호화를 그만둘까요? 원래 메모는 그대로 있고, 방금 만든 암호와 복구 열쇠는 쓸 수 없게 됩니다.')) void stopSafe().catch((e) => setMsg(say(e))); }}>그만두기</button>
+        <button type="button" className="btn ghost" onClick={() => { if (window.confirm('암호화를 그만둘까요? 원래 메모는 그대로 있고, 방금 적은 복구 열쇠는 쓸 수 없게 됩니다.')) void stopSafe().catch((e) => setMsg(say(e))); }}>그만두기</button>
       </div>
     </section>
   );
@@ -261,22 +226,7 @@ function MovePart() {
 function SafeOn() {
   const { root, left } = useStore((s) => s.safe);
   const syncing = useStore((s) => s.sync.status === 'busy');
-  const [doing, setDoing] = useState<'pass' | 'spare' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const change = async (password: string) => {
-    setBusy(true);
-    setMsg('');
-    try {
-      await renewSafe({ password });
-      setDoing(null);
-      toast('암호를 바꿨습니다. 회사 PC는 다음에 동기화한 뒤부터 새 암호로 엽니다');
-    } catch (e) {
-      setMsg(say(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [renew, setRenew] = useState(false);
   return (
     <section>
       <h3>메모 암호화</h3>
@@ -289,68 +239,74 @@ function SafeOn() {
             <div className="field-row wrap"><button type="button" className="btn" onClick={() => void syncNow()}>지금 지우기</button></div>
           </>
         ))}
-      {doing === 'pass' ? <PassStep label="바꾸기" busy={busy} back={() => setDoing(null)} done={(p) => void change(p)} />
-        : doing === 'spare' ? <SpareStep back={() => setDoing(null)} done={async (spare) => { await renewSafe({ spare }); setDoing(null); toast('복구 열쇠를 새로 만들었습니다. 예전 종이는 버리세요'); }} />
+      {renew ? <SpareStep back={() => setRenew(false)} done={async (spare) => { await renewSafe(spare); setRenew(false); toast('복구 열쇠를 새로 만들었습니다. 예전 종이는 버리세요'); }} />
         : (
           <>
-            <p className="dim">집에서 쓰는 이 기기에서는 옛 암호를 몰라도 암호와 복구 열쇠를 새로 정할 수 있습니다. 이 기기를 잃어버리지 않게 화면 잠금을 켜 두세요. 드롭박스에 있는 그 폴더의 파일은 지우거나 고치지 마세요.</p>
-            <div className="field-row wrap">
-              <button type="button" className="btn ghost" onClick={() => { setMsg(''); setDoing('pass'); }}>암호 바꾸기</button>
-              <button type="button" className="btn ghost" onClick={() => { setMsg(''); setDoing('spare'); }}>복구 열쇠 다시 만들기</button>
-            </div>
+            <p className="dim">복구 열쇠를 적은 종이를 잃어버렸으면 새로 만드세요. 예전 것은 쓸 수 없게 됩니다. 이 기기를 잃어버렸을 때를 위해 화면 잠금을 켜 두고, 드롭박스에 있는 그 폴더의 파일은 지우거나 고치지 마세요.</p>
+            <div className="field-row wrap"><button type="button" className="btn ghost" onClick={() => setRenew(true)}>복구 열쇠 다시 만들기</button></div>
           </>
         )}
-      {msg && <p className="error" role="alert">{msg}</p>}
     </section>
   );
 }
 
-/** 회사 PC를 연결하는 방법 */
-function WorkHelp() {
-  const key = useStore((s) => s.safe.key);
-  const url = workAddress(key === SAFE_KEY ? '' : key);
+/** QR로 로그인시키는 방법과 로그인한 기기를 끊는 일 */
+function QrPart() {
+  const [link, setLink] = useState<{ on: boolean; can: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const look = () => { if (isNative) void Native.linkState().then(setLink, () => {}); };
+  useEffect(() => {
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, []);
+  const all = async () => {
+    if (!window.confirm('QR로 로그인한 기기를 모두 로그아웃시킬까요? 그 기기는 더 받아 가거나 올리지 못합니다. 이미 받아 둔 메모는 그 기기에 남아 있습니다.')) return;
+    setBusy(true);
+    try {
+      await logoutAll();
+      toast('모두 로그아웃시켰습니다. 다음에 QR을 찍을 때 드롭박스에서 한 번 허용해 주세요');
+    } catch (e) {
+      toast(say(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section>
-      <h3>회사 PC에서 쓰기</h3>
-      <p>회사 PC에는 암호화한 폴더만 연결합니다. 드롭박스의 다른 파일, 업무위키, Claude용 사본은 보이지 않고, 그 PC에 남는 사본도 암호화되어 있어 열 때마다 암호를 묻습니다.</p>
-      <ol>
-        <li>회사 PC의 크롬이나 엣지에서 아래 주소를 엽니다. <b>드롭박스 홈페이지에는 로그인하지 마세요.</b></li>
-        <li>화면에 나온 QR 그림을 휴대폰 카메라로 찍고, 휴대폰에서 드롭박스에 로그인해 <b>허용</b>을 누릅니다.</li>
-        <li>휴대폰에 나온 코드를 회사 PC에 적습니다. 카카오톡의 ‘나와의 채팅’으로 보내도 됩니다. 한 번만 쓸 수 있고 그 화면에서만 통하는 코드입니다.</li>
-        <li>암호를 넣으면 메모를 받아 옵니다. 일기와 가계부는 처음부터 숨겨져 있습니다.</li>
-      </ol>
-      <pre className="copy-line">{url}</pre>
-      <div className="field-row"><button type="button" className="btn ghost" onClick={() => void navigator.clipboard.writeText(url).then(() => toast('회사 PC에서 여는 주소를 복사했습니다'), () => toast('복사하지 못했습니다'))}>주소 복사</button></div>
+      <h3>다른 기기에서 로그인하기</h3>
+      <p>다른 PC에서 Journal의 웹 주소를 열면 QR과 두 자리 숫자가 나옵니다. {isNative ? '이 휴대폰' : 'Journal이 설치된 휴대폰'}의 기본 카메라로 찍고 지문을 대면 그 PC가 열립니다. 그 PC에는 암호화한 메모만 보이고, 드롭박스의 다른 파일과 업무위키는 보이지 않습니다.</p>
+      {link?.can && (
+        <>
+          <p>{link.on ? <><Check size={16} className="inline-ok" /> 카메라로 찍은 QR을 Journal로 바로 엽니다.</> : <>카메라로 찍은 QR은 브라우저에서 한 번 열린 다음 <b>Journal로 열기</b>를 눌러야 합니다. 바로 열리게 하려면 아래를 눌러 <b>링크 추가</b>에서 <b>paystub9674-glitch.github.io</b>를 켜세요.</>}</p>
+          {!link.on && <div className="field-row"><button type="button" className="btn ghost" onClick={() => void Native.openLinkSettings()}>QR을 Journal로 바로 열기</button></div>}
+        </>
+      )}
       <details>
-        <summary>회사 PC를 잃어버렸거나 더 쓰지 않을 때</summary>
-        <p>쓰지 않게 된 PC에서는 그 PC의 Setting → 잠금과 암호화에서 <b>이 PC의 연결 끊기</b>를 누르면 남은 자료까지 모두 지웁니다.</p>
-        <p>PC에 손댈 수 없으면 드롭박스 홈페이지의 <b>설정 → 연결된 앱</b>에서 이 폴더의 앱을 해제하고 암호를 바꾸세요. 그 PC는 더 받아 가지 못합니다. 이때 <b>앱 폴더의 파일도 지울지 물으면 지우지 마세요.</b> 메모가 모두 그 안에 있습니다.</p>
+        <summary>로그인한 PC를 잃어버렸거나 로그아웃하지 않고 왔을 때</summary>
+        <p>아래를 누르면 QR로 로그인한 기기가 모두 로그아웃되어 새 메모를 받아 가지 못합니다. 클로드를 연결한 기기는 그대로입니다. 그 기기에 이미 받아 둔 메모까지 지우지는 못하므로, 그 PC에 손댈 수 있으면 거기서 로그아웃하는 것이 가장 확실합니다.</p>
+        <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void all()}>{busy ? '끊는 중…' : 'QR로 로그인한 기기 모두 로그아웃'}</button></div>
       </details>
     </section>
   );
 }
 
-/* ---------- 회사 PC ---------- */
-function WorkPart() {
-  const hide = useStore((s) => s.settings.hide) ?? WORK_HIDE;
+/* ---------- 암호화한 메모만 연결한 기기 ---------- */
+function LitePart() {
+  const hide = useStore((s) => s.settings.hide) ?? LITE_HIDE;
   const folders = useStore((s) => s.meta.folders);
   const list = useMemo(() => flatFolders(folders).filter(({ f }) => !isRoot(f.id)), [folders]);
-  const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof hide>) => void setSettings({ hide: { ...hide, ...p } });
   return (
     <>
       <section>
-        <h3>회사 PC</h3>
-        <p>이 PC에는 암호화한 메모만 연결했습니다. 이 브라우저에 남는 사본도 암호화되어 있고, Journal을 열 때마다 암호를 묻습니다. 자리를 비울 때는 창을 닫거나 아래를 누르세요.</p>
-        <div className="field-row wrap">
-          <button type="button" className="btn" onClick={() => lockWeb()}>지금 잠그기</button>
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => { if (window.confirm('이 PC의 연결을 끊고, 이 브라우저에 있는 Journal 자료를 모두 지울까요? 드롭박스와 다른 기기의 메모는 그대로 있습니다. 아직 올리지 못한 글이 있으면 사라집니다.')) { setBusy(true); void disconnect(); } }}>{busy ? '지우는 중…' : '이 PC의 연결 끊기'}</button>
-        </div>
-        <p className="dim">암호와 복구 열쇠는 집에서 쓰는 기기에서만 바꿀 수 있습니다.</p>
+        <h3>메모 암호화</h3>
+        <p><Check size={16} className="inline-ok" /> 이 기기에는 암호화한 메모만 연결했습니다. 드롭박스의 다른 파일, 업무위키, Claude용 사본은 보이지 않습니다. 모두 쓰려면 왼쪽 메뉴 맨 아래의 <b>클로드 연결</b>을 누르세요.</p>
+        <p className="dim">로그아웃할 때까지 묻지 않고 열립니다. {isNative ? '' : '이 PC의 윈도우 계정을 쓰는 사람은 이 브라우저로 메모를 볼 수 있으니, 여럿이 쓰는 PC라면 다 쓴 다음 ‘동기화’에서 로그아웃하거나 아래의 브라우저 잠금을 켜세요. '}복구 열쇠는 클로드를 연결한 기기에서만 새로 만들 수 있습니다.</p>
       </section>
       <section>
-        <h3>이 PC에서 숨길 것</h3>
-        <p>고른 것은 목록, 찾기, 캘린더, 알림에 나오지 않습니다. 이 PC의 화면에서만 숨기며 다른 기기에는 그대로 보입니다.</p>
+        <h3>이 기기에서 숨길 것</h3>
+        <p>고른 것은 목록, 찾기, 캘린더, 알림에 나오지 않습니다. 이 기기의 화면에서만 숨기며 다른 기기에는 그대로 보입니다.</p>
         <label className="check-row"><input type="checkbox" checked={hide.diary} onChange={(e) => set({ diary: e.target.checked })} /><span className="grow">일기와 가계부</span></label>
         {list.map(({ f, depth }) => (
           <label className="check-row" key={f.id} style={{ paddingLeft: Math.min(Math.max(depth - 1, 0), 6) * 16 }}>

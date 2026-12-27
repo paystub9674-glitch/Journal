@@ -50,6 +50,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 카메라로 찍은 로그인 QR. 브라우저의 'Journal로 열기'가 이 주소로 넘긴다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="journal" android:host="in" />
+            </intent-filter>
+            <!-- QR과 메모의 웹 주소. 휴대폰 설정에서 이 주소를 켜면 브라우저를 거치지 않는다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="paystub9674-glitch.github.io" android:pathPrefix="/Journal" />
+            </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 

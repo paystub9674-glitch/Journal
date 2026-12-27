@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { file as fileAlert, sendAlert } from './alerts';
 import { markOrder, type Order, type OrderFile } from './claude';
 import {
-  allFeeds, allRecs, allWiki, clearDrive, dropFeed, dropFile, editFeed, editVersions, getFile, getRec, idleFiles, kvGet, kvSet, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
+  allFeeds, allRecs, allWiki, clearDrive, clearWiki, dropFeed, dropFile, editFeed, editVersions, getFile, getRec, idleFiles, kvGet, kvSet, kvSetAll, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
   type FeedRec, type Rec, type Version, type VersionBody, type WikiFile
 } from './db';
 import { addDays, dayKey } from './dates';
@@ -16,8 +16,8 @@ import { extend, markdownDoc, rewrite } from './fromMarkdown';
 import { bury, dropLost, mark, unbury } from './gone';
 import { darkFolders, isHidden, NO_FOLDERS, visible, type Hide } from './hide';
 import { heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
-import { loadSafe, openWith, parseVault, respare, rewrap, saveSafe, type Safe, type VaultFile, type Where } from './keys';
-import { followVault, forget as forgetBrowser, turnOnWork } from './lock';
+import { loadSafe, openWith, parseVault, respare, saveSafe, type Safe, type VaultFile, type Where } from './keys';
+import { forget, shelter } from './lock';
 import { findLost, undelete, type Found } from './lost';
 import { log, readLogs, setDeviceName as nameDevice } from './log';
 import {
@@ -25,8 +25,10 @@ import {
   type Asked, type Attachment, type ColorId, type Derived, type Feed, type Ledger, type Meta, type Note, type Reminder, type Repeat, type Rule, type Tidy, type WebPage,
   type Preset, type SortKey, type EventLink
 } from './model';
-import { adopt, boxOf, giveUp, loadNext, moveAll, prepare, readMoved, type Step } from './move';
-import { SafeBox, VAULT } from './safe';
+import { adopt, boxOf, cutLink, giveUp, loadNext, moveAll, prepare, readLink, readMoved, takeHand, vaultIn, writeLink, type Step } from './move';
+import { sealFor, type Ask, type Bundle } from './pair';
+import { drop, leave, look } from './relay';
+import { SafeBox, VAULT, WHERE } from './safe';
 import { fromTodos, longWhen, onceAt } from './bells';
 import { nameOf } from './calendar';
 import { isTied, retie, tieKey, tieOf } from './ties';
@@ -87,7 +89,7 @@ export interface Settings {
 const DEFAULTS: Settings = { view: 'cards', theme: 'system', closedGroups: [], calView: 'month', calOff: [], presetOff: [], calSide: true, finder: true, webFrom: 0, claudeAt: 'app' };
 
 export interface SyncState {
-  /** locked: 암호화한 폴더의 암호를 넣어야 한다, wait: 다른 기기가 암호화하는 중이다 */
+  /** locked: 암호화한 메모의 열쇠를 받아야 한다, wait: 다른 기기가 암호화하는 중이다 */
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost' | 'locked' | 'wait';
   at: number | null;
   message: string;
@@ -96,16 +98,17 @@ export interface SyncState {
 export interface SafeState {
   /** 드롭박스에 암호화해서 두고 있다 */
   on: boolean;
-  /** 회사 PC로 연결했다. 암호화한 폴더만 볼 수 있다 */
-  work: boolean;
-  /** 다른 기기가 암호화해 둔 곳. 이 기기에서 암호를 넣어야 한다 */
+  /** 암호화한 메모만 연결했다. 로그인하면 이렇게 시작하고, 클로드를 연결하면 드롭박스 전체를 본다 */
+  lite: boolean;
+  /** 이 기기를 새로 쓰려고 드롭박스에 로그인했다. 열쇠를 받으면 lite가 된다 */
+  guest: boolean;
+  /** 다른 기기가 암호화해 둔 곳. 이 기기는 아직 열쇠를 받지 못했다 */
   need: Where | null;
   /** 열쇠를 만들었지만 아직 다 옮기지 않았다 */
   next: boolean;
   /** 옮기는 중이면 어디까지 했는지 */
   step: Step | null;
-  /** 회사 PC를 연결할 때 쓰는 App key와 드롭박스 안의 자리 */
-  key: string;
+  /** 드롭박스 안의 자리 */
   root: string;
   /** 암호화하기 전의 원래 파일이 드롭박스에 아직 남아 있다. 동기화할 때마다 이어서 지운다 */
   left: boolean;
@@ -116,9 +119,9 @@ export interface State {
   ready: boolean;
   /** 모든 메모 */
   notes: Note[];
-  /** 화면에 보일 메모. 회사 PC에서 숨긴 것이 빠진다 */
+  /** 화면에 보일 메모. 이 기기에서 숨긴 것이 빠진다 */
   shown: Note[];
-  /** 회사 PC에서 숨길 것과 숨긴 폴더 */
+  /** 암호화한 메모만 연결한 기기에서 숨길 것과 숨긴 폴더 */
   hide: Hide | null;
   dark: ReadonlySet<string>;
   /** 처음 연결해 메모를 받는 중이면 받은 수와 받을 수. 받을 수를 아직 모르면 all은 0 */
@@ -142,9 +145,9 @@ export interface State {
 /** 저장된 폴더 목록을 To do와 Notes 아래로 맞춰 보여 준다 */
 const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? null, folders: folderTree(m.folders) });
 
-/** 회사 PC에서 처음에 숨기는 것 */
-export const WORK_HIDE: Hide = { diary: true, folders: [] };
-const noSafe: SafeState = { on: false, work: false, need: null, next: false, step: null, key: '', root: '', left: false };
+/** 암호화한 메모만 연결한 기기에서 처음에 숨기는 것 */
+export const LITE_HIDE: Hide = { diary: true, folders: [] };
+const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, next: false, step: null, root: '', left: false };
 let state: State = {
   safe: noSafe,
   ready: false,
@@ -167,7 +170,7 @@ const set = (p: Partial<State>) => {
   const was = state;
   state = { ...was, ...p };
   if (p.notes || p.meta || p.settings || p.safe) {
-    const hide = state.safe.work ? (state.settings.hide ?? WORK_HIDE) : null;
+    const hide = state.safe.lite ? (state.settings.hide ?? LITE_HIDE) : null;
     if (hide !== was.hide || state.meta !== was.meta || state.notes !== was.notes) {
       const dark = hide === was.hide && state.meta === was.meta ? was.dark : darkFolders(state.meta.folders, hide);
       state = { ...state, hide, dark, shown: visible(state.notes, hide, dark) };
@@ -813,9 +816,10 @@ function pushNativeSoon() {
   clearTimeout(nativeTimer);
   nativeTimer = setTimeout(async () => {
     const [recs, cursor] = await Promise.all([allRecs(), kvGet<string | null>('cursor')]);
+    const shown = visible(recs.map((r) => r.note), state.hide, state.dark);
     await Native.setAll({
-      items: nativeItems(recs.map((r) => r.note)),
-      alerts: nativeAlerts(recs.map((r) => r.note)),
+      items: nativeItems(shown),
+      alerts: nativeAlerts(shown),
       dirty: recs.filter((r) => r.dirty).map((r) => r.id),
       cursor: cursor ?? null
     });
@@ -830,7 +834,7 @@ let indexing: Promise<unknown> = Promise.resolve();
 async function pushFinder() {
   const on = state.settings.finder;
   const { marks } = await Native.finderState();
-  const items = on ? indexItems(state.notes) : [];
+  const items = on ? indexItems(state.shown) : [];
   const keep = new Set(items.map((x) => x.id));
   const put = items.filter((x) => marks[x.id] !== x.mark);
   await Native.setFinder({ on, put: put.slice(0, 50), drop: Object.keys(marks).filter((id) => !keep.has(id)) });
@@ -839,7 +843,7 @@ async function pushFinder() {
 let learned = '';
 /** 가계부에서 배운 것이 바뀌었을 때만 휴대폰에 넘긴다 */
 async function pushLearned() {
-  const list = nativeLearned(state.notes);
+  const list = nativeLearned(state.shown);
   const now = JSON.stringify(list);
   if (now === learned) return;
   await Native.setLearned({ list });
@@ -857,11 +861,24 @@ async function pushWidget() {
     const all = await Promise.all(live.map((f) => feedEvents(f, state.feeds[f.id].text, day, addDays(day, 45)).catch(() => [])));
     parsed = { of, day, events: all.flat() };
   }
-  const data = widgetData(state.notes, parsed.events);
+  const data = widgetData(state.shown, parsed.events);
   const now = JSON.stringify(data);
   if (now === widgeted) return;
   await Native.setWidget(data);
   widgeted = now;
+}
+/** 로그아웃할 때 휴대폰에 넘겨 둔 것(알림, 위젯, 검색, 지문으로 여는 열쇠)을 모두 거둔다 */
+async function clearNative() {
+  clearTimeout(nativeTimer);
+  clearTimeout(finderTimer);
+  await nativeAuth(null, null);
+  await indexing;
+  await Native.setAll({ items: [], alerts: [], dirty: [], cursor: null });
+  await Native.setFinder({ on: false, put: [], drop: [] });
+  await Native.setLearned({ list: [] });
+  await Native.setWidget({ items: [], pins: [] });
+  await Native.clearTidy();
+  await Lock.forgetVault();
 }
 /** 휴대폰의 검색에 메모를 보여 줄지 */
 export async function setFinder(on: boolean) {
@@ -878,6 +895,10 @@ export const setSearchHandler = (f: typeof searchHandler) => (searchHandler = f)
 /** 위젯에서 새 메모나 화면을 고르면 부른다 */
 let goHandler: (to: Go) => void = () => {};
 export const setGoHandler = (f: typeof goHandler) => (goHandler = f);
+
+/** 카메라로 찍은 QR로 이 앱을 열었을 때 */
+let pairHandler: (ask: string) => void = () => {};
+export const setPairHandler = (f: typeof pairHandler) => (pairHandler = f);
 
 let sharing: Promise<unknown> = Promise.resolve();
 /** 다른 앱에서 공유한 것과 위젯에서 찍은 사진을 새 메모로 넣는다 */
@@ -907,7 +928,8 @@ const takeShared = () => (sharing = sharing.then(async () => {
 /** 알림창에서 누른 '확인', '1시간 뒤'와 알림을 눌러 연 메모를 가져온다 */
 async function takeNativeActions() {
   if (!isNative) return;
-  const { actions, openId, query, go } = await Native.takeActions();
+  const { actions, openId, query, go, pair } = await Native.takeActions();
+  if (pair) pairHandler(pair);
   // 화면이 보이지 않을 때는 휴대폰이 드롭박스에 바로 올린다. 방금 찍은 사진을 열려는 것이면 기다리지 않고 가져온다.
   if (document.visibilityState === 'visible' || (openId && !findNote(openId))) await takeShared();
   await settleAll();
@@ -1765,7 +1787,7 @@ let running: Promise<void> | null = null;
 let again = false;
 let soon: ReturnType<typeof setTimeout> | undefined;
 
-/** 연결을 바꾸는 일(잇기, 끊기, 암호 넣기, 암호화)은 겹치지 않게 한 번에 하나씩 한다 */
+/** 연결을 바꾸는 일(잇기, 끊기, 열쇠 받기, 암호화)은 겹치지 않게 한 번에 하나씩 한다 */
 let linking: Promise<unknown> = Promise.resolve();
 function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   const p = linking.then(fn);
@@ -1783,9 +1805,7 @@ async function boxFor(auth: Auth): Promise<Dropbox> {
     if (now) await saveSafe({ ...now, ...x });
   };
   box.onVault = async (text) => {
-    const vault = parseVault(text);
-    await change({ vault });
-    if (s.work) await followVault(vault);
+    await change({ vault: parseVault(text) });
   };
   box.onMoved = async (root) => {
     await change({ root, where: box.place.where });
@@ -1795,9 +1815,9 @@ async function boxFor(auth: Auth): Promise<Dropbox> {
 }
 async function showSafe(p: Partial<SafeState> = {}) {
   const s = await loadSafe();
-  set({ safe: { ...noSafe, on: !!s, work: !!s?.work, key: s?.where?.key ?? '', root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), ...p } });
+  set({ safe: { ...noSafe, on: !!s, lite: !!s?.lite, guest: !!(await kvGet('guest')), root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), ...p } });
 }
-const seesLeft = async (s: Safe | null) => !!s && !s.work && !!(await kvGet('plainLeft'));
+const seesLeft = async (s: Safe | null) => !!s && !s.lite && !!(await kvGet('plainLeft'));
 /** 동기화하면서 원래 파일을 다 지웠는지 화면에 알린다 */
 async function showLeft() {
   if (!state.safe.on) return;
@@ -1809,8 +1829,9 @@ const resafe = () => inTurn(async () => {
   await running;
   const auth = await kvGet<Auth>('auth');
   dbx = auth ? await boxFor(auth) : null;
+  set({ auth: auth ?? null });
   await showSafe();
-  await reload();
+  await Promise.all([reload(), loadWiki()]);
   void syncNow();
 });
 /** 동기화가 끝나기를 기다렸다가, 다른 탭의 동기화도 막고 한다 */
@@ -1827,7 +1848,12 @@ async function alone<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** 다른 기기가 암호화한 뒤 이 기기에서 암호나 복구 열쇠를 넣었다. @returns 틀리면 false */
+async function setGuest(guest: boolean) {
+  await kvSet('guest', guest);
+  set({ safe: { ...state.safe, guest } });
+}
+
+/** 종이에 적어 둔 복구 열쇠를 넣었다. @returns 틀리면 false */
 export function openSafe(typed: string): Promise<boolean> {
   return inTurn(async () => {
     const { auth, safe: { need } } = state;
@@ -1836,13 +1862,67 @@ export function openSafe(typed: string): Promise<boolean> {
     const file = await bare.download(need.file).catch((e) => { if (e instanceof DbxError && e.status === 409) return bare.download(need.root + VAULT); throw e; });
     const vault = parseVault(await file.blob.text());
     const raw = await openWith(vault, typed);
-    if (!raw) return false;
-    const safe: Safe = { raw, root: need.root, vault, where: need };
-    await alone(async () => adopt(safe, await readMoved(boxOf(auth, safe))));
-    await started();
-    return true;
+    if (raw) await unlock(raw, vault);
+    return !!raw;
   });
 }
+/** 드롭박스에는 이미 연결했고 열쇠가 없던 기기를 연다 */
+async function unlock(raw: string, vault: VaultFile) {
+  const auth = state.auth!;
+  const need = state.safe.need!;
+  const safe: Safe = { raw, root: need.root, vault, where: need };
+  const app = state.safe.guest ? await readLink(boxOf(auth, safe), vault.id) : null;
+  if (app) return narrow(app, raw, vault);
+  await alone(async () => adopt(safe, await readMoved(boxOf(auth, safe))));
+  await setGuest(false);
+  await started();
+}
+/** 드롭박스 전체를 보던 기기에 암호화한 메모만 남긴다 */
+async function narrow(app: Auth, raw: string, vault: VaultFile) {
+  const old = new Dropbox(state.auth!);
+  if (!isNative) await shelter();
+  // 연결과 열쇠의 자리는 한 쌍이라 함께 바꾼다
+  await alone(() => kvSetAll({ auth: app, safe: { raw, root: '', vault, lite: true } satisfies Safe, cursor: null, home: true, plainLeft: false, wikiCursor: null, wikiFound: null, guest: false }));
+  await Promise.all([clearWiki(), clearDrive(true)]);
+  set({ auth: app });
+  await loadWiki();
+  await started();
+  await old.revoke().catch((e) => console.warn(e));
+}
+/** 암호화한 메모만 보던 기기에 클로드를 연결한다. full은 드롭박스 전체를 보는 연결이다. */
+async function widen(full: Auth) {
+  const s = (await loadSafe())!;
+  const box = new Dropbox(full);
+  try {
+    const d = await box.download(WHERE).catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
+    const where = d && (JSON.parse(await d.blob.text()) as Where);
+    if (where?.state !== 'done' || where.id !== s.vault.id) throw new Error('이 드롭박스에는 지금 쓰는 메모가 없습니다. 메모를 암호화해 둔 드롭박스 계정으로 로그인해 주세요');
+    await alone(() => kvSetAll({ auth: full, safe: { raw: s.raw, root: where.root, vault: s.vault, where } satisfies Safe, cursor: null, home: true, root: null }));
+  } catch (e) {
+    void box.revoke().catch(() => {});
+    throw e;
+  }
+  set({ auth: full });
+  await started();
+}
+/** 클로드 연결을 끊고 암호화한 메모만 남긴다. @returns 건네받을 연결이 없으면 false. 드롭박스에서 허용하고(relink) 다시 부른다 */
+export function leaveClaude(): Promise<boolean> {
+  return inTurn(async () => {
+    const { box, s } = await claude();
+    await syncNow(true);
+    if (state.sync.status !== 'idle') throw new Error(state.sync.message || '먼저 동기화를 마쳐야 합니다. 인터넷 연결을 확인해 주세요');
+    const app = await readLink(box, s.vault.id);
+    if (app) await narrow(app, s.raw, s.vault);
+    return !!app;
+  });
+}
+/** 클로드를 연결한 기기에서만 하는 일에 쓴다 */
+async function claude() {
+  const s = await loadSafe();
+  if (!(dbx instanceof SafeBox) || !s || s.lite) throw new Error('클로드를 연결하고 메모를 암호화한 기기에서만 할 수 있습니다');
+  return { box: dbx, s };
+}
+
 /** 새 자리로 동기화를 시작한다 */
 async function started() {
   const auth = state.auth!;
@@ -1856,10 +1936,10 @@ async function started() {
 }
 
 /** 암호화를 준비한다. 아직 아무것도 옮기지 않는다. app은 앱 폴더만 보는 연결이다. */
-export function prepareSafe(app: Auth, password: string, spare: string) {
+export function prepareSafe(app: Auth, spare: string) {
   return inTurn(async () => {
     if (!state.auth) throw new Error('드롭박스에 연결되어 있어야 합니다');
-    await prepare(new Dropbox(state.auth), app, password, spare);
+    await prepare(new Dropbox(state.auth), app, spare);
     await showSafe();
   });
 }
@@ -1868,7 +1948,7 @@ export function startSafe(on?: (s: Step) => void) {
   return inTurn(async () => {
     const { auth } = state;
     const next = await loadNext();
-    if (!auth || !next) throw new Error('먼저 암호를 정해 주세요');
+    if (!auth || !next) throw new Error('먼저 복구 열쇠를 만들어 주세요');
     const step = (s: Step) => { on?.(s); set({ safe: { ...state.safe, step: s } }); };
     step({ what: '이 기기의 글을 모두 올리는 중', done: 0, all: 0 });
     await syncNow(true);
@@ -1893,53 +1973,101 @@ export function stopSafe() {
     await showSafe();
   });
 }
-/** 암호나 복구 열쇠를 새로 정한다. 열쇠를 가진 집의 기기에서만 한다. */
-export function renewSafe(o: { password: string } | { spare: string }) {
+/** 복구 열쇠를 새로 만든다 */
+export function renewSafe(spare: string) {
   return inTurn(async () => {
-    const s = await loadSafe();
-    if (!(dbx instanceof SafeBox) || !s || s.work) throw new Error('드롭박스에 연결되어 있어야 합니다');
-    const { text, rev } = await dbx.readVault();
-    const now = parseVault(text);
-    const vault = 'password' in o ? await rewrap(now, s.raw, o.password) : await respare(now, s.raw, o.spare);
-    await dbx.writeVault(JSON.stringify(vault), rev);
+    const { box, s } = await claude();
+    const { text, rev } = await box.readVault();
+    await box.writeVault(JSON.stringify(await respare(parseVault(text), s.raw, spare)), rev);
   });
 }
 /** 암호화하기 전에, 이 계정의 Journal을 쓰는 기기와 그 버전을 본다 */
 export const safeDevices = () => readLogs(dbx);
 
-/** 이 PC를 회사 PC로 연결한다. app은 앱 폴더만 보는 연결이다. @returns 암호가 틀리면 false */
-export function connectWork(app: Auth, typed: string): Promise<boolean> {
+/* ---------- QR로 로그인하기 ---------- */
+/** 로그인한 기기에서 건네받은 것으로 이 기기를 연다 */
+export function enter({ raw, vault, app }: Bundle): Promise<void> {
   return inTurn(async () => {
-    const vault = await workVault(app);
-    const raw = await openWith(vault, typed);
-    if (!raw) return false;
-    // 무엇이든 적기 전에 이 브라우저의 저장소부터 감싼다
-    await turnOnWork(vault, raw);
-    await saveSafe({ raw, root: '', vault, work: true });
-    await setSettings({ hide: state.settings.hide ?? WORK_HIDE });
-    await link(app);
-    return true;
+    const { auth, safe } = state;
+    const other = new Error('QR을 찍은 휴대폰이 다른 드롭박스를 쓰고 있습니다. 같은 계정을 쓰는 휴대폰으로 찍어 주세요');
+    if (auth && safe.need) {
+      if (safe.need.id !== vault.id) throw other;
+      return unlock(raw, vault);
+    }
+    if (!app || (auth && !safe.lite)) throw new Error('이미 로그인한 기기입니다');
+    const now = await vaultIn(app);
+    // 로그인이 풀렸던 기기다. 다른 드롭박스의 메모와 섞이면 안 된다
+    const had = await loadSafe();
+    if (now.id !== vault.id || (had && had.vault.id !== now.id)) throw other;
+    if (!isNative) await shelter();
+    await link(app, { raw, root: '', vault: now, lite: true });
   });
 }
-/** 회사 PC에서 연결을 허용한 뒤, 암호화한 폴더가 맞는지 본다 */
-export async function workVault(app: Auth): Promise<VaultFile> {
-  const box = new Dropbox(app);
-  if ((await box.children('')).some((e) => e.path_lower === ROOT)) throw new Error('드롭박스 전체를 볼 수 있는 연결입니다. 회사 PC에는 App folder로 만든 앱의 App key를 넣어 주세요');
-  const d = await box.download(VAULT).catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
-  if (!d) throw new Error('이 드롭박스에는 아직 암호화한 메모가 없습니다. 집의 기기에서 먼저 암호화해 주세요');
-  return parseVault(await d.blob.text());
+/** 이미 드롭박스에 연결한 기기가, 건네받을 것이 드롭박스에 와 있는지 본다 */
+export const handedToMe = async (id: string) => {
+  const { auth, safe } = state;
+  return auth && safe.need ? takeHand(new Dropbox(auth), safe.need.root, id) : null;
+};
+/**
+ * QR을 띄운 기기에 로그인에 필요한 것을 건넨다. 클로드를 연결한 휴대폰에서 지문을 확인한 다음에 부른다.
+ * @returns 건넬 연결이 없으면 null. 드롭박스에서 허용하고(relink) 다시 부른다
+ */
+export function letIn(ask: Ask): Promise<Bundle | null> {
+  return inTurn(async () => {
+    const { box, s } = await claude();
+    const app = await readLink(box, s.vault.id);
+    if (!app) return null;
+    const b: Bundle = { v: 1, raw: s.raw, vault: s.vault, app };
+    const sealed = await sealFor(ask, b);
+    if (ask.way !== 'relay') await box.hand(ask.id, sealed);
+    else if (!(await leave(ask.id, sealed))) throw new Error('이미 한 번 답한 QR입니다. 새 QR을 띄워 다시 찍어 주세요');
+    return b;
+  });
+}
+/** 건넨 것을 받아 갔는지 본다 */
+export const taken = async (ask: Ask) => (ask.way === 'relay' ? (await look(ask.id)) === null : !(await (dbx as SafeBox).handed(ask.id)));
+/** 받아 가지 않은 것을 치운다 */
+export const takeBack = (ask: Ask) => (ask.way === 'relay' ? drop(ask.id) : (dbx as SafeBox).unhand(ask.id).then(() => {})).catch(() => {});
+/** 로그인하는 기기에 건넬 연결을 드롭박스에서 다시 허용했다 */
+export function relink(app: Auth) {
+  return inTurn(async () => {
+    const { box, s } = await claude();
+    if ((await vaultIn(app)).id !== s.vault.id) throw new Error('지금 쓰는 암호화한 폴더가 아닙니다. 같은 드롭박스 계정으로 허용해 주세요');
+    await writeLink(app, box);
+  });
+}
+/** 암호화한 메모만 연결한 기기를 모두 로그아웃시킨다. 거기 이미 받아 둔 것은 지우지 못한다. */
+export function logoutAll() {
+  return inTurn(async () => cutLink((await claude()).box));
+}
+/** 이 기기에서 로그아웃하고 여기 둔 것을 모두 지운다. @returns 올리지 못한 메모나 파일이 있으면 지우지 않고 그 수를 돌려준다 */
+export function logout(force = false): Promise<number> {
+  return inTurn(async () => {
+    clearTimeout(soon);
+    if (!force) {
+      await syncNow(true);
+      const left = (await allRecs()).filter((r) => r.dirty).length;
+      if (left) return left;
+    }
+    const old = dbx;
+    dbx = null;
+    await running;
+    // 암호화한 메모만 보는 연결은 로그인한 기기들이 함께 쓰므로 끊지 않는다
+    if (!state.safe.lite) await Promise.race([old?.revoke().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+    if (isNative) await clearNative();
+    await forget();
+    return 0;
+  });
 }
 
-/** 회사 PC의 연결이 풀렸을 때. 암호화한 폴더가 처음 연결한 것과 같아야 한다 */
-export async function relinkWork(app: Auth) {
-  const [vault, safe] = await Promise.all([workVault(app), loadSafe()]);
-  if (vault.id !== safe?.vault.id) throw new Error('처음 연결한 것과 다른 폴더입니다. 같은 드롭박스 계정으로 허용해 주세요');
-  await connect(app);
-}
-
-export const connect = (auth: Auth) => inTurn(() => link(auth));
-async function link(auth: Auth) {
-  await kvSet('auth', auth);
+/** @param fresh 이 기기를 새로 쓰려고 로그인했다. 암호화한 드롭박스면 암호화한 메모만 연결한다 */
+export const connect = (auth: Auth, fresh = false) => inTurn(async () => {
+  if (state.safe.lite) return widen(auth);
+  await setGuest(fresh);
+  await link(auth);
+});
+async function link(auth: Auth, safe?: Safe) {
+  await kvSetAll({ auth, ...(safe && { safe, cursor: null }) });
   await moveIn(auth.account);
   // 새로 연결한 계정에 옛 이름의 폴더가 있는지 다시 살핀다
   await kvSet('root', null);
@@ -1947,6 +2075,7 @@ async function link(auth: Auth) {
   await showSafe();
   set({ auth, sync: { status: 'busy', at: null, message: '' } });
   if (isNative) await nativeAuth(auth, await loadSafe());
+  channel?.postMessage('safe');
   await syncNow();
 }
 
@@ -1962,8 +2091,6 @@ export function disconnect() {
       old?.revoke().then(() => true, (e) => e instanceof AuthLostError) ?? true,
       new Promise<boolean>((r) => setTimeout(r, 8000, false))
     ]);
-    // 회사 PC에는 아무것도 남기지 않는다
-    if (state.safe.work) return forgetBrowser();
     await forgetRemote();
     await saveSafe(null);
     unfinished = false;
@@ -2089,6 +2216,8 @@ async function runSync() {
     await emptyOldTrash();
     await sweepVersions();
     await dropUnused().catch((e) => console.warn(e));
+    // 암호화하지 않은 드롭박스다. 나중에 암호화하더라도 이 기기는 연결한 그대로 둔다
+    if (state.safe.guest) await setGuest(false);
     onSynced();
   } catch (e) {
     clearTimeout(partial);
@@ -2160,7 +2289,7 @@ export const outside = () => {
   const d = online();
   return d instanceof SafeBox ? d.bare : d;
 };
-/** 암호화한 폴더의 자리. 이 기기에서 아직 암호를 넣지 않았어도 안다 */
+/** 암호화한 폴더의 자리. 이 기기가 아직 열쇠를 받지 않았어도 안다 */
 export const safeRoot = () => state.safe.root || state.safe.need?.root || '';
 export async function openWiki(f: WikiFile): Promise<string> {
   const text = await (f.text !== null ? f.text : fetchWiki(online(), f));

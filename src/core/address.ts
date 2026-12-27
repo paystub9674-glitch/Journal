@@ -35,11 +35,10 @@ export function showAddress(id: string | null) {
   if (location.href !== to && (id || location.hash.startsWith('#m/'))) history.replaceState(history.state, '', to);
 }
 
-/** 회사 PC에서 여는 주소. App key는 어느 앱이 연결을 청하는지 알릴 뿐 비밀이 아니다. */
-export const workAddress = (key: string) => `${here()}#work${key ? `=${key}` : ''}`;
-/** 회사 PC로 쓰려고 연 주소면 거기 적힌 App key(없으면 빈 글) */
-export function readWork(): string | null {
-  const m = web ? /^#work(?:=([a-z0-9]{10,30}))?$/i.exec(location.hash) : null;
-  return m && (m[1] ?? '');
-}
-export const leaveWork = () => web && location.hash.startsWith('#work') && history.replaceState(history.state, '', here());
+/** QR에 담는 주소. 휴대폰의 카메라로 찍어 연다(pair.ts). */
+export const inAddress = (ask: string) => `${here()}#in=${ask}`;
+/** 휴대폰의 브라우저가 QR의 주소를 열었으면 거기 적힌 것 */
+export const readIn = (): string | null => (web ? (/^#in=([\w.-]{80,200})$/.exec(location.hash)?.[1] ?? null) : null);
+export const leaveIn = () => web && location.hash.startsWith('#in=') && history.replaceState(history.state, '', here());
+/** 휴대폰의 브라우저에서 앱으로 넘기는 주소. 사람이 누른 단추로만 열린다. */
+export const toApp = (ask: string) => `intent://in/${ask}#Intent;scheme=journal;package=app.journal.personal;end`;

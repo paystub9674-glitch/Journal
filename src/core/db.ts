@@ -111,6 +111,12 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 export async function kvSet(key: string, value: unknown) {
   await (await db()).put('kv', shut(value), key);
 }
+/** 함께 바뀌어야 하는 것을 한꺼번에 적는다. 도중에 꺼져도 하나만 바뀌지 않는다. */
+export async function kvSetAll(all: Record<string, unknown>) {
+  const tx = (await db()).transaction('kv', 'readwrite');
+  for (const [k, v] of Object.entries(all)) void tx.store.put(shut(v), k);
+  await tx.done;
+}
 export async function kvDrop(key: string) {
   await (await db()).delete('kv', key);
 }

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeVault, newSpare, openWith, parseVault, readSpare, respare, rewrap, weak } from '../src/core/keys';
+import { makeVault, newSpare, openWith, parseVault, readSpare, respare } from '../src/core/keys';
 import { keysOf, kindOf, OVER, seal, SealError, sealNow, unseal, type Place } from '../src/core/safe';
 import { fromB64 } from '../src/core/vault';
 import { startMock } from './mock-dropbox.mjs';
@@ -46,22 +46,22 @@ describe('감싸기', () => {
 });
 
 describe('열쇠', () => {
-  it('암호로도 복구 열쇠로도 열리고, 바꾸면 옛것으로는 열리지 않는다', async () => {
+  it('복구 열쇠로만 열리고, 바꾸면 옛것으로는 열리지 않는다', async () => {
     const [spare, next] = [newSpare(), newSpare()];
-    const { vault, raw } = await makeVault('우리집 고양이 셋', spare);
-    expect(await openWith(vault, '우리집 고양이 셋')).toBe(raw);
+    const { vault, raw } = await makeVault(spare);
     expect(await openWith(vault, spare.toLowerCase().replaceAll('-', ' '))).toBe(raw);
-    expect(await openWith(vault, '우리집 고양이 넷')).toBeNull();
-    const v2 = await respare(await rewrap(vault, raw, '새 암호는 이것'), raw, next);
+    expect(await openWith(vault, next)).toBeNull();
+    expect(await openWith(vault, '우리집 고양이 셋')).toBeNull();
+    const v2 = await respare(vault, raw, next);
     expect(v2.id).toBe(vault.id);
-    expect(await openWith(v2, '새 암호는 이것')).toBe(raw);
     expect(await openWith(v2, next)).toBe(raw);
-    expect(await openWith(v2, '우리집 고양이 셋')).toBeNull();
     expect(await openWith(v2, spare)).toBeNull();
     expect(fromB64(raw)).toHaveLength(32);
-    // 열쇠 파일에는 열쇠도 암호도 그대로 적혀 있지 않다
+    // 열쇠 파일에는 열쇠가 그대로 적혀 있지 않다
     expect(JSON.stringify(vault)).not.toContain(raw);
     expect(() => parseVault('{')).toThrow(/깨져/);
+    // 암호로 열던 8.1의 열쇠 파일에도 복구 열쇠가 있다. 없으면 깨진 것이다
+    expect(() => parseVault(JSON.stringify({ ...vault, spare: undefined }))).toThrow();
   }, 60_000);
   it('복구 열쇠를 한 글자라도 잘못 적거나 두 글자의 자리를 바꾸면 알아본다', () => {
     for (let i = 0; i < 40; i++) {
@@ -75,10 +75,6 @@ describe('열쇠', () => {
       }
     }
     expect(readSpare('')).toBeNull();
-  });
-  it('쉬운 암호는 까닭을 알려 준다', () => {
-    for (const p of ['1234567', '12345678', 'aaaaaaaa', 'password1', 'qwerty12']) expect(weak(p), p).toBeTruthy();
-    for (const p of ['고양이 세마리 산책', 'hjk7-pqz2', 'correct horse']) expect(weak(p), p).toBeNull();
   });
 });
 
@@ -120,7 +116,7 @@ describe('암호화한 폴더', () => {
     expect(n.entries.map((x) => [x['.tag'], x.path_lower]).sort()).toEqual([['deleted', '/journal/files/b.png'], ['file', '/journal/notes/c.json']]);
   });
 
-  it('회사 PC는 앱 폴더만 보고도 같은 메모를 읽고 쓴다', async () => {
+  it('QR로 로그인한 기기는 앱 폴더만 보고도 같은 메모를 읽고 쓴다', async () => {
     mock.state.box = '/앱/Journal Safe';
     const home = new SafeBox(auth, raw, place());
     await home.put('/journal/notes/a.json', '{"a":1}', { mode: 'add' });

@@ -18,6 +18,7 @@ const errors = [];
 async function newDevice(opts) {
   const ctx = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...opts });
   ctx.setDefaultTimeout(3500);
+  await ctx.addInitScript(() => { try { localStorage.setItem('journal-solo', '1'); } catch { /* 빈 화면 */ } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`pageerror ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && !/status of 4|INTERNET_DISCONNECTED/.test(m.text()) && errors.push(m.text()));
