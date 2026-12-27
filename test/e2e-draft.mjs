@@ -1,7 +1,7 @@
 // 제도: 1/200 축척, 제도펜, 문 너비, 치수에 맞추기, 필기와 오가기, 도구줄 자리
 import { fakeAndroid, greenBox, newSketch, planStrokes, planView, start, takePen } from './e2e-lib.mjs';
 
-const t = await start('draft', 9075);
+const t = await start('draft', 9209);
 const { mock, ok, step } = t;
 // 갤럭시탭 S10 FE를 가로로 든 크기에 가깝다
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });

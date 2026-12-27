@@ -1,7 +1,7 @@
 // 제도에서 거리와 면적 재기
 import { fakeAndroid, newSketch, planRuler, planStrokes, start, takePen } from './e2e-lib.mjs';
 
-const t = await start('survey', 9095);
+const t = await start('survey', 9217);
 const { mock, ok, step } = t;
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });
 const P = tb.page;

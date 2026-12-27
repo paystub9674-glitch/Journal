@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { devices, fakeAndroid, newSketch, planRuler, planStrokes, planZoom, start, takePen } from './e2e-lib.mjs';
 
 const out = process.argv[2] ?? 'test-shots';
-const t = await start('symbols', 9069, out);
+const t = await start('symbols', 9205, out);
 const { mock, ok, step } = t;
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });
 const P = tb.page;

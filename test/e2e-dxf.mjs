@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { devices, fakeAndroid, greenBox, newSketch, planZoom, start, takePen } from './e2e-lib.mjs';
 
 const out = process.argv[2] ?? 'test-shots';
-const t = await start('dxf', 9081, out);
+const t = await start('dxf', 9207, out);
 const { mock, ok, step, expected } = t;
 mock.put('/업무/현장/견적.txt', Buffer.from('1'));
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });

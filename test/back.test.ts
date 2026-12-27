@@ -146,7 +146,7 @@ describe('암호화 끄기', () => {
     }
   }, 60_000);
 
-  it('스케치의 기호 서랍도 풀어서 되돌리고, 끄는 사이에 다른 기기에서 담은 것도 합친다', async () => {
+  it('스케치의 블록 서랍도 풀어서 되돌리고, 끄는 사이에 다른 기기에서 담은 것도 합친다', async () => {
     const item = (id: string, n: string, at: number) => ({ id, k: 'mine', n, w: 10, h: 10, l: [[0, 0, 10, 10]], at });
     const pc = await device();
     const pcSyms = await import('../src/core/symbols');

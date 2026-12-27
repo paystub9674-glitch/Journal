@@ -25,9 +25,13 @@ mock.put('/사무실/자료/읽기.txt', '읽을 거리의 내용');
 mock.put('/사무실/견적.txt', '견적의 내용');
 const png = readFileSync('public/icon-192.png');
 mock.put('/Journal/files/pic.png', png);
+/** 회의실 하나를 제도한 스케치. 벽, 치수 3,200, 문이 있다. */
+const plan = { v: 1, size: [794, 1123], n: 1, mode: 'plan', per: 200, pages: { 0: [{"id":"s1","t":"pen","c":"#1d2321","w":2.5,"p":[],"at":1700000000000,"ms":0,"g":{"k":"poly","p":[200,200,520,200,520,500,200,500],"closed":true}},{"id":"s2","t":"pen","c":"#1d2321","w":1.1,"at":1700000000000,"ms":0,"p":[200,172,0.5,520,172,0.5],"g":{"k":"poly","p":[200,172,520,172],"closed":false},"n":[{"s":"3,200","x":360,"y":159.52,"h":16,"a":0}],"d":{"v":3200,"k":"tick","o":28}},{"id":"s3","t":"pen","c":"#1d2321","w":1.5,"at":1700000000000,"ms":0,"p":[240,500,0.5,240,504,0.5,240,410,0.5,251.747,410.77,0.5,263.294,413.067,0.5,274.442,416.851,0.5,285,422.058,0.5,294.789,428.598,0.5,303.64,436.36,0.5,311.402,445.211,0.5,317.942,455,0.5,323.149,465.558,0.5,326.933,476.706,0.5,329.23,488.253,0.5,330,500,0.5,330,504,0.5,330,500,0.5],"g":{"k":"poly","p":[240,500,240,504,240,410,251.747,410.77,263.294,413.067,274.442,416.851,285,422.058,294.789,428.598,303.64,436.36,311.402,445.211,317.942,455,323.149,465.558,326.933,476.706,329.23,488.253,330,500,330,504,330,500],"closed":false},"o":{"k":"swing","s":1,"w":2.5}}] } };
+mock.put('/Journal/files/plan.json', JSON.stringify(plan));
 seed(mock, [
   { id: 'a', title: '첨부가 든 메모', at: ago(1), attachments: [{ id: 'pic.png', name: '현장 사진.png', mime: 'image/png', size: png.length }], content: { type: 'doc', content: [
     { type: 'paragraph', content: [{ type: 'text', text: '사진 아래' }] }, { type: 'photo', attrs: { attId: 'pic.png', strokesId: null } }] } },
+  { id: 's', title: '현장 실측', at: ago(6), attachments: [{ id: 's1.paper', name: '스케치', mime: 'application/x-journal-paper', size: 0, ink: 'plan.json' }], content: { type: 'doc', content: [{ type: 'sheet', attrs: { attId: 's1.paper', name: '' } }, { type: 'paragraph' }] } },
   { id: 'b', title: '받을 메모', body: '받을 메모의 첫 줄', at: ago(2) },
   { id: 'c', title: '회의', body: '# 회의 내용\n배수 펌프 점검 — “따옴표” 漢字 ✓\n[ ] 사다리\n[x] 장갑', at: ago(3) },
   { id: 'e', title: '긴 메모와 표', at: ago(5), content: { type: 'doc', content: [
@@ -219,6 +223,44 @@ await step('첨부와 Drive', async () => {
   await P.getByText('메모로 옮겼습니다').waitFor({ timeout: 9000 });
   ok('메모에 붙고 드롭박스에 올라간 다음 Drive에서 지워진다', noteOf('b').attachments?.[0]?.name === '견적.txt' && !paths('/사무실/').includes('견적.txt') && mock.text(`/Journal/files/${noteOf('b').attachments[0].id}`) === '견적의 내용', paths('/사무실/').join());
   ok('옮긴 것은 빠진다', await count() === 0);
+});
+
+await step('제도한 스케치', async () => {
+  await row('현장 실측').click();
+  await drag(P.locator('.ProseMirror .sheet-open'), CORNER);
+  await open();
+  ok('스케치가 올라간다', (await P.locator('.shelf-row').innerText()).includes('스케치') && await count() === 1, await P.locator('.shelf-row').innerText());
+  await drag(held('스케치'), row('받을 메모'));
+  await say('복사');
+  await P.getByText('메모에 복사했습니다').waitFor();
+  const paper = () => noteOf('b').attachments?.find((a) => a.mime === 'application/x-journal-paper');
+  await until(() => paper()?.ink && mock.text(`/Journal/files/${paper().ink}`));
+  const got = JSON.parse(mock.text(`/Journal/files/${paper().ink}`));
+  ok('벽과 치수, 문, 축척까지 그대로 복사되고 원래 것과 따로 있다', JSON.stringify([got.pages, got.mode, got.per]) === JSON.stringify([plan.pages, 'plan', 200]) && paper().ink !== 'plan.json' && noteOf('s').attachments[0].ink === 'plan.json', JSON.stringify(paper()));
+  await side('Drive').locator('.side-link').click();
+  await P.locator('.drive-row', { hasText: '사무실' }).waitFor();
+  await open();
+  await drag(held('스케치'), P.locator('.drive-row', { hasText: '사무실' }));
+  await say('복사');
+  await until(() => paths('/사무실/').includes('현장 실측 스케치.pdf'));
+  const pdf = mock.files.get('/사무실/현장 실측 스케치.pdf')?.data;
+  if (pdf) writeFileSync(`${process.argv[2] ?? 'test-shots'}/shelf-plan.pdf`, pdf);
+  ok('Drive에는 PDF로 올라간다', String(pdf?.subarray(0, 5)) === '%PDF-', paths('/사무실/').join());
+  await clear();
+  await side('Inbox').locator('.side-link').click();
+  await drag(row('현장 실측'), CORNER);
+  await side('Drive').locator('.side-link').click();
+  await P.locator('.drive-row', { hasText: '사무실' }).waitFor();
+  await open();
+  await drag(held('현장 실측'), P.locator('.drive-row', { hasText: '사무실' }));
+  await ask.getByText('PDF', { exact: true }).click();
+  await say('복사');
+  await until(() => paths('/사무실/현장 실측/').length === 2);
+  ok('스케치가 든 메모는 스케치 PDF와 함께 폴더에 넣는다', paths('/사무실/현장 실측/').sort().join() === '현장 실측 스케치.pdf,현장 실측.pdf', paths('/사무실/').join());
+  const whole = mock.files.get('/사무실/현장 실측/현장 실측.pdf')?.data;
+  if (whole) writeFileSync(`${process.argv[2] ?? 'test-shots'}/shelf-plan2.pdf`, whole);
+  await clear();
+  await side('Inbox').locator('.side-link').click();
 });
 
 await step('메모를 Drive로', async () => {

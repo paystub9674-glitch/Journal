@@ -1,7 +1,7 @@
 // 제도의 치수: 색 셋, 치수에 맞추기, 블록을 따라가는 치수, 블록의 크기 적기
 import { fakeAndroid, newSketch, planRuler, planStrokes, start, takePen } from './e2e-lib.mjs';
 
-const t = await start('fit', 9077);
+const t = await start('fit', 9213);
 const { mock, ok, step } = t;
 const tb = await t.device({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, init: fakeAndroid });
 const P = tb.page;
