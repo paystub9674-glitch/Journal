@@ -1,4 +1,4 @@
-import { CalendarRange, PanelRightClose, PanelRightOpen, Search, X } from 'lucide-react';
+import { CalendarRange, CalendarX2, PanelRightClose, PanelRightOpen, Search, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
@@ -11,6 +11,7 @@ import { connectPhone, moveBell, readPhone, setSettings, toast, useNotes, useSto
 import { isNative, Native } from '../core/native';
 import { findEvent, live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
+import { BusyBar, BusySheet, useBusyDays } from './BusyDays';
 import { MonthGrid } from './DateField';
 import { useDevice } from './device';
 import { pressStart, useDrag } from './dnd';
@@ -80,6 +81,10 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   /** 내용을 보고 있는 일정 */
   const [card, setCard] = useState<FeedEvent | null>(null);
   const [asking, setAsking] = useState<{ el: HTMLElement; menu: (close: () => void) => React.ReactNode } | null>(null);
+  /** 미팅 불가 날짜를 고르는 중 */
+  const busyDays = useBusyDays(today);
+  const marking = !!busyDays.busy;
+  const [making, setMaking] = useState(false);
   /** 휴대폰의 캘린더를 아직 연결하지 않았다 */
   const [offer, setOffer] = useState(false);
 
@@ -186,6 +191,7 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     else if (card) setCard(null);
     else if (q !== null) setQ(null);
     else if (sheet) setSheet(false);
+    else if (marking) busyDays.stop();
     else return false;
     return true;
   };
@@ -200,6 +206,8 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         {(close) => <div className="month-pop"><MonthGrid value={`${month}-${month === day.slice(0, 7) ? day.slice(8) : '01'}`} onPick={(k) => { close(); goTo(k); }} /></div>}
       </PopButton>
       <span className="grow" />
+      <button type="button" className={`icon${marking ? ' on' : ''}`} data-t="/불가" aria-pressed={marking} aria-label="미팅 불가 날짜 알리기" title="미팅 불가 날짜를 골라 그림으로 보내기"
+        onClick={() => { if (marking) return busyDays.stop(); setQ(null); setSheet(false); if (view === 'year') void setSettings({ calView: 'month' }); void busyDays.start(); }}><CalendarX2 size={21} /></button>
       <button type="button" className={`icon${q !== null ? ' on' : ''}`} data-t="/찾기" onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
       <button type="button" className="icon today-btn" data-t="/오늘" onClick={() => { setQ(null); if (view === 'month') goTo(today); else { setDay(today); cal.current?.goTo(today); } }} aria-label="오늘" title="오늘"><b>{Number(today.slice(8))}</b></button>
       {!phone && (
@@ -210,14 +218,15 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     </>
   );
   const panel = <DayPanel day={day} items={byDay.get(day) ?? []} openNote={openNote} grab={grab} view={look} add={writable.length ? write : undefined} remind={remind} />;
-  const free = !busy && !draft && !asking;
+  const free = !busy && !draft && !asking && !making;
   const full = phone || rail;
 
   return (
     <main className={`main cal${side ? '' : ' alone'}`}>
       <div className="cal-main">
         {bar ? createPortal(head, bar) : <div className="head cal-head">{head}</div>}
-        {offer && !later && q === null && (
+        {marking && q === null && <BusyBar days={busyDays} make={() => setMaking(true)} />}
+        {offer && !later && !marking && q === null && (
           <div className="cal-offer">
             <CalendarRange size={20} />
             <p>휴대폰에 있는 구글·삼성 캘린더의 일정을 여기에서 보고 고칠 수 있습니다</p>
@@ -237,13 +246,14 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         ) : view === 'year' ? (
           <Years ref={cal} start={month} today={today} byDay={byDay} onYear={(y) => setMonth((m) => `${y}-${m.slice(5)}`)} pick={(m) => { setMonth(m); void setSettings({ calView: 'month' }); setDay(m === today.slice(0, 7) ? today : `${m}-01`); }} />
         ) : (
-          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} />
+          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, busy: marking && q === null ? busyDays.busy : null, mark: busyDays.mark, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} />
         )}
       </div>
       {side && <section className="cal-side" aria-label="고른 날">{panel}</section>}
       {sheet && q === null && <DayPop day={day} today={today} items={byDay.get(day) ?? []} page={full} keys={free && !card} go={(d) => { setDay(d); cal.current?.reveal?.(d); }} openNote={openNote} view={look} edit={edit} add={writable.length ? write : undefined} remind={remind} close={() => smooth('fade', () => setSheet(false))} />}
       {asking && <Popover anchor={asking.el} label="되풀이되는 것 옮기기" onClose={() => setAsking(null)}>{asking.menu(() => setAsking(null))}</Popover>}
       {card && <EventView e={card} edit={edit} copy={writable.length ? copy : undefined} close={() => smooth('fade', () => setCard(null))} page={full} keys={free} openNote={openNote} write={writeFor} />}
+      {making && marking && <BusySheet days={busyDays} today={today} close={() => setMaking(false)} />}
       {draft && <EventEditor draft={draft} feeds={writable} close={() => smooth('fade', () => setDraft(null))} page={full} />}
     </main>
   );

@@ -68,6 +68,8 @@ export interface Settings {
   calNew?: { feed?: string; time?: number[]; day?: number[] };
   /** 휴대폰의 캘린더를 연결할지 묻는 것을 미뤘다 */
   calLater?: boolean;
+  /** 페이지의 이미지를 고를 때 가로와 세로가 이만큼은 되는 것만 보인다 */
+  picMin?: number;
   /** 캘린더 옆에 고른 날의 일정을 보여 줄지 */
   calSide: boolean;
   /** 왼쪽 메뉴의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */

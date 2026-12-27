@@ -576,6 +576,15 @@ button.chip { cursor: pointer; }
 .web-inline-wait { padding: 14px 18px; border-top: 1px solid var(--line); }
 .page-name { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
 .page-name > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-tools { display: grid; flex: none; }
+/* 페이지의 이미지를 골라 저장하는 화면 */
+.page-pics { background: var(--bg); }
+.pics-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); .check { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; } input { width: 18px; height: 18px; accent-color: var(--accent); } }
+.pics-min { display: flex; align-items: center; gap: 8px; color: var(--dim); select { min-height: 38px; } }
+.pics { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 44%), 1fr)); align-content: start; gap: 10px; padding: 12px 14px calc(24px + var(--safe-b)); }
+.pic { position: relative; display: grid; grid-template-rows: 1fr auto; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); img { width: 100%; aspect-ratio: 1; object-fit: contain; background: color-mix(in srgb, var(--text) 5%, transparent); } small { padding: 6px 8px; font-size: 12px; color: var(--dim); text-align: center; } }
+.pic.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pic-tick { position: absolute; left: 8px; top: 8px; display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--line); border-radius: 7px; background: var(--surface); } .pic.on .pic-tick { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
 .pageview iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
 
 /* 하위 폴더는 메모 위에 한 줄씩 */
@@ -660,6 +669,16 @@ kbd { flex: none; font: inherit; font-size: 12.5px; font-weight: 400; color: var
 .today-btn b { width: 26px; height: 24px; display: grid; place-items: center; border: 2px solid currentColor; border-radius: 7px; white-space: nowrap; font-size: calc(13px / var(--tz)); line-height: 1; letter-spacing: -0.03em; }
 .cal-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 12px 8px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14.5px; }
 .cal-offer p { flex: 1 1 200px; }
+/* 미팅 불가 날짜를 고르는 동안 */
+.busy-bar { padding: 6px 8px 6px 14px; } .busy-bar .check { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px; cursor: pointer; }
+.cal-grid.marking { user-select: none; .cal-item { pointer-events: none; } .cal-day.gone { cursor: default; opacity: 0.45; }
+  .cal-day.other:not(.gone) > :is(.cal-num, .cal-item), .cal-item.bar.other { opacity: 1; }
+  /* 고른 날에서도 일정은 그대로 읽힌다 */
+  .cal-day.busy { background: color-mix(in srgb, var(--text) 20%, var(--surface)); } .cal-day.busy .cal-num { opacity: 1; }
+  .cal-day.busy::before { content: '불가'; position: absolute; z-index: 3; inset: 0; display: grid; align-items: end; border: 2px solid var(--text); border-radius: 7px; background: linear-gradient(var(--text), var(--text)) bottom / 100% 22px no-repeat; color: var(--surface); font-size: 13px; line-height: 20px; font-weight: 700; text-align: center; } }
+.busy-sheet { width: min(480px, 100%); input { width: 100%; } }
+.busy-view { display: grid; place-items: center; min-height: 180px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; img { display: block; max-width: 100%; max-height: 44vh; } }
+.busy-range { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; } .busy-step { display: inline-flex; align-items: center; b { min-width: 86px; text-align: center; font-weight: 600; } }
 .cal-search { margin: 6px 12px 8px; }
 .cal-week { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-block: 6px 5px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--dim); }
 .cal-week span:nth-child(6) { color: var(--sat); } .cal-week span:last-child { color: var(--sun); }

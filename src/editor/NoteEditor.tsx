@@ -36,6 +36,7 @@ import { PopButton } from '../ui/Popover';
 import { clock, pathIn, stamp, useTerm } from '../ui/Terminal';
 import { VaultForm } from '../ui/VaultForm';
 import { openedNote, webSoon } from '../web/capture';
+import { PageImages } from '../web/PageImages';
 import { PageView } from '../web/PageView';
 import { WebCards, WebMenu } from '../web/WebCards';
 import { editors, type EditorHandle } from './current';
@@ -134,6 +135,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const [sheet, setSheet] = useState<string | null>(null);
   /** 펼쳐 놓은 웹페이지의 주소 */
   const [page, setPage] = useState<string | null>(null);
+  /** 이미지를 골라 저장하는 웹페이지의 주소 */
+  const [pics, setPics] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
@@ -436,7 +439,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     <div className="editor-top">
       <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
       {!term && !note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
-      <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
+      <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} />
       {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
       {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
     </div>
@@ -465,7 +468,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
           /></div>
           <EditorContent editor={editor} />
-          <WebCards note={note} web={web} open={setPage} />
+          <WebCards note={note} web={web} open={setPage} pics={setPics} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
           <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
@@ -482,6 +485,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
       {sheet && <SheetView key={sheet} noteId={id} attId={sheet} onClose={closeSheet} />}
       {past && <Versions note={note} phone={phone} close={() => setPast(false)} />}
       {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
+      {pics && <PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} />}
     </EditorContext.Provider>
   );
 }
