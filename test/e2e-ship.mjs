@@ -103,6 +103,7 @@ const browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', 
 try {
   const ctx = await browser.newContext({ locale: 'ko-KR', viewport: { width: 1280, height: 820 } });
   ctx.setDefaultTimeout(6000);
+  await ctx.addInitScript(() => { try { localStorage.setItem('journal-solo', '1'); } catch { /* 빈 화면 */ } });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -167,6 +168,7 @@ try {
   // 2. 파일 하나짜리 PC판
   const one = await browser.newContext({ locale: 'ko-KR', viewport: { width: 1280, height: 820 }, offline: true });
   one.setDefaultTimeout(6000);
+  await one.addInitScript(() => { try { localStorage.setItem('journal-solo', '1'); } catch { /* 빈 화면 */ } });
   const f = await one.newPage();
   const bad = [];
   f.on('pageerror', (e) => bad.push(e.message));
