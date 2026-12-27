@@ -14,7 +14,7 @@ export function LoginButton({ term, openSettings }: { term: boolean; openSetting
   // 앱 키가 프로그램에 들어 있으면 설정을 거치지 않고 바로 로그인한다
   const direct = canLogin && !!APP_KEY;
   const link = direct ? 'Dropbox로 로그인' : '드롭박스 연결';
-  const open = () => (direct ? void login(APP_KEY) : openSettings());
+  const open = () => (direct ? void login(APP_KEY, true) : openSettings());
   if (term) return <button type="button" className="icon link-sync" data-t={link} onClick={open} aria-label={link} title={link} />;
   return <button type="button" className="btn ghost link-sync" onClick={open} aria-label={link} title={link}><CloudOff size={17} /> <span className="wide">{link}</span></button>;
 }
@@ -27,9 +27,9 @@ export function SyncItem({ openSettings }: { openSettings: (part?: 'sync' | 'saf
   if (status === 'off') return null;
   const some = skipped > 0 && status === 'idle';
   const bad = status === 'error' || status === 'lost' || status === 'locked' || some;
-  const now = { busy: '동기화 중', offline: '오프라인', lost: '연결 끊김', locked: '암호 필요', wait: '기다리는 중', error: '실패', idle: at ? hm(at) : '' }[status];
+  const now = { busy: '동기화 중', offline: '오프라인', lost: '연결 끊김', locked: '열어 주세요', wait: '기다리는 중', error: '실패', idle: at ? hm(at) : '' }[status];
   const label = {
-    busy: '동기화하는 중', offline: '인터넷에 연결되면 동기화합니다', lost: '드롭박스를 다시 연결해 주세요', locked: '암호를 넣으면 이어서 동기화합니다', wait: '다른 기기에서 암호화하고 있습니다. 끝날 때까지 기다립니다', error: `동기화하지 못했습니다: ${message}`, idle: some ? `파일 ${skipped}개를 동기화하지 못했습니다. 눌러서 확인해 주세요` : `동기화됨${at ? ` · ${hm(at)}` : ''}`
+    busy: '동기화하는 중', offline: '인터넷에 연결되면 동기화합니다', lost: '다시 로그인해 주세요', locked: '이 기기를 열어 주면 이어서 동기화합니다', wait: '다른 기기에서 암호화하고 있습니다. 끝날 때까지 기다립니다', error: `동기화하지 못했습니다: ${message}`, idle: some ? `파일 ${skipped}개를 동기화하지 못했습니다. 눌러서 확인해 주세요` : `동기화됨${at ? ` · ${hm(at)}` : ''}`
   }[status];
   return (
     <div className="side-item" data-depth={0}>

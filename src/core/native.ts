@@ -75,8 +75,11 @@ interface RemindersPlugin {
   /** safe: 암호화한 폴더의 자리와 열쇠. 앱이 닫혀 있을 때 알림과 일정을 받는 데 쓴다. 이 앱만 읽을 수 있는 곳에 적힌다 */
   setAuth(o: { appKey: string; refreshToken: string; safeRoot?: string; safeKey?: string }): Promise<void>;
   clearAuth(): Promise<void>;
-  /** go: 위젯에서 누른 것 */
-  takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null; go?: Go | null }>;
+  /** go: 위젯에서 누른 것, pair: 카메라로 찍은 QR에 적힌 것(pair.ts) */
+  takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null; go?: Go | null; pair?: string | null }>;
+  /** QR의 주소를 브라우저 대신 이 앱이 바로 여는지. 안드로이드 12부터 사용자가 정한다. can이 false면 정할 수 없는 휴대폰이다. */
+  linkState(): Promise<{ on: boolean; can: boolean }>;
+  openLinkSettings(): Promise<void>;
   finderState(): Promise<FinderState>;
   /** on이 false면 넣어 둔 것을 모두 지우고 물어봐도 답하지 않는다 */
   setFinder(o: { on: boolean; put: IndexItem[]; drop: string[] }): Promise<void>;
@@ -177,6 +180,8 @@ interface LockPlugin {
   /** 지문을 새로 등록해 쓸 수 없게 되었으면 key가 없다 */
   openVault(): Promise<{ key?: string }>;
   forgetVault(): Promise<LockState>;
+  /** 지문이나 화면 잠금으로 본인인지 확인한다. 취소하면 거절한다. */
+  confirm(o: { title: string; text: string }): Promise<void>;
 }
 export const Saver = registerPlugin<SaverPlugin>('Saver');
 export const Lock = registerPlugin<LockPlugin>('Lock');

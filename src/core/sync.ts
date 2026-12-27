@@ -481,10 +481,10 @@ export async function fetchNote(dbx: Dropbox, id: string, gone?: GoneMap): Promi
   }
 }
 
-/** 다른 기기에서 암호화했다. 암호를 넣기 전에는 받지도 올리지도 않는다 */
+/** 다른 기기에서 암호화했다. 열쇠를 받기 전에는 받지도 올리지도 않는다 */
 export class MovedError extends Error {
   constructor(readonly where: Where) {
-    super('다른 기기에서 드롭박스의 메모를 암호화했습니다. 암호를 넣으면 이어서 동기화합니다');
+    super('다른 기기에서 드롭박스의 메모를 암호화했습니다. 이 기기를 한 번 열어 주면 이어서 동기화합니다');
   }
 }
 /** 다른 기기가 암호화하는 중이다. 끝날 때까지 올리지 않고 기다린다 */
@@ -639,7 +639,7 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
   await apart('일정 옮기기', () => takeEdits(dbx, live));
   let alerted: string[] = [];
   let orders: OrderFile[] = [];
-  // 회사 PC에서는 암호화한 폴더 밖을 볼 수 없다. 여기부터는 목록에 없으므로 할 일도 없다.
+  // 암호화한 메모만 연결한 기기에서는 그 폴더 밖을 볼 수 없다. 여기부터는 목록에 없으므로 할 일도 없다.
   await apart('프로그램이 보낸 알림', async () => (alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)))));
   await apart('Claude가 시킨 일', async () => (orders = await takeOrders(dbx, live)));
   await kvSet('home', null);
@@ -827,7 +827,7 @@ async function pushDeletes(dbx: Dropbox) {
 export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<{ wiki: boolean; alerted: string[]; orders: OrderFile[] }> {
   await moveHome(dbx);
   const { alerted, orders } = await pull(dbx, on);
-  const work = dbx instanceof SafeBox && dbx.place.only;
+  const lite = dbx instanceof SafeBox && dbx.place.only;
   let tidyUp: (() => Promise<void>) | null = null;
   if (dbx instanceof SafeBox) await apart('암호화하기 전의 파일', async () => (tidyUp = await takeLate(dbx)));
   await apart(META, () => pushMeta(dbx));
@@ -846,7 +846,7 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   await pushDeletes(dbx);
   if (tidyUp) await apart('암호화하기 전의 파일', tidyUp);
   let changed = false;
-  if (!work) await apart('업무위키', async () => {
+  if (!lite) await apart('업무위키', async () => {
     changed = await syncWiki(dbx);
     if (await exportRecords(dbx, (await loadMeta()).meta, now)) {
       changed = true;
@@ -855,7 +855,7 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   });
   const recs = await allRecs();
   await apart('글 묶음', () => keepPacks(dbx, recs));
-  if (!work) await apart('Claude 사본', async () => pushClaude(dbx, recs.map((r) => r.note), (await loadMeta()).meta, now));
+  if (!lite) await apart('Claude 사본', async () => pushClaude(dbx, recs.map((r) => r.note), (await loadMeta()).meta, now));
   await apart('메모 기록', () => pushLog(dbx));
   await sweepLost();
   return { wiki: changed, alerted, orders };
