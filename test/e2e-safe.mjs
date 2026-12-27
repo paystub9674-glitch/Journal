@@ -1,5 +1,6 @@
 // 메모 암호화와 로그인: 준비, 옮기기, QR과 복구 열쇠로 열기, 클로드 연결, 로그아웃 시험: node test/e2e-safe.mjs [스크린샷 폴더]
 // LIVE로 전달함이 없는 판을 시험하면 QR 대신 드롭박스 로그인과 복구 열쇠로 새 PC를 연다.
+import { readFileSync } from 'node:fs';
 import jsQR from 'jsqr';
 import { allow, devices, fakeAndroid, LIVE, seed, setting, start } from './e2e-lib.mjs';
 
@@ -151,7 +152,7 @@ await step('기기 확인', async () => {
   const list = d.getByRole('list', { name: 'Journal을 쓴 기기' });
   await list.waitFor();
   const all = await list.innerText();
-  ok('쓴 기기와 버전을 보여 준다', /휴대폰/.test(all) && /Journal 8\.3/.test(all) && /태블릿 SM-X910/.test(all) && /8\.0이나 그 전/.test(all), all);
+  ok('쓴 기기와 버전을 보여 준다', /휴대폰/.test(all) && all.includes(`Journal ${JSON.parse(readFileSync('package.json', 'utf8')).version}`) && /태블릿 SM-X910/.test(all) && /8\.0이나 그 전/.test(all), all);
   const go = d.getByRole('button', { name: '암호화 시작' });
   await d.getByLabel('위 목록에 없는 기기에서는 Journal을 쓰지 않습니다').check();
   ok('옛 버전을 쓰는 기기가 있으면 시작하지 못한다', await go.isDisabled() && await d.getByText('태블릿 SM-X910에서 Journal을 8.3으로 올리고').count() === 1);

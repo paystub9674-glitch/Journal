@@ -1,4 +1,5 @@
 import { dayKey } from '../core/dates';
+import { fromB64 } from '../core/vault';
 
 export interface Busy {
   /** 미팅을 할 수 없는 날. 'YYYY-MM-DD' */
@@ -99,5 +100,8 @@ export async function busyPng(b: Busy, from: string, to: string, today: string):
   key(PAD + 4, true, '미팅 불가');
   key(PAD + 124, false, '가능');
   text(`${today.replaceAll('-', '. ')} 기준`, w - PAD - 4, y + 15, 13.5, '#999', false, 'right');
-  return new Promise((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error('그림을 만들지 못했습니다'))), 'image/png'));
+  // toBlob은 컴퓨터가 바쁘면 몇 초씩 미뤄진다. 단추를 누르고 기다리는 그림이라 바로 만든다.
+  const b64 = c.toDataURL('image/png').split(',')[1];
+  if (!b64) throw new Error('그림을 만들지 못했습니다');
+  return new Blob([fromB64(b64)], { type: 'image/png' });
 }

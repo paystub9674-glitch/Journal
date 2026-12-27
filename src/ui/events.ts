@@ -1,10 +1,25 @@
 import { addDays } from '../core/dates';
-import type { EventEdit, FeedEvent } from '../core/ics';
+import type { EventEdit, EventFields, FeedEvent } from '../core/ics';
 import { josa } from '../core/josa';
 import { canEdit } from '../core/phonecal';
 import { changeEvent, getState, moveTies, toast } from '../core/store';
 import { live } from '../web/feeds';
-import { moved } from './EventSheet';
+
+const DAY = 86_400_000;
+export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const NONE = '(제목 없음)';
+
+/** 며칠 옮긴 일정. 시각과 길이는 그대로다. */
+export function moved(e: FeedEvent, days: number): EventFields {
+  const shift = (ms: number) => {
+    if (!e.time) return ms + days * DAY;
+    const d = new Date(ms);
+    d.setDate(d.getDate() + days);
+    return d.getTime();
+  };
+  const start = shift(e.start);
+  return { title: e.title === NONE ? '' : e.title, where: e.where ?? '', allDay: !e.time, start, end: start + (e.end - e.start), zone: e.time ? zone() : 'UTC', rrule: e.rrule ?? null };
+}
 
 /** 일정을 며칠 옮긴다. 이어 둔 메모에 적힌 때도 함께 고친다. */
 export async function moveEvent(e: FeedEvent, days: number, scope: EventEdit['scope'] = 'all'): Promise<boolean> {
