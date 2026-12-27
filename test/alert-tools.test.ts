@@ -1,5 +1,8 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -70,6 +73,47 @@ describe('파이썬 판', () => {
     expect((await py(['셋째'])).code).toBe(0);
     expect(got().map((a) => a.title)).toEqual(['첫째', '둘째', '셋째']);
     expect(readdirSync(join(dir, '.journal-alert/outbox'))).toEqual([]);
+  });
+
+  it('서버가 바쁘거나 답이 끊기면 다시 보내고, 두 번 올리지 않는다', async () => {
+    mock.state.failNext = 1;
+    expect(await py(['바쁨'])).toMatchObject({ code: 0, err: '' });
+    let n = 0;
+    mock.state.cut = (url) => (url.endsWith('/upload') && !n++ ? 'after' : null);
+    expect(await py(['끊김'])).toMatchObject({ code: 0, err: '' });
+    expect(n).toBe(2);
+    expect(got().map((x) => x.title)).toEqual(['바쁨', '끊김']);
+  });
+
+  it('저장해 둔 연결 정보나 드롭박스 프로그램의 파일이 깨져 있어도 알림을 잃지 않는다', async () => {
+    mkdirSync(join(dir, '.journal-alert'));
+    for (const bad of ['', '{', '[]', '{"app_key":1}', 'null']) {
+      writeFileSync(join(dir, '.journal-alert/connection.json'), bad);
+      const r = await py(['깨짐'], {});
+      expect([bad, r.code]).toEqual([bad, 1]);
+      expect(r.err).toContain('연결 정보가 깨졌습니다');
+      expect(r.err).not.toContain('Traceback');
+    }
+    mkdirSync(join(dir, '.dropbox'));
+    rmSync(join(dir, '.journal-alert/connection.json'));
+    for (const bad of ['', '[]', '{"personal":3}', '{"personal":{"path":null}}']) {
+      writeFileSync(join(dir, '.dropbox/info.json'), bad);
+      expect((await py(['깨짐'], {})).err).toContain('아직 연결하지 않았습니다');
+    }
+    expect((await py(['끝'])).code).toBe(0);
+    expect(got()).toHaveLength(10);
+  });
+
+  it('드롭박스가 아닌 곳이 답하면 까닭을 말하고 두었다가 보낸다', async () => {
+    const web = createServer((_, res) => res.end('<html>로그인하세요</html>')).listen(0, '127.0.0.1');
+    await once(web, 'listening');
+    const src = readFileSync(join(dir, 'journal_alert.py'), 'utf8');
+    writeFileSync(join(dir, 'journal_alert.py'), src.replaceAll(mock.url, `http://127.0.0.1:${(web.address() as AddressInfo).port}`));
+    expect((await py(['안내 화면'])).err).toContain('드롭박스가 아닌 곳에서 답이 왔습니다');
+    web.close();
+    writeFileSync(join(dir, 'journal_alert.py'), src);
+    expect((await py(['다음'])).code).toBe(0);
+    expect(got().map((x) => x.title)).toEqual(['안내 화면', '다음']);
   });
 
   it('연결하면 다음부터는 저장한 연결로 보낸다', async () => {

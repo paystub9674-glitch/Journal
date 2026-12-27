@@ -1,4 +1,4 @@
-import { stopShutting, useKey, whenLocked } from './atrest';
+import { stopShutting, setKey, whenLocked } from './atrest';
 import { dropLock, readLock, turnAll, wipe, writeLock } from './db';
 import { turnQuick, wipeQuick } from './draft';
 import type { Vault } from './model';
@@ -45,7 +45,7 @@ whenLocked(() => void readLock().then((l) => l && reopen()));
 export async function loadLock() {
   await read();
   if (lock && 'self' in lock) {
-    useKey(fromB64(lock.self));
+    setKey(fromB64(lock.self));
     if (!lock.done) void finish();
   }
   return webLock();
@@ -55,7 +55,7 @@ export async function openLock(password: string): Promise<boolean> {
   const l = webLock();
   const raw = l && (await unwrap(l, password));
   if (!raw) return false;
-  useKey(raw);
+  setKey(raw);
   if (!l.done) void finish();
   return true;
 }
@@ -83,7 +83,7 @@ export async function turnOn(password: string, idle: number) {
   }
   const { vault, raw } = await makeKey(password);
   await put({ ...vault, idle, done: false });
-  useKey(raw);
+  setKey(raw);
   // 열쇠가 없는 다른 탭이 감싸지 않은 글을 쓰지 않게 새로 열게 한다
   tabs?.postMessage('reopen');
   await finish();
@@ -95,7 +95,7 @@ export async function shelter() {
   if (lock) return 'self' in lock ? undefined : put({ ...lock, kept: true });
   const raw = crypto.getRandomValues(new Uint8Array(32));
   await put({ self: toB64(raw), done: false });
-  useKey(raw);
+  setKey(raw);
   tabs?.postMessage('reopen');
   await finish();
 }
@@ -115,7 +115,7 @@ export async function turnOff(password: string): Promise<boolean> {
   await turnEach();
   await dropLock();
   lock = null;
-  useKey(null);
+  setKey(null);
   tabs?.postMessage('reopen');
   return true;
 }

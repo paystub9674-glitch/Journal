@@ -64,7 +64,7 @@ export function readWhen(text: string, date: string, time: string, now = Date.no
 
 /* ---------- 알림 창 ---------- */
 type Month = 'date' | 'nth' | 'last';
-const bare = (r?: Rule) => JSON.stringify(Object.entries(r ?? {}).filter(([k]) => k !== 'skip' && k !== 'extra').sort());
+const bare = (r?: Rule) => JSON.stringify(Object.entries(r ?? {}).filter(([k]) => k !== 'skip' && k !== 'extra').sort(([a], [b]) => (a < b ? -1 : 1)));
 
 export function AlarmMenu({ note, found = [], close }: { note: Note; /** 본문에서 찾은 때. 첫 번째 것으로 이미 걸어 두었다. */ found?: When[]; close: () => void }) {
   const was = note.reminder;

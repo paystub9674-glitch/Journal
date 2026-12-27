@@ -107,7 +107,6 @@ export async function saveBeside(path: string, body: Blob, mark: string): Promis
 export function cleanName(raw: string): string {
   const name = raw.normalize('NFC').trim().replace(/[. ]+$/, '');
   if (!name) throw new Error('이름을 적어 주세요');
-  // eslint-disable-next-line no-control-regex
   if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) throw new Error('이름에 \\ / : * ? " < > | 는 쓸 수 없습니다');
   return name;
 }

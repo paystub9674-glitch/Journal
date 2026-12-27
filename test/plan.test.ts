@@ -129,8 +129,7 @@ describe('구글 캘린더 구독', () => {
   const feed: Feed = { id: 'f', name: '', url: '', color: 'blue', updatedAt: 0 };
   const cal = (...ev: string[]) => ['BEGIN:VCALENDAR', 'X-WR-CALNAME:현장\\, 본사', 'BEGIN:VTIMEZONE', 'TZID:America/New_York', 'BEGIN:STANDARD', 'DTSTART:19701101T020000', 'TZOFFSETFROM:-0400', 'TZOFFSETTO:-0500', 'TZNAME:EST', 'END:STANDARD', 'END:VTIMEZONE', ...ev, 'END:VCALENDAR'].join('\r\n');
   const ev = (...l: string[]) => ['BEGIN:VEVENT', ...l, 'END:VEVENT'].join('\r\n');
-  const now = new Date(2026, 11, 24).getTime();
-  const show = async (text: string, from: string, to: string) => (await feedEvents({ ...feed, id: String(Math.random()) }, slimIcs(text, now)!.text, from, to)).map((e) => `${e.date}${e.last === e.date ? '' : `~${e.last}`} ${e.time ?? '종일'} ${e.title}`).sort();
+  const show = async (text: string, from: string, to: string) => (await feedEvents({ ...feed, id: String(Math.random()) }, slimIcs(text)!.text, from, to)).map((e) => `${e.date}${e.last === e.date ? '' : `~${e.last}`} ${e.time ?? '종일'} ${e.title}`).sort();
 
   it('비공개 주소만 받는다', () => {
     const ok = 'https://calendar.google.com/calendar/ical/me%40example.com/private-1/basic.ics';

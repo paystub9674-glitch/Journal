@@ -57,7 +57,7 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; left: number } {
       keywords: union(list.map((n) => n.keywords)),
       ...(auto.length ? { autoKeywords: auto, hiddenKeywords: union(list.map((n) => n.hiddenKeywords)) } : {}),
       attachments: [...new Map(list.flatMap((n) => n.attachments).map((a) => [a.id, a])).values()],
-      derived: Object.assign({}, ...list.map((n) => n.derived ?? {})),
+      derived: Object.fromEntries(list.flatMap((n) => Object.entries(n.derived ?? {}))),
       web,
       reminder: bells[0]?.reminder ?? null,
       snoozeAt: bells[0]?.snoozeAt ?? null,

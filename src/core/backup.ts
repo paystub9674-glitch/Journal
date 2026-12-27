@@ -363,7 +363,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
     if (notes.some((n) => n.locked)) {
       if (!key) throw new NeedUnlock('잠겨진 메모가 들어 있습니다. 지금 쓰는 잠금 비밀번호로 먼저 잠금을 풀어 주세요');
       opens = async (n) => !!n.enc && unseal(key, n.enc).then(() => true, () => false);
-      const ok = await Promise.all(notes.map((n) => !n.locked || opens(n)));
+      const ok = await Promise.all(notes.map(async (n) => !n.locked || opens(n)));
       out.skipped = ok.filter((x) => !x).length;
       notes = notes.filter((_, i) => ok[i]);
     }

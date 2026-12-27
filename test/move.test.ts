@@ -54,7 +54,7 @@ describe('암호화한 폴더로 옮기기', () => {
     const a = await pc.store.addNote({ title: '회의', content: doc('비밀 이야기') });
     await pc.store.attach(a.id, new Blob(['그림 자료']), 'a.txt');
     await pc.store.addNote({ title: '장보기' });
-    await pc.store.addFolder('비밀 폴더');
+    await pc.store.addFolder('비밀 폴더', null);
     await pc.store.syncNow();
     await phone.store.syncNow();
     expect(phone.titles()).toEqual(['장보기', '회의']);

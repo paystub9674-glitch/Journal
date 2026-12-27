@@ -28,6 +28,8 @@ export function QrLogin({ done }: { done?: () => void }) {
   const [key, setKey] = useState(SAFE_KEY);
   const [code, setCode] = useState('');
   const verifier = useRef('');
+  const end = useRef(done);
+  end.current = done;
   const again = () => { setMsg(''); setCode(''); setRound(round + 1); };
 
   useEffect(() => {
@@ -49,26 +51,26 @@ export function QrLogin({ done }: { done?: () => void }) {
       if (!live) return;
       setW(now);
       if (way === 'code') return;
-      const end = Date.now() + LIFE;
+      const until = Date.now() + LIFE;
       const see = async () => {
         if (!live) return;
-        if (Date.now() > end) return setState('late');
+        if (Date.now() > until) return setState('late');
         try {
           const text = document.visibilityState === 'visible' ? await (way === 'relay' ? take(now.id) : handedToMe(now.id)) : null;
           if (!live) return;
           if (text) {
             setState('open');
             await enter(await now.open(text));
-            return done?.();
+            return end.current?.();
           }
         } catch (e) {
           if (!live) return;
           // 잠깐 끊긴 것이면 다시 본다
           if (!(e instanceof RelayError || isOffline(e))) { setMsg(say(e)); return setState('late'); }
         }
-        timer = setTimeout(see, EVERY);
+        timer = setTimeout(() => void see(), EVERY);
       };
-      timer = setTimeout(see, EVERY);
+      timer = setTimeout(() => void see(), EVERY);
     })();
     return () => { live = false; clearTimeout(timer); };
   }, [way, round]);

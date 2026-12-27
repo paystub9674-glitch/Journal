@@ -32,7 +32,7 @@ export function PhotoView({ node, deleteNode, getPos, selected }: NodeViewProps)
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
   const { url, error } = useAttachmentUrl(a);
-  const strokesId: string | null = node.attrs.strokesId;
+  const strokesId: string | null = node.attrs.strokesId as string | null;
   // 사진 위에 쓴 것이 있으면 함께 그려 둔 그림을 보여 준다
   const inked = a?.ink ? ctx.derived[a.id]?.thumb : '';
   const open = () => clickSuppressed() ? undefined : (strokesId && !ctx.fixed ? ctx.editDrawing(getPos() ?? 0, strokesId) : a && ctx.open(a));
@@ -92,7 +92,7 @@ export function SheetBox({ node, deleteNode, selected }: NodeViewProps) {
   const kind = a && sheetKind(a);
   const d = a && ctx.derived[a.id];
   const paper = kind === 'paper';
-  const label = paper ? '스케치' : (a?.name ?? node.attrs.name);
+  const label = paper ? '스케치' : (a?.name ?? (node.attrs.name as string | undefined));
   return (
     <NodeViewWrapper className={`sheet-box${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a)}>
       <button type="button" className="sheet-open" data-drag-ok onClick={() => a && !clickSuppressed() && ctx.open(a)} aria-label={`${label} 열기`} disabled={!a}>

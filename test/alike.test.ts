@@ -18,7 +18,7 @@ describe('비슷한 메모와 일정 찾기', () => {
     expect(near('revit 교육')).toEqual([4]);
   });
   it('장소와 설명에 적힌 말도 본다', () => {
-    expect(near('현장 방문', '펌프실에서 만나 열쇠를 받아 배관을 봅니다').slice(0, 2).sort()).toEqual([1, 3]);
+    expect(near('현장 방문', '펌프실에서 만나 열쇠를 받아 배관을 봅니다').slice(0, 2).sort((a, b) => a - b)).toEqual([1, 3]);
   });
   it('닮은 데가 없거나 흔한 말만 같으면 권하지 않는다', () => {
     expect(near('치과')).toEqual([]);

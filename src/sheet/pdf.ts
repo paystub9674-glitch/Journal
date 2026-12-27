@@ -44,7 +44,7 @@ async function load(blob: Blob) {
   } catch (e) {
     close();
     const name = (e as Error).name;
-    throw new Error(name === 'PasswordException' ? '비밀번호가 걸린 PDF는 열 수 없습니다' : 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다');
+    throw new Error(name === 'PasswordException' ? '비밀번호가 걸린 PDF는 열 수 없습니다' : 'PDF를 읽지 못했습니다. 파일이 손상되었을 수 있습니다', { cause: e });
   }
   return { doc, close };
 }

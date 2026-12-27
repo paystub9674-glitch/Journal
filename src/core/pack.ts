@@ -181,11 +181,11 @@ async function childrenOf(dbx: Dropbox): Promise<Entry[]> {
 export function takePacks(dbx: Dropbox, on: { got: (recs: Rec[]) => void | Promise<void>; read: () => void }): { notes: Promise<void>; words: Promise<void> } {
   const skip = quietly('글 묶음 받기');
   const found = childrenOf(dbx).then((l) => l.filter((e) => e['.tag'] === 'file' && read(e.path_lower)).map((e) => e.path_lower).sort((a, b) => Number(read(b)![1]) - Number(read(a)![1])), (e) => (skip(e), []));
-  const get = (part: string, n: number, use: (x: { notes: { rev: string; note: Note }[]; words: Words[] }) => Promise<void>) =>
+  const get = (part: string, n: number, each: (x: { notes: { rev: string; note: Note }[]; words: Words[] }) => Promise<void>) =>
     found.then((l) => pool(l.filter((p) => read(p)![2] === part), n, async (p) => {
       try {
         const x = await unzip((await dbx.download(p)).blob);
-        if (x) await use(x);
+        if (x) await each(x);
       } catch (e) {
         skip(e);
       }

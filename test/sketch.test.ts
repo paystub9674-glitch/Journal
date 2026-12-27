@@ -273,8 +273,8 @@ describe('넓어지는 종이', () => {
   it('위로 넘긴 것도 첫 쪽의 그림에 들어간다', () => {
     const d = paper([wall('u', [100, -200, 300, -200])]);
     expect(inkBounds(d)![1]).toBeCloseTo(-201.25);
-    expect(inkOn(d, 0, H)).toHaveLength(1);
-    expect(inkOn(d, 1, H)).toHaveLength(0);
+    expect(inkOn(d, 0)).toHaveLength(1);
+    expect(inkOn(d, 1)).toHaveLength(0);
   });
 });
 

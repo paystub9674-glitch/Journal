@@ -123,7 +123,7 @@ describe('드롭박스에서 받기', () => {
     // 지우는 요청만 한 번 실패하게 한다
     const real = globalThis.fetch;
     let cut = true;
-    globalThis.fetch = (u, o) => (cut && String(u) === `${url}/2/files/delete_v2` ? ((cut = false), Promise.reject(new TypeError('끊김'))) : real(u, o));
+    globalThis.fetch = (u, o) => (cut && u === `${url}/2/files/delete_v2` ? ((cut = false), Promise.reject(new TypeError('끊김'))) : real(u, o));
     await expect(pc.run()).rejects.toThrow('끊겼습니다');
     globalThis.fetch = real;
     expect(left()).toHaveLength(1);

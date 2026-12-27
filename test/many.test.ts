@@ -218,7 +218,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
       const can = devices.filter((d) => d.on && safeOf(d).on);
       if (can.length && (i === when || (i > when && r.next() < 0.4))) jobs.push(undo(can.find((d) => safeOf(d).undo === 'mine') ?? (opener && can.includes(opener) ? opener : r.pick(can))));
     } else if (i === when) jobs.push(move(o.solo ? devices[0] : r.pick(devices.filter((d) => d.on).concat(devices.every((d) => !d.on) ? devices : []))));
-    else if (sealer && !safeOf(sealer).on && !safeOf(sealer).need && sealer.on && r.next() < 0.5) jobs.push(move(sealer));
+    else if (sealer && !safeOf(sealer).on && !safeOf(sealer).need && (sealer as Device).on && r.next() < 0.5) jobs.push(move(sealer));
     for (const d of devices) if (safeOf(d).need && r.next() < 0.4) jobs.push(enter(d));
     for (let k = 0; k <= r.int(3); k++) {
       const d = r.pick(devices);
@@ -264,7 +264,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     if (rest.length) fail.push(`암호화한 폴더에 남은 것이 있다: ${rest.slice(0, 5).join(', ')}`);
     for (const d of devices) if (safeOf(d).rest) fail.push(`${d.name}이(가) 아직 비우는 중이라고 한다`);
   }
-  const plain = (l: Note[]) => JSON.stringify(l.map((x) => [x.id, x.title, x.content, x.trashed, x.color, x.autoKeywords, x.attachments]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+  const plain = (l: Note[]) => JSON.stringify(l.map((x) => [x.id, x.title, x.content, x.trashed, x.color, x.autoKeywords, x.attachments]).sort((a, b) => (a[0] as string).localeCompare(b[0] as string)));
   for (const d of devices) {
     if (d.store.getState().sync.status !== 'idle') fail.push(`${d.name}: ${d.store.getState().sync.message}`);
     const recs = await d.db.allRecs();

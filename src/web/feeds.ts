@@ -51,7 +51,7 @@ async function one(f: Feed) {
 
 const eventsIn = async (from: string, to: string) => {
   const { meta, feeds } = getState();
-  return (await Promise.all(liveFeeds(meta.feeds).map((f) => (feeds[f.id]?.text ? feedEvents(f, feeds[f.id].text!, from, to).catch(() => []) : [])))).flat();
+  return (await Promise.all(liveFeeds(meta.feeds).map(async (f) => (feeds[f.id]?.text ? feedEvents(f, feeds[f.id].text!, from, to).catch(() => []) : [])))).flat();
 };
 /** 메모에 이어 둔 일정의 지금 모습. 다른 날로 옮겼을 수 있어 그날에 없으면 넓게 찾는다. */
 export async function findEvent(l: EventLink): Promise<FeedEvent | null> {
@@ -69,7 +69,7 @@ export function useFeedEvents(from: string, to: string): FeedEvent[] {
   const list = useMemo(() => liveFeeds(feeds), [feeds]);
   useEffect(() => {
     let on = true;
-    void Promise.all(list.map((f) => (recs[f.id]?.text ? feedEvents(f, recs[f.id].text, from, to).catch(() => []) : []))).then((all) => on && setEvents(all.flat()));
+    void Promise.all(list.map(async (f) => (recs[f.id]?.text ? feedEvents(f, recs[f.id].text, from, to).catch(() => []) : []))).then((all) => on && setEvents(all.flat()));
     return () => { on = false; };
   }, [list, recs, from, to]);
   return events;

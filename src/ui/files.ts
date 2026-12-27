@@ -74,7 +74,7 @@ export const toBase64 = (b: Blob) =>
   new Promise<string>((ok, no) => {
     const r = new FileReader();
     r.onload = () => ok((r.result as string).split(',')[1]);
-    r.onerror = () => no(r.error);
+    r.onerror = () => no(r.error ?? new Error('파일을 읽지 못했습니다'));
     r.readAsDataURL(b);
   });
 

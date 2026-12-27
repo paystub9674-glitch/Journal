@@ -128,11 +128,13 @@ export const quietly = (where: string) => (e: unknown): void => {
 export const about: { state: () => string[]; scene: () => string } = { state: () => [], scene: () => '' };
 
 const frames = (stack: string) => stack.split('\n').map((l) => l.trim()).filter((l) => /^at |@/.test(l) || /:\d+:\d+\)?$/.test(l));
+/** Error가 아닌 것이 던져졌을 때. 물건이면 무엇이 들었는지 이름만 적는다. 값에는 메모의 글이 있을 수 있다. */
+const nameless = (e: unknown) => (typeof e === 'object' && e ? `Error가 아닌 것 {${Object.keys(e).slice(0, 12).join(', ')}}` : String(e as string));
 const describe = (e: unknown, deep = 0): string => {
   if (!e || deep > 3) return '';
   const { name, message, stack, cause } = e as Error;
   const more = describe(cause, deep + 1);
-  return `${e instanceof Error || name ? `${name}: ${mask(String(message))}` : mask(cut(String(e), 300))}${stack ? `\n${frames(mask(stack)).slice(0, 6).join('\n')}` : ''}${more && `\n원인: ${more}`}`;
+  return `${e instanceof Error || name ? `${name}: ${mask(String(message))}` : mask(cut(nameless(e), 300))}${stack ? `\n${frames(mask(stack)).slice(0, 6).join('\n')}` : ''}${more && `\n원인: ${more}`}`;
 };
 const two = (n: number) => String(n).padStart(2, '0');
 const stampOf = (t: number) => {

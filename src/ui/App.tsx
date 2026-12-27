@@ -290,7 +290,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   const openNote = useCallback((id: string) => showRef.current(id), []);
   const openEvent = useCallback((l: EventLink) => eventRef.current(l), []);
   const eventRef = useRef<(l: EventLink) => void>(() => {});
-  const widgetRef = useRef<(to: Go) => void>(() => {});
+  const widgetRef = useRef<(to: Go) => unknown>(() => {});
   const closePane = (i: number) => {
     setPanes([pair ? panes[1 - i] : null]);
     setActive(0);
@@ -310,7 +310,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       setAsk(false);
       setQ(text);
     });
-    setGoHandler((to) => widgetRef.current(to));
+    setGoHandler((to) => void widgetRef.current(to));
     setFiredHandler((f) => announceFired(f, openNote));
     setAlertHandler((f) => announceAlerts(f, openNote));
   }, [openNote]);
@@ -400,7 +400,6 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
     return () => ro.disconnect();
   });
   // 칸이 없거나 숨어 있을 때 누른 단축키는 칸이 그려진 바로 뒤에 커서를 넣는다. 그새 커서가 들어가 글자를 치고 있으면 건드리지 않는다.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { if (seek && !searchBox.current?.contains(document.activeElement)) intoSearch(); }, [seek]);
   // 자리의 너비는 안에 든 것과 상관없이 정해지므로(flex: 1 1 0) 옮겨 넣어도 다시 바뀌지 않는다
   useLayoutEffect(() => {
@@ -817,6 +816,8 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
         if (ids.length) anchor.current = { id: ids[0], base: new Set(ids) };
         return setPicked(new Set(ids));
       }
+      // 고른 메모에 하는 일은 아래에서
+      case 'find': case 'move': case 'trash': case 'archive': case 'pin': case 'fav': case 'read': break;
     }
     const ids = chosen ? [...picked] : here ? [here.id] : [];
     const list = notes.filter((n) => ids.includes(n.id));
@@ -1504,7 +1505,7 @@ function NoteList({ groups, view, picked, active, term, click, press, openNote, 
     if (before.current && same) glide(box.current!, before.current);
     before.current = null;
     was.current = { order, resetKey, view, cols };
-  }, [order, resetKey, view, cols]);
+  }, [same, order, resetKey, view, cols]);
   const total = groups.reduce((n, g) => n + g.notes.length, 0);
   useEffect(() => {
     if (!more.current) return;

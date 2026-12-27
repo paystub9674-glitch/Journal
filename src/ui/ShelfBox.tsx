@@ -18,6 +18,7 @@ export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: 
   const all = useShelf();
   // 이름이 바뀌거나 지워진 것을 따라간다
   const notes = useNotes();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => all.flatMap((i) => { const face = faceOf(i); return face ? [{ i, face }] : []; }), [all, notes]);
   const taking = useDrag((d) => (!d || !TAKES.includes(d.kind) ? 0 : near(d) ? 2 : 1));
   const over = useDrag((d) => d?.over === 'shelf');

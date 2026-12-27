@@ -52,7 +52,7 @@ export function UnderPick({ noteId, done, close }: { noteId: string; done: (u: O
       if (live.current) setBusy('');
     }
   };
-  const use = async (name: string, get: () => Promise<Blob>) => {
+  const take = async (name: string, get: () => Promise<Blob>) => {
     setBusy('PDF를 여는 중…');
     try {
       const blob = await get();
@@ -75,7 +75,7 @@ export function UnderPick({ noteId, done, close }: { noteId: string; done: (u: O
     const [f] = await pickFiles(isNative ? '' : '.pdf,application/pdf');
     if (!f) return;
     if (!isPdf(f.name, f.type)) return toast('PDF 파일을 골라 주세요');
-    await use(f.name, async () => f);
+    await take(f.name, async () => f);
   };
 
   return (
@@ -91,12 +91,12 @@ export function UnderPick({ noteId, done, close }: { noteId: string; done: (u: O
             {attached.length > 0 && (
               <div className="under-list" role="group" aria-label="메모에 붙인 PDF">
                 {attached.map(({ a, note }) => (
-                  <button type="button" className="menu-item" key={a.id} onClick={() => void use(a.name, () => readAttachment(a))}><Paperclip size={17} /><span className="grow">{a.name}</span><small className="dim">{note}</small></button>
+                  <button type="button" className="menu-item" key={a.id} onClick={() => void take(a.name, () => readAttachment(a))}><Paperclip size={17} /><span className="grow">{a.name}</span><small className="dim">{note}</small></button>
                 ))}
               </div>
             )}
           </>
-        ) : step.k === 'drive' ? <DrivePdf pick={(f) => void use(f.name, async () => (await fetchDrive(f)).blob)} back={() => setStep({ k: 'from' })} />
+        ) : step.k === 'drive' ? <DrivePdf pick={(f) => void take(f.name, async () => (await fetchDrive(f)).blob)} back={() => setStep({ k: 'from' })} />
           : step.k === 'page' ? <Pages pdf={step.pdf} pick={(i) => void read(step.pdf, step.name, i)} />
           : <Scale {...step} done={done} />}
         <button type="button" className="btn ghost" data-close onClick={close}>취소</button>

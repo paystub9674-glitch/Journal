@@ -1,0 +1,20 @@
+# 적은 것만 이미지에 넣는다. 서명 열쇠나 비밀값이 섞여 들어갈 수 없다.
+*
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!vite.config.ts
+!index.html
+!capacitor.config.json
+!public
+!src
+!test
+!extension
+!tools
+!android/app/build.gradle
+**/node_modules
+**/dist*
+**/__pycache__
+**/.*_cache
+**/.env*

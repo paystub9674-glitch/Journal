@@ -117,7 +117,7 @@ describe('깔아 둔 도면', () => {
     const p = await plan();
     const u: Under = { name: '가.pdf', page: 0, w: p.w, h: p.h, k: (100 * PT_MM) / MM, at: [0, 0], d: pack(p) };
     const ink = { ...docOf([]), mode: 'plan' as const, under: u };
-    expect(inkBounds(ink)?.map(Math.round)).toEqual(underBox(u).map(Math.round));
+    expect(inkBounds(ink)?.map(Math.round)).toEqual(underBox(u)!.map(Math.round));
     const l = toDxf(ink, '방').split('\r\n');
     l.splice(0, l.indexOf('ENTITIES'));
     const on = (layer: string) => l.filter((v, i) => v === layer && +l[i - 1] === 8).length;

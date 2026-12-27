@@ -1,4 +1,4 @@
-import { AcGiMTextAttachmentPoint as At, type AcGiMTextData, type AcGiTextStyle } from '@mlightcad/data-model';
+import { AcGiMTextAttachmentPoint as At, AcGiMTextFlowDirection as Flow, type AcGiMTextData, type AcGiTextStyle } from '@mlightcad/data-model';
 import { MTextContext, MTextParagraphAlignment as Align, MTextParser, TokenType } from '@mlightcad/mtext-parser';
 
 /** 글꼴 크기 100px일 때의 폭 */
@@ -50,7 +50,7 @@ export function layoutText(d: AcGiMTextData, style: AcGiTextStyle, measure: Meas
     bits.push(x);
   };
 
-  if (d.drawingDirection === 4) {
+  if (d.drawingDirection === Flow.BOTTOM_TO_TOP) {
     // 한 줄 문자(TEXT)는 서식 코드를 풀지 않고 그대로 보여 준다
     add(plainCodes(d.text), { under: /%%u/i.test(d.text) });
   } else {

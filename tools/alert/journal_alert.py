@@ -14,6 +14,8 @@
 드롭박스에는 '쓰기' 권한만 받는다. 이 연결로는 메모를 읽을 수 없다.
 인터넷이 끊겨 보내지 못한 알림은 이 컴퓨터에 두었다가 다음에 보낼 때 함께 보낸다.
 """
+from __future__ import annotations
+
 import base64
 import collections
 import hashlib
@@ -23,6 +25,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.parse
@@ -30,17 +33,21 @@ import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
+from types import TracebackType
+from typing import Any
 
 API = "https://api.dropboxapi.com"
 CONTENT = "https://content.dropboxapi.com"
 FOLDER = "/Journal/alerts"
-WINDOWS = os.name == "nt"
+WINDOWS = sys.platform == "win32"
 HOME = Path(os.environ["LOCALAPPDATA"]) / "JournalAlert" if WINDOWS and os.environ.get("LOCALAPPDATA") else Path.home() / ".journal-alert"
 CONNECTION = HOME / "connection.json"
 OUTBOX = HOME / "outbox"
 OUTBOX_MAX = 200
 BODY_MAX = 20_000
 TIMEOUT = 20
+# 잠깐 끊겼거나 서버가 바쁠 때 이만큼(초) 쉬고 다시 보낸다
+WAITS = (0.5, 2.0)
 
 
 class AlertError(Exception):
@@ -50,8 +57,10 @@ class AlertError(Exception):
 # ---------- 연결 정보 ----------
 def _dpapi(data: bytes, protect: bool) -> bytes:
     """윈도우가 이 컴퓨터의 이 사용자만 풀 수 있게 암호화한다"""
-    import ctypes
-    from ctypes import wintypes
+    if sys.platform != "win32":
+        raise AlertError("윈도우에서만 쓰는 연결 정보입니다. 다시 연결해 주세요")
+    import ctypes  # noqa: PLC0415 - 윈도우에서만 쓴다
+    from ctypes import wintypes  # noqa: PLC0415
 
     class Blob(ctypes.Structure):
         _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
@@ -74,7 +83,7 @@ def _save_connection(app_key: str, refresh: str) -> None:
     CONNECTION.write_text(json.dumps({"app_key": app_key, "token": token}), "utf-8")
 
 
-def _connection():
+def _connection() -> tuple[str, str] | None:
     """(앱 키, 갱신 토큰). 연결하지 않았으면 None"""
     env = os.environ.get("JOURNAL_ALERT_KEY", "").strip()
     if env:
@@ -85,32 +94,51 @@ def _connection():
     if not CONNECTION.exists():
         return None
     # PowerShell 판이 저장한 파일은 앞에 BOM이 붙어 있을 수 있다
-    c = json.loads(CONNECTION.read_text("utf-8-sig"))
-    return c["app_key"], _dpapi(base64.b64decode(c["token"]), False).decode() if WINDOWS else c["token"]
+    try:
+        c = json.loads(CONNECTION.read_text("utf-8-sig"))
+        app_key, token = str(c["app_key"]), str(c["token"])
+        return app_key, _dpapi(base64.b64decode(token), False).decode() if WINDOWS else token
+    except (ValueError, KeyError, TypeError) as e:
+        raise AlertError("저장해 둔 연결 정보가 깨졌습니다. connect로 다시 연결해 주세요") from e
 
 
 # ---------- 드롭박스 ----------
-def _post(url: str, data: bytes, headers=None) -> dict:
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data, headers or {}), timeout=TIMEOUT) as r:
-            return json.loads(r.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        text = e.read().decode("utf-8", "replace")
-        if e.code in (400, 401):
-            raise AlertError(f"드롭박스 연결이 끊겼습니다. connect로 다시 연결해 주세요 ({e.code} {text[:200]})")
-        raise AlertError(f"드롭박스가 받지 않았습니다 ({e.code} {text[:200]})")
+def _post(url: str, data: bytes, headers: dict[str, str] | None = None) -> dict[str, Any]:
+    for wait in (*WAITS, None):
+        try:
+            # 주소는 위에 적은 드롭박스뿐이다
+            with urllib.request.urlopen(urllib.request.Request(url, data, headers or {}), timeout=TIMEOUT) as r:  # noqa: S310
+                got = json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            text = e.read().decode("utf-8", "replace")
+            if e.code in (400, 401):
+                raise AlertError(f"드롭박스 연결이 끊겼습니다. connect로 다시 연결해 주세요 ({e.code} {text[:200]})") from e
+            if wait is None or (e.code != 429 and e.code < 500):
+                raise AlertError(f"드롭박스가 받지 않았습니다 ({e.code} {text[:200]})") from e
+        except OSError:  # 인터넷이 끊겼거나 답이 없다
+            if wait is None:
+                raise
+        except ValueError as e:  # 회사망의 안내 화면처럼 드롭박스가 아닌 곳이 답했다
+            raise AlertError("드롭박스가 아닌 곳에서 답이 왔습니다. 인터넷 연결을 확인해 주세요") from e
+        else:
+            if not isinstance(got, dict):
+                raise AlertError("드롭박스의 답을 알아보지 못했습니다")
+            return got
+        time.sleep(wait)
+    raise AssertionError("닿지 않는 곳")
 
 
-def _token(**form) -> dict:
+def _token(**form: str) -> dict[str, Any]:
     return _post(f"{API}/oauth2/token", urllib.parse.urlencode(form).encode())
 
 
 def _upload(access: str, name: str, data: bytes) -> None:
-    arg = {"path": f"{FOLDER}/{name}", "mode": "add", "autorename": True, "mute": True}
+    # 이름이 겹칠 일이 없으므로, 답을 받지 못해 다시 보내도 드롭박스는 같은 파일로 본다
+    arg = {"path": f"{FOLDER}/{name}", "mode": "add", "autorename": False, "mute": True}
     _post(f"{CONTENT}/2/files/upload", data, {"Authorization": f"Bearer {access}", "Dropbox-API-Arg": json.dumps(arg), "Content-Type": "application/octet-stream"})
 
 
-def _desktop_folder():
+def _desktop_folder() -> Path | None:
     """연결하지 않았어도 드롭박스 프로그램이 Journal 폴더를 이 컴퓨터에 맞춰 두고 있으면 거기에 적으면 된다"""
     for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA"), str(Path.home() / ".dropbox")):
         info = Path(base or "", "info.json") if (base or "").endswith(".dropbox") else Path(base or "", "Dropbox", "info.json")
@@ -121,7 +149,7 @@ def _desktop_folder():
                 folder = Path(account["path"], "Journal")
                 if folder.is_dir():
                     return folder / "alerts"
-        except (ValueError, KeyError, TypeError, OSError):
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
             continue
     return None
 
@@ -136,14 +164,16 @@ def _flush() -> None:
     if connection:
         app_key, refresh = connection
         access = _token(grant_type="refresh_token", refresh_token=refresh, client_id=app_key)["access_token"]
-        put = lambda f: _upload(access, f.name, f.read_bytes())
+
+        def put(f: Path) -> None:
+            _upload(access, f.name, f.read_bytes())
     else:
         folder = _desktop_folder()
         if not folder:
             raise AlertError("아직 연결하지 않았습니다. 먼저 connect를 실행해 주세요")
         folder.mkdir(exist_ok=True)
 
-        def put(f):
+        def put(f: Path) -> None:
             # 다 적은 다음에 이름을 바꿔야 반만 적힌 파일이 올라가지 않는다
             part = folder / f"{f.name}.tmp"
             part.write_bytes(f.read_bytes())
@@ -186,15 +216,15 @@ def install(source: str = "") -> None:
     source = source or Path(sys.argv[0]).stem
     before, before_thread = sys.excepthook, threading.excepthook
 
-    def report(kind, value, tb):
+    def report(kind: type[BaseException], value: BaseException | None, tb: TracebackType | None) -> None:
         if not issubclass(kind, KeyboardInterrupt):
             send(f"오류로 멈춤: {kind.__name__}", "".join(traceback.format_exception(kind, value, tb)), source)
 
-    def hook(kind, value, tb):
+    def hook(kind: type[BaseException], value: BaseException, tb: TracebackType | None) -> None:
         before(kind, value, tb)
         report(kind, value, tb)
 
-    def thread_hook(args):
+    def thread_hook(args: threading.ExceptHookArgs) -> None:
         before_thread(args)
         if args.exc_type is not SystemExit:
             report(args.exc_type, args.exc_value, args.exc_traceback)
@@ -224,17 +254,17 @@ def connect(show: bool) -> int:
     return 0 if send("알림 연결됨", "이 컴퓨터의 프로그램이 이제 Journal로 알림을 보낼 수 있습니다.", "Journal 알림") else 1
 
 
-def run(source: str, command: list) -> int:
+def run(source: str, command: list[str]) -> int:
     """명령을 그대로 실행하고, 오류로 끝났을 때만 마지막 출력을 보낸다"""
-    tail = collections.deque(maxlen=200)
+    tail: collections.deque[bytes] = collections.deque(maxlen=200)
     source = source or Path(command[0]).stem
     try:
-        p = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        p = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # noqa: S603 - 사용자가 적은 명령을 그대로 실행하는 것이 하는 일이다
     except OSError as e:
         send("실행하지 못함", f"{subprocess.list2cmdline(command)}\n{e}", source)
         print(e, file=sys.stderr)
         return 127
-    for line in p.stdout:
+    for line in p.stdout or ():
         sys.stdout.buffer.write(line)
         sys.stdout.buffer.flush()
         tail.append(line)
@@ -254,11 +284,13 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8", "replace")
 
 
-def main(argv: list) -> int:
+def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    source, rest, command = "", [], []
+    source = ""
+    rest: list[str] = []
+    command: list[str] = []
     i = 0
     while i < len(argv):
         if argv[i] == "--":
@@ -280,7 +312,7 @@ def main(argv: list) -> int:
         return run(source, command)
     if rest[0] == "connect" and rest[1:] in ([], ["--show"]):
         try:
-            return connect(len(rest) == 2)
+            return connect("--show" in rest)
         except (AlertError, OSError, KeyError) as e:
             print(f"연결하지 못했습니다: {e}", file=sys.stderr)
             return 1

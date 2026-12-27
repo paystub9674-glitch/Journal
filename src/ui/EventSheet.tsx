@@ -164,7 +164,8 @@ const utcKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const utcOf = (key: string) => Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8)));
 const clockOf = (ms: number) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
-const same = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+const up = (l: number[]) => [...l].sort((x, y) => x - y);
+const same = (a: number[], b: number[]) => a.length === b.length && up(a).join() === up(b).join();
 
 export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds: Feed[]; close: () => void; /** 휴대폰에서 화면을 다 쓰는지 */ page?: boolean }) {
   const old = draft.event;
@@ -224,7 +225,7 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
     const set: EventFields = {
       title: title.trim() || NONE, where: where.trim(), ...(note !== (old?.note ?? '') ? { note } : {}), allDay, start, end, zone: allDay ? 'UTC' : zone(), rrule: scope === 'one' ? null : rule || null,
       // 손대지 않은 알림은 보내지 않는다. 예전 판이 만든 사본에는 알림이 적혀 있지 않아 지워 버릴 수 있다.
-      ...(old && !old.time === allDay && same(ring, old.alarms ?? []) ? {} : { alarms: [...ring].sort((x, y) => x - y) })
+      ...(old && !old.time === allDay && same(ring, old.alarms ?? []) ? {} : { alarms: up(ring) })
     };
     const ok = await changeEvent({ feed, op: old ? 'set' : 'add', scope, uid: old?.uid, begin: old?.begin, set });
     if (ok && old) await moveTies(old, set, scope);
@@ -237,7 +238,9 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
   useKeep(form_);
   /** Ctrl+S: 저장하고 닫는다. 적던 시각은 칸을 벗어나야 들어가므로 먼저 벗어난다. */
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (saving) { setSaving(false); save(); } });
+  const doSave = useRef(save);
+  doSave.current = save;
+  useEffect(() => { if (saving) { setSaving(false); doSave.current(); } }, [saving]);
   const keys = (x: React.KeyboardEvent) => {
     if (!(x.ctrlKey || x.metaKey) || x.altKey || x.shiftKey || x.code !== 'KeyS') return;
     x.preventDefault();

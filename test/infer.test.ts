@@ -91,7 +91,7 @@ describe('치수에 맞추기: 모르는 치수를 노랗게 적는다', () => {
     expect(guesses(first).x).toEqual([1000, 3000]);
     const next = align(...first.map((s) => (s.d?.v === 1000 ? { ...s, d: { v: 1200, k: s.d.k, o: s.d.o } } : s))).list;
     expect(guesses(next)).toEqual({ x: [2800], y: [3000] });
-    expect(next.filter(given).map((s) => s.d!.v).sort()).toEqual([1200, 4000]);
+    expect(next.filter(given).map((s) => s.d!.v).sort((a, b) => a - b)).toEqual([1200, 4000]);
   });
 });
 
@@ -131,7 +131,7 @@ describe('블록을 잰 치수', () => {
   });
   it('블록을 지우거나 벽에 붙이거나 벽 너머로 옮기면 치수도 없어진다', () => {
     const { s, list } = plan();
-    const count = (l: Stroke[]) => l.filter((q) => q.d).length;
+    const count = (l: readonly Stroke[]) => l.filter((q) => q.d).length;
     expect(count(list)).toBe(4);
     expect(count(edit(list, (q) => (q.id === s.id ? null : q)))).toBe(2);
     expect(count(edit(list, shift(s.id, -70, 0)))).toBe(3);

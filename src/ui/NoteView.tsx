@@ -104,7 +104,7 @@ function Body({ note }: { note: Note }) {
       case 'bulletList':
         return <ul key={key}>{kids()}</ul>;
       case 'orderedList':
-        return <ol key={key} start={n.attrs?.start}>{kids()}</ol>;
+        return <ol key={key} start={n.attrs?.start as number | undefined}>{kids()}</ol>;
       case 'listItem':
         return <li key={key}>{kids()}</li>;
       case 'blockquote':

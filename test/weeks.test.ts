@@ -5,11 +5,11 @@ import type { FeedEvent } from '../src/core/ics';
 import { daysOfWeek, planWeek, spread, Track, weekNumber, weekOf, WEEKS } from '../src/core/weeks';
 
 const days = daysOfWeek(weekOf('2026-12-24'));
-const one = (key: string, date: string, title = key): CalItem => ({ key, kind: 'reminder', date, title, done: null });
+const one = (key: string, date: string, title = key): CalItem => ({ key, kind: 'reminder', date, title });
 const long = (key: string, date: string, last: string, time?: string): CalItem[] => {
   const event = { key, date, last, time, title: key, start: 0, end: time ? 3600_000 : 1 } as FeedEvent;
   const out: CalItem[] = [];
-  for (let d = date; d <= last; d = addDays(d, 1)) out.push({ key: `${key}:${d}`, kind: 'event', date: d, title: key, event, done: null });
+  for (let d = date; d <= last; d = addDays(d, 1)) out.push({ key: `${key}:${d}`, kind: 'event', date: d, title: key, event });
   return out;
 };
 const plan = (...items: CalItem[]) => planWeek(days, (d) => items.filter((x) => x.date === d));

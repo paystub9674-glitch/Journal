@@ -29,7 +29,6 @@ const MONO = 'Roboto Mono';
 const LEVELS = 9;
 
 /** XML에 넣을 수 없는 글자를 뺀다 */
-// eslint-disable-next-line no-control-regex
 const clean = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
 const esc = (s: string) => clean(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 function address(href: unknown): string | null {

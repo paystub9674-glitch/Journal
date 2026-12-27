@@ -20,7 +20,7 @@ describe('일기', () => {
     const gone = { ...first, trashed: true };
     expect(diaryOf([gone], '2026-12-24')).toBeUndefined();
     expect(newDiary([gone], '2026-12-24').id).toBe('diary-2026-12-24-2');
-    expect(placeOf(first)).toBe('diary');
+    expect(placeOf(first, new Set())).toBe('diary');
   });
 });
 

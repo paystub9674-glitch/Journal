@@ -43,7 +43,8 @@ describe('반듯한 도형', () => {
       expect(xs.size).toBe(2);
     });
     const q = recognize(shaky([[20, 20], [122, 22], [120, 118], [19, 120], [21, 22]], 2, 5)) as Geo;
-    expect(Math.abs(Math.hypot(q.p[2] - q.p[0], q.p[3] - q.p[1]) - Math.hypot(q.p[4] - q.p[2], q.p[5] - q.p[3]))).toBeLessThan(0.01);
+    const [ax, ay, bx, by, cx, cy] = q.p as number[];
+    expect(Math.abs(Math.hypot(bx - ax, by - ay) - Math.hypot(cx - bx, cy - by))).toBeLessThan(0.01);
   });
   it('동그라미는 원으로, 길쭉하면 타원으로', () => {
     each((s) => {

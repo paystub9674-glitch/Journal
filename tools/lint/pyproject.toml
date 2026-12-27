@@ -1,0 +1,12 @@
+# 알림 보내는 파이썬 스크립트(tools/alert)를 살핀다. 스크립트는 파이썬 3.8부터 따로 설치하는 것 없이 돌아야 한다.
+[tool.ruff]
+target-version = "py38"
+line-length = 200
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S", "UP", "SIM", "RET", "PL", "RUF"]
+# 한글과 함께 쓰는 문장 부호를 잘못 친 글자로 본다 / 응답 코드처럼 뜻이 뚜렷한 숫자
+ignore = ["RUF001", "RUF002", "RUF003", "PLR2004"]
+
+[tool.mypy]
+strict = true

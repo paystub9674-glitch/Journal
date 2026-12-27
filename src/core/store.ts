@@ -895,18 +895,22 @@ let nativeTimer: ReturnType<typeof setTimeout> | undefined;
 function pushNativeSoon() {
   if (!isNative) return;
   clearTimeout(nativeTimer);
-  nativeTimer = setTimeout(async () => {
-    const [recs, cursor] = await Promise.all([allRecs(), kvGet<string | null>('cursor')]);
-    const shown = visible(recs.map((r) => r.note), state.hide, state.dark);
-    await Native.setAll({
-      items: nativeItems(shown),
-      alerts: nativeAlerts(shown),
-      dirty: recs.filter((r) => r.dirty).map((r) => r.id),
-      cursor: cursor ?? null
-    });
-  }, 200);
+  // 넘기지 못하면 휴대폰의 알림이 옛것으로 남으므로 실패를 적어 둔다
+  nativeTimer = setTimeout(() => void pushNative().catch((e) => report(e, '휴대폰에 알림 넘기기')), 200);
   clearTimeout(finderTimer);
-  finderTimer = setTimeout(() => (indexing = indexing.then(pushFinder).catch(() => {}).then(pushLearned).catch(() => {}).then(pushWidget).catch(() => {})), 2500);
+  finderTimer = setTimeout(() => {
+    for (const [push, what] of [[pushFinder, '휴대폰 검색에 넣기'], [pushLearned, '배운 결제 넘기기'], [pushWidget, '위젯 고치기']] as const) indexing = indexing.then(push).catch(quietly(what));
+  }, 2500);
+}
+async function pushNative() {
+  const [recs, cursor] = await Promise.all([allRecs(), kvGet<string | null>('cursor')]);
+  const shown = visible(recs.map((r) => r.note), state.hide, state.dark);
+  await Native.setAll({
+    items: nativeItems(shown),
+    alerts: nativeAlerts(shown),
+    dirty: recs.filter((r) => r.dirty).map((r) => r.id),
+    cursor: cursor ?? null
+  });
 }
 
 let finderTimer: ReturnType<typeof setTimeout>;
@@ -2327,10 +2331,12 @@ let partial: ReturnType<typeof setTimeout> | undefined;
 let unfinished = false;
 /** 메모가 많을수록 다시 읽는 데 오래 걸리므로 그만큼 뜸하게 한다 */
 const reloadSoon = (first?: State['first']) =>
-  void (partial ??= setTimeout(async () => {
-    await reload();
-    partial = undefined;
-    if (first && state.first) set({ first });
+  void (partial ??= setTimeout(() => {
+    void reload()
+      // 다시 읽지 못해도 다음에 또 읽을 수 있게 자리를 비운다
+      .finally(() => { partial = undefined; })
+      .then(() => { if (first && state.first) set({ first }); })
+      .catch(quietly('받은 메모 다시 읽기'));
   }, 400 + state.notes.length / 4));
 /** 도중에 끊긴 뒤에도 하던 받기가 조금 더 이어질 수 있다 */
 const busy = () => state.sync.status === 'busy';
@@ -2404,13 +2410,14 @@ async function runSync() {
       await nativeAuth(state.auth, null, true);
     }
     onSynced();
-  } catch (e) {
-    if (e instanceof OffError && state.auth && dbx === client) {
+  } catch (x) {
+    let e = x;
+    if (x instanceof OffError && state.auth && dbx === client) {
       try {
-        await backHome(e.where);
+        await backHome(x.where);
         return await runSync();
-      } catch (x) {
-        e = x;
+      } catch (y) {
+        e = y;
       }
     }
     clearTimeout(partial);

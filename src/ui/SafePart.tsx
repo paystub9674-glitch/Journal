@@ -127,7 +127,7 @@ export function AppStep({ why, first, done, back }: { why: string; first?: boole
 function SpareStep({ done, back }: { done: (spare: string) => Promise<void>; back: () => void }) {
   const [spare] = useState(newSpare);
   const parts = spare.split('-');
-  const [ask] = useState(() => { const i = Math.floor(Math.random() * 7); return [i, (i + 1 + Math.floor(Math.random() * 6)) % 7].sort(); });
+  const [ask] = useState(() => { const i = Math.floor(Math.random() * 7); return [i, (i + 1 + Math.floor(Math.random() * 6)) % 7].sort((a, b) => a - b); });
   const [wrote, setWrote] = useState(false);
   const [typed, setTyped] = useState(['', '']);
   const [msg, setMsg] = useState('');
@@ -192,6 +192,7 @@ function useDevices(setMsg: (s: string) => void) {
   const [skip, setSkip] = useState<string[]>([]);
   const [sure, setSure] = useState(false);
   const look = () => void safeDevices().then(setLogs, (e) => setMsg(say(e)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 화면을 열 때 한 번만 본다
   useEffect(look, []);
   const wait = logs?.filter((l) => isOld(l.app) && !skip.includes(l.device)) ?? [];
   const list = (

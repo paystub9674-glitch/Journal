@@ -63,7 +63,7 @@ function timesIn(line: string, days: Token[]): TimeToken[] {
     if (colon && !word) {
       const before = line.slice(0, at);
       if (RATIO.test(line) || VERSE.test(before)) continue;
-      const start = /^[\s\-•·*☐□(\[]*$/.test(before);
+      const start = /^[\s\-•·*☐□([]*$/.test(before);
       const dated = days.some((d) => d.end <= at && at - d.end <= 6);
       const said = /^\s*(?:에|까지|부터|~|–|-\s*\d{1,2}:\d{2}|쯤|경|이전|전|출발|도착|시작)/.test(line.slice(end));
       if (!start && !dated && !said && hh.length < 2) continue;

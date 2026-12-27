@@ -114,7 +114,7 @@ describe('면적 글', () => {
     const a = alignDims({ 0: l }, H)!;
     if ('clash' in a) throw new Error();
     expect(a.draft.get(0)!.find((s) => s.r)!.x!.s).toBe('회의실\n12.00㎡ (3.6평)');
-    expect(toDxf({ v: 1, pages: { 0: l }, per: 200, mode: 'plan' })).toContain('12.00');
+    expect(toDxf({ v: 1, pages: { 0: l }, per: 200, mode: 'plan' }, '평면')).toContain('12.00');
   });
   it('베껴 옮기면 둘레도 함께 옮긴다', () => {
     const t = carried(tag(), ([x, y]) => [x + 1000, y]);

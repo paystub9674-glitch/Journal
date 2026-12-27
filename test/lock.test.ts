@@ -37,7 +37,7 @@ async function raw() {
       const key = (await d.getAllKeys(s))[i];
       if (key === 'lock') continue;
       const body = s === 'files' ? await (v.blob as Blob).text() : '';
-      out.push(`${s}/${String(key)} ${JSON.stringify(v)} ${body}`);
+      out.push(`${s}/${key as string} ${JSON.stringify(v)} ${body}`);
     }
   }
   d.close();

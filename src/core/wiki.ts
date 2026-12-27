@@ -208,7 +208,7 @@ export async function saveWiki(dbx: Dropbox, f: WikiFile, text: string): Promise
     const rev = await dbx.upload(`${WIKI}/${f.path}`, text, { '.tag': 'update', update: f.rev }, true);
     await putWiki({ ...f, rev, text });
   } catch (e) {
-    if (e instanceof DbxError && (e.conflict || e.notFound)) throw new Error('그 사이 문서가 바뀌었습니다. 고친 글을 복사해 두고, 동기화한 뒤 다시 고쳐 주세요');
+    if (e instanceof DbxError && (e.conflict || e.notFound)) throw new Error('그 사이 문서가 바뀌었습니다. 고친 글을 복사해 두고, 동기화한 뒤 다시 고쳐 주세요', { cause: e });
     throw e;
   }
 }

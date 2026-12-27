@@ -429,7 +429,6 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     const { was, then } = fixing.current;
     fixing.current = null;
     if (valuesNow() !== was) then();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pad]);
   if (lost) return null;
   const ready = state === 'ready';

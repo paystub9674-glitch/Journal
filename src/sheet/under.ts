@@ -75,7 +75,8 @@ export function unpack(d: string): Plate {
   const { w, h, n, p, t } = JSON.parse(new TextDecoder().decode(all.subarray(4, 4 + size))) as { w: number; h: number; n: number; p: number; t: [string, number, number, number, number, number, 1?][] };
   let at = 4 + size;
   const get = () => {
-    let [v, k, b] = [0, 1, 0];
+    let [v, k] = [0, 1];
+    let b: number;
     do { b = all[at++]; v += (b & 127) * k; k *= 128; } while (b > 127);
     return v % 2 ? -(v + 1) / 2 : v / 2;
   };

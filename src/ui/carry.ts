@@ -10,7 +10,7 @@ import { isSheet, sheetKind } from '../sheet/kind';
 import { openSource } from '../sheet/source';
 import { holding, pressStart, putDrag } from './dnd';
 import { attItem, shelve } from './shelf';
-import { tell } from '../core/errors';
+import { quietly, tell } from '../core/errors';
 
 /*
  * 메모에 붙인 사진과 파일을 끌어 다른 메모나 Drive로 옮기고 바탕 화면에 저장하는 것, 바깥에서 끌어 온 파일을 받는 것.
@@ -175,19 +175,20 @@ let hover: ReturnType<typeof setTimeout> | undefined;
 export function prepare(a?: Attachment) {
   clearTimeout(hover);
   if (!a || a.mime === PAPER || ready.has(a.id) || (a.enc && !getState().unlocked)) return;
-  hover = setTimeout(async () => {
-    // 처음 로그인해 글을 받는 동안에는 파일을 먼저 받지 않는다
-    if (getState().first) return;
-    if (a.size > FETCH_MAX && !(await hasFile(a.id))) return;
-    const blob = await readAttachment(a).catch(() => null);
-    if (!blob || ready.has(a.id)) return;
-    ready.set(a.id, URL.createObjectURL(blob));
-    for (const [id, url] of ready) {
-      if (ready.size <= 4) break;
-      ready.delete(id);
-      URL.revokeObjectURL(url);
-    }
-  }, 200);
+  hover = setTimeout(() => void fetchFor(a).catch(quietly('끌 파일 받아 두기')), 200);
+}
+async function fetchFor(a: Attachment) {
+  // 처음 로그인해 글을 받는 동안에는 파일을 먼저 받지 않는다
+  if (getState().first) return;
+  if (a.size > FETCH_MAX && !(await hasFile(a.id))) return;
+  const blob = await readAttachment(a).catch(() => null);
+  if (!blob || ready.has(a.id)) return;
+  ready.set(a.id, URL.createObjectURL(blob));
+  for (const [id, url] of ready) {
+    if (ready.size <= 4) break;
+    ready.delete(id);
+    URL.revokeObjectURL(url);
+  }
 }
 
 /* ---------- 바깥에서 온 파일 ---------- */

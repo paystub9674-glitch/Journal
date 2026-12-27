@@ -93,8 +93,8 @@ const places = (): Plugin => ({
         if (c.type !== 'chunk' || !c.map) continue;
         const files: string[] = [];
         const at = c.map.sources.map((s) => {
-          const own = /(?:^|\/)(src\/.+)$/.exec(s)?.[1];
-          const lib = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(s)?.[1];
+          const own = /(?:^|\/)(src\/.+)$/.exec(s ?? '')?.[1];
+          const lib = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(s ?? '')?.[1];
           const file = own ?? lib ?? 'vite';
           const i = files.indexOf(file);
           return { i: i < 0 ? files.push(file) - 1 : i, own: !!own };

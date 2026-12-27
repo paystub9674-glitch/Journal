@@ -114,7 +114,7 @@ function block(t: Token, k: number, on: MdHandlers): ReactNode {
 /** 문서에 있는 점검 항목 */
 export function checkItems(text: string): string[] {
   const out: string[] = [];
-  marked.walkTokens(marked.lexer(text), (t) => {
+  void marked.walkTokens(marked.lexer(text), (t) => {
     if (t.type === 'list_item' && (t as Tokens.ListItem).task) out.push((t as Tokens.ListItem).text.trim());
   });
   return out;

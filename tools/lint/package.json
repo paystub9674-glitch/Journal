@@ -1,0 +1,14 @@
+{
+  "name": "journal-lint",
+  "private": true,
+  "type": "module",
+  "description": "Journal의 소스를 살피는 ESLint. 앱의 TypeScript(7)를 아직 읽지 못해 5.9를 따로 둔다. 앱에는 들어가지 않는다.",
+  "engines": { "node": ">=22.12" },
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

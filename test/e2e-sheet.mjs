@@ -170,7 +170,7 @@ await step('멀리 떨어진 것이 있는 도면', async () => {
   // 본 도면에서 1km 떨어진 곳에 짧은 선을 하나 더한다
   const far = '  0\nLINE\n  5\nFFF0\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n 10\n1000000.0\n 20\n0.0\n 30\n0.0\n 11\n1000100.0\n 21\n0.0\n 31\n0.0\n';
   const text = readFileSync(new URL('./fixtures/plan.dxf', import.meta.url), 'utf8').replace(/\r/g, '');
-  const at = text.indexOf('  0\nENDSEC', text.search(/\n  2\nENTITIES\n/));
+  const at = text.indexOf('  0\nENDSEC', text.indexOf('\n  2\nENTITIES\n'));
   await newNote(P, '멀리');
   await attach(P, '멀리.dxf', '', Buffer.from(text.slice(0, at) + far + text.slice(at)));
   await P.locator('.sheet-open img').waitFor({ timeout: 20000 });

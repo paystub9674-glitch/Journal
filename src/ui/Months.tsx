@@ -145,6 +145,8 @@ export function Months(p: MonthsProps) {
 
   // 손가락으로 일정을 들면 브라우저가 화면을 굴리려고 손가락을 가로채지 않게 한다
   useEffect(() => installTouchGuard(box.current!), []);
+  // 글꼴이 늦게 오면(fonts) 글자의 폭이 달라지므로 다시 잰다
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const m = useMemo(() => size && metrics(size.w, size.h, getComputedStyle(box.current!).fontFamily, zoom, term ? 3 : 0), [size, term, fonts, zoom]);
   const plans = useMemo(() => {
     const out = new Map<number, WeekPlan>();

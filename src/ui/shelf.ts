@@ -169,7 +169,7 @@ export interface Ask {
   text: string[];
   /** 메모를 어떤 파일로 만들지 고르게 한다 */
   form: boolean;
-  go: { label: string; run: (form: Form) => void }[];
+  go: { label: string; run: (form: Form) => unknown }[];
 }
 let ask: Ask | null = null;
 const askSubs = new Set<() => void>();

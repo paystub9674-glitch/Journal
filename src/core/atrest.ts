@@ -13,7 +13,7 @@ let key: Uint8Array<ArrayBuffer> | null = null;
 let fast: Promise<CryptoKey> | null = null;
 let writing = false;
 
-export function useKey(raw: Uint8Array<ArrayBuffer> | null) {
+export function setKey(raw: Uint8Array<ArrayBuffer> | null) {
   key = raw;
   fast = raw && crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
   writing = !!raw;
