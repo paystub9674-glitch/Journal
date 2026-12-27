@@ -71,6 +71,10 @@ export interface Settings {
   calSide: boolean;
   /** 왼쪽 메뉴의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
   sideW?: number;
+  /** 계층형의 메모 목록, 메모 본문, 목록형의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
+  listW?: number;
+  noteW?: number;
+  oneW?: number;
   /** 삼성 Finder가 이 기기의 메모를 찾을 수 있게 할지 */
   finder: boolean;
   /** 이 시각 뒤에 쓴 메모의 웹페이지는 묻지 않고 가져온다 */

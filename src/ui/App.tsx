@@ -58,6 +58,7 @@ import { SafeAsk } from './SafeAsk';
 import { ClaudeLink } from './ClaudeLink';
 import { LetIn } from './LetIn';
 import { OpenApp, SignIn } from './SignIn';
+import { ListGrip, NoteGrip, OneGrip, onlyIcons, SIDE_ICONS, SIDE_MIN, SideGrip, widths } from './Grips';
 import { UpdateAsk } from './UpdatePart';
 import { RecordPopup, WikiHits, WikiPane, type WikiNav } from './Wiki';
 
@@ -75,11 +76,6 @@ const SORTS: Record<SortKey, string> = { created: '최근 작성순', edited: '�
 
 /** 밀어서 옮길 때 드러나는 색. 포탈 2에서 혼자 할 때 쏘는 두 포탈의 색이다. */
 const PORTAL = { orange: '#ffa020', blue: '#40a0ff' };
-/** 왼쪽 메뉴를 이보다 좁게 줄이지 않는다(px) */
-const SIDE_MIN = 132;
-/** 이보다 좁게 끌면 이름을 빼고 아이콘만 남긴다 */
-const SIDE_ICONS = 60;
-const onlyIcons = (w?: number) => !!w && w < (SIDE_MIN + SIDE_ICONS) / 2;
 /** Recent에 보여 줄 메모 수 */
 const RECENT = 200;
 /** 고친 날에 따라 나눈다 */
@@ -233,10 +229,15 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   /** 메모 두 개가 화면에 나란히 보이는지 */
   const dual = pair && !browse && !searching;
   /** 왼쪽 메뉴가 화면 위로 밀려 나오는지. 눕힌 휴대폰의 캘린더는 온 폭을 쓴다. */
-  const slides = phone || (rail && !term && own && section.k === 'calendar' && !dual);
+  /** 휴대폰을 세워 계층형으로 볼 때. 위 절반에 왼쪽 메뉴를 펼쳐 두고, 아래 절반에 메모를 목록형으로 놓는다. */
+  const stacked = phone && !term && !own && !wiki && !searching && chosenView === 'split';
+  /** 그 메뉴를 잠시 접어 목록을 넓게 보는 중 */
+  const [folded, setFolded] = useState(false);
+  const halves = stacked && !folded;
+  const slides = (phone && !halves) || (rail && !term && own && section.k === 'calendar' && !dual);
   /** 왼쪽 메뉴를 가장 좁게 줄여 아이콘만 보이는지. 터미널 화면에는 아이콘이 없다. */
   const [thin, setThin] = useState<boolean | null>(null);
-  const icons = !slides && !term && (thin ?? onlyIcons(settings.sideW));
+  const icons = !slides && !phone && !term && (thin ?? onlyIcons(settings.sideW));
   const open = pair ? null : (panes[active] ?? panes[0]);
 
   /** 눕히기 전의 화면. 다시 세우면 이대로 돌려놓는다. */
@@ -332,6 +333,9 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
     stopSearch();
     setBrowse(true);
   }, []);
+
+  /** 왼쪽 메뉴를 열거나 접는다. 휴대폰의 계층형에서는 위 절반을 접었다 편다. */
+  const menu = () => (stacked ? setFolded(!folded) : slides ? setDrawer(true) : setShowSide(!showSide));
 
   /** 뒤로 가기: 맨 위에 떠 있는 것부터 하나씩 닫는다. 닫을 것이 없으면 false */
   const back = useRef<(esc: boolean) => boolean>(() => false);
@@ -671,9 +675,9 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       onStart: () => {
         // 순서를 바꾸는 중에는 폴더 목록이 메모를 가리지 않게 하고, 왼쪽 끝으로 끌었을 때만 연다
         if (!phone) setShowSide(true);
-        else if (!movable) setDrawer(true);
+        else if (!movable && !halves) setDrawer(true);
       },
-      onMove: (x) => { if (phone && movable && x < 28) setDrawer(true); },
+      onMove: (x) => { if (phone && !halves && movable && x < 28) setDrawer(true); },
       accepts: (t) => {
         if (t.startsWith('body:')) return !ids().includes(t.slice(5));
         if (!t.startsWith('place:')) return t !== 'drive';
@@ -925,7 +929,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       ...(lite ? [] : [...TABS.map((t) => place(`Wiki/${t.name}`, { k: 'wiki', id: t.id })), { ...place('Drive', { k: 'drive' }), en: '드롭박스' }]),
       place('Archive', { k: 'archive' }), { ...place('Deleted', { k: 'trash' }), en: 'trash' },
       ...(Object.keys(SORTS) as SortKey[]).map((k): Command => ({ name: `정렬 ${SORTS[k]}`, en: `sort ${k}`, run: () => void setSort(sectionKey(section), k) })),
-      { name: '왼쪽 목록', en: 'tree', run: () => (slides ? setDrawer(true) : setShowSide(!showSide)) },
+      { name: '왼쪽 목록', en: 'tree', run: menu },
       { name: '단축키', en: 'keys', hint: 'Ctrl+/', run: () => setShowSettings('keys') },
       { name: 'Setting', en: '설정', hint: 'Ctrl+,', run: () => setShowSettings(true) },
       { name: '밝게', en: 'light', run: () => void setSettings({ theme: 'light' }) },
@@ -1039,16 +1043,16 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   /** 휴대폰에서는 보기 방식, 정렬, 폴더 추가를 한 단추에 모아 제목을 가운데에 놓을 자리를 만든다 */
   const phoneMenu = small && topTitle && (
     <PopButton label="보기와 정렬" icon={<EllipsisVertical size={20} />}>
-      {(close) => <PhoneMenu view={view} setView={(v) => { close(); setView(v); }} sort={sortMenu ? sorted : null} setSort={(k) => { close(); void setSort(sectionKey(section), k); }}
+      {(close) => <PhoneMenu view={chosenView} setView={(v) => { close(); setView(v); }} sort={sortMenu ? sorted : null} setSort={(k) => { close(); void setSort(sectionKey(section), k); }}
         add={section.k === 'folder' && !searching ? (name) => { close(); if (name) void addFolder(name, section.id); } : undefined} />}
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
     <NoteEditor key={n.id} note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} />
   );
-  const burger = (!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={() => (slides ? setDrawer(true) : setShowSide(!showSide))} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
+  const burger = (!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
   const viewSwitch = !term && !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
-    {VIEWS.filter(([v]) => !(phone && v === 'split')).map(([v, I, label]) => (
+    {VIEWS.map(([v, I, label]) => (
       <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => setView(v)} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>
     ))}
   </div>;
@@ -1083,7 +1087,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   );
 
   return (
-    <div className={`app${showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} data-icons={icons || undefined} style={settings.sideW ? { '--side-user': `${term ? Math.max(SIDE_MIN, settings.sideW) : settings.sideW}px` } as React.CSSProperties : undefined}>
+    <div className={`app${halves ? ' halves' : showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} data-icons={icons || undefined} style={widths(settings, term)}>
       <header className={`topbar${selecting && !joined ? ' picking' : ''}${(topTitle || driveHead || small) && (finding || ask || searching) ? ' typing' : ''}${small ? ' small' : ''}`}>
         {selecting && !joined ? <>{!phone && burger}{selection}{!phone && viewSwitch}</> : small ? (
           <>
@@ -1160,7 +1164,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
         <Sidebar section={section} go={go} away={slides && !drawer} icons={icons} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openClaude={() => { setLinking(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} />
       </aside>
-      {!slides && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={term ? SIDE_MIN : SIDE_ICONS} />}
+      {!slides && !halves && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={term ? SIDE_MIN : SIDE_ICONS} />}
 
       {dual ? (
         <main className="main dual">
@@ -1187,6 +1191,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       ) : wiki ? (
         <main className={`main wiki${phone || wiki.id === 'records' ? '' : ' split'}`}>
           <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={openNote} openSettings={() => setShowSettings(true)} />
+          {!phone && !term && wiki.id !== 'records' && <ListGrip frame={frame} />}
         </main>
       ) : (
       <main className={`main ${view}`}>
@@ -1212,19 +1217,21 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
           {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
           {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : listing}
           {view === 'split' && fab}
+          {view === 'list' && !phone && !term && total > 0 && <OneGrip frame={frame} />}
         </div>
         {view === 'split' && (!term || shown) && (
           <div className="edit-pane" data-drop={beside && 'pane:0'}>
             {shown ? <EditorSlot /> : <p className="edit-empty">왼쪽에서 메모를 고르세요</p>}
           </div>
         )}
+        {view === 'split' && !term && <><ListGrip frame={frame} />{shown && !rail && <NoteGrip frame={frame} side="split" />}</>}
       </main>
       )}
 
       {view !== 'split' && fab}
 
       {view !== 'split' && shown && (
-        <Backdrop close={fold}><EditorSlot /></Backdrop>
+        <Backdrop close={fold}><EditorSlot />{!phone && !rail && <><NoteGrip frame={frame} side="left" /><NoteGrip frame={frame} side="right" /></>}</Backdrop>
       )}
       {!dual && shown && hosted(editor(open, shown, active, view === 'split'))}
       {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => smooth('fade', () => setRecord(null))} openNote={openNote} />}
@@ -1240,53 +1247,13 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   );
 }
 
-/** 왼쪽 메뉴의 오른쪽 끝. 끌어서 너비를 바꾸고, 가장 좁히면 아이콘만 남는다. 두 번 누르면 처음 너비로 돌아간다. */
-function SideGrip({ frame, icons, setIcons, least }: { frame: React.RefObject<HTMLDivElement | null>; icons: boolean; setIcons: (on: boolean) => void; least: number }) {
-  const from = useRef<{ x: number; w: number; id: number } | null>(null);
-  const now = () => frame.current!.querySelector<HTMLElement>('.side')!.getBoundingClientRect().width;
-  const put = (w: number) => {
-    const small = least < SIDE_MIN && onlyIcons(w);
-    frame.current!.style.setProperty('--side-user', `${small ? SIDE_ICONS : Math.round(Math.max(SIDE_MIN, w))}px`);
-    setIcons(small);
-  };
-  // 화면이 좁아 메뉴가 덜 넓어졌으면 보이는 너비를 적어 둔다
-  const keep = () => void setSettings({ sideW: Math.round(now()) });
-  const end = (e: React.PointerEvent) => {
-    if (from.current?.id !== e.pointerId) return;
-    from.current = null;
-    e.currentTarget.classList.remove('on');
-    keep();
-  };
-  return (
-    <div className="side-grip" role="separator" aria-orientation="vertical" aria-label="왼쪽 메뉴 너비" title="끌어서 메뉴 너비 바꾸기 (두 번 누르면 처음 너비)" tabIndex={0}
-      onPointerDown={(e) => {
-        if (e.button) return;
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        e.currentTarget.classList.add('on');
-        from.current = { x: e.clientX, w: now(), id: e.pointerId };
-      }}
-      onPointerMove={(e) => { if (from.current?.id === e.pointerId) put(from.current.w + e.clientX - from.current.x); }}
-      onPointerUp={end} onPointerCancel={end}
-      onDoubleClick={() => { frame.current!.style.removeProperty('--side-user'); void setSettings({ sideW: undefined }); setIcons(false); }}
-      onKeyDown={(e) => {
-        const d = { ArrowLeft: -12, ArrowRight: 12 }[e.key];
-        if (!d) return;
-        e.preventDefault();
-        // 가장 좁은 너비와 아이콘만 남은 너비 사이는 건너뛴다
-        put(d < 0 && now() <= SIDE_MIN ? SIDE_ICONS : icons && d > 0 ? SIDE_MIN : now() + d);
-        keep();
-      }} />
-  );
-}
-
 /** 휴대폰의 맨 위 줄 오른쪽 끝 단추를 눌렀을 때 */
 function PhoneMenu({ view, setView, sort, setSort: pick, add }: { view: ViewMode; setView: (v: ViewMode) => void; sort: SortKey | null; setSort: (k: SortKey) => void; /** 폴더를 보고 있을 때만 */ add?: (name: string) => void }) {
   const [naming, setNaming] = useState(false);
   if (naming && add) return <NewFolder done={add} />;
   return (
     <div className="menu">
-      {VIEWS.filter(([v]) => v !== 'split').map(([v, I, label]) => <button type="button" key={v} className={`menu-item${view === v ? ' on' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}><I size={17} /> {label}</button>)}
+      {VIEWS.map(([v, I, label]) => <button type="button" key={v} className={`menu-item${view === v ? ' on' : ''}`} aria-pressed={view === v} onClick={() => setView(v)}><I size={17} /> {label}</button>)}
       {sort && <hr />}
       {sort && (Object.keys(SORTS) as SortKey[]).map((k) => <button type="button" key={k} className={`menu-item${sort === k ? ' on' : ''}`} aria-pressed={sort === k} onClick={() => pick(k)}><ArrowUpDown size={17} /> {SORTS[k]}</button>)}
       {add && <hr />}

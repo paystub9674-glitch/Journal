@@ -103,17 +103,24 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 
 /* 전체 틀 */
 /* 폴더와 목록이 화면의 3분의 2를 넘지 않게 해서 메모가 언제나 3분의 1은 차지한다. --side-user는 끌어서 정한 메뉴의 너비 */
-.app { --side-w: min(var(--side-user, 232px * var(--tz)), var(--side-max)); --side-max: min(30vw, 20.8vw + 3.2vw * var(--tz) + var(--side-user, 0px)); --list-w: min(340px, 36vw); position: relative; display: grid; height: 100dvh; grid-template: auto minmax(0, 1fr) / var(--side-w) minmax(0, 1fr); padding: var(--safe-t) var(--safe-r) 0 var(--safe-l); }
+.app { --side-w: min(var(--side-user, 232px * var(--tz)), var(--side-max)); --side-max: min(30vw, 20.8vw + 3.2vw * var(--tz) + var(--side-user, 0px)); --list-w: var(--list-user, min(340px, 36vw)); --note-w: var(--note-user, 760px); --one-w: var(--one-user, 760px); position: relative; display: grid; height: 100dvh; grid-template: auto minmax(0, 1fr) / var(--side-w) minmax(0, 1fr); padding: var(--safe-t) var(--safe-r) 0 var(--safe-l); }
 .app.no-side { --side-w: 0px; }
-/* 왼쪽 메뉴의 너비를 바꾸는 손잡이. 목록과의 경계에 걸쳐 있다. */
-.side-grip { position: absolute; z-index: 4; grid-area: 2 / 1 / 3 / 2; top: 0; bottom: 0; right: -5px; width: 10px; cursor: col-resize; touch-action: none; }
-.side-grip::before { content: ''; position: absolute; inset: 0 4px; background: transparent; transition: background 0.15s; }
-.side-grip:is(.on, :focus-visible)::before { background: var(--accent); } .side-grip:focus-visible { outline: 0; }
-@media (hover: hover) { .side-grip:hover::before { background: var(--accent); } }
+/* 칸의 너비를 바꾸는 손잡이(ui/Grips.tsx). 칸과 칸의 경계에 걸쳐 있다. 손가락으로 쓰는 기기에서는 손잡이를 늘 보이고 넓게 잡는다. */
+.grip { --half: 5px; position: absolute; z-index: 4; top: 0; bottom: 0; width: calc(var(--half) * 2); cursor: col-resize; touch-action: none; }
+.grip::before { content: ''; position: absolute; inset: 0 calc(var(--half) - 1px); background: transparent; transition: background 0.15s; }
+.grip:is(.on, :focus-visible)::before { background: var(--accent); } .grip:focus-visible { outline: 0; }
+@media (hover: hover) { .grip:hover::before { background: var(--accent); } }
 @media (pointer: coarse) {
-  .side-grip { right: -11px; width: 22px; }
-  .side-grip::after { content: ''; position: absolute; top: calc(50% - 20px); left: 9px; width: 4px; height: 40px; border-radius: 2px; background: color-mix(in srgb, var(--text) 24%, transparent); }
+  .grip { --half: 11px; }
+  .grip::after { content: ''; position: absolute; top: calc(50% - 20px); left: calc(var(--half) - 2px); width: 4px; height: 40px; border-radius: 2px; background: color-mix(in srgb, var(--text) 24%, transparent); }
 }
+.side-grip { grid-area: 2 / 1 / 3 / 2; right: calc(var(--half) * -1); }
+.list-grip { left: calc(var(--list-w) - var(--half)); }
+/* 정하지 않았으면 화면의 오른쪽 끝에 있다. 손가락으로 끝을 밀면 뒤로 가기가 되므로 조금 안쪽에 둔다. */
+.note-grip.split { left: min(var(--list-w) + var(--note-user, 200vw) - var(--half), 100% - var(--half) * 2); }
+@media (pointer: coarse) { .note-grip.split { left: min(var(--list-w) + var(--note-user, 200vw) - var(--half), 100% - 46px); top: calc(50% - 36px); bottom: auto; height: 72px; &::after { top: 16px; } } .main.split:has(> .note-grip) .editor-scroll { padding-right: 48px; } }
+.note-grip:is(.left, .right) { z-index: 1; top: 24px; bottom: 24px; } .note-grip.left { left: max(0px, 50% - var(--note-w) / 2 - var(--half)); } .note-grip.right { right: max(0px, 50% - var(--note-w) / 2 - var(--half)); }
+.one-grip { left: min(50% + var(--one-w) / 2 - var(--half), 100% - 20px - var(--half) * 2); }
 .app.no-side .side:not(.drawer) { visibility: hidden; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 /* 맨 위 줄의 자리는 단추와 제목이 먼저 쓰고, 찾기 칸은 남는 만큼만 쓴다. 'Search'도 적지 못하게 좁아지면 돋보기만 남는다. */
@@ -257,7 +264,7 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 
 /* 목록 */
 .main { min-width: 0; min-height: 0; display: grid; }
-.main.split { grid-template-columns: var(--list-w) minmax(0, 1fr); }
+.main.split { position: relative; grid-template-columns: var(--list-w) minmax(0, 1fr); > .edit-pane { max-width: var(--note-user, none); } &:has(> .note-grip) > .edit-pane { border-right: 1px solid var(--line); } }
 .slot, .editor-host { display: contents; }
 .main.dual { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .dual .edit-pane { border-left: 1px solid var(--line); border-top: 2px solid transparent; }
@@ -267,7 +274,7 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .pick { height: 100%; display: flex; flex-direction: column; }
 .pick .notes { padding-inline: 12px; }
 .pane-note { padding: 0 20px 8px; font-size: 14px; }
-.list-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.list-pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .split .list-pane { border: solid var(--line); border-width: 0 1px; }
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 56px; padding: 8px 20px; }
 .head h1 { font-size: 20px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -388,7 +395,7 @@ html[data-keys] {
 }
 
 /* 목록형: 카드를 읽기 좋은 폭으로 한 줄에 하나씩 */
-.notes.one > * { width: min(760px, 100%); margin-inline: auto; } .notes.one > section { margin-bottom: 20px; }
+.notes.one > * { width: min(var(--one-w), 100%); margin-inline: auto; } .notes.one > section { margin-bottom: 20px; }
 .one .card { padding: 14px 18px; h3 { font-size: 17px; } } .one .card-body { max-height: 236px; font-size: 15px; line-height: 1.6; }
 .one .thumbs { margin: -14px -18px 12px; }
 
@@ -404,7 +411,7 @@ html[data-keys] {
 /* 편집 */
 .modal { position: fixed; z-index: 40; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / 0.42); }
 .modal:has(> .slot) { padding-block: 8px; } [data-phone] .modal:has(> .slot) { padding-block: 0; }
-.editor { display: flex; flex-direction: column; width: min(760px, 100%); height: 100%; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-lg); }
+.editor { display: flex; flex-direction: column; width: min(var(--note-w), 100%); height: 100%; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-lg); }
 .editor.inline { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
 .edit-pane { min-width: 0; min-height: 0; background: var(--surface); }
 .edit-empty { margin-top: 30vh; text-align: center; color: var(--dim); }
@@ -1115,6 +1122,8 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
 
 :where(html[data-phone]) {
   .app, .app.no-side { grid-template-columns: minmax(0, 1fr); }
+  /* 계층형: 위 절반은 왼쪽 메뉴, 아래 절반은 메모 목록 */
+  .app.halves { grid-template: auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); > .side { border-bottom: 1px solid var(--line); .side-scroll { padding-bottom: 12px; } } }
   .topbar { position: relative; padding: 6px 8px; gap: 0; }
   /* 제목은 화면의 한가운데에 둔다. 이름이 길어 오른쪽 단추에 닿을 때만 왼쪽으로 비킨다. */
   .topbar.small { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr); }
@@ -1192,7 +1201,7 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
 .rail .cal-title-btn { min-height: 46px; padding: 0; } .rail .cal-title-btn h1 { flex-direction: column; align-items: center; gap: 0; font-size: 17px; line-height: 1.2; } .rail .cal-title-btn small { font-size: 11.5px; }
 .rail .cal-week { padding-block: 4px 3px; }
 .rail .drawer { width: min(300px, 46vw); padding-left: var(--safe-l); } .app.rail:has(> .drawer) { grid-template-columns: minmax(0, 1fr); }
-.rail .main.split { grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); }
+.rail .main.split { --list-w: var(--list-user, 42%); }
 .rail .side-scroll { padding-top: 4px; }
 .rail .head { min-height: 44px; padding: 4px 10px; }
 .rail .head h1 { font-size: 17px; }
