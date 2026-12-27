@@ -9,6 +9,9 @@ import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.verify.domain.DomainVerificationManager;
+import android.content.pm.verify.domain.DomainVerificationUserState;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Build;
@@ -23,6 +26,7 @@ import android.service.notification.NotificationListenerService;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -50,6 +54,8 @@ public class RemindersPlugin extends Plugin {
     private String query;
     /** 위젯에서 누른 것: 새 메모를 무엇으로 시작할지, 어느 화면을 열지 */
     private String go;
+    /** 카메라로 찍은 로그인 QR에 적힌 것 */
+    private String pair;
 
     @Override
     public void load() {
@@ -64,15 +70,20 @@ public class RemindersPlugin extends Plugin {
         if (readIntent(intent)) wake();
     }
 
-    private boolean readIntent(Intent i) {
+    @VisibleForTesting
+    boolean readIntent(Intent i) {
         if (i == null) return false;
         String id = i.getStringExtra(Reminders.EXTRA_ID);
         Uri link = i.getData();
         // 휴대폰의 검색에서 메모를 눌렀거나, 찾던 말을 그대로 들고 들어왔다
         if (id == null && link != null && "journal".equals(link.getScheme()) && "note".equals(link.getAuthority())) id = link.getLastPathSegment();
+        String page = link != null && "https".equals(link.getScheme()) ? link.getFragment() : null;
+        if (id == null && page != null && page.startsWith("m/")) id = page.substring(2);
+        String ask = page != null && page.startsWith("in=") ? page.substring(3)
+            : link != null && "journal".equals(link.getScheme()) && "in".equals(link.getAuthority()) ? link.getLastPathSegment() : null;
         String text = Intent.ACTION_SEARCH.equals(i.getAction()) ? i.getStringExtra(SearchManager.QUERY) : null;
         String to = i.getStringExtra(Widgets.EXTRA_GO);
-        if (id == null && text == null && to == null) return false;
+        if (id == null && text == null && to == null && ask == null) return false;
         i.removeExtra(Reminders.EXTRA_ID);
         i.removeExtra(Widgets.EXTRA_GO);
         i.removeExtra(SearchManager.QUERY);
@@ -80,6 +91,7 @@ public class RemindersPlugin extends Plugin {
         openId = id;
         query = text;
         go = id == null ? to : null;
+        pair = ask;
         return true;
     }
 
@@ -201,16 +213,24 @@ public class RemindersPlugin extends Plugin {
 
     @PluginMethod
     public void takeActions(PluginCall call) {
-        JSONArray a = Reminders.takeActions(getContext());
-        JSObject r = new JSObject();
-        r.put("actions", a);
-        r.put("openId", openId);
-        r.put("query", query);
-        r.put("go", go);
+        JSObject r = waiting();
+        r.put("actions", Reminders.takeActions(getContext()));
         openId = null;
         query = null;
         go = null;
+        pair = null;
         call.resolve(r);
+    }
+
+    /** 앱을 연 까닭 */
+    @VisibleForTesting
+    JSObject waiting() {
+        JSObject r = new JSObject();
+        r.put("openId", openId);
+        r.put("query", query);
+        r.put("go", go);
+        r.put("pair", pair);
+        return r;
     }
 
     /** 다른 앱에서 공유한 것과 위젯에서 찍은 사진. 화면이 저장소에 넣고 나면 doneShared로 알린다. */
@@ -398,6 +418,34 @@ public class RemindersPlugin extends Plugin {
             }
         }
         call.reject("Claude를 열지 못했습니다. 질문은 복사해 두었습니다");
+    }
+
+    /** 웹 주소를 이 앱이 바로 여는지. 안드로이드 12부터는 사용자가 앱마다 켠다. */
+    @PluginMethod
+    public void linkState(PluginCall call) {
+        boolean can = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, on = false;
+        if (can) {
+            try {
+                DomainVerificationUserState s = getContext().getSystemService(DomainVerificationManager.class).getDomainVerificationUserState(getContext().getPackageName());
+                can = s != null;
+                if (s != null && s.isLinkHandlingAllowed())
+                    for (int how : s.getHostToStateMap().values()) on |= how != DomainVerificationUserState.DOMAIN_STATE_NONE;
+            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                can = false;
+            }
+        }
+        call.resolve(new JSObject().put("on", on).put("can", can));
+    }
+
+    @PluginMethod
+    public void openLinkSettings(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) throw new ActivityNotFoundException();
+            open(new Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, self()));
+        } catch (ActivityNotFoundException e) {
+            open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self()));
+        }
+        call.resolve();
     }
 
     private JSObject state() {

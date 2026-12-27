@@ -63,7 +63,7 @@ final class Safe {
         iv = mac(raw, "journal iv 1".getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 암호화하지 않았거나 아직 암호를 넣지 않았으면 null */
+    /** 암호화하지 않았거나 아직 열쇠를 받지 못했으면 null */
     static Safe of(SharedPreferences p) {
         String root = p.getString(ROOT, null), key = p.getString(KEY, null);
         return root == null || key == null ? null : new Safe(root, Base64.decode(key, Base64.DEFAULT));
@@ -84,7 +84,7 @@ final class Safe {
         NotificationManagerCompat.from(c).cancel(CHANNEL, 1);
     }
 
-    /** 다른 기기에서 암호화했는데 이 휴대폰은 아직 암호를 모른다. 암호화하지 않은 글을 올리지 않고 기다린다. */
+    /** 다른 기기에서 암호화했는데 이 기기에는 아직 열쇠가 없다. 암호화하지 않은 글을 올리지 않고 기다린다. */
     static boolean waiting(SharedPreferences p) {
         return p.getBoolean(WAIT, false);
     }

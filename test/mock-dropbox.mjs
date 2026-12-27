@@ -13,6 +13,8 @@ export async function startMock(port = 0) {
   const jobs = new Map();
   const calls = [];
   let n = 0;
+  /** 가짜 전달함(Firestore). README의 규칙대로 받는다 */
+  const relay = new Map();
   const state = { failNext: 0, pageSize: 7, token: 'refresh-ok', revoked: 0 };
   const rev = () => (++n).toString(16).padStart(9, '0');
   const entry = (f) => ({ '.tag': 'file', id: f.id, name: f.path.split('/').pop(), path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev, size: f.data.length, server_modified: f.at, content_hash: contentHash(f.data) });
@@ -89,6 +91,7 @@ export async function startMock(port = 0) {
 
   const server = createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', '*');
     res.setHeader('Access-Control-Allow-Headers', '*, Authorization, Content-Type, Dropbox-API-Arg');
     res.setHeader('Access-Control-Expose-Headers', 'Dropbox-API-Result, Retry-After');
     if (req.method === 'OPTIONS') return res.writeHead(200).end();
@@ -97,6 +100,23 @@ export async function startMock(port = 0) {
     const body = Buffer.concat(chunks);
     const url = req.url;
     calls.push(url);
+
+    const doc = /^\/v1\/projects\/([\w-]+)\/databases\/\(default\)\/documents\/box(?:\/(\w+)|\?documentId=(\w+))?$/.exec(url);
+    if (doc || url.startsWith('/v1/projects/')) {
+      const [, , id, made] = doc ?? [];
+      const no = (code, status, message) => send(res, code, { error: { code, status, message } });
+      if (state.relayDown === 'blocked') return req.socket.destroy();
+      if (state.relayDown) return no(404, 'NOT_FOUND', 'The database (default) does not exist for project x');
+      if (id && id.length === 32 && req.method === 'GET') return relay.has(id) ? send(res, 200, { name: url.slice(4), fields: { v: { stringValue: relay.get(id) } } }) : no(404, 'NOT_FOUND', `Document "${url.slice(4)}" not found.`);
+      if (id && id.length === 32 && req.method === 'DELETE') return relay.delete(id), send(res, 200, {});
+      const v = made && req.method === 'POST' ? JSON.parse(body).fields : null;
+      if (v && /^[0-9a-f]{32}$/.test(made) && Object.keys(v).join() === 'v' && v.v.stringValue.length < 4000) {
+        if (relay.has(made)) return no(409, 'ALREADY_EXISTS', 'Document already exists');
+        relay.set(made, v.v.stringValue);
+        return send(res, 200, { fields: v });
+      }
+      return no(403, 'PERMISSION_DENIED', 'Missing or insufficient permissions.');
+    }
 
     if (url === '/oauth2/token') {
       const q = new URLSearchParams(body.toString());
@@ -277,6 +297,6 @@ export async function startMock(port = 0) {
     return err(res, 404, 'unknown');
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, files, calls, state, put, move, removePath, reset: () => { for (const m of [files, folders, names, past, died, sessions, jobs]) m.clear(); log.length = calls.length = 0; }, text: (p) => files.get(p.toLowerCase())?.data.toString(), json: (p) => files.has(p) && JSON.parse(files.get(p).data), close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.address().port}`, files, calls, state, relay, put, move, removePath, reset: () => { for (const m of [relay, files, folders, names, past, died, sessions, jobs]) m.clear(); log.length = calls.length = 0; }, text: (p) => files.get(p.toLowerCase())?.data.toString(), json: (p) => files.has(p) && JSON.parse(files.get(p).data), close: () => server.close() };
 }
 

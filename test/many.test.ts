@@ -26,7 +26,7 @@ let mock: Awaited<ReturnType<typeof startMock>>;
 type Store = typeof import('../src/core/store');
 type Device = { name: string; store: Store; db: typeof import('../src/core/db'); gone: typeof import('../src/core/gone'); sync: typeof import('../src/core/sync'); on: boolean };
 const devices: Device[] = [];
-const PASS = '시험용 암호 여덟자';
+const SPARE = newSpare();
 const SAFE = '/앱/Journal Safe';
 const auth = { appKey: 'k', refreshToken: 'refresh-ok', account: 'dbid:test' };
 
@@ -105,7 +105,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     trace.push(`${d.name} 암호화`);
     sealer = d;
     try {
-      if (!safeOf(d).next) await d.store.prepareSafe({ appKey: 'SAFE', refreshToken: 'refresh-app', account: 'dbid:test' }, PASS, newSpare());
+      if (!safeOf(d).next) await d.store.prepareSafe({ appKey: 'SAFE', refreshToken: 'refresh-app', account: 'dbid:test' }, SPARE);
       await d.store.startSafe();
       trace.push(`${d.name} 암호화 끝`);
     } catch (e) {
@@ -115,8 +115,8 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     }
   };
   const enter = async (d: Device) => {
-    trace.push(`${d.name} 암호 넣기`);
-    await d.store.openSafe(PASS).then((ok) => { if (!ok && safeOf(d).need) throw new Error('암호가 맞지 않다'); }, (e) => { trace.push(`${d.name} 암호 넣기 실패: ${e.message}`); if (!mock.state.cut) throw e; });
+    trace.push(`${d.name} 복구 열쇠 넣기`);
+    await d.store.openSafe(SPARE).then((ok) => { if (!ok && safeOf(d).need) throw new Error('복구 열쇠가 맞지 않다'); }, (e) => { trace.push(`${d.name} 복구 열쇠 넣기 실패: ${e.message}`); if (!mock.state.cut) throw e; });
   };
   if (o.seal === 'before') await move(r.pick(devices));
   const when = o.seal === 'during' ? r.int(o.steps) : -1;
@@ -242,7 +242,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
   if (o.solo && json.some((x) => x.title.includes('겹친 수정본'))) fail.push('한 기기에서만 고쳤는데 사본이 생겼다');
   if (fail.length && process.env.TRACE) for (const l of await devices[0].store.allLogs()) for (const x of l.list) trace.push(`기록 ${x.at % 1e6} ${l.name}/${l.device} ${x.what} ${x.id.slice(0, 4)} ${x.title} ${x.why ?? ''}`);
   if (fail.length && process.env.TRACE) trace.push(JSON.stringify(json.map((x) => [x.id.slice(0, 4), [...wordsOf(x)], x.trashed, x.title])));
-  if (process.env.COUNT) console.log(['암호화 끝', '암호화 멈춤', '암호 넣기', '넣기 실패'].map((w) => `${w} ${trace.filter((t) => t.includes(w)).length}`).join(', '), sealer && !devices.every((d) => safeOf(d).on) ? '덜 됨' : '');
+  if (process.env.COUNT) console.log(['암호화 끝', '암호화 멈춤', '복구 열쇠 넣기', '넣기 실패'].map((w) => `${w} ${trace.filter((t) => t.includes(w)).length}`).join(', '), sealer && !devices.every((d) => safeOf(d).on) ? '덜 됨' : '');
   return { fail, trace, count: json.length };
 }
 
