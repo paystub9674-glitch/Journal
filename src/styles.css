@@ -1096,6 +1096,28 @@ textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); borde
 .ghost-chip.ok { background: var(--accent); color: var(--accent-text); }
 .ghost-chip small { display: block; font-size: 12.5px; opacity: 0.85; }
 /* 놓으면 들어갈 자리: 본문의 글줄 사이, 첨부를 받을 메모, 바깥에서 온 파일을 받을 곳 */
+.drop-frame { position: fixed; z-index: 79; border: 2.5px solid var(--accent); border-radius: 10px; pointer-events: none; }
+/* 클립보드(ui/ShelfBox.tsx). 무엇을 끄는 동안에는 놓을 자리가, 올려 둔 것이 있으면 단추가 오른쪽 아래에 나온다. */
+.shelf-zone { position: fixed; z-index: 60; right: 14px; bottom: calc(16px + var(--safe-b)); display: grid; place-items: center; align-content: center; gap: 3px; width: 96px; height: 76px; border: 2px dashed var(--dim); border-radius: 18px; background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--text); box-shadow: var(--shadow-lg); text-align: center; transition: width 0.14s ease-out, height 0.14s ease-out; }
+.shelf-zone b { font-size: 13px; } .shelf-zone small { color: var(--dim); font-size: 12.5px; }
+.shelf-zone.near { width: min(236px, 62vw); height: 132px; } .shelf-zone.near b { font-size: 16px; }
+.shelf-zone.over { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+body.dragging .fab-row, body:has(.shelf-zone) .fab-row { visibility: hidden; }
+.shelf { position: fixed; z-index: 50; right: 16px; bottom: calc(18px + var(--safe-b)); display: grid; justify-items: end; gap: 10px; pointer-events: none; transition: opacity 0.12s; }
+.shelf > * { pointer-events: auto; }
+.shelf.away { opacity: 0; } .shelf.away > * { pointer-events: none; }
+/* 새 메모 단추의 왼쪽에 나란히 둔다. 위에 두면 알림 말에 가린다. */
+:has(> .fab-row) > .shelf { right: 86px; bottom: calc(22px + var(--safe-b)); } :has(> .fab-row > .small) > .shelf { right: 140px; }
+:has(> .fab-row) > .shelf .shelf-panel { position: fixed; right: 16px; bottom: calc(88px + var(--safe-b)); }
+.shelf-btn { position: relative; display: grid; place-items: center; width: 50px; height: 50px; margin-right: 4px; padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+.shelf-count { position: absolute; top: -6px; right: -6px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; background: var(--accent); color: var(--accent-text); font-size: 12.5px; font-weight: 700; line-height: 21px; }
+.shelf-panel { display: flex; flex-direction: column; width: min(330px, calc(100vw - 32px)); max-height: min(52vh, 460px); padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-lg); } .shelf-panel > p { margin: 6px 8px 2px; font-size: 13px; }
+.shelf-head { display: flex; align-items: center; gap: 2px; padding-bottom: 4px; } .shelf-all { display: flex; flex: 1; align-items: baseline; gap: 7px; min-width: 0; min-height: 38px; padding: 0 8px; align-items: center; border-radius: 9px; text-align: left; cursor: grab; touch-action: none; } .shelf-head .btn { min-height: 34px; padding: 4px 9px; font-size: 13.5px; }
+.shelf-list { min-height: 0; overflow-y: auto; }
+.shelf-row { display: flex; align-items: center; border-radius: 10px; } .shelf-row:hover, .shelf-all:hover { background: var(--hover); }
+.shelf-item { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 50px; padding: 4px 8px; text-align: left; cursor: grab; } .shelf-item svg { flex: none; } .shelf-item b, .shelf-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .shelf-item b { font-size: 14.5px; font-weight: 600; } .shelf-item small { font-size: 12.5px; }
+body:has(:is(.settings, .sheet, .versions, .pageview, .ask-save)) .shelf, :root[data-keys] .shelf { display: none; }
+.shelf-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .shelf-form label { display: grid; align-content: start; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; } .shelf-form label.on { border-color: var(--accent); background: var(--accent-soft); } .shelf-form input { position: absolute; opacity: 0; } .shelf-form small { font-size: 12.5px; } .shelf-form label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drop-line { position: fixed; z-index: 79; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
 article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
 .drop-box { position: fixed; z-index: 79; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--bg) 55%, transparent); pointer-events: none; } .drop-box p { margin: 0; padding: 10px 18px; border-radius: 12px; background: var(--accent); color: var(--accent-text); font-weight: 700; text-align: center; } .drop-box.no { border-color: var(--dim); }
@@ -1166,6 +1188,7 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
   .editor-foot { order: 4; }
   .editor-scroll { order: 2; padding: 8px 18px 20px; }
   .toasts { left: 50%; transform: translateX(-50%); bottom: calc(104px + var(--safe-b)); }
+  body:has(.shelf-panel) .toasts { top: calc(66px + var(--safe-t)); bottom: auto; }
   .wide { display: none; }
   .seg.themes { width: 100%; } .seg.themes button { flex: 1 1 auto; padding: 0 6px; }
   .doc-top { padding: 8px 8px 8px 10px; }
@@ -1214,24 +1237,27 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-/* 메모를 PDF로 내보내거나 인쇄할 때(ui/printNote.ts). 화면의 테마와 상관없이 흰 종이에 검은 글씨다. */
+/* 메모를 PDF로 내보내거나 인쇄할 때(ui/printNote.ts, pdf/notePdf.ts). 화면의 테마와 상관없이 흰 종이에 검은 글씨다. */
+:is(#print-note, .paper) {
+  color: #111; font: 11pt/1.65 var(--note-font, sans-serif); word-break: keep-all; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  * { color: inherit; text-shadow: none; }
+  h1 { margin: 0 0 4px; font-size: 17pt; line-height: 1.35; } h2 { font-size: 14pt; margin: 14px 0 4px; } h3 { font-size: 12pt; margin: 12px 0 4px; }
+  h1, h2, h3 { break-after: avoid; }
+  > small { display: block; margin-bottom: 14px; color: #666; font-size: 9pt; }
+  p { margin: 0; min-height: 1.65em; } .file { color: #666; font-size: 9.5pt; }
+  ul, ol { margin: 0; padding-left: 1.5em; } ul[data-type='taskList'] { padding-left: 0; list-style: none; } ul[data-type='taskList'] ul[data-type='taskList'] { padding-left: 1.5em; }
+  li[data-checked] { display: flex; gap: 7px; > div { flex: 1; min-width: 0; } &[data-checked='true'] > div > p { color: #777; text-decoration: line-through; } }
+  img { display: block; max-width: 100%; max-height: 250mm; margin: 6px 0; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0; } td, th { border: 1px solid #999; min-width: 3.2em; padding: 4px 7px; text-align: left; vertical-align: top; } tr { break-inside: avoid; }
+  blockquote { margin: 6px 0; padding-left: 12px; border-left: 3px solid #bbb; } pre { padding: 8px 10px; background: #f1f1f1; white-space: pre-wrap; font: 10pt/1.5 var(--note-font); } mark { background: #fff0a0; }
+  hr { border: 0; border-top: 1px solid #bbb; margin: 10px 0; } a { text-decoration: underline; }
+}
+/* 화면 밖에 놓고 글자의 자리를 읽어 PDF를 만든다. 종이의 폭은 A4에서 여백을 뺀 178mm */
+:is(#print-note, .paper).off { position: fixed; left: -12000px; top: 0; width: 178mm; font-kerning: none; font-variant-ligatures: none; pointer-events: none; ul:not([data-type='taskList']), ol { list-style: none; } li { position: relative; } .mk { position: absolute; right: 100%; margin-right: 0.45em; white-space: nowrap; } }
 #print-note { display: none; }
 @page { margin: 16mm; }
 @media print {
   html.printing, html.printing body { height: auto; overflow: visible; background: #fff; }
   html.printing body > :not(#print-note) { display: none !important; }
-  html.printing #print-note {
-    display: block; color: #111; font: 11pt/1.65 var(--note-font, sans-serif); word-break: keep-all; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact;
-    * { color: inherit; text-shadow: none; }
-    h1 { margin: 0 0 4px; font-size: 17pt; line-height: 1.35; } h2 { font-size: 14pt; margin: 14px 0 4px; } h3 { font-size: 12pt; margin: 12px 0 4px; }
-    h1, h2, h3 { break-after: avoid; }
-    > small { display: block; margin-bottom: 14px; color: #666; font-size: 9pt; }
-    p { margin: 0; min-height: 1.65em; } .file { color: #666; font-size: 9.5pt; }
-    ul, ol { margin: 0; padding-left: 1.5em; } ul[data-type='taskList'] { padding-left: 0; list-style: none; } ul[data-type='taskList'] ul[data-type='taskList'] { padding-left: 1.5em; }
-    li[data-checked] { display: flex; gap: 7px; > div { flex: 1; min-width: 0; } &[data-checked='true'] > div > p { color: #777; text-decoration: line-through; } }
-    img { display: block; max-width: 100%; max-height: 250mm; margin: 6px 0; break-inside: avoid; }
-    table { width: 100%; border-collapse: collapse; margin: 6px 0; } td, th { border: 1px solid #999; padding: 4px 7px; text-align: left; vertical-align: top; } tr { break-inside: avoid; }
-    blockquote { margin: 6px 0; padding-left: 12px; border-left: 3px solid #bbb; } pre { padding: 8px 10px; background: #f1f1f1; white-space: pre-wrap; font: 10pt/1.5 var(--note-font); } mark { background: #fff0a0; }
-    hr { border: 0; border-top: 1px solid #bbb; margin: 10px 0; } a { text-decoration: underline; }
-  }
+  html.printing #print-note { display: block; }
 }

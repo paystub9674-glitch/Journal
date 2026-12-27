@@ -264,7 +264,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
     const drag = act.current!.canDrag(x);
     const dim = bar && days.slice(b.col, b.col + b.span).every((d) => d.slice(0, 7) !== month);
     return (
-      <button type="button" key={x.key} data-drag-ok title={`${x.time ? `${x.time} ` : ''}${x.title}`}
+      <button type="button" key={x.key} data-drag-ok data-drop={x.event && `event:${x.key}`} title={`${x.time ? `${x.time} ` : ''}${x.title}`}
         className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.event?.wait ? ' wait' : ''}`}
         style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + 1px)`, width: `calc((100% - var(--gut)) / 7 * ${b.span} - 3px)` } : {}) }}
         onPointerDown={(e) => { if (drag) act.current!.grab(e, x); }}

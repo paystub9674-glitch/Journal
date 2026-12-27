@@ -343,7 +343,7 @@ export function bring(id: string): Promise<void> {
   return p;
 }
 /** 메모를 베끼거나 다시 쓰기 전에 부른다. 덜 받은 채로 베끼면 빠진 것을 채울 데가 없다. */
-const complete = (ids: string[]) =>
+export const complete = (ids: string[]) =>
   pool(ids, 6, bring).catch(() => {
     throw new Error('아직 다 받지 못한 메모입니다. 인터넷에 연결되면 다시 해 주세요');
   });
@@ -632,6 +632,9 @@ function notDiary(ids: string[]): string[] {
 
 /** 폴더에 넣은 메모는 보관한 것이다 */
 const filed = (folderId: string | null): Partial<Note> => ({ folderId, archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, filedAt: Date.now(), firedAt: null });
+/** 새로 만드는 메모를 둘 자리. 폴더의 id, null은 Inbox, 'archive'는 Archive */
+export const placeIn = (to: string | null): Partial<Note> =>
+  to === 'archive' ? { folderId: null, archived: true, archivedAt: Date.now() } : liveFolder(to) ? filed(to) : { folderId: to, archived: false, archivedAt: null };
 /** 폴더로 옮긴다. 폴더에 넣으면 보관한 것이 되고, null이면 폴더에서 빼서 Inbox에 둔다. */
 export const moveToFolder = (list: string[], folderId: string | null): Promise<void> => {
   const ids = notDiary(list);
@@ -1701,7 +1704,7 @@ const swapIds = (doc: JSONContent | null, map: Map<string, string>): JSONContent
   };
 
 /** 똑같은 메모를 하나 더 만든다. 알림은 원래 메모에만 둔다. 첨부는 따로 저장해 한쪽을 고쳐도 다른 쪽이 바뀌지 않는다. */
-export async function duplicate(id: string): Promise<string> {
+export async function duplicate(id: string, to?: Partial<Note>): Promise<string> {
   await complete([id]);
   const n = findNote(id);
   if (!n) throw new Error('메모를 찾지 못했습니다');
@@ -1730,6 +1733,7 @@ export async function duplicate(id: string): Promise<string> {
     color: n.color,
     // 알림이 울려 나온 메모도 사본은 원래 폴더에 둔다
     folderId: n.folderId,
+    ...to,
     tags: n.tags,
     keywords: n.keywords,
     ...(n.unseen ? { unseen: true } : {}),

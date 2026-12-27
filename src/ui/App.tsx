@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { morningOf, onceAt } from '../core/bells';
 import { editors } from '../editor/current';
 import { NoteEditor, type StartWith } from '../editor/NoteEditor';
-import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, PAPER, placeOf, sortOf, TODO, TRASH_DAYS, type EventLink, type Note, type SortKey } from '../core/model';
+import { allKeywords, awayAt, derivedText, folderOrder, folderPath, inDiary, NOTES, placeOf, sortOf, TODO, TRASH_DAYS, type EventLink, type Note, type SortKey } from '../core/model';
 import { tieOf } from '../core/ties';
 import type { FeedEvent } from '../core/ics';
 import { forgetWanted, noteAt, readAddress, readIn, showAddress } from '../core/address';
@@ -30,7 +30,7 @@ import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
 import { AskPanel, askClaude } from './Ask';
 import { calendarBack, calendarFind, CalendarView, showEvent } from './CalendarView';
-import { hands, nodeFor, toDrive, type Carry } from './carry';
+import { hands, nodeFor } from './carry';
 import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
 import { parentOf } from '../core/drive';
@@ -51,6 +51,8 @@ import { PopButton } from './Popover';
 import { PullSync } from './PullSync';
 import { Presets } from './Presets';
 import { Settings, type SettingPart } from './Settings';
+import { land, noteItem, shelve, type Item } from './shelf';
+import { Shelf, ShelfAsk } from './ShelfBox';
 import { compareNotes, dropNotes, sectionKey, Sidebar, type Section } from './Sidebar';
 import { SuggestView } from './SuggestView';
 import { LoginButton, useSyncTrouble } from './Sync';
@@ -192,7 +194,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   /** 기기를 눕힌 동안의 보기 방식. 눕힐 때마다 계층 보기로 시작하고, 세워서 볼 때의 방식은 설정에 따로 남아 있다. */
   const [flat, setFlat] = useState<ViewMode>('split');
   /** 드롭박스의 어느 폴더에 올릴지 고르는 첨부 */
-  const [toUpload, setToUpload] = useState<Carry | null>(null);
+  const [toUpload, setToUpload] = useState<{ name?: string; what?: string; done: (dir: string) => void } | null>(null);
   const [showSettings, setShowSettings] = useState<boolean | SettingPart>(false);
   const settingBack = useRef<(() => boolean) | null>(null);
   /** 캘린더 프리셋을 고치는 창 */
@@ -596,10 +598,23 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   };
   Object.assign(hands, {
     open: (id: string) => openNote(id),
-    drive: (c: Carry) => (s.auth ? setToUpload(c) : toast('드롭박스를 연결하면 Drive로 옮길 수 있습니다')),
+    pickDir: (o, done) => (s.auth && !s.safe.lite ? setToUpload({ ...o, done }) : toast('드롭박스를 연결하면 Drive로 옮길 수 있습니다')),
+    here: () => (searching || within ? null : section.k === 'folder' ? `folder:${section.id}` : section.k === 'inbox' || section.k === 'archive' ? section.k : null),
+    visit: (to) => {
+      if (to === 'calendar') void setSettings({ calView: 'month' });
+      go({ k: to });
+      setDrawer(false);
+    },
+    bells: () => void ensureNotifications(),
     files: (files: File[], folder?: string) => void takeFiles(files, folder),
     place: () => (section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? 'Inbox') : 'Inbox')
-  } satisfies typeof hands);
+  } satisfies Omit<typeof hands, 'drive'>);
+  /** 클립보드에 올려 둔 것을 연다 */
+  const openHeld = (i: Item) => {
+    if (i.k === 'event') eventRef.current(i.link);
+    else if (i.k === 'drive') { if (shown) close(); setSection(i.item.path.lastIndexOf('/') > 0 ? { k: 'drive', path: parentOf(i.item.path) } : { k: 'drive' }); }
+    else openNote(i.noteId);
+  };
   const writeDiary = async (date: string) => {
     if (s.hide?.diary) return toast('이 PC에서는 일기를 숨겨 두었습니다. Setting의 잠금과 암호화에서 바꿀 수 있습니다');
     const { id, isNew } = await openDiary(date);
@@ -625,7 +640,10 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   };
   const drop = (t: string, ids: string[], at: { x: number; y: number }) => {
     const list = groups.flatMap((g) => g.notes.map((n) => n.id));
+    const held = () => [...list.filter((id) => ids.includes(id)), ...ids.filter((id) => !list.includes(id))].map((id) => noteItem(id));
     if (t.startsWith('pane:')) show(ids[0], {}, Number(t.slice(5)));
+    else if (t === 'shelf') shelve(held());
+    else if (t === 'drive' || t.startsWith('event:')) void land(t, held(), at);
     else if (t.startsWith('day:')) {
       const at = morningOf(t.slice(4));
       if (at === null) return toast('이미 지난 날에는 리마인더를 걸 수 없습니다');
@@ -681,7 +699,8 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       onMove: (x) => { if (phone && !halves && movable && x < 28) setDrawer(true); },
       accepts: (t) => {
         if (t.startsWith('body:')) return !ids().includes(t.slice(5));
-        if (!t.startsWith('place:')) return t !== 'drive';
+        if (t === 'drive') return !!s.auth;
+        if (!t.startsWith('place:')) return true;
         const anchor = t.split(':')[1];
         const g = groups.find((x) => x.notes.some((m) => m.id === n.id));
         // 고정한 메모와 고정하지 않은 메모는 따로 모이므로 같은 묶음 안에서만 옮긴다
@@ -1237,11 +1256,13 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       {!dual && shown && hosted(editor(open, shown, active, view === 'split'))}
       {record && <RecordPopup id={record} all={entries(s.wiki.files, notes)} close={() => smooth('fade', () => setRecord(null))} openNote={openNote} />}
       {presets && <Presets close={() => smooth('fade', () => setPresets(false))} />}
-      {toUpload && <MoveBox name={toUpload.a.mime === PAPER ? '필기' : toUpload.a.name} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); void toDrive(toUpload, dir); }} />}
+      {toUpload && <MoveBox name={toUpload.name} what={toUpload.what} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); toUpload.done(dir); }} />}
       <UpdateAsk />
       <SafeAsk />
       {showSettings && <Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} />}
       <DragGhost />
+      <ShelfAsk />
+      <Shelf open={openHeld} phone={phone} />
       {linking && <ClaudeLink close={() => smooth('fade', () => setLinking(false))} toSafe={() => setShowSettings('safe')} />}
       {asker && s.ready && <LetIn text={asker} close={() => smooth('fade', answered)} toSafe={() => setShowSettings('safe')} />}
     </div>
@@ -1556,18 +1577,23 @@ function DragGhost() {
   if (d.kind === 'outside') return <div className={`drop-box${d.over ? '' : ' no'}`} style={d.box}><p>{d.label}</p></div>;
   const over = d.over ?? '';
   const hint =
-    d.kind === 'file' ? (over === 'drive' ? 'Drive로 옮기기' : over && '이 메모로 옮기기')
+    over === 'shelf' ? '클립보드에 올려 두기'
+    : over.startsWith('event:') ? '이 일정과 잇기'
+    : d.kind === 'shelf' || d.kind === 'drive' ? (over.startsWith('into:') || over.startsWith('body:') ? '이 메모에' : over.startsWith('day:') ? `${Number(over.slice(9, 11))}월 ${Number(over.slice(12))}일` : over === 'calendar' ? '잠시 멈추면 달력이 열립니다' : over === 'drive' ? '놓으면 폴더를 고릅니다. 잠시 멈추면 Drive가 열립니다' : over.startsWith('drive:') ? `‘${over.slice(over.lastIndexOf('/') + 1).replace('drive:', '') || 'Drive'}’ 폴더에` : '')
+    : d.kind === 'file' ? (over === 'drive' ? 'Drive로 옮기기' : over && '이 메모로 옮기기')
     : d.kind !== 'note' ? ''
     : over.startsWith('body:') ? '메모 주소 넣기'
     : over.startsWith('pane:') ? '함께 보기'
     : over.startsWith('day:') ? `${Number(over.slice(9, 11))}월 ${Number(over.slice(12))}일 08시 리마인더`
     : over === 'calendar' ? '잠시 멈추면 달력이 열립니다'
+    : over === 'drive' ? '놓으면 폴더를 고릅니다'
     : '';
   const line = over.startsWith('body:') && editors.get(over.slice(5))?.aim(d.x, d.y);
   return (
     <>
       {line && <div className="drop-line" style={line} />}
-      {(!d.native || hint) && <div className={`ghost-chip${over ? ' ok' : ''}`} style={{ transform: `translate(${d.x + 12}px, ${d.y + 12}px)` }}>{!d.native && d.label}{hint && <small>{hint}</small>}</div>}
+      {d.box && <div className="drop-frame" style={d.box} />}
+      {(!d.native || hint) && <div className={`ghost-chip${over ? ' ok' : ''}`} style={{ transform: `translate(${d.x > innerWidth - 240 ? `calc(${d.x - 12}px - 100%)` : `${d.x + 12}px`}, ${d.y > innerHeight - 80 ? `calc(${d.y - 12}px - 100%)` : `${d.y + 12}px`})` }}>{!d.native && d.label}{hint && <small>{hint}</small>}</div>}
     </>
   );
 }

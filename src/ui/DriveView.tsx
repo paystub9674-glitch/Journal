@@ -14,6 +14,7 @@ import { isNative } from '../core/native';
 import { toast, useStore } from '../core/store';
 import { sheetKind } from '../sheet/kind';
 import { SheetView, type LooseFile } from '../sheet/SheetView';
+import { hands } from './carry';
 import { clickSuppressed, holdStart, marqueeStart, pickByClick, type Anchor } from './dnd';
 import { DriveText } from './DriveText';
 import { pickFiles, saveBlob } from './files';
@@ -21,6 +22,7 @@ import { typing } from './keys';
 import { Backdrop } from './Modal';
 import { PopButton } from './Popover';
 import { saveAs } from './saveStream';
+import { carryItems, driveItem } from './shelf';
 
 const SORTS: Record<DriveSort, string> = { name: '이름순', new: '최근 수정순', big: '크기순' };
 /** 이보다 긴 글은 화면에서 고치기에 너무 느리다 */
@@ -113,6 +115,12 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
     window.addEventListener('keydown', all);
     return () => window.removeEventListener('keydown', all);
   }, [order]);
+
+  // 클립보드에서 놓은 것이 다 올라가면 목록을 새로 받는다
+  useEffect(() => {
+    hands.drive = () => void reload();
+    return () => { hands.drive = () => {}; };
+  }, [reload]);
 
   /** 오래 걸리는 일. 하는 동안 무엇을 하는지 보이고 그만둘 수 있다. */
   const run = async (label: string, f: (signal: AbortSignal, on: (done: number, all: number) => void) => Promise<void>, stoppable = true) => {
@@ -338,6 +346,22 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
       onEmpty: unpick
     });
   };
+  /**
+   * 손가락으로 길게 누르면 고르고, 그대로 움직이면 끌어 다른 폴더나 클립보드에 놓는다.
+   * 마우스로 줄 위를 끌면 영역 고르기이므로, 아이콘이나 이미 고른 줄을 잡았을 때만 끈다.
+   */
+  const isMouse = useRef(true);
+  const press = (e: React.PointerEvent, x: DriveItem) => {
+    isMouse.current = e.pointerType === 'mouse';
+    if (!canPick(x) || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const on = picked.has(x.path);
+    const pick = () => { anchor.current = { id: x.path, base: new Set([x.path]) }; setPicked(new Set([x.path])); };
+    const grip = (e.target as Element).closest('svg');
+    if (isMouse.current && !on && !grip) { if (!some) holdStart(e, pick); return; }
+    e.stopPropagation();
+    const list = (on ? chosen : [x]).map(driveItem);
+    carryItems(e, 'drive', () => list, { onHold: on ? undefined : some ? () => setPicked(new Set([...picked, x.path])) : pick, onEnd: unpick });
+  };
   const click = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }, x: DriveItem) => {
     if (clickSuppressed()) return;
     const next = canPick(x) ? pickByClick(e, x.path, order, picked, anchor) : null;
@@ -347,7 +371,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
   };
 
   return (
-    <main className={`main drive${over ? ' over' : ''}`}
+    <main className={`main drive${over ? ' over' : ''}`} data-dir={auth && !ours ? path : undefined}
       onDragOver={(e) => { if (auth && !ours && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
       onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); if (auth && !ours) upload([...e.dataTransfer.files]); }}>
@@ -366,13 +390,12 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
                   const I = iconOf(x);
                   const have = !x.folder && kept.get(driveKey(x.path))?.rev === x.rev;
                   return (
-                    <div className={`row drive-row${picked.has(x.path) ? ' picked' : ''}`} key={x.path} {...(canPick(x) && { 'data-id': x.path })}>
+                    <div className={`row drive-row${picked.has(x.path) ? ' picked' : ''}`} key={x.path} {...(canPick(x) && { 'data-id': x.path })} {...(x.folder && !isOurs(x.path) && { 'data-dir': x.path })}>
                       {canPick(x) ? (
                         <label className="drive-pick"><input type="checkbox" checked={picked.has(x.path)} aria-label={`${x.name} 고르기`}
                           onChange={() => {}} onClick={(e) => setPicked(pickByClick({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false }, x.path, order, picked, anchor)!)} /></label>
                       ) : <span className="drive-pick" />}
-                      <button type="button" className="drive-open" onClick={(e) => click(e, x)}
-                        onPointerDown={(e) => { if (canPick(x) && !some) holdStart(e, () => { anchor.current = { id: x.path, base: new Set([x.path]) }; setPicked(new Set([x.path])); }); }}>
+                      <button type="button" className="drive-open" data-drag-ok onClick={(e) => click(e, x)} onPointerDown={(e) => press(e, x)} onContextMenu={(e) => { if (canPick(x) && !isMouse.current) e.preventDefault(); }}>
                         <I size={21} />
                         <span className="row-main">
                           <b>{x.name}</b>
@@ -460,8 +483,8 @@ function NameBox({ title, initial, done, close }: { title: string; initial: stri
 
 /** 옮길 폴더를 고른다. 폴더를 눌러 안으로 들어간다. */
 const NONE: DriveItem[] = [];
-export function MoveBox({ items = NONE, name, done, close }: { items?: DriveItem[]; /** 메모의 첨부를 올릴 때 그 이름 */ name?: string; done: (dir: string) => void; close: () => void }) {
-  const from = name === undefined ? parentOf(items[0].path) : null;
+export function MoveBox({ items = NONE, name, what, done, close }: { items?: DriveItem[]; /** 메모의 첨부를 올릴 때 그 이름 */ name?: string; /** 메모나 여러 가지를 넣을 때. ‘…’을 */ what?: string; done: (dir: string) => void; close: () => void }) {
+  const from = items.length ? parentOf(items[0].path) : null;
   const [at, setAt] = useState(from ?? '');
   const [list, setList] = useState<DriveItem[] | null>(null);
   const [err, setErr] = useState('');
@@ -475,7 +498,7 @@ export function MoveBox({ items = NONE, name, done, close }: { items?: DriveItem
   return (
     <Backdrop close={close}>
       <div className="ask-save drive-move" role="dialog" aria-label="옮길 폴더 고르기">
-        <h2>{items.length > 1 ? `${items.length}개를` : `‘${name ?? items[0].name}’${josa(name ?? items[0].name, '을')}`} 옮길 폴더</h2>
+        <h2>{what ? `${what} 넣을 폴더` : items.length > 1 ? `${items.length}개를` : `‘${name ?? items[0].name}’${josa(name ?? items[0].name, '을')}`}{!what && ' 옮길 폴더'}</h2>
         <div className="drive-at">
           <button type="button" className="icon" disabled={!at} onClick={() => setAt(parentOf(at))} aria-label="위 폴더로" title="위 폴더로" data-t="cd .."><ArrowLeft size={19} /></button>
           <b>{at ? at.slice(1).replaceAll('/', ' / ') : 'Drive'}</b>
@@ -485,7 +508,7 @@ export function MoveBox({ items = NONE, name, done, close }: { items?: DriveItem
             <button type="button" className="menu-item" key={x.path} onClick={() => setAt(x.path)}><Folder size={18} /><span className="grow">{x.name}</span><ChevronRight size={16} /></button>
           ))}
         </div>
-        <button type="button" className="btn" disabled={at === from || !!err} onClick={() => done(at)}>{at === from ? '지금 있는 폴더입니다' : `‘${nameOf(at) || 'Drive'}’${josa(nameOf(at) || 'Drive', '로')} 옮기기`}</button>
+        <button type="button" className="btn" disabled={at === from || !!err} onClick={() => done(at)}>{at === from ? '지금 있는 폴더입니다' : `‘${nameOf(at) || 'Drive'}’${josa(nameOf(at) || 'Drive', '로')} ${what ? '정하기' : '옮기기'}`}</button>
         <button type="button" className="btn ghost" data-close onClick={close}>취소</button>
       </div>
     </Backdrop>

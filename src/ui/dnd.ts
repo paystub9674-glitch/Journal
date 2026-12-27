@@ -6,8 +6,8 @@ import { buzz } from './haptic';
  * 놓을 수 있는 곳은 data-drop="종류:id" 속성으로 표시한다. data-drag-scroll이 있는 목록은 끝으로 끌면 저절로 굴러간다.
  */
 export interface Drag {
-  /** bell은 달력의 알림과 일정, file은 메모의 첨부, outside는 창 밖에서 끌어 온 파일 */
-  kind: 'note' | 'folder' | 'bell' | 'file' | 'outside';
+  /** bell은 달력의 알림과 일정, file은 메모의 첨부, drive는 Drive의 파일, shelf는 클립보드에 올려 둔 것, outside는 창 밖에서 끌어 온 파일 */
+  kind: 'note' | 'folder' | 'bell' | 'file' | 'drive' | 'shelf' | 'outside';
   ids: string[];
   label: string;
   x: number;
@@ -44,6 +44,14 @@ function under(x: number, y: number) {
   const b = el.getBoundingClientRect();
   const pane = el.parentElement?.closest<HTMLElement>('[data-drop]');
   return pane && x > b.right - Math.min(170, b.width * 0.25) ? pane : el;
+}
+/** 가리킨 날. 여러 날에 걸친 일정은 날짜 칸 위에 떠 있어 뒤까지 본다. */
+export const dayAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((e): e is HTMLElement => e instanceof HTMLElement && !!e.dataset.day) ?? null;
+/** 화면에 보이는 만큼의 테두리 */
+function frameOf(el: Element) {
+  const b = el.getBoundingClientRect();
+  const [left, top] = [Math.max(3, b.left), Math.max(3, b.top)];
+  return { left, top, width: Math.min(innerWidth - 3, b.right) - left, height: Math.min(innerHeight - 3, b.bottom) - top };
 }
 let armed = false;
 /** 메모를 길게 눌러 들었거나 끌고 있는지 */
@@ -256,8 +264,8 @@ export interface Source {
   onDrop: (target: string, ids: string[], at: { x: number; y: number }) => void;
   /** 놓을 수 있는 곳 위에서 잠시 멈추면 부른다 */
   onDwell?: (target: string) => void;
-  /** 가리킨 곳을 스스로 정한다. 없으면 data-drop을 본다 */
-  where?: (x: number, y: number) => string | null;
+  /** 가리킨 곳을 스스로 정한다. 없으면 data-drop을 본다. 테두리를 그릴 것이 있으면 함께 준다 */
+  where?: (x: number, y: number) => string | [string, Element | null] | null;
   accepts: (target: string) => boolean;
 }
 
@@ -297,8 +305,12 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       scroll = requestAnimationFrame(autoScroll);
     }
     if (!drag) return;
-    const el = src.where ? null : under(ev.clientX, ev.clientY);
-    let t = src.where ? src.where(ev.clientX, ev.clientY) : (el?.dataset.drop ?? null);
+    let el = src.where ? null : under(ev.clientX, ev.clientY);
+    // 달력에서 일정 위에 놓을 수 없는 것은 그 일정이 있는 날에 놓는다
+    if (el?.dataset.drop!.startsWith('event:') && !src.accepts(el.dataset.drop!)) el = el.parentElement!.closest<HTMLElement>('[data-drop]') ?? dayAt(ev.clientX, ev.clientY);
+    const own = src.where?.(ev.clientX, ev.clientY);
+    const [spot, aim] = Array.isArray(own) ? own : [own ?? null, null];
+    let t = src.where ? spot : (el?.dataset.drop ?? null);
     // 순서를 바꿀 때는 가리킨 메모의 위쪽 절반인지 아래쪽 절반인지도 알려 준다
     if (el && t?.startsWith('place:')) {
       const b = el.getBoundingClientRect();
@@ -317,7 +329,7 @@ export function pressStart(e: React.PointerEvent, src: Source) {
       clearTimeout(dwell);
       if (over && src.onDwell) dwell = setTimeout(() => src.onDwell!(over), DWELL_MS);
     }
-    emit({ ...drag, x: ev.clientX, y: ev.clientY, over });
+    emit({ ...drag, x: ev.clientX, y: ev.clientY, over, box: over && (aim ?? (over.startsWith('event:') ? el : null)) ? frameOf((aim ?? el)!) : undefined });
     src.onMove?.(ev.clientX);
   };
 

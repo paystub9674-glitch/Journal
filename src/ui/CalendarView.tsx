@@ -2,12 +2,12 @@ import { CalendarRange, PanelRightClose, PanelRightOpen, Search, X } from 'lucid
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
-import { addDays, dayKey, dayOf } from '../core/dates';
+import { addDays, dayKey, sameTime } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import type { EventLink } from '../core/model';
 import { BELLS, canEdit, OWN, shownBy } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
-import { changeEvent, connectPhone, moveBell, moveTies, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
+import { connectPhone, moveBell, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
 import { isNative, Native } from '../core/native';
 import { findEvent, live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
@@ -16,20 +16,17 @@ import { useDevice } from './device';
 import { pressStart, useDrag } from './dnd';
 import { smooth } from './motion';
 import { DayPanel, DayPop, MoveMenu, Results, ScopeMenu } from './CalendarParts';
-import { EventEditor, EventView, moved, type Draft } from './EventSheet';
+import { EventEditor, EventView, type Draft } from './EventSheet';
+import { moveEvent } from './events';
 import { Months, type Calendar } from './Months';
 import { Popover, PopButton } from './Popover';
+import { eventItem, noteItem, onCalendar, shelve } from './shelf';
 import { useTerm } from './Terminal';
 import { Years } from './Years';
 
-/** 시각은 그대로 두고 날짜만 바꾼 때 */
-const sameTime = (ms: number, date: string) => {
-  const [d, t] = [dayOf(date), new Date(ms)];
-  d.setHours(t.getHours(), t.getMinutes(), 0, 0);
-  return d.getTime();
-};
-/** 끌어서 다른 날로 옮길 수 있는 것 */
-const canDrag = (x: CalItem) => !!x.bell || (!!x.event && canEdit(x.event.feed));
+/** 끌 수 있는 것. 고칠 수 없는 캘린더의 일정은 클립보드에만 올릴 수 있다. */
+const canDrag = (x: CalItem) => !!x.bell || !!x.event;
+const canMove = (x: CalItem) => !!x.bell || (!!x.event && canEdit(x.event.feed));
 
 /** 뒤로 가기와 Esc가 먼저 닫을 것. 닫을 것이 없으면 false */
 export const calendarBack: { current: (() => boolean) | null } = { current: null };
@@ -106,19 +103,14 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     }
     return m;
   }, [notes, events, span, shown]);
+  onCalendar.current = (key) => { for (const l of byDay.values()) for (const x of l) if (x.key === key) return x.event; };
+  useEffect(() => () => { onCalendar.current = null; }, []);
   const writable = useMemo(() => live(meta.feeds).filter(canEdit), [meta.feeds]);
 
   /** 그날 칸의 자리. 물음을 띄울 때 쓴다. */
   const cellOf = (date: string) => document.querySelector<HTMLElement>(`.cal-day[data-day="${date}"]`);
   const dropEvent = (e: FeedEvent, days: number, date: string) => {
-    const set = moved(e, days);
-    const go = (scope: 'one' | 'rest' | 'all') =>
-      void changeEvent({ feed: e.feed.id, op: 'set', scope, uid: e.uid, begin: e.begin, set }).then(async (ok) => {
-        if (!ok) return;
-        await moveTies(e, set, scope);
-        const now = { ...e, date: addDays(e.date, days), start: set.start };
-        if (e.begin === undefined) toast(`‘${e.title}’을 옮겼습니다`, { label: '되돌리기', run: () => void changeEvent({ feed: e.feed.id, op: 'set', uid: e.uid, set: moved(e, 0) }).then((back) => { if (back) void moveTies(now, moved(e, 0), 'all'); }) });
-      });
+    const go = (scope: 'one' | 'rest' | 'all') => void moveEvent(e, days, scope);
     const el = cellOf(date);
     if (e.begin === undefined || !el) go('all');
     else setAsking({ el, menu: (close) => <ScopeMenu title={`‘${e.title}’ 옮기기`} go={(s) => { close(); go(s); }} close={close} /> });
@@ -145,8 +137,8 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     const from = document.elementsFromPoint(e.clientX, e.clientY).find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.day)?.dataset.day ?? x.date;
     pressStart(e, {
       kind: 'bell', ids: () => [x.key], label: () => `${x.time ?? ''} ${x.title}`.trim(),
-      accepts: (t) => t.startsWith('day:'),
-      onDrop: (t) => dropOn(x, from, t.slice(4))
+      accepts: (t) => t === 'shelf' || (t.startsWith('day:') && canMove(x)),
+      onDrop: (t) => (t === 'shelf' ? shelve([x.event ? eventItem(x.event, from) : noteItem(x.note!.id, x.bell)]) : dropOn(x, from, t.slice(4)))
     });
   };
 
@@ -199,7 +191,7 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   };
   useEffect(() => () => { calendarBack.current = calendarFind.current = null; }, []);
 
-  const over = useDrag((d) => ((d?.kind === 'bell' || d?.kind === 'note') && d.over?.startsWith('day:') ? d.over.slice(4) : null));
+  const over = useDrag((d) => ((d?.kind === 'bell' || d?.kind === 'note' || d?.kind === 'shelf') && d.over?.startsWith('day:') ? d.over.slice(4) : null));
   const heading = view === 'year' ? `${month.slice(0, 4)}년` : `${Number(month.slice(5))}월`;
   const year = view === 'month' && month.slice(0, 4) !== today.slice(0, 4) ? month.slice(0, 4) : '';
   const head = (
