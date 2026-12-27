@@ -2,15 +2,17 @@
 import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('motion', 8991);
 seed(mock, Array.from({ length: 30 }, (_, i) => ({ title: `메모 ${i}`, body: `내용 ${i}\n둘째 줄`, at: `2026-10-${String(28 - (i % 28)).padStart(2, '0')}T09:00:00+09:00`, ...(i === 5 ? { archived: true, archivedAt: 1 } : {}) })));
+/** 카드에서 넘친 글의 끝을 흐리는 것은 늘 붙어 있고 시간이 지나도 바뀌지 않으므로 움직임으로 세지 않는다 */
+const STILL = 'cut-text';
 /** 지금 하는 일 동안의 움직임을 적는다 */
-const watch = (p) => p.evaluate(() => {
+const watch = (p) => p.evaluate((still) => {
   window.seen = [];
-  const f = () => { for (const a of document.getAnimations()) window.seen.push(`${document.documentElement.dataset.move ?? ''}|${a.effect?.pseudoElement ?? a.effect?.target?.className ?? ''}|${a.animationName ?? 'js'}`); window.seenRaf = requestAnimationFrame(f); };
+  const f = () => { for (const a of document.getAnimations()) if (a.animationName !== still) window.seen.push(`${document.documentElement.dataset.move ?? ''}|${a.effect?.pseudoElement ?? a.effect?.target?.className ?? ''}|${a.animationName ?? 'js'}`); window.seenRaf = requestAnimationFrame(f); };
   cancelAnimationFrame(window.seenRaf);
   f();
-});
+}, STILL);
 const seen = (p) => p.evaluate(() => [...new Set(window.seen)]);
-const calmNow = (p) => p.waitForFunction(() => !document.documentElement.dataset.move && !document.getAnimations().length);
+const calmNow = (p) => p.waitForFunction((still) => !document.documentElement.dataset.move && document.getAnimations().every((a) => a.animationName === still), STILL);
 const opts = { ...devices['Galaxy S24'] ?? devices['Pixel 7'], reducedMotion: 'no-preference' };
 const ph = await device({ ...opts, init: fakeAndroid });
 const p = ph.page;

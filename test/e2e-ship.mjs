@@ -165,6 +165,9 @@ try {
   ok('웹판 화면 오류 없음', !errors.length, errors.join(' | '));
   await ctx.close();
 
+  const assets = readdirSync('dist/assets');
+  ok('안드로이드가 풀어서 이름을 바꾸는 .gz가 없다', !assets.some((x) => x.endsWith('.gz')) && assets.filter((x) => x.endsWith('.ttfz')).length === 2, assets.filter((x) => /gz|ttf/.test(x)).join());
+
   // 2. 파일 하나짜리 PC판
   const one = await browser.newContext({ locale: 'ko-KR', viewport: { width: 1280, height: 820 }, offline: true });
   one.setDefaultTimeout(6000);
@@ -173,6 +176,10 @@ try {
   const bad = [];
   f.on('pageerror', (e) => bad.push(e.message));
   await f.goto(`file://${resolve('dist-single/index.html')}`);
+  // 압축한 글꼴은 H4sI로 시작한다. 파일 하나 안에 들어 있고 읽을 수도 있어야 메모를 PDF로 만든다
+  const fonts = [...new Set(readFileSync('dist-single/index.html', 'utf8').match(/data:[\w/.-]+;base64,H4sI[A-Za-z0-9+/=]{100000,}/g) ?? [])];
+  const read = await f.evaluate((l) => Promise.all(l.map(async (u) => (await (await fetch(u)).arrayBuffer()).byteLength)), fonts).catch((e) => [e.message]);
+  ok('PDF에 쓰는 글꼴이 파일 하나 안에 들어 있다', read.filter((n) => n > 300000).length >= 2, read.join());
   await f.getByRole('button', { name: 'Setting' }).click();
   ok('PC판은 앱 키를 적지 않고 코드를 받는다', await f.getByLabel('App key').count() === 0 && await f.getByRole('button', { name: '코드 받기' }).isEnabled() && await f.getByRole('button', { name: 'Dropbox로 로그인' }).count() === 0);
   await f.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '닫기' }).click();

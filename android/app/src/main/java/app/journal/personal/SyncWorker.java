@@ -186,6 +186,10 @@ public class SyncWorker extends Worker {
         String p = at.isNull("p") ? null : follow(box, at.getString("p"), plain);
         if (s == null || (p == null && !at.isNull("p"))) return null;
         for (JSONObject e : plain) if (Safe.kind(e.optString("path_lower")) == null) out.add(e);
+        // 없어진 것이 있거나 열쇠 파일이 바뀌었으면, 다른 기기가 암호화를 끄고 비우는 중인지 본다. 메모를 지운 것으로 보지 않고 앱 화면에 맡긴다
+        boolean look = false;
+        for (JSONObject e : sealed) look |= e.getString(".tag").equals("deleted") || e.optString("path_lower").endsWith(Safe.VAULT);
+        if (look && undone(box)) return "";
         for (JSONObject e : sealed) {
             String low = e.optString("path_lower"), path = box.safe.back(low);
             boolean gone = e.getString(".tag").equals("deleted");
@@ -209,6 +213,8 @@ public class SyncWorker extends Worker {
             Safe.hold(c);
             return true;
         }
+        // 암호화했다가 껐다
+        if (w.getString("state").equals("off")) return false;
         // 하다가 만 것이면 기다리지 않는다. src/core/sync.ts의 PATIENCE와 같다
         return System.currentTimeMillis() - w.optLong("at") < 30 * 60_000L;
     }
@@ -255,6 +261,14 @@ public class SyncWorker extends Worker {
     }
 
     /** 무엇을 올리려고 할 때. 연결하지 않았거나, 연결이 끊겼거나, 암호를 기다리거나, 암호화한 폴더가 제자리에 없으면 null이고 올릴 것은 그대로 둔다. */
+    /** 암호화를 끄는 중이거나 껐는지. src/core/back.ts가 열쇠 파일에 적고, 다 비우면 그 파일도 지운다 */
+    private static boolean undone(Box box) throws IOException, JSONException {
+        Reply r = post(content + "/2/files/download", box.token, null, ascii(new JSONObject().put("path", box.safe.root + Safe.VAULT).toString()), "");
+        if (r.code == 409) return true;
+        r.check();
+        return new JSONObject(r.body).has("undo");
+    }
+
     static Box ready(SharedPreferences p) throws IOException, JSONException {
         if (Safe.waiting(p)) return null;
         Box box = box(p);

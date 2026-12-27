@@ -45,6 +45,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WebPagesPlugin.class);
         registerPlugin(SaverPlugin.class);
         registerPlugin(LockPlugin.class);
+        registerPlugin(GooglePlugin.class);
         super.onCreate(savedInstanceState);
         // 나중에 더한 것이 먼저 받으므로, 가려져 있는 동안 뒤로 단추가 메모 화면에 닿지 않는다
         getOnBackPressedDispatcher().addCallback(this, back);

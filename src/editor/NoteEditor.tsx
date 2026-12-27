@@ -12,13 +12,13 @@ import { addressOf } from '../core/address';
 import { nameOf } from '../core/calendar';
 import { dayKey } from '../core/dates';
 import { filler, LEDGER_KIND, signed } from '../core/diary';
-import { dropDraft, keepDraft } from '../core/draft';
+import { dropDraft, jsonOf, keepDraft } from '../core/draft';
 import { allKeywords, docText, folderPath, inDiary, type EventLink, type Ledger, type Note, type WebPage } from '../core/model';
 import { isNative } from '../core/native';
 import { notesIn } from '../core/urls';
 import { nextDue } from '../core/reminders';
 import {
-  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
+  addPaper, attach, awayFolder, beginEditing, bring, finishEditing, forkCopy, getState, isAway, moveToFolder, openHere, putAway, readAttachment, readPage, readSecret, reviveNote, saveInk,
   setContent, setFav, setPinned, setReadOnly, setSettings, setTitle, setTrashed, takeOut, toast, unlinkNotes, useStore
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
@@ -36,6 +36,7 @@ import { PopButton } from '../ui/Popover';
 import { clock, pathIn, stamp, useTerm } from '../ui/Terminal';
 import { VaultForm } from '../ui/VaultForm';
 import { openedNote, webSoon } from '../web/capture';
+import { PageImages } from '../web/PageImages';
 import { PageView } from '../web/PageView';
 import { WebCards, WebMenu } from '../web/WebCards';
 import { editors, type EditorHandle } from './current';
@@ -104,8 +105,15 @@ export function NoteEditor(p: Props) {
   return <Loaded key={`${note.id}:${note.locked}`} {...p} />;
 }
 
-/** 지금 열려 있는 편집기의 수. 화면을 나누거나 돌리면 같은 메모의 편집기가 새로 만들어진다. */
-const mounted = new Map<string, number>();
+/** 저장소에 있는 본문을 견줄 글자로 바꾼 것. 화면을 그릴 때마다 묻기 때문에 같은 본문이면 다시 바꾸지 않는다. */
+const texts = new WeakMap<object, string>();
+const storedOf = (n: Note | undefined): string | undefined => {
+  const v = n && (n.locked ? n.enc : n.content);
+  if (!v) return JSON.stringify(v);
+  let s = texts.get(v);
+  if (s === undefined) texts.set(v, (s = JSON.stringify(v)));
+  return s;
+};
 
 function Loaded(p: Props) {
   const [doc, setDoc] = useState<JSONContent | null>(p.note.locked ? null : (p.note.content ?? EMPTY));
@@ -127,6 +135,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const [sheet, setSheet] = useState<string | null>(null);
   /** 펼쳐 놓은 웹페이지의 주소 */
   const [page, setPage] = useState<string | null>(null);
+  /** 이미지를 골라 저장하는 웹페이지의 주소 */
+  const [pics, setPics] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
@@ -138,7 +148,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const fixed = note.trashed || !!note.readOnly;
 
   /** 저장소에 있는 본문으로 마지막에 확인한 값. 다른 기기의 변경이 들어왔는지 가리는 기준 */
-  const seen = useRef(JSON.stringify(note.locked ? note.enc : note.content));
+  const seen = useRef(storedOf(note));
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 아직 메모에 옮겨 적지 않은 글을 치기 시작한 때 */
   const since = useRef(0);
@@ -166,13 +176,12 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
       return dropDraft(id);
     }
     // 치는 사이 다른 기기가 잠갔다. 초안을 남겨 두었다가 잠금을 풀 때 옮겨 적는다.
-    if (cur.locked && !getState().unlocked) return last.current.locked ? undefined : keepDraft({ id, at: Date.now(), content: doc });
+    if (cur.locked && !getState().unlocked) return last.current.locked ? undefined : keepDraft(id, () => ({ id, at: Date.now(), json: JSON.stringify(doc) }));
     saving.current = true;
     try {
-      if (JSON.stringify(cur.locked ? cur.enc : cur.content) !== seen.current) await forkCopy(cur);
+      if (storedOf(cur) !== seen.current) await forkCopy(cur);
       await setContent(id, doc);
-      const after = getState().notes.find((n) => n.id === id);
-      seen.current = JSON.stringify(after?.locked ? after.enc : after?.content);
+      seen.current = storedOf(getState().notes.find((n) => n.id === id));
       // 옮겨 적는 사이 더 친 글이 있으면 초안을 남겨 둔다
       if (!pending.current && naming.current === null) await dropDraft(id);
     } finally {
@@ -188,12 +197,11 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   }, [put]);
 
   /** 글자마다 초안을 적어 바로 꺼져도 잃지 않는다. 잠겨진 메모의 본문은 적지 않는다. */
-  const draft = (ed: Editor | null) => keepDraft({
-    id,
-    at: Date.now(),
-    ...(naming.current !== null ? { title: naming.current } : {}),
-    ...(pending.current && ed && !note.locked ? { content: ed.getJSON() } : {})
-  });
+  const draft = (ed: Editor | null) => {
+    const title = naming.current;
+    const doc = pending.current && ed && !note.locked ? ed.state.doc : null;
+    keepDraft(id, () => ({ id, at: Date.now(), ...(title !== null ? { title } : {}), ...(doc ? { json: jsonOf(doc) } : {}) }));
+  };
   const rename = async (v: string) => {
     setLocalTitle(v);
     naming.current = v;
@@ -271,7 +279,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   editorRef.current = editor;
 
   // 다른 기기에서 고친 내용이 도착하면, 입력 중이 아닐 때 화면에 반영한다
-  const stored = JSON.stringify(note.locked ? note.enc : note.content);
+  const stored = storedOf(note);
   useEffect(() => {
     if (!editor || pending.current || saving.current || stored === seen.current) return;
     seen.current = stored;
@@ -295,13 +303,13 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     const hide = () => void flush();
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);
-    mounted.set(id, (mounted.get(id) ?? 0) + 1);
+    openHere.set(id, (openHere.get(id) ?? 0) + 1);
     return () => {
-      mounted.set(id, mounted.get(id)! - 1);
+      openHere.set(id, openHere.get(id)! - 1);
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', hide);
       // 자리만 옮긴 것이면 아직 빈 메모라도 지우지 않는다
-      void flush().then(() => (mounted.get(id) ? undefined : finishEditing(id, isNew))).then(() => webSoon());
+      void flush().then(() => (openHere.get(id) ? undefined : finishEditing(id, isNew))).then(() => webSoon());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -420,7 +428,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} open={{ leave, flush, find: again, print, past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
       {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );
@@ -431,7 +439,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     <div className="editor-top">
       <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
       {!term && !note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
-      <WebMenu note={note} web={web} open={setPage} save={savePageFile} />
+      <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} />
       {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
       {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
     </div>
@@ -460,7 +468,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
           /></div>
           <EditorContent editor={editor} />
-          <WebCards note={note} web={web} open={setPage} />
+          <WebCards note={note} web={web} open={setPage} pics={setPics} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
           <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
@@ -477,6 +485,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
       {sheet && <SheetView key={sheet} noteId={id} attId={sheet} onClose={closeSheet} />}
       {past && <Versions note={note} phone={phone} close={() => setPast(false)} />}
       {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
+      {pics && <PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} />}
     </EditorContext.Provider>
   );
 }

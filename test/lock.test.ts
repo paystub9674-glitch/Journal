@@ -52,7 +52,7 @@ async function fill(t: Awaited<ReturnType<typeof tab>>) {
   await t.editVersions([{ key: 'a/1', note: 'a', saved: 1, edited: 1, files: false, uploaded: false, body: { title: '비밀 옛 제목' } as never }]);
   await t.putFile({ id: 'f.txt', blob: new Blob(['비밀 파일'], { type: 'text/plain' }), uploaded: false });
   await t.editFeed('c', (r) => ({ ...r, text: '비밀 일정' }));
-  t.keepDraft({ id: 'a', title: '비밀 초안', at: 5 });
+  t.keepDraft('a', () => ({ id: 'a', title: '비밀 초안', at: 5 }));
   await vi.waitFor(async () => expect(await t.kvGet('typing:a')).toBeTruthy());
 }
 async function same(t: Awaited<ReturnType<typeof tab>>) {

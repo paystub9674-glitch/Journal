@@ -4,14 +4,17 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.content.res.ResourcesCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.graphics.drawable.IconCompat;
 import androidx.core.view.ViewCompat;
@@ -59,6 +62,10 @@ public class QuickActivity extends Activity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.quick);
         text = findViewById(R.id.quick_text);
+        // 위젯은 홈 화면 앱이 그리므로 앱에 든 글꼴을 쓸 수 없다. 이 창은 우리 것이라 앱과 같은 글꼴로 맞춘다.
+        Typeface round = ResourcesCompat.getFont(this, R.font.nanum_square_round);
+        for (int id : new int[] {R.id.quick_text, R.id.quick_close}) ((TextView) findViewById(id)).setTypeface(round);
+        ((TextView) findViewById(R.id.quick_save)).setTypeface(round, Typeface.BOLD);
         text.setText(prefs(this).getString(DRAFT, ""));
         text.setSelection(text.length());
         text.requestFocus();

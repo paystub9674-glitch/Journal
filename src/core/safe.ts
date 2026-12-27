@@ -1,8 +1,8 @@
 import { gcm } from '@noble/ciphers/aes.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { Dropbox, DbxError, type Auth, type Entry, type Watch, type WriteMode } from './dropbox';
-import type { Where } from './keys';
+import { AuthLostError, Dropbox, DbxError, type Auth, type Entry, type Watch, type WriteMode } from './dropbox';
+import type { VaultFile, Where } from './keys';
 
 /*
  * 종단간 암호화. 드롭박스에 올리기 전에 이 기기에서 AES-256-GCM으로 감싸고, 받은 다음 이 기기에서 푼다.
@@ -45,6 +45,12 @@ export class SealError extends Error {
 }
 /** 암호화한 폴더가 있던 자리에 없다. 메모가 지워진 것으로 보면 안 된다 */
 export class SafeLostError extends Error {}
+/** 다른 기기에서 암호화를 끄고 원래 자리로 돌려놓았다(back.ts). 이 기기도 원래 자리로 돌아간다 */
+export class OffError extends Error {
+  constructor(readonly where: Where) {
+    super('다른 기기에서 암호화를 껐습니다');
+  }
+}
 
 /* ---------- 감싸고 풀기 ---------- */
 const enc = new TextEncoder();
@@ -132,6 +138,23 @@ export class SafeBox extends Dropbox {
     return (this.outer ??= new Dropbox(this.auth));
   }
   private outer: Dropbox | null = null;
+  /** 어느 기기가 암호화를 끄는 중이거나 껐다 */
+  get undo() {
+    return parseUndo(this.place.vault);
+  }
+  /** 암호화를 껐으면 OffError를 던진다 */
+  async stillOn(): Promise<void> {
+    if (this.place.only) return;
+    const text = await super.download(WHERE).then((d) => d.blob.text(), (e) => { if (e instanceof DbxError && e.notFound) return 'null'; throw e; });
+    let w: Where | null = null;
+    try {
+      w = JSON.parse(text);
+    } catch {
+      /* 깨져 있으면 껐다고 보지 않는다 */
+    }
+    // 다른 열쇠가 적혀 있으면 이 열쇠의 폴더는 그 전에 껐다
+    if (w && (w.state === 'off' || w.id !== this.place.id)) throw new OffError(w);
+  }
   readVault = async () => {
     const d = await super.download(this.base + VAULT);
     return { text: await d.blob.text(), rev: d.rev };
@@ -174,6 +197,9 @@ export class SafeBox extends Dropbox {
         return { entries: mine.filter((e) => e !== v && e.path_lower !== low(this.base) + VAULT).map((e) => this.back(e)), cursor: r.cursor };
       } catch (e) {
         if (!(e instanceof DbxError && e.notFound)) throw e;
+        await this.stillOn();
+        // 암호화한 폴더만 보는 기기는 끈 것인지 지운 것인지 알 수 없다. 열쇠 파일을 다시 올리면 끈 폴더가 되살아나므로 로그인부터 다시 하게 한다
+        if (this.place.only) throw new AuthLostError('암호화한 폴더가 비어 있습니다. 다른 기기에서 암호화를 껐으면 드롭박스로 다시 로그인해 주세요. 이 기기의 메모는 그대로 있습니다');
         if (again || !((await this.follow()) || (await this.mend()))) throw new SafeLostError('드롭박스에서 암호화한 폴더를 찾지 못했습니다. 드롭박스 홈페이지에서 그 폴더를 지웠거나 옮겼다면 되돌려 주세요. 이 기기의 메모는 그대로 있습니다');
         cursor = null;
       }
@@ -187,6 +213,7 @@ export class SafeBox extends Dropbox {
     } catch {
       /* 아래에서 알린다 */
     }
+    if (id !== this.place.id) await this.stillOn();
     if (id !== this.place.id) throw new SafeLostError('드롭박스의 암호화한 폴더가 이 기기가 쓰던 것과 다릅니다. 이 기기의 메모는 그대로 있습니다');
     if (text === this.place.vault) return;
     this.place.vault = text;
@@ -263,6 +290,9 @@ export class SafeBox extends Dropbox {
     const d = await super.download(this.real(path), w);
     return kind ? { blob: await unseal(this.keys, kind, d.blob, d.rev), rev: d.rev } : d;
   }
+  override async past(path: string, rev: string) {
+    return unseal(this.keys, kindOf(path)!, (await super.download(`rev:${rev}`)).blob, rev);
+  }
   override async put(path: string, body: Blob | string, o: { mode: WriteMode; strict?: boolean; rename?: boolean }) {
     const kind = kindOf(path);
     if (!kind) return super.put(path, body, o);
@@ -313,7 +343,22 @@ export class SafeBox extends Dropbox {
   }
 }
 
+const parseUndo = (vault: string): VaultFile['undo'] => {
+  try {
+    return (JSON.parse(vault) as VaultFile).undo;
+  } catch {
+    return undefined;
+  }
+};
+
 /* ---------- 옛 자리 막기 ---------- */
 /** 암호화하기 전의 폴더 자리에 같은 이름의 파일을 둔다. 옛 버전이 그 아래에 암호화하지 않은 글을 올리지 못하고, 올리지 못한 글은 그 기기에 남는다. */
 export const FENCES = ['notes', 'files', 'history'].map((x) => `${HOME}/${x}`);
 export const isFence = (path: string) => FENCES.includes(low(path));
+/** 막아 둔 것을 치운다. 판을 적어 지우므로 그 사이 폴더로 바뀌었으면 건드리지 않는다 */
+export async function unfence(bare: Dropbox): Promise<void> {
+  for (const f of FENCES) {
+    const e = await bare.meta(f).catch((x) => { if (x instanceof DbxError && x.notFound) return null; throw x; });
+    if (e?.['.tag'] === 'file') await bare.removeAt(f, e.rev!);
+  }
+}

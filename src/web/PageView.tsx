@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Download, ExternalLink, Maximize2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, ExternalLink, Images, Maximize2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { WebPage } from '../core/model';
 import { readPage, useStore } from '../core/store';
@@ -93,7 +93,7 @@ export function PageView({ url, page, onClose }: { url: string; page: WebPage; o
 const TALL = 24000;
 
 /** 본문이 주소뿐인 메모에서 저장한 페이지를 본문 바로 아래에 펼친다. 메모를 내리면 페이지도 함께 내려간다. */
-export function InlinePage({ url, page, first, full }: { url: string; page: WebPage; /** 처음부터 펼칠지 */ first: boolean; full: () => void }) {
+export function InlinePage({ url, page, first, full, pics }: { url: string; page: WebPage; /** 처음부터 펼칠지 */ first: boolean; full: () => void; pics: () => void }) {
   const [on, setOn] = useState(first);
   const { src, err, setErr } = usePage(page, on);
   const box = useRef<HTMLDivElement>(null);
@@ -148,6 +148,7 @@ export function InlinePage({ url, page, first, full }: { url: string; page: WebP
         </button>
         <button type="button" className="icon small" onClick={full} aria-label="크게 보기" title="크게 보기"><Maximize2 size={16} /></button>
         <button type="button" className="icon small" onClick={() => download(url, page, setErr)} aria-label="MHTML 파일로 받기" title="MHTML 파일로 받기"><Download size={17} /></button>
+        <button type="button" className="icon small" onClick={pics} aria-label="페이지 이미지 일괄 저장" title="페이지에 있는 이미지를 골라 한꺼번에 저장"><Images size={17} /></button>
         <a className="icon small" href={url} target="_blank" rel="noopener noreferrer" aria-label="인터넷에서 열기" title="인터넷에서 열기"><ExternalLink size={17} /></a>
       </div>
       {on && (src ? <div className="web-inline-page" ref={box}><iframe ref={frame} src={src} onLoad={loaded} sandbox="allow-same-origin" referrerPolicy="no-referrer" title={name} /></div> : <p className="dim web-inline-wait" role="status">{err || '페이지를 여는 중…'}</p>)}

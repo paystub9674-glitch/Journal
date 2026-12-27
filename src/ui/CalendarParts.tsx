@@ -84,9 +84,9 @@ function Row({ x, openNote, grab, view }: { x: CalItem; openNote: (id: string) =
   );
   if (x.event)
     return (
-      <div className={`cal-row ${t.cls}`} style={t.style}>
+      <div className={`cal-row ${t.cls}`} style={t.style} data-drop={`event:${x.key}`}>
         <i className="cal-stripe" />
-        <button type="button" className="cal-open" aria-haspopup="dialog" onClick={() => view(x.event!)}>{text}</button>
+        <button type="button" className="cal-open" aria-haspopup="dialog" data-drag-ok onPointerDown={(e) => grab(e, x)} onContextMenu={(e) => e.preventDefault()} onClick={() => !clickSuppressed() && view(x.event!)}>{text}</button>
       </div>
     );
   const id = x.note!.id;

@@ -5,6 +5,7 @@ import { finishLogin, takeReply } from './core/login';
 import { followTidy } from './core/routine';
 import { addAutoKeywords, connect, getState, init, setSyncedHandler, toast } from './core/store';
 import { readSuggestions } from './core/suggest';
+import { takeGoogle } from './google/login';
 import { deriveAll } from './sheet/derive';
 import './sheet/read';
 import './styles.css';
@@ -18,11 +19,13 @@ import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';
 import { listenExtension } from './web/grab';
 
+/** 구글 로그인을 마치고 돌아온 작은 창. 답만 넘기고 아무것도 시작하지 않는다. */
+const passing = takeGoogle();
 const reply = takeReply();
 installNames();
 followKeyboard();
 installCarry();
-const root = createRoot(document.getElementById('root')!);
+const root = createRoot(passing ? document.createElement('div') : document.getElementById('root')!);
 /** 정리할 때 Claude가 고른 키워드를 메모에 붙인다 */
 async function applyKeywords() {
   const { wiki, notes } = getState();
@@ -61,7 +64,7 @@ function start() {
 }
 // PC 웹에서 브라우저 잠금을 켰으면 암호로 연 다음에 시작한다
 onHide(() => root.render(<LockScreen />));
-void (isNative ? Promise.resolve(null) : loadLock().catch(() => null)).then((lock) => {
+if (!passing) void (isNative ? Promise.resolve(null) : loadLock().catch(() => null)).then((lock) => {
   if (!lock) return start();
   document.documentElement.dataset.theme = localStorage.getItem('look') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   root.render(<LockScreen open={() => { start(); watch(); }} />);
