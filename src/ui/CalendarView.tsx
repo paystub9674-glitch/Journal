@@ -1,35 +1,33 @@
-import { CalendarRange, PanelRightClose, PanelRightOpen, Search, X } from 'lucide-react';
+import { CalendarRange, CalendarX2, PanelRightClose, PanelRightOpen, Search, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
-import { addDays, dayKey, dayOf } from '../core/dates';
+import { addDays, dayKey, sameTime } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import type { EventLink } from '../core/model';
 import { BELLS, canEdit, OWN, shownBy } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
-import { changeEvent, connectPhone, moveBell, moveTies, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
+import { connectPhone, moveBell, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
 import { isNative, Native } from '../core/native';
 import { findEvent, live, refreshFeeds, useFeedEvents } from '../web/feeds';
 import { useGrabber } from '../web/grab';
+import { BusyBar, BusySheet, useBusyDays } from './BusyDays';
 import { MonthGrid } from './DateField';
 import { useDevice } from './device';
 import { pressStart, useDrag } from './dnd';
 import { smooth } from './motion';
 import { DayPanel, DayPop, MoveMenu, Results, ScopeMenu } from './CalendarParts';
-import { EventEditor, EventView, moved, type Draft } from './EventSheet';
+import { EventEditor, EventView, type Draft } from './EventSheet';
+import { moveEvent } from './events';
 import { Months, type Calendar } from './Months';
 import { Popover, PopButton } from './Popover';
+import { eventItem, noteItem, onCalendar, shelve } from './shelf';
 import { useTerm } from './Terminal';
 import { Years } from './Years';
 
-/** 시각은 그대로 두고 날짜만 바꾼 때 */
-const sameTime = (ms: number, date: string) => {
-  const [d, t] = [dayOf(date), new Date(ms)];
-  d.setHours(t.getHours(), t.getMinutes(), 0, 0);
-  return d.getTime();
-};
-/** 끌어서 다른 날로 옮길 수 있는 것 */
-const canDrag = (x: CalItem) => !!x.bell || (!!x.event && canEdit(x.event.feed));
+/** 끌 수 있는 것. 고칠 수 없는 캘린더의 일정은 클립보드에만 올릴 수 있다. */
+const canDrag = (x: CalItem) => !!x.bell || !!x.event;
+const canMove = (x: CalItem) => !!x.bell || (!!x.event && canEdit(x.event.feed));
 
 /** 뒤로 가기와 Esc가 먼저 닫을 것. 닫을 것이 없으면 false */
 export const calendarBack: { current: (() => boolean) | null } = { current: null };
@@ -83,6 +81,10 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   /** 내용을 보고 있는 일정 */
   const [card, setCard] = useState<FeedEvent | null>(null);
   const [asking, setAsking] = useState<{ el: HTMLElement; menu: (close: () => void) => React.ReactNode } | null>(null);
+  /** 미팅 불가 날짜를 고르는 중 */
+  const busyDays = useBusyDays(today);
+  const marking = !!busyDays.busy;
+  const [making, setMaking] = useState(false);
   /** 휴대폰의 캘린더를 아직 연결하지 않았다 */
   const [offer, setOffer] = useState(false);
 
@@ -106,19 +108,14 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     }
     return m;
   }, [notes, events, span, shown]);
+  onCalendar.current = (key) => { for (const l of byDay.values()) for (const x of l) if (x.key === key) return x.event; };
+  useEffect(() => () => { onCalendar.current = null; }, []);
   const writable = useMemo(() => live(meta.feeds).filter(canEdit), [meta.feeds]);
 
   /** 그날 칸의 자리. 물음을 띄울 때 쓴다. */
   const cellOf = (date: string) => document.querySelector<HTMLElement>(`.cal-day[data-day="${date}"]`);
   const dropEvent = (e: FeedEvent, days: number, date: string) => {
-    const set = moved(e, days);
-    const go = (scope: 'one' | 'rest' | 'all') =>
-      void changeEvent({ feed: e.feed.id, op: 'set', scope, uid: e.uid, begin: e.begin, set }).then(async (ok) => {
-        if (!ok) return;
-        await moveTies(e, set, scope);
-        const now = { ...e, date: addDays(e.date, days), start: set.start };
-        if (e.begin === undefined) toast(`‘${e.title}’을 옮겼습니다`, { label: '되돌리기', run: () => void changeEvent({ feed: e.feed.id, op: 'set', uid: e.uid, set: moved(e, 0) }).then((back) => { if (back) void moveTies(now, moved(e, 0), 'all'); }) });
-      });
+    const go = (scope: 'one' | 'rest' | 'all') => void moveEvent(e, days, scope);
     const el = cellOf(date);
     if (e.begin === undefined || !el) go('all');
     else setAsking({ el, menu: (close) => <ScopeMenu title={`‘${e.title}’ 옮기기`} go={(s) => { close(); go(s); }} close={close} /> });
@@ -145,8 +142,8 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     const from = document.elementsFromPoint(e.clientX, e.clientY).find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.day)?.dataset.day ?? x.date;
     pressStart(e, {
       kind: 'bell', ids: () => [x.key], label: () => `${x.time ?? ''} ${x.title}`.trim(),
-      accepts: (t) => t.startsWith('day:'),
-      onDrop: (t) => dropOn(x, from, t.slice(4))
+      accepts: (t) => t === 'shelf' || (t.startsWith('day:') && canMove(x)),
+      onDrop: (t) => (t === 'shelf' ? shelve([x.event ? eventItem(x.event, from) : noteItem(x.note!.id, x.bell)]) : dropOn(x, from, t.slice(4)))
     });
   };
 
@@ -194,12 +191,13 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     else if (card) setCard(null);
     else if (q !== null) setQ(null);
     else if (sheet) setSheet(false);
+    else if (marking) busyDays.stop();
     else return false;
     return true;
   };
   useEffect(() => () => { calendarBack.current = calendarFind.current = null; }, []);
 
-  const over = useDrag((d) => ((d?.kind === 'bell' || d?.kind === 'note') && d.over?.startsWith('day:') ? d.over.slice(4) : null));
+  const over = useDrag((d) => ((d?.kind === 'bell' || d?.kind === 'note' || d?.kind === 'shelf') && d.over?.startsWith('day:') ? d.over.slice(4) : null));
   const heading = view === 'year' ? `${month.slice(0, 4)}년` : `${Number(month.slice(5))}월`;
   const year = view === 'month' && month.slice(0, 4) !== today.slice(0, 4) ? month.slice(0, 4) : '';
   const head = (
@@ -208,6 +206,8 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         {(close) => <div className="month-pop"><MonthGrid value={`${month}-${month === day.slice(0, 7) ? day.slice(8) : '01'}`} onPick={(k) => { close(); goTo(k); }} /></div>}
       </PopButton>
       <span className="grow" />
+      <button type="button" className={`icon${marking ? ' on' : ''}`} data-t="/불가" aria-pressed={marking} aria-label="미팅 불가 날짜 알리기" title="미팅 불가 날짜를 골라 그림으로 보내기"
+        onClick={() => { if (marking) return busyDays.stop(); setQ(null); setSheet(false); if (view === 'year') void setSettings({ calView: 'month' }); void busyDays.start(); }}><CalendarX2 size={21} /></button>
       <button type="button" className={`icon${q !== null ? ' on' : ''}`} data-t="/찾기" onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
       <button type="button" className="icon today-btn" data-t="/오늘" onClick={() => { setQ(null); if (view === 'month') goTo(today); else { setDay(today); cal.current?.goTo(today); } }} aria-label="오늘" title="오늘"><b>{Number(today.slice(8))}</b></button>
       {!phone && (
@@ -218,14 +218,15 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     </>
   );
   const panel = <DayPanel day={day} items={byDay.get(day) ?? []} openNote={openNote} grab={grab} view={look} add={writable.length ? write : undefined} remind={remind} />;
-  const free = !busy && !draft && !asking;
+  const free = !busy && !draft && !asking && !making;
   const full = phone || rail;
 
   return (
     <main className={`main cal${side ? '' : ' alone'}`}>
       <div className="cal-main">
         {bar ? createPortal(head, bar) : <div className="head cal-head">{head}</div>}
-        {offer && !later && q === null && (
+        {marking && q === null && <BusyBar days={busyDays} make={() => setMaking(true)} />}
+        {offer && !later && !marking && q === null && (
           <div className="cal-offer">
             <CalendarRange size={20} />
             <p>휴대폰에 있는 구글·삼성 캘린더의 일정을 여기에서 보고 고칠 수 있습니다</p>
@@ -245,13 +246,14 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         ) : view === 'year' ? (
           <Years ref={cal} start={month} today={today} byDay={byDay} onYear={(y) => setMonth((m) => `${y}-${m.slice(5)}`)} pick={(m) => { setMonth(m); void setSettings({ calView: 'month' }); setDay(m === today.slice(0, 7) ? today : `${m}-01`); }} />
         ) : (
-          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} />
+          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, busy: marking && q === null ? busyDays.busy : null, mark: busyDays.mark, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} />
         )}
       </div>
       {side && <section className="cal-side" aria-label="고른 날">{panel}</section>}
       {sheet && q === null && <DayPop day={day} today={today} items={byDay.get(day) ?? []} page={full} keys={free && !card} go={(d) => { setDay(d); cal.current?.reveal?.(d); }} openNote={openNote} view={look} edit={edit} add={writable.length ? write : undefined} remind={remind} close={() => smooth('fade', () => setSheet(false))} />}
       {asking && <Popover anchor={asking.el} label="되풀이되는 것 옮기기" onClose={() => setAsking(null)}>{asking.menu(() => setAsking(null))}</Popover>}
       {card && <EventView e={card} edit={edit} copy={writable.length ? copy : undefined} close={() => smooth('fade', () => setCard(null))} page={full} keys={free} openNote={openNote} write={writeFor} />}
+      {making && marking && <BusySheet days={busyDays} today={today} close={() => setMaking(false)} />}
       {draft && <EventEditor draft={draft} feeds={writable} close={() => smooth('fade', () => setDraft(null))} page={full} />}
     </main>
   );

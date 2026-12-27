@@ -81,12 +81,14 @@ interface Schema extends DBSchema {
   wiki: { key: string; value: WikiFile };
   versions: { key: string; value: Version };
   drive: { key: string; value: DriveFile };
+  /** 메모 창고가 몇 번 바뀌었고 마지막 몇 번에 무엇이 바뀌었는지 */
+  turns: { key: string; value: Turns };
 }
 
 let dbp: Promise<IDBPDatabase<Schema>> | null = null;
 
 export function db() {
-  return (dbp ??= openDB<Schema>('journal', 3, {
+  return (dbp ??= openDB<Schema>('journal', 4, {
     upgrade(d, old) {
       if (old < 1) {
         d.createObjectStore('notes', { keyPath: 'id' });
@@ -95,7 +97,8 @@ export function db() {
         d.createObjectStore('wiki', { keyPath: 'key' });
       }
       if (old < 2) d.createObjectStore('versions', { keyPath: 'key' });
-      d.createObjectStore('drive', { keyPath: 'key' });
+      if (old < 3) d.createObjectStore('drive', { keyPath: 'key' });
+      d.createObjectStore('turns');
     },
     // 다른 탭에 옛 화면이 열려 있어도 새 화면이 멈추지 않게 자리를 비켜 준다
     blocking(_cur, _next, e) {
@@ -147,42 +150,122 @@ export const editFeed = (id: string, fn: (r: FeedRec) => FeedRec) => kvUpdate<Fe
 export const dropFeed = (id: string) => kvDrop(FEED + id);
 export const allFeeds = () => kvAll<FeedRec>(FEED);
 
-export const allRecs = async () => openAll(await (await db()).getAll('notes'));
+/* ---------- 메모 ---------- */
+/*
+ * 동기화 한 번에 모든 메모를 여러 번 훑는다. 그때마다 저장소에서 꺼내면 메모가 많을 때 글자가 늦게 찍히므로, 한 번 읽은 것은 들고 있는다.
+ * 메모를 적을 때 같은 트랜잭션 안에서 차례 번호(turns)를 올린다. 들고 있는 것의 번호와 다르면 그 사이 바뀐 메모만 다시 읽으므로,
+ * 다른 탭이 고쳤어도 옛것을 보지 않는다. 여기서 받은 것은 고치지 말고 새로 만들어 적는다.
+ */
+interface Turns {
+  /** 이 번호를 처음 매긴 때 붙인 이름. 저장소를 비우고 다시 쓰면 달라진다 */
+  of: string;
+  n: number;
+  /** 마지막 몇 번에 바뀐 메모. null: 너무 많아 적지 않았다 */
+  last: (string[] | null)[];
+}
+const KEPT = 40;
+let held: { of: string; n: number; by: Map<string, Rec>; list: Rec[] } | null = null;
+/** 저장소와 같은 차례(id 순). 이미 있던 메모만 바뀌었으면 차례도 그대로다 */
+const listOf = (by: Map<string, Rec>, was?: Map<string, Rec>) => {
+  const list = [...by.values()];
+  return was && list.every((r) => was.has(r.id)) ? list : list.sort((a, b) => (a.id < b.id ? -1 : 1));
+};
+/** 시험할 때만 얼려서, 받은 것을 그대로 고치는 곳이 있으면 바로 드러나게 한다 */
+const firm = <T>(v: T): T => {
+  if (import.meta.env.MODE !== 'test' || !v || typeof v !== 'object' || Object.isFrozen(v)) return v;
+  Object.values(v).forEach(firm);
+  return Object.freeze(v);
+};
+
+export async function allRecs(): Promise<Rec[]> {
+  const tx = (await db()).transaction(['notes', 'turns']);
+  const store = tx.objectStore('notes');
+  const t = await tx.objectStore('turns').get('notes');
+  const [of, n] = [t?.of ?? '', t?.n ?? 0];
+  const old = held?.of === of ? held : null;
+  if (old?.n === n) return [...old.list];
+  const late = old && n > old.n && n - old.n <= t!.last.length ? t!.last.slice(old.n - n) : [null];
+  let by: Map<string, Rec>;
+  if (late.includes(null)) by = new Map((await openAll(await store.getAll())).map((r) => [r.id, firm(r)]));
+  else {
+    const ids = [...new Set(late.flatMap((x) => x!))];
+    const recs = await Promise.all(ids.map((id) => store.get(id)));
+    by = new Map(old!.by);
+    ids.forEach((id, i) => (recs[i] ? by.set(id, firm(open(recs[i]!))) : by.delete(id)));
+  }
+  const list = listOf(by, old?.by);
+  // 읽는 사이 더 새것을 들었으면 그대로 둔다
+  if (held?.of !== of || held.n < n) held = { of, n, by, list };
+  return [...list];
+}
 export const getRec = async (id: string) => open(await (await db()).get('notes', id));
+
+/** 메모를 적는 일은 모두 여기를 거친다. fn은 적은 것을 돌려준다. null이면 지운 것이다. */
+async function writeRecs(fn: (store: { get(id: string): Promise<Rec | undefined>; put(r: Rec): Promise<unknown>; delete(id: string): Promise<void>; keys(): Promise<string[]> }) => Promise<Map<string, Rec | null>>) {
+  const tx = (await db()).transaction(['notes', 'turns'], 'readwrite');
+  const store = tx.objectStore('notes');
+  const turns = tx.objectStore('turns');
+  // 적다가 실패하면 아래의 기다림이 알린다
+  tx.done.catch(() => {});
+  const wrote = await fn({ get: async (id) => open(await store.get(id)), put: (r) => store.put(shut(r, 'id')), delete: (id) => store.delete(id), keys: () => store.getAllKeys() });
+  let [of, n] = ['', 0];
+  if (wrote.size) {
+    const t = (await turns.get('notes')) ?? { of: crypto.randomUUID(), n: 0, last: [] };
+    [of, n] = [t.of, t.n + 1];
+    await turns.put({ of, n, last: [...t.last, wrote.size > 200 ? null : [...wrote.keys()]].slice(-KEPT) }, 'notes');
+  }
+  await tx.done;
+  // 바로 앞까지 들고 있었으면 방금 적은 것을 보태 다시 읽지 않는다
+  if (!n || held?.of !== of || held.n !== n - 1) return;
+  const by = new Map(held.by);
+  for (const [id, r] of wrote) if (r) by.set(id, firm(r)); else by.delete(id);
+  held = { of, n, by, list: listOf(by, held.by) };
+}
 
 /** 한 트랜잭션 안에서 읽고 고친다. 다른 탭이나 동기화 작업이 방금 쓴 값을 덮지 않기 위해서다. */
 export async function updateRec(id: string, fn: (r: Rec | undefined) => Rec | null | undefined): Promise<Rec | null> {
-  const tx = (await db()).transaction('notes', 'readwrite');
-  const cur = open(await tx.store.get(id));
-  const next = fn(cur);
-  if (next === null) await tx.store.delete(id);
-  else if (next !== undefined) await tx.store.put(shut(next, 'id'));
-  await tx.done;
-  return next === undefined ? (cur ?? null) : next;
+  let out: Rec | null = null;
+  await writeRecs(async (s) => {
+    const cur = await s.get(id);
+    const next = fn(cur);
+    out = next === undefined ? (cur ?? null) : next;
+    if (next === undefined) return new Map();
+    await (next ? s.put(next) : s.delete(id));
+    return new Map([[id, next]]);
+  });
+  return out;
 }
 
 /** 이 기기에 없는 메모만 더한다. @returns 더한 것 */
 export async function addRecs(recs: Rec[]): Promise<Rec[]> {
-  const tx = (await db()).transaction('notes', 'readwrite');
-  const have = new Set(await tx.store.getAllKeys());
-  const fresh = recs.filter((r) => !have.has(r.id));
-  await Promise.all([...fresh.map((r) => tx.store.put(shut(r, 'id'))), tx.done]);
+  let fresh: Rec[] = [];
+  await writeRecs(async (s) => {
+    const have = new Set(await s.keys());
+    fresh = recs.filter((r) => !have.has(r.id));
+    await Promise.all(fresh.map(s.put));
+    return new Map(fresh.map((r) => [r.id, r]));
+  });
   return fresh;
 }
 /** 여러 메모를 한 트랜잭션에서 고친다. fn이 undefined를 돌려주면 그대로 둔다. */
-export async function editRecs(ids: string[], fn: (r: Rec) => Rec | undefined) {
-  const tx = (await db()).transaction('notes', 'readwrite');
-  await Promise.all([...ids.map(async (id) => {
-    const cur = open(await tx.store.get(id));
-    const next = cur && fn(cur);
-    if (next) await tx.store.put(shut(next, 'id'));
-  }), tx.done]);
-}
+export const editRecs = (ids: string[], fn: (r: Rec) => Rec | undefined) =>
+  writeRecs(async (s) => {
+    const wrote = new Map<string, Rec>();
+    await Promise.all(ids.map(async (id) => {
+      const cur = await s.get(id);
+      const next = cur && fn(cur);
+      if (!next) return;
+      wrote.set(id, next);
+      await s.put(next);
+    }));
+    return wrote;
+  });
 
-export async function putRecs(recs: Rec[]) {
-  const tx = (await db()).transaction('notes', 'readwrite');
-  await Promise.all([...recs.map((r) => tx.store.put(shut(r, 'id'))), tx.done]);
-}
+export const putRecs = (recs: Rec[]) =>
+  writeRecs(async (s) => {
+    await Promise.all(recs.map(s.put));
+    return new Map(recs.map((r) => [r.id, r]));
+  });
 
 export async function getFile(id: string): Promise<FileRec | undefined> {
   const f = await (await db()).get('files', id);
@@ -344,5 +427,6 @@ export async function turnAll() {
 export async function wipe() {
   (await db()).close();
   dbp = null;
+  held = null;
   await deleteDB('journal');
 }

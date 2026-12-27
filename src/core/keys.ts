@@ -13,12 +13,14 @@ export interface VaultFile {
   /** 복구 열쇠로 감싼 데이터 열쇠 */
   spare: Vault;
   at: number;
+  /** 어느 기기가 암호화를 끄는 중이다. 이 파일은 모든 기기가 보므로 여기에 적어 기다리게 한다. done이면 모두 풀어 원래 자리로 돌려놓았다 */
+  undo?: { by: string; at: number; done?: true };
 }
 /** /Journal/where.json. 암호화해 둔 곳을 다른 기기에 알린다 */
 export interface Where {
   v: 1;
-  /** moving: 어느 기기가 옮기는 중이다. 다른 기기는 기다린다 */
-  state: 'moving' | 'done';
+  /** moving: 어느 기기가 옮기는 중이다. 다른 기기는 기다린다. off: 암호화를 끄고 원래 자리로 돌려놓았다 */
+  state: 'moving' | 'done' | 'off';
   /** 드롭박스 안에서의 경로. 드롭박스의 언어에 따라 /Apps가 /앱이기도 하다 */
   root: string;
   /** vault.json의 고유 번호(id:…). 폴더를 옮겨도 바뀌지 않는다 */

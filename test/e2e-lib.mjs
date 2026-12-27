@@ -25,9 +25,11 @@ export async function stage(mock, port, outDir) {
     process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = process.env.VITE_RELAY_API = mock.url;
     // 전달함도 가짜를 쓴다. 진짜 Firebase에는 닿지 않는다
     process.env.VITE_RELAY ??= '';
+    // 구글 드라이브로 백업하는 것은 e2e-google만 가짜 구글로 본다
+    process.env.VITE_GOOGLE_ID ??= '';
     // 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
     process.env.VITE_DBX_KEY ??= '';
-    await build({ logLevel: 'error', build: { outDir } });
+    await build({ logLevel: 'error', build: { outDir, ...(process.env.PLAIN ? { minify: false } : {}) } });
     const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port, strictPort: true } });
     return { url: `http://localhost:${port}/`, browser: await chromium.launch({ env: LANG }), ext: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] }, close: () => srv.close() };
   }
@@ -304,6 +306,8 @@ export function fakeAndroid() {
         return { size: u.length, crc: P.spoil ? 1 : (crc ^ -1) >>> 0 };
       }
     },
+    // 휴대폰에 등록된 구글 계정에서 받는 열쇠. 시험이 미리 넣어 둔다
+    Google: { token: async (o) => { (C.google ??= []).push(o); if (P.google) throw Object.assign(new Error('안 됨'), { code: P.google }); return { token: P.tokens.shift() }; } },
     App: { exitApp: async () => {} }
   };
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };

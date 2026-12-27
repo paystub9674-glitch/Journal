@@ -6,7 +6,7 @@ import type { Log } from '../core/log';
 import { lacks, SAFE_KEY } from '../core/login';
 import { isRoot } from '../core/model';
 import { isNative, Native } from '../core/native';
-import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, stopSafe, syncNow, toast, useStore } from '../core/store';
+import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, startUndo, stopSafe, stopUndo, syncNow, toast, useStore } from '../core/store';
 import { SafeAppHelp, say } from './DropboxLogin';
 import { flatFolders } from './menus';
 import { SafeOpen } from './SafeAsk';
@@ -21,6 +21,7 @@ export function SafePart({ toBackup }: { toBackup: () => void }) {
   const safe = useStore((s) => s.safe);
   const auth = useStore((s) => !!s.auth);
   if (safe.lite) return <LitePart />;
+  if (safe.step) return <Moving />;
   if (safe.need)
     return (
       <section>
@@ -28,8 +29,8 @@ export function SafePart({ toBackup }: { toBackup: () => void }) {
         <SafeOpen />
       </section>
     );
-  if (safe.on) return <><SafeOn /><QrPart /></>;
-  if (safe.next || safe.step) return <MovePart />;
+  if (safe.on) return <><SafeOn /><QrPart /><OffPart /></>;
+  if (safe.next) return <MovePart />;
   return <SafeSetup linked={auth} toBackup={toBackup} />;
 }
 
@@ -38,10 +39,12 @@ type Step = 'about' | 'app' | 'spare';
 function SafeSetup({ linked, toBackup }: { linked: boolean; toBackup: () => void }) {
   const [step, setStep] = useState<Step>(going() ? 'app' : 'about');
   const [app, setApp] = useState<Auth | null>(null);
+  const rest = useStore((s) => s.safe.rest);
   const quit = () => { localStorage.removeItem(GOING); setStep('about'); };
   return (
     <section className="safe-setup">
       <h3>메모 암호화</h3>
+      {rest && <RestNote />}
       {step === 'about' && (
         <>
           <p>메모, 사진과 파일, 필기, 이전 버전, 일정을 이 기기에서 암호화한 다음 드롭박스에 올립니다. 드롭박스 계정에 로그인한 사람도 읽을 수 없습니다. 외울 암호는 없습니다. 다른 PC에서는 Journal을 설치한 휴대폰의 카메라로 QR을 찍어 로그인하고, 암호화한 메모만 보게 됩니다.</p>
@@ -50,7 +53,7 @@ function SafeSetup({ linked, toBackup }: { linked: boolean; toBackup: () => void
             {!isNative && <li>되도록 <b>휴대폰에서 시작하세요.</b> 그러면 PC와 태블릿은 QR만 찍으면 열립니다. 여기서 시작하면 휴대폰에는 복구 열쇠를 한 번 넣어야 합니다.</li>}
             <li>Claude가 읽는 글 사본(<b>/Journal/claude</b>)과 업무위키 폴더는 Claude가 읽을 수 있도록 암호화하지 않습니다. 보이고 싶지 않은 메모는 메모 메뉴의 <b>Claude에게 보이지 않기</b>로 뺍니다.</li>
             <li>파일의 이름(무작위 번호나 날짜)과 크기, 올린 때는 가려지지 않습니다.</li>
-            <li>암호화를 끄고 원래대로 되돌리는 기능은 없습니다. 시작하기 전에 전체 백업을 하나 만들어 두세요.</li>
+            <li>나중에 암호화를 끄고 원래대로 되돌릴 수 있습니다. 그래도 시작하기 전에 전체 백업을 하나 만들어 두세요.</li>
           </ul>
           {!linked ? <p className="warn">먼저 ‘동기화’에서 드롭박스에 연결해 주세요.</p> : (
             <div className="field-row">
@@ -163,42 +166,34 @@ function SpareStep({ done, back }: { done: (spare: string) => Promise<void>; bac
 }
 
 /* ---------- 옮기기 ---------- */
-/** 암호화를 읽을 줄 모르는 버전 */
-const isOld = (app?: string) => { const [a = 0, b = 0] = (app ?? '').split('.').map(Number); return a < 8 || (a === 8 && b < 2); };
+/** 암호화한 것을 읽거나, 암호화를 껐다는 표시를 알아보지 못하는 버전 */
+const isOld = (app?: string) => { const [a = 0, b = 0] = (app ?? '').split('.').map(Number); return a < 8 || (a === 8 && b < 3); };
 const day = (t: number) => (t ? new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }) : '알 수 없음');
 
-function MovePart() {
+/** 옮기거나 되돌리는 동안 */
+function Moving() {
   const { step } = useStore((s) => s.safe);
-  const [logs, setLogs] = useState<Log[] | null>(null);
-  const [skip, setSkip] = useState<string[]>([]);
-  const [sure, setSure] = useState(false);
-  const [msg, setMsg] = useState('');
-  const look = () => void safeDevices().then(setLogs, (e) => setMsg(say(e)));
-  useEffect(look, []);
-  const wait = logs?.filter((l) => isOld(l.app) && !skip.includes(l.device)) ?? [];
-  const go = async () => {
-    setMsg('');
-    try {
-      await startSafe();
-      toast(getState().safe.left ? '모두 암호화해 옮겼습니다. 원래 파일은 다음 동기화에서 이어서 지웁니다' : '모두 암호화해 옮기고 원래 파일을 지웠습니다. 다른 기기는 Journal을 열면 나오는 QR을 이 휴대폰으로 찍거나 복구 열쇠를 넣어 열어 주세요');
-    } catch (e) {
-      setMsg(say(e));
-    }
-  };
-  if (step)
-    return (
-      <section>
-        <h3>메모 암호화</h3>
-        <p role="status">{step.what}{step.all > 1 ? ` ${step.done.toLocaleString()} / ${step.all.toLocaleString()}` : ''}</p>
-        <progress className="wide-bar" {...(step.all > 1 && { value: step.done, max: step.all })} />
-        <p className="dim">이 화면을 켜 두세요. 도중에 닫히거나 인터넷이 끊겨도 원래 파일은 그대로 있고, 다시 열어 이어서 할 수 있습니다.</p>
-      </section>
-    );
+  if (!step) return null;
   return (
     <section>
       <h3>메모 암호화</h3>
-      <p>복구 열쇠를 만들었습니다. 이제 드롭박스에 있는 메모를 하나씩 암호화해 옮기고, 다시 받아 풀어서 원래 것과 똑같은지 확인합니다. <b>모두 확인한 다음에 원래 파일을 바로 지웁니다.</b> 지운 파일은 드롭박스의 ‘삭제된 파일’에 요금제에 따라 30일이나 그보다 오래 남습니다.</p>
-      <p>옮긴 뒤에는 8.1까지의 Journal로 동기화할 수 없습니다. 쓰는 기기를 모두 8.2로 올렸는지 확인해 주세요.</p>
+      <p role="status">{step.what}{step.all > 1 ? ` ${step.done.toLocaleString()} / ${step.all.toLocaleString()}` : ''}</p>
+      <progress className="wide-bar" {...(step.all > 1 && { value: step.done, max: step.all })} />
+      <p className="dim">이 화면을 켜 두세요. 도중에 닫히거나 인터넷이 끊겨도 메모는 그대로 있고, 다시 열어 이어서 할 수 있습니다.</p>
+    </section>
+  );
+}
+
+/** 쓰는 기기가 모두 새 버전인지 확인한다. 시작하기 전에 두 곳에서 쓴다 */
+function useDevices(setMsg: (s: string) => void) {
+  const [logs, setLogs] = useState<Log[] | null>(null);
+  const [skip, setSkip] = useState<string[]>([]);
+  const [sure, setSure] = useState(false);
+  const look = () => void safeDevices().then(setLogs, (e) => setMsg(say(e)));
+  useEffect(look, []);
+  const wait = logs?.filter((l) => isOld(l.app) && !skip.includes(l.device)) ?? [];
+  const list = (
+    <>
       {logs && (
         <ul className="bads" aria-label="Journal을 쓴 기기">
           {logs.map((l) => (
@@ -210,15 +205,114 @@ function MovePart() {
           ))}
         </ul>
       )}
-      {wait.length > 0 && <p className="warn">{wait.map((l) => l.name).join(', ')}에서 Journal을 8.2로 올리고 한 번 열어 주세요. 그런 다음 ‘기기 다시 확인’을 누르세요.</p>}
+      {wait.length > 0 && <p className="warn">{wait.map((l) => l.name).join(', ')}에서 Journal을 8.3으로 올리고 한 번 열어 주세요. 그런 다음 ‘기기 다시 확인’을 누르세요.</p>}
       <label className="check-row"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span className="grow">위 목록에 없는 기기에서는 Journal을 쓰지 않습니다</span></label>
+    </>
+  );
+  return { list, look, ready: !!logs && !wait.length && sure };
+}
+
+function MovePart() {
+  const [msg, setMsg] = useState('');
+  const { list, look, ready } = useDevices(setMsg);
+  const go = async () => {
+    setMsg('');
+    try {
+      await startSafe();
+      toast(getState().safe.left ? '모두 암호화해 옮겼습니다. 원래 파일은 다음 동기화에서 이어서 지웁니다' : '모두 암호화해 옮기고 원래 파일을 지웠습니다. 다른 기기는 Journal을 열면 나오는 QR을 이 휴대폰으로 찍거나 복구 열쇠를 넣어 열어 주세요');
+    } catch (e) {
+      setMsg(say(e));
+    }
+  };
+  return (
+    <section>
+      <h3>메모 암호화</h3>
+      <p>복구 열쇠를 만들었습니다. 이제 드롭박스에 있는 메모를 하나씩 암호화해 옮기고, 다시 받아 풀어서 원래 것과 똑같은지 확인합니다. <b>모두 확인한 다음에 원래 파일을 바로 지웁니다.</b> 지운 파일은 드롭박스의 ‘삭제된 파일’에 요금제에 따라 30일이나 그보다 오래 남습니다.</p>
+      <p>옮긴 뒤에는 8.1까지의 Journal로 동기화할 수 없습니다. 쓰는 기기를 모두 8.3으로 올렸는지 확인해 주세요.</p>
+      {list}
       {msg && <p className="error" role="alert">{msg}</p>}
       <div className="field-row wrap">
-        <button type="button" className="btn" disabled={!logs || wait.length > 0 || !sure} onClick={() => void go()}>암호화 시작</button>
+        <button type="button" className="btn" disabled={!ready} onClick={() => void go()}>암호화 시작</button>
         <button type="button" className="btn ghost" onClick={look}>기기 다시 확인</button>
         <button type="button" className="btn ghost" onClick={() => { if (window.confirm('암호화를 그만둘까요? 원래 메모는 그대로 있고, 방금 적은 복구 열쇠는 쓸 수 없게 됩니다.')) void stopSafe().catch((e) => setMsg(say(e))); }}>그만두기</button>
       </div>
     </section>
+  );
+}
+
+/* ---------- 암호화 끄기 ---------- */
+/** 껐지만 암호화했던 폴더가 남아 있다 */
+function RestNote() {
+  const busy = useStore((s) => s.sync.status === 'busy');
+  return (
+    <>
+      <p className="warn" role="status">암호화를 끄고 메모를 원래 자리로 되돌렸습니다. 암호화했던 폴더에 지울 것이 아직 남아 있어 동기화할 때마다 이어서 비웁니다.</p>
+      <div className="field-row wrap"><button type="button" className="btn" disabled={busy} onClick={() => void syncNow()}>{busy ? '비우는 중…' : '지금 비우기'}</button></div>
+    </>
+  );
+}
+
+function OffPart() {
+  const undo = useStore((s) => s.safe.undo);
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState('');
+  const run = async () => {
+    setMsg('');
+    try {
+      await startUndo();
+      toast(getState().safe.rest ? '암호화를 껐습니다. 암호화했던 폴더는 다음 동기화에서 이어서 비웁니다' : '암호화를 끄고 메모를 원래 자리로 되돌렸습니다');
+    } catch (e) {
+      setMsg(say(e));
+    }
+  };
+  const stop = async () => {
+    setMsg('');
+    await stopUndo().then(() => toast('전처럼 암호화한 채로 씁니다'), (e) => setMsg(say(e)));
+  };
+  return (
+    <section>
+      <h3>암호화 끄기</h3>
+      {undo === 'mine' ? (
+        <>
+          <p className="warn" role="status">암호화를 끄다가 멈췄습니다. 메모는 암호화한 채로 그대로 있습니다. 끝내거나 그만둘 때까지 다른 기기는 동기화를 기다립니다.</p>
+          <div className="field-row wrap">
+            <button type="button" className="btn" onClick={() => void run()}>이어서 끄기</button>
+            <button type="button" className="btn ghost" onClick={() => void stop()}>그만두고 암호화한 채로 쓰기</button>
+          </div>
+        </>
+      ) : undo === 'other' ? (
+        <>
+          <p className="warn" role="status">다른 기기에서 암호화를 끄고 있습니다. 끝나면 이 기기는 묻지 않고 이어집니다. 그 기기를 쓸 수 없게 되었으면 30분 뒤부터 여기서 이어서 끌 수 있습니다.</p>
+          <div className="field-row wrap"><button type="button" className="btn ghost" onClick={() => void run()}>이 기기에서 끄기</button></div>
+        </>
+      ) : open ? <OffStart run={run} back={() => setOpen(false)} setMsg={setMsg} /> : (
+        <>
+          <p>모두 풀어 암호화하기 전의 자리(<b>/Journal</b>)로 되돌립니다. 끈 다음에는 드롭박스 계정에 로그인한 사람이 메모를 읽을 수 있습니다. 나중에 다시 암호화할 수 있습니다.</p>
+          <div className="field-row wrap"><button type="button" className="btn ghost" onClick={() => setOpen(true)}>암호화 끄기</button></div>
+        </>
+      )}
+      {msg && <p className="error" role="alert">{msg}</p>}
+    </section>
+  );
+}
+
+function OffStart({ run, back, setMsg }: { run: () => Promise<void>; back: () => void; setMsg: (s: string) => void }) {
+  const { list, look, ready } = useDevices(setMsg);
+  return (
+    <>
+      <p>메모를 하나씩 풀어 올리고, 다시 받아 암호화한 것과 똑같은지 확인합니다. <b>모두 확인한 다음에 암호화했던 폴더를 비웁니다.</b></p>
+      <ul className="plain-list">
+        <li>드롭박스로 로그인한 기기는 아무것도 묻지 않고 이어집니다.</li>
+        <li>QR이나 복구 열쇠로 로그인한 기기는 로그아웃됩니다. 그 기기에서만 쓰고 올리지 못한 글은 남아 있고, 드롭박스로 로그인하면 합쳐집니다.</li>
+        <li>복구 열쇠를 적은 종이는 더 쓰이지 않습니다. 다시 암호화하면 새로 만듭니다.</li>
+      </ul>
+      {list}
+      <div className="field-row wrap">
+        <button type="button" className="btn" disabled={!ready} onClick={() => void run()}>암호화 끄기 시작</button>
+        <button type="button" className="btn ghost" onClick={look}>기기 다시 확인</button>
+        <button type="button" className="btn ghost" onClick={back}>그만두기</button>
+      </div>
+    </>
   );
 }
 

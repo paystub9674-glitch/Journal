@@ -9,6 +9,7 @@ import { deriveAll, loadInk } from '../sheet/derive';
 import { isSheet, sheetKind } from '../sheet/kind';
 import { openSource } from '../sheet/source';
 import { holding, pressStart, putDrag } from './dnd';
+import { attItem, shelve } from './shelf';
 
 /*
  * 메모에 붙인 사진과 파일을 끌어 다른 메모나 Drive로 옮기고 바탕 화면에 저장하는 것, 바깥에서 끌어 온 파일을 받는 것.
@@ -27,7 +28,7 @@ const short = (s: string) => (s.length > 24 ? `${s.slice(0, 23)}…` : s);
 const labelOf = (c: Carry) => (c.a.mime === PAPER ? '스케치' : c.a.name);
 
 /* ---------- 옮기기 ---------- */
-async function bodyOf(n: Note): Promise<JSONContent[]> {
+export async function bodyOf(n: Note): Promise<JSONContent[]> {
   const doc = n.locked ? (await readSecret(n))?.content : n.content;
   const list = [...(doc?.content ?? [])];
   while (list.length && list.at(-1)!.type === 'paragraph' && !list.at(-1)!.content?.length) list.pop();
@@ -52,21 +53,27 @@ async function takeOff({ noteId, a }: Carry) {
   await setContent(noteId, without({ type: 'doc', content: await bodyOf(n) }));
 }
 
-/** 다른 메모로 옮긴다. 열려 있는 메모면 놓은 자리에, 아니면 맨 아래에 넣는다. */
-async function toNote(c: Carry, toId: string, at?: { x: number; y: number }) {
+/** 메모에 덩어리 하나를 넣는다. 열려 있는 메모면 놓은 자리에, 아니면 맨 아래에 넣는다. */
+export async function putNode(toId: string, node: JSONContent, at?: { x: number; y: number }) {
+  if (!(await editors.get(toId)?.place(node, at))) await setContent(toId, { type: 'doc', content: [...(await bodyOf(findNote(toId)!)), node, { type: 'paragraph' }] });
+}
+
+/** 다른 메모로 옮긴다. copy면 원래 메모에도 그대로 둔다. */
+export async function toNote(c: Carry, toId: string, at?: { x: number; y: number }, copy = false) {
   const no = whyNot(findNote(toId));
   if (no) throw new Error(no);
   await editors.get(c.noteId)?.flush();
   const b = await giveAttachment(c.noteId, c.a.id, toId);
-  if (!(await editors.get(toId)?.place(nodeFor(b), at))) await setContent(toId, { type: 'doc', content: [...(await bodyOf(findNote(toId)!)), nodeFor(b), { type: 'paragraph' }] });
+  await putNode(toId, nodeFor(b), at);
   // 새 자리에 다 넣은 다음에 뺀다. 도중에 끊겨도 잃지 않는다.
-  await takeOff(c);
+  if (!copy) await takeOff(c);
   void deriveAll();
 }
 
 /** 드롭박스에 올릴 파일. 필기한 PDF는 다시 고칠 수 있게 필기를 PDF 안에 넣고, 그럴 수 없는 필기는 PDF를 따로 만든다. */
-async function filesFor({ noteId, a }: Carry): Promise<{ files: File[]; whole: boolean }> {
-  const name = (s: string) => { try { return cleanName(s); } catch { return cleanName(s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') || '파일'); } };
+export const safeName = (s: string) => { try { return cleanName(s); } catch { return cleanName(s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[\s.]+$/, '') || '파일'); } };
+export async function filesFor({ noteId, a }: Carry): Promise<{ files: File[]; whole: boolean }> {
+  const name = safeName;
   const kind = sheetKind(a);
   const raw = a.mime === PAPER ? null : await readAttachment(a);
   const same = raw && new File([raw], name(a.name), { type: a.mime });
@@ -87,7 +94,8 @@ async function filesFor({ noteId, a }: Carry): Promise<{ files: File[]; whole: b
   }
 }
 
-export async function toDrive(c: Carry, dir: string) {
+/** copy면 메모에도 그대로 둔다. @returns 올렸는지 */
+export async function toDrive(c: Carry, dir: string, copy = false): Promise<boolean> {
   const what = `‘${short(labelOf(c))}’`;
   const where = `Drive의 ‘${dir ? dir.slice(dir.lastIndexOf('/') + 1) : 'Drive'}’`;
   try {
@@ -97,18 +105,28 @@ export async function toDrive(c: Carry, dir: string) {
     const a = findNote(c.noteId)?.attachments.find((x) => x.id === c.a.id) ?? c.a;
     const { files, whole } = await filesFor({ ...c, a });
     for (const f of files) await uploadDrive(dir, f);
-    if (whole) await takeOff(c);
-    toast(whole ? `${what}${josa(labelOf(c), '을')} ${where} 폴더로 옮겼습니다` : `${what}${josa(labelOf(c), '을')} ${where} 폴더에 올렸습니다. 필기는 다시 고칠 수 있게 메모에도 그대로 두었습니다`);
+    if (whole && !copy) await takeOff(c);
+    toast(copy ? `${what}${josa(labelOf(c), '을')} ${where} 폴더에 복사했습니다` : whole ? `${what}${josa(labelOf(c), '을')} ${where} 폴더로 옮겼습니다` : `${what}${josa(labelOf(c), '을')} ${where} 폴더에 올렸습니다. 필기는 다시 고칠 수 있게 메모에도 그대로 두었습니다`);
+    return true;
   } catch (e) {
     toast(e instanceof TypeError ? '인터넷에 연결되어 있지 않아 올리지 못했습니다' : (e as Error).message);
+    return false;
   }
 }
 
 /** 화면에서 할 일. App이 정한다. */
 export const hands = {
   open: (_id: string) => {},
-  /** 드롭박스의 폴더를 고르게 한다 */
-  drive: (_c: Carry) => {},
+  /** 드롭박스의 폴더를 고르게 한다. name이 있으면 그것을 옮긴다고, 없으면 what을 넣는다고 적는다 */
+  pickDir: (_o: { name?: string; what?: string }, _done: (dir: string) => void) => {},
+  /** 보고 있는 목록에 놓으면 들어갈 자리: folder:id, inbox, archive. 놓을 수 없는 목록이면 null */
+  here: (): string | null => null,
+  /** 끌던 채로 캘린더나 Drive를 연다 */
+  visit: (_to: 'calendar' | 'drive') => {},
+  /** 리마인더를 걸 때 알림을 허용했는지 본다 */
+  bells: () => {},
+  /** Drive의 목록을 새로 받는다 */
+  drive: () => {},
   /** 바깥에서 온 파일을 새 메모로 받는다. folder가 undefined면 보고 있는 폴더 */
   files: (_files: File[], _folder?: string) => {},
   /** 새 메모로 받을 자리의 이름 */
@@ -116,7 +134,8 @@ export const hands = {
 };
 
 async function land(c: Carry, t: string, x: number, y: number) {
-  if (t === 'drive') return hands.drive(c);
+  if (t === 'shelf') return shelve([attItem(c)]);
+  if (t === 'drive') return hands.pickDir({ name: labelOf(c) }, (dir) => void toDrive(c, dir).then(() => hands.drive()));
   const to = t.slice(5);
   try {
     await toNote(c, to, t.startsWith('body:') ? { x, y } : undefined);
@@ -126,19 +145,18 @@ async function land(c: Carry, t: string, x: number, y: number) {
   }
 }
 
-/** 첨부를 놓을 수 있는 곳: 목록의 다른 메모, 옆에 열어 둔 메모의 본문, 왼쪽 메뉴의 Drive */
+/** 첨부를 놓을 수 있는 곳: 목록의 다른 메모, 옆에 열어 둔 메모의 본문, 왼쪽 메뉴의 Drive, 클립보드 */
 function spotFor(noteId: string, x: number, y: number): string | null {
   const el = document.elementFromPoint(x, y);
   const row = el?.closest<HTMLElement>('.list-pane article[data-id]');
   if (row) return row.dataset.id === noteId ? null : `into:${row.dataset.id}`;
   const t = el?.closest<HTMLElement>('[data-drop]')?.dataset.drop;
-  return t === 'drive' || (t?.startsWith('body:') && t !== `body:${noteId}`) ? t : null;
+  return t === 'drive' || t === 'shelf' || (t?.startsWith('body:') && t !== `body:${noteId}`) ? t : null;
 }
 
 /** 손가락과 펜으로 첨부를 길게 눌러 끈다 */
 export function carryPress(e: React.PointerEvent, c: Carry | null) {
-  // 휴대폰에서는 메모를 열면 놓을 곳이 보이지 않는다
-  if (!c || e.pointerType === 'mouse' || document.documentElement.hasAttribute('data-phone')) return;
+  if (!c || e.pointerType === 'mouse') return;
   pressStart(e, {
     kind: 'file', ids: () => [c.a.id], label: () => labelOf(c),
     where: (x, y) => spotFor(c.noteId, x, y),

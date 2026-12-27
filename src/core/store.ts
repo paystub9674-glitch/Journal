@@ -28,7 +28,8 @@ import {
 import { adopt, boxOf, cutLink, giveUp, loadNext, moveAll, prepare, readLink, readMoved, takeHand, vaultIn, writeLink, type Step } from './move';
 import { sealFor, type Ask, type Bundle } from './pair';
 import { drop, leave, look } from './relay';
-import { SafeBox, VAULT, WHERE } from './safe';
+import { OffError, SafeBox, VAULT, WHERE } from './safe';
+import { comeBack, keepSealed, sealedLeft, undoAll, undoing } from './back';
 import { fromTodos, longWhen, onceAt } from './bells';
 import { nameOf } from './calendar';
 import { isTied, retie, tieKey, tieOf } from './ties';
@@ -69,10 +70,16 @@ export interface Settings {
   calNew?: { feed?: string; time?: number[]; day?: number[] };
   /** 휴대폰의 캘린더를 연결할지 묻는 것을 미뤘다 */
   calLater?: boolean;
+  /** 페이지의 이미지를 고를 때 가로와 세로가 이만큼은 되는 것만 보인다 */
+  picMin?: number;
   /** 캘린더 옆에 고른 날의 일정을 보여 줄지 */
   calSide: boolean;
   /** 왼쪽 메뉴의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
   sideW?: number;
+  /** 계층형의 메모 목록, 메모 본문, 목록형의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
+  listW?: number;
+  noteW?: number;
+  oneW?: number;
   /** 삼성 Finder가 이 기기의 메모를 찾을 수 있게 할지 */
   finder: boolean;
   /** 이 시각 뒤에 쓴 메모의 웹페이지는 묻지 않고 가져온다 */
@@ -83,6 +90,8 @@ export interface Settings {
   hide?: Hide;
   /** 이 기기에서 마지막으로 백업한 때 */
   backupAt?: number;
+  /** 이 기기에서 마지막으로 구글 드라이브에 옮긴 때 */
+  googleAt?: number;
   /** 메모의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
   tools?: boolean;
 }
@@ -112,6 +121,10 @@ export interface SafeState {
   root: string;
   /** 암호화하기 전의 원래 파일이 드롭박스에 아직 남아 있다. 동기화할 때마다 이어서 지운다 */
   left: boolean;
+  /** 암호화를 끄다가 말았다. 이 기기가 했는지 다른 기기가 했는지 */
+  undo: 'mine' | 'other' | null;
+  /** 암호화를 껐지만 암호화했던 폴더를 아직 다 비우지 못했다. 동기화할 때마다 이어서 비운다 */
+  rest: boolean;
 }
 
 export interface State {
@@ -147,7 +160,7 @@ const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? 
 
 /** 암호화한 메모만 연결한 기기에서 처음에 숨기는 것 */
 export const LITE_HIDE: Hide = { diary: true, folders: [] };
-const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, next: false, step: null, root: '', left: false };
+const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, next: false, step: null, root: '', left: false, undo: null, rest: false };
 let state: State = {
   safe: noSafe,
   ready: false,
@@ -259,13 +272,20 @@ async function writing<T>(fn: () => Promise<T>): Promise<T> {
  * 저장소에서 화면 상태를 다시 읽는다. 읽는 사이에 쓰기가 끼어들었으면 읽은 값이 이미 옛것이므로
  * 버리고 다시 읽는다. 그러지 않으면 방금 입력한 글이 화면에서 되돌아간다.
  */
+let seenMeta: { text: string; meta: Meta | null } = { text: '', meta: null };
 async function reload() {
   for (;;) {
     const v = version;
     const [recs, meta] = await Promise.all([allRecs(), loadMeta()]);
     if (v === version && !writes) {
       for (const r of recs) revs.set(r.id, r.rev);
-      set({ notes: recs.map((r) => r.note), meta: shape(meta.meta) });
+      // 바뀐 것이 없으면 있던 것을 그대로 두어 화면을 다시 그리지 않게 한다
+      const notes = recs.map((r) => r.note);
+      const text = JSON.stringify(meta.meta);
+      const p: Partial<State> = {};
+      if (notes.length !== state.notes.length || notes.some((n, i) => n !== state.notes[i])) p.notes = notes;
+      if (text !== seenMeta.text || state.meta !== seenMeta.meta) seenMeta = { text, meta: (p.meta = shape(meta.meta)) };
+      if (p.notes || p.meta) set(p);
       return armTimer();
     }
     await new Promise((r) => setTimeout(r, 15));
@@ -329,7 +349,7 @@ export function bring(id: string): Promise<void> {
   return p;
 }
 /** 메모를 베끼거나 다시 쓰기 전에 부른다. 덜 받은 채로 베끼면 빠진 것을 채울 데가 없다. */
-const complete = (ids: string[]) =>
+export const complete = (ids: string[]) =>
   pool(ids, 6, bring).catch(() => {
     throw new Error('아직 다 받지 못한 메모입니다. 인터넷에 연결되면 다시 해 주세요');
   });
@@ -618,6 +638,9 @@ function notDiary(ids: string[]): string[] {
 
 /** 폴더에 넣은 메모는 보관한 것이다 */
 const filed = (folderId: string | null): Partial<Note> => ({ folderId, archived: true, archivedAt: Date.now(), surfaced: null, pinned: false, filedAt: Date.now(), firedAt: null });
+/** 새로 만드는 메모를 둘 자리. 폴더의 id, null은 Inbox, 'archive'는 Archive */
+export const placeIn = (to: string | null): Partial<Note> =>
+  to === 'archive' ? { folderId: null, archived: true, archivedAt: Date.now() } : liveFolder(to) ? filed(to) : { folderId: to, archived: false, archivedAt: null };
 /** 폴더로 옮긴다. 폴더에 넣으면 보관한 것이 되고, null이면 폴더에서 빼서 Inbox에 둔다. */
 export const moveToFolder = (list: string[], folderId: string | null): Promise<void> => {
   const ids = notDiary(list);
@@ -671,6 +694,12 @@ const binnedHere = new Set<string>();
 const binned = (ids: string[], trashed: boolean, why?: string) => (ids.forEach((id) => (trashed ? binnedHere.add(id) : binnedHere.delete(id))), log(trashed ? 'trash' : 'back', ids.map(findNote).filter((n) => !!n), why));
 /** @param why 직접 누른 것이 아니면 그 까닭 */
 export async function setTrashed(ids: string[], trashed: boolean, why?: string) {
+  if (trashed) {
+    const blank = ids.filter((id) => { const n = findNote(id); return !!n && isBlank(n); });
+    const kept = blank.length ? await clearBlanks(blank, why) : 0;
+    ids = ids.filter((id) => !blank.includes(id));
+    if (!ids.length) return void (blank.length && toast(kept ? 'Deleted로 옮겼습니다' : '빈 메모를 지웠습니다'));
+  }
   await binned(ids, trashed, why);
   await patchNotes(ids, { trashed, trashedAt: trashed ? Date.now() : null, ...(trashed ? { firedAt: null } : {}) });
   toast(trashed ? 'Deleted로 옮겼습니다' : '메모를 되살렸습니다', {
@@ -711,6 +740,46 @@ export const deleteForever = async (ids: string[], why?: string) => {
 async function emptyOldTrash() {
   const old = state.notes.filter((n) => trashExpired(n)).map((n) => n.id);
   if (old.length) await deleteForever(old, `Deleted에서 ${TRASH_DAYS}일이 지났습니다`);
+  await sweepBlanks();
+}
+
+/* ---------- 빈 메모 ---------- */
+/** 지금 열려 있는 편집기의 수. 화면을 나누거나 돌리면 같은 메모의 편집기가 새로 만들어진다. */
+export const openHere = new Map<string, number>();
+/** 비어 있어도 알림을 걸어 둔 메모는 남긴다 */
+const rings = (n: Note) => !!n.reminder || !!n.snoozeAt || !!n.firedAt;
+/**
+ * 빈 메모를 치운다. 처음부터 비어 있던 것은 흔적 없이 지우고, 쓰던 글을 모두 지운 것은 지우기 전의 글을 되돌려 담아 Deleted에 둔다.
+ * @returns 글을 되돌려 Deleted에 둔 메모의 수
+ */
+async function clearBlanks(ids: string[], why?: string): Promise<number> {
+  await keeping;
+  const [never, once] = [[] as string[], [] as [string, VersionBody | null][]];
+  for (const id of ids) {
+    const n = findNote(id);
+    if (!n) continue;
+    const old = (await versionsOf(id)).reverse();
+    if (!old.length) never.push(id);
+    else if (!n.trashed) {
+      let was: VersionBody | null = null;
+      for (const v of old) {
+        const b = await loadBody(v, dbx).catch(() => null);
+        if (b && !b.locked && !isBlank({ ...n, ...b })) { was = b; break; }
+      }
+      once.push([id, was]);
+    }
+  }
+  if (never.length) await deleteForever(never);
+  for (const [id, was] of once)
+    await mutate(id, (n) => ({ ...n, ...(was && isBlank({ ...n, attachments: [] }) ? { title: was.title, content: was.content, text: was.text, attachments: was.attachments } : {}), trashed: true, trashedAt: Date.now(), firedAt: null }));
+  if (once.length) await binned(once.map(([id]) => id), true, why);
+  return once.length;
+}
+/** 열어 두지 않은 빈 메모가 남아 있으면 치운다. 다른 기기에서 막 만들어 쓰려는 것일 수 있으므로 한 시간은 둔다. */
+async function sweepBlanks() {
+  const old = Date.now() - 3_600_000;
+  const list = state.notes.filter((n) => isBlank(n) && !n.pinned && !rings(n) && n.updatedAt < old && !openHere.get(n.id)).map((n) => n.id);
+  if (list.length) await clearBlanks(list, '글이 없는 메모입니다');
 }
 
 /** 다른 메모(겹친 수정본 등)나 이전 버전이 아직 쓰는 첨부는 남긴다. note는 첨부가 있던 메모 */
@@ -732,8 +801,11 @@ export async function finishEditing(id: string, isNew: boolean) {
   const doc = n.locked ? (key && n.enc ? (await unseal(key, n.enc)).content : undefined) : n.content;
   if (doc === undefined) return;
   const used = docAttachmentIds(doc);
-  // 넣었다가 뺀 첨부만 남은 새 메모도 빈 메모다
-  if (isNew && isBlank({ ...n, attachments: n.attachments.filter((a) => used.has(a.id)) })) return deleteForever([id]);
+  // 넣었다가 뺀 첨부만 남은 메모도 빈 메모다. 새로 만들면서 저절로 걸린 알림은 보지 않는다.
+  if (!n.trashed && !n.readOnly && isBlank({ ...n, attachments: n.attachments.filter((a) => used.has(a.id)) }) && !(isNew ? belled.has(id) : rings(n))) {
+    if (await clearBlanks([id], '글을 모두 지웠습니다')) toast('글을 모두 지운 메모를 Deleted로 옮겼습니다', { label: '되돌리기', run: () => void setTrashed([id], false) });
+    return;
+  }
   // 본문에서 빠진 주소는 카드도 치운다. 통째로 저장해 둔 페이지는 직접 지울 때까지 남긴다.
   if (!n.locked && n.web) {
     const urls = new Set(urlsOf(n));
@@ -748,7 +820,9 @@ export async function finishEditing(id: string, isNew: boolean) {
 }
 
 /* ---------- 알림 ---------- */
-export const setReminder = (id: string, reminder: Reminder) => mutate(id, (n) => ({ ...n, reminder, snoozeAt: null, firedAt: null }));
+/** 이 기기를 켠 뒤 사람이 알림을 건 메모 */
+const belled = new Set<string>();
+export const setReminder = (id: string, reminder: Reminder) => (belled.add(id), mutate(id, (n) => ({ ...n, reminder, snoozeAt: null, firedAt: null })));
 /** Claude가 시킨 알림. 시각이 지났거나 규칙에 맞는 때가 더 없으면 적힌 시각에 울린 것으로 본다. */
 const bellFor = (o: { at?: number | null; repeat: Repeat; rule?: Rule }): Reminder | null =>
   o.at ? (makeReminder(o.at, o.repeat, o.rule, Date.now()) ?? { start: o.at, at: o.at, repeat: 'none' }) : null;
@@ -1647,7 +1721,7 @@ const swapIds = (doc: JSONContent | null, map: Map<string, string>): JSONContent
   };
 
 /** 똑같은 메모를 하나 더 만든다. 알림은 원래 메모에만 둔다. 첨부는 따로 저장해 한쪽을 고쳐도 다른 쪽이 바뀌지 않는다. */
-export async function duplicate(id: string): Promise<string> {
+export async function duplicate(id: string, to?: Partial<Note>): Promise<string> {
   await complete([id]);
   const n = findNote(id);
   if (!n) throw new Error('메모를 찾지 못했습니다');
@@ -1676,6 +1750,7 @@ export async function duplicate(id: string): Promise<string> {
     color: n.color,
     // 알림이 울려 나온 메모도 사본은 원래 폴더에 둔다
     folderId: n.folderId,
+    ...to,
     tags: n.tags,
     keywords: n.keywords,
     ...(n.unseen ? { unseen: true } : {}),
@@ -1815,14 +1890,29 @@ async function boxFor(auth: Auth): Promise<Dropbox> {
 }
 async function showSafe(p: Partial<SafeState> = {}) {
   const s = await loadSafe();
-  set({ safe: { ...noSafe, on: !!s, lite: !!s?.lite, guest: !!(await kvGet('guest')), root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), ...p } });
+  set({ safe: { ...noSafe, on: !!s, lite: !!s?.lite, guest: !!(await kvGet('guest')), root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), undo: await seesUndo(s), rest: await sealedLeft(), ...p } });
 }
+/** 암호화를 끄다가 만 기기가 있는지 */
+const seesUndo = async (s: Safe | null): Promise<SafeState['undo']> => (!s?.vault.undo || s.lite ? null : (await undoing(s)) ? 'mine' : 'other');
 const seesLeft = async (s: Safe | null) => !!s && !s.lite && !!(await kvGet('plainLeft'));
 /** 동기화하면서 원래 파일을 다 지웠는지 화면에 알린다 */
 async function showLeft() {
-  if (!state.safe.on) return;
-  const left = await seesLeft(await loadSafe());
-  if (left !== state.safe.left) set({ safe: { ...state.safe, left } });
+  const s = await loadSafe();
+  const [left, undo, rest] = [await seesLeft(s), await seesUndo(s), await sealedLeft()];
+  if (left !== state.safe.left || undo !== state.safe.undo || rest !== state.safe.rest) set({ safe: { ...state.safe, left, undo, rest } });
+}
+/** 암호화를 끈 뒤 원래 자리로 동기화를 잇는다 */
+async function backHome(where: Where | null) {
+  const auth = state.auth!;
+  const locks = globalThis.navigator?.locks;
+  const go = () => comeBack(new Dropbox(auth), where);
+  await (locks ? locks.request('journal-sync', go) : go());
+  dbx = await boxFor(auth);
+  unfinished = true;
+  if (isNative) await nativeAuth(auth, null);
+  await reload();
+  await showSafe({ step: state.safe.step });
+  channel?.postMessage('safe');
 }
 /** 다른 탭에서 암호화했거나 연결을 바꿨다 */
 const resafe = () => inTurn(async () => {
@@ -1859,6 +1949,13 @@ export function openSafe(typed: string): Promise<boolean> {
     const { auth, safe: { need } } = state;
     if (!auth || !need) return state.safe.on;
     const bare = new Dropbox(auth);
+    // 화면을 켜 둔 사이 다른 기기에서 암호화를 껐으면 열쇠가 필요 없다
+    const now = await bare.download(WHERE).then(async (d) => JSON.parse(await d.blob.text()) as Where, (e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
+    if (now?.state !== 'done') {
+      await showSafe();
+      await syncNow();
+      return !state.safe.need;
+    }
     const file = await bare.download(need.file).catch((e) => { if (e instanceof DbxError && e.status === 409) return bare.download(need.root + VAULT); throw e; });
     const vault = parseVault(await file.blob.text());
     const raw = await openWith(vault, typed);
@@ -1896,6 +1993,12 @@ async function widen(full: Auth) {
   try {
     const d = await box.download(WHERE).catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
     const where = d && (JSON.parse(await d.blob.text()) as Where);
+    if (where?.state === 'off' && where.id === s.vault.id) {
+      // 다른 기기에서 암호화를 껐다. 이 기기에만 있는 글을 지키며 원래 자리로 돌아간다
+      await alone(async () => { await kvSetAll({ auth: full, root: null }); await comeBack(box, where); });
+      set({ auth: full });
+      return await started();
+    }
     if (where?.state !== 'done' || where.id !== s.vault.id) throw new Error('이 드롭박스에는 지금 쓰는 메모가 없습니다. 메모를 암호화해 둔 드롭박스 계정으로 로그인해 주세요');
     await alone(() => kvSetAll({ auth: full, safe: { raw: s.raw, root: where.root, vault: s.vault, where } satisfies Safe, cursor: null, home: true, root: null }));
   } catch (e) {
@@ -1939,6 +2042,10 @@ async function started() {
 export function prepareSafe(app: Auth, spare: string) {
   return inTurn(async () => {
     if (!state.auth) throw new Error('드롭박스에 연결되어 있어야 합니다');
+    // 전에 암호화했다가 끈 폴더를 다 비운 다음에 새로 만든다
+    if (await sealedLeft()) await syncNow(true);
+    if (await sealedLeft()) await syncNow(true);
+    if (await sealedLeft()) throw new Error('전에 쓰던 암호화한 폴더를 아직 비우지 못했습니다. 동기화를 마친 다음 다시 해 주세요');
     await prepare(new Dropbox(state.auth), app, spare);
     await showSafe();
   });
@@ -1971,6 +2078,39 @@ export function stopSafe() {
   return inTurn(async () => {
     if (state.auth) await giveUp(new Dropbox(state.auth));
     await showSafe();
+  });
+}
+/** 암호화를 끄고 원래 자리로 되돌린다. 도중에 끊기면 다시 불러 이어서 한다. */
+export function startUndo(on?: (s: Step) => void) {
+  return inTurn(async () => {
+    const step = (s: Step) => { on?.(s); set({ safe: { ...state.safe, step: s } }); };
+    try {
+      await claude();
+      step({ what: '이 기기의 글을 모두 올리는 중', done: 0, all: 0 });
+      await syncNow(true);
+      // 그 사이 다른 기기에서 껐다
+      if (!(await loadSafe())) return;
+      if (state.sync.status !== 'idle') throw new Error(state.sync.message || '먼저 동기화를 마쳐야 합니다. 인터넷 연결을 확인해 주세요');
+      if (await kvGet('plainLeft')) throw new Error('암호화하기 전의 원래 파일을 아직 다 지우지 못했습니다. 동기화를 한 번 더 누른 다음 다시 해 주세요');
+      const { box } = await claude();
+      await alone(() => undoAll(box, step));
+      step({ what: '암호화한 폴더를 비우는 중', done: 1, all: 1 });
+      await backHome(null);
+      await syncNow(true);
+      // 비운 다음 그 사이 올라온 것이 없는지 한 번 더 본다
+      await syncNow(true);
+    } finally {
+      await showSafe();
+    }
+  });
+}
+/** 끄다가 그만둔다. 전처럼 암호화한 채로 쓴다. */
+export function stopUndo() {
+  return inTurn(async () => {
+    const { box } = await claude();
+    await alone(() => keepSealed(box));
+    await showSafe();
+    await syncNow(true);
   });
 }
 /** 복구 열쇠를 새로 만든다 */
@@ -2183,6 +2323,8 @@ const firstLook: Follow = {
     set({ first: null });
   }
 };
+/** 휴대폰의 뒤쪽 동기화가 열쇠를 기다리고 있었으면 이제 기다리지 않아도 된다고 한 번 알린다 */
+let freed: Dropbox | null = null;
 /** 메모를 끝까지 받으면 cursor가 생긴다 */
 const checkFinished = async () => void (unfinished = !!dbx && !(await kvGet('cursor')));
 
@@ -2218,8 +2360,22 @@ async function runSync() {
     await dropUnused().catch((e) => console.warn(e));
     // 암호화하지 않은 드롭박스다. 나중에 암호화하더라도 이 기기는 연결한 그대로 둔다
     if (state.safe.guest) await setGuest(false);
+    // 열쇠를 기다리는 사이 다른 기기에서 암호화를 껐다
+    if (state.safe.need) await showSafe();
+    if (isNative && freed !== client && !(client instanceof SafeBox)) {
+      freed = client;
+      await nativeAuth(state.auth, null, true);
+    }
     onSynced();
   } catch (e) {
+    if (e instanceof OffError && state.auth && dbx === client) {
+      try {
+        await backHome(e.where);
+        return await runSync();
+      } catch (x) {
+        e = x;
+      }
+    }
     clearTimeout(partial);
     partial = undefined;
     await Promise.all([reload(), loadWiki()]);

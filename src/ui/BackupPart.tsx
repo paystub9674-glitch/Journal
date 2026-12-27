@@ -6,7 +6,7 @@ import { pickFiles } from './files';
 import { VaultForm } from './VaultForm';
 
 const n = (x: number) => x.toLocaleString('ko-KR');
-const size = (b: number) => (b < 1e6 ? `${n(Math.max(1, Math.round(b / 1000)))} KB` : b < 1e9 ? `${n(Math.round(b / 1e6))} MB` : `${(b / 1e9).toFixed(1)} GB`);
+export const size = (b: number) => (b < 1e6 ? `${n(Math.max(1, Math.round(b / 1000)))} KB` : b < 1e9 ? `${n(Math.round(b / 1e6))} MB` : `${(b / 1e9).toFixed(1)} GB`);
 const load = () => import('../core/backup');
 
 const Bar = ({ p }: { p: Progress | null }) => (
