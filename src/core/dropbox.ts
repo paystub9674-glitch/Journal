@@ -207,6 +207,11 @@ export class Dropbox {
     return { blob: await drain(r, w, meta.size ?? 0), rev: meta.rev };
   }
 
+  /** 그 자리에 있던 파일의 지난 판. 지운 것도 읽는다 */
+  async past(_path: string, rev: string): Promise<Blob> {
+    return (await this.download(`rev:${rev}`)).blob;
+  }
+
   /** 드롭박스가 만들어 주는 미리보기. 문서는 PDF, 표는 HTML로 온다. */
   async preview(path: string, w: Watch = {}): Promise<Blob> {
     const r = await this.send(`${CONTENT}/2/files/get_preview`, { headers: { 'Dropbox-API-Arg': headerJson({ path }) }, signal: w.signal });

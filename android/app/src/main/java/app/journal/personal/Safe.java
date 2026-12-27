@@ -84,6 +84,12 @@ final class Safe {
         NotificationManagerCompat.from(c).cancel(CHANNEL, 1);
     }
 
+    /** 다른 기기에서 암호화를 꺼서 열쇠 없이도 동기화할 수 있게 되었다 */
+    static void release(Context c, SharedPreferences.Editor e) {
+        e.remove(WAIT);
+        NotificationManagerCompat.from(c).cancel(CHANNEL, 1);
+    }
+
     /** 다른 기기에서 암호화했는데 이 기기에는 아직 열쇠가 없다. 암호화하지 않은 글을 올리지 않고 기다린다. */
     static boolean waiting(SharedPreferences p) {
         return p.getBoolean(WAIT, false);

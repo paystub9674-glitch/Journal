@@ -1,6 +1,10 @@
+import { kvGet } from './db';
 import { DbxError, pool, type Dropbox } from './dropbox';
 import { allLost, loadGone } from './gone';
+import type { Safe } from './keys';
 import { isBlank, type Note } from './model';
+import { boxOf } from './move';
+import { SafeBox } from './safe';
 
 /*
  * 사라진 메모 찾기. 드롭박스는 지운 파일을 30일(요금제에 따라 180일) 동안 남겨 둔다.
@@ -17,13 +21,31 @@ export interface Found {
 }
 const missing = (e: unknown) => e instanceof DbxError && e.status === 409;
 
+/** 암호화하거나 끄기 전에 쓰던 자리. 그때 지운 것은 거기에 남아 있다 */
+async function before(dbx: Dropbox): Promise<Dropbox | null> {
+  if (dbx instanceof SafeBox) return dbx.place.only ? null : dbx.bare;
+  const s = await kvGet<Safe | null>('safeWas');
+  return s ? boxOf(dbx.auth, s) : null;
+}
+
 /** 지운 파일을 제자리에 되살린다. @returns 더 남아 있지 않으면 false */
 export async function undelete(dbx: Dropbox, path: string): Promise<boolean> {
   try {
     const { entries, gone } = await dbx.revisions(path, 1);
     if (gone === null) return true;
+    if (entries.length) {
+      await dbx.restore(path, entries[0].rev!);
+      return true;
+    }
+  } catch (e) {
+    if (!missing(e)) throw e;
+  }
+  const old = await before(dbx);
+  if (!old) return false;
+  try {
+    const { entries } = await old.revisions(path, 1);
     if (!entries.length) return false;
-    await dbx.restore(path, entries[0].rev!);
+    await dbx.put(path, await old.past(path, entries[0].rev!), { mode: 'add' });
     return true;
   } catch (e) {
     if (!missing(e)) throw e;
@@ -60,20 +82,26 @@ export async function findLost(dbx: Dropbox | null, have: Set<string>, on: (f: F
   const { gone } = await loadGone();
   const here = (await allLost()).filter((l) => !have.has(l.id) && !isBlank(l.note));
   const seen = new Set(here.map((l) => l.id));
-  const list = dbx
-    ? (await dbx.deleted(NOTES).catch((e) => { if (missing(e)) return []; throw e; }))
-        .flatMap((e) => { const id = /\/([^/]+)\.json$/.exec(e.path_lower)?.[1]; return id && !have.has(id) && !seen.has(id) ? [id] : []; })
-        .sort((a, b) => (gone[b]?.at ?? 0) - (gone[a]?.at ?? 0))
-    : [];
+  const list: { id: string; box: Dropbox }[] = [];
+  for (const box of [dbx, dbx && (await before(dbx))]) {
+    if (!box) continue;
+    for (const e of await box.deleted(NOTES).catch((x) => { if (missing(x)) return []; throw x; })) {
+      const id = /\/([^/]+)\.json$/.exec(e.path_lower)?.[1];
+      if (!id || have.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      list.push({ id, box });
+    }
+  }
+  list.sort((a, b) => (gone[b.id]?.at ?? 0) - (gone[a.id]?.at ?? 0));
   const all = here.length + list.length;
   let done = 0;
   for (const l of here) on({ id: l.id, note: l.note, at: gone[l.id]?.at ?? l.at, by: gone[l.id]?.by }, ++done, all);
-  await pool(list, 6, async (id) => {
+  await pool(list, 6, async ({ id, box }) => {
     if (signal?.aborted) return;
     let f: Found | null = null;
     try {
-      const r = await dbx!.revisions(`${NOTES}/${id}.json`, 1);
-      const note = r.gone !== null && r.entries[0]?.rev ? await readRev(dbx!, id, r.entries[0].rev) : null;
+      const r = await box.revisions(`${NOTES}/${id}.json`, 1);
+      const note = r.gone !== null && r.entries[0]?.rev ? await readRev(box, id, r.entries[0].rev) : null;
       // 새 메모를 열었다가 그냥 닫은 빈 메모는 보여 주지 않는다
       if (note && !isBlank(note)) f = { id, note, at: r.gone || gone[id]?.at || 0, by: gone[id]?.by };
     } catch (e) {

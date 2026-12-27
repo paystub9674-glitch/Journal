@@ -253,6 +253,58 @@ public class SafeTest {
     }
 
     @Test
+    public void 다른_기기에서_암호화를_끄고_비워도_알림을_지우지_않는다() throws Exception {
+        link(true);
+        long at = System.currentTimeMillis() + 3_600_000;
+        String was = "{\"s\":\"S\",\"p\":\"P\"}", vault = HERE + "/vault.json";
+        prefs().edit().putString("cursor", was).commit();
+        Reminders.upsert(c, "a", SyncWorker.toItem(remind("a", "회의", at)));
+        pages.put("P", new JSONArray());
+        // 끄는 중이라고 적었다. 옮기는 사이 온 것도 앱 화면에 맡긴다
+        files.put(vault, utf("{\"id\":\"v\",\"undo\":{\"by\":\"pc\",\"at\":1}}"));
+        pages.put("S", new JSONArray().put(entry("file", vault)));
+        SyncWorker.pull(c);
+        assertEquals(was, prefs().getString("cursor", null));
+        // 메모부터 하나씩 비우는 중이다
+        pages.put("S", new JSONArray().put(entry("deleted", HERE + "/notes/a.json")));
+        SyncWorker.pull(c);
+        assertTrue(has("a"));
+        assertEquals(was, prefs().getString("cursor", null));
+        // 열쇠 파일까지 지웠다
+        files.remove(vault);
+        SyncWorker.pull(c);
+        assertTrue(has("a"));
+        assertEquals(was, prefs().getString("cursor", null));
+        assertNull(SyncWorker.ready(prefs()));
+        // 그만두었으면 전처럼 잇는다
+        files.put(vault, utf("{\"id\":\"v\"}"));
+        SyncWorker.pull(c);
+        assertFalse(has("a"));
+    }
+
+    @Test
+    public void 암호화를_껐으면_열쇠를_기다리던_것을_푼다() throws Exception {
+        link(false);
+        Safe.hold(c);
+        assertEquals(1, told());
+        // 아직 모를 때 연결만 다시 알려 주면 계속 기다린다
+        link(false);
+        assertTrue(Safe.waiting(prefs()));
+        SharedPreferences.Editor e = prefs().edit();
+        Safe.release(c, e);
+        e.commit();
+        assertFalse(Safe.waiting(prefs()));
+        assertEquals(0, told());
+        // 껐다고 적힌 것은 기다릴 까닭이 아니다
+        prefs().edit().putString("cursor", "C").commit();
+        pages.put("C", new JSONArray().put(entry("file", "/journal/where.json")));
+        files.put("/journal/where.json", utf(new JSONObject().put("state", "off").put("at", 0).toString()));
+        SyncWorker.pull(c);
+        assertFalse(Safe.waiting(prefs()));
+        assertEquals("next1", prefs().getString("cursor", null));
+    }
+
+    @Test
     public void 다른_기기에서_암호화하면_기다렸다가_암호를_넣으면_잇는다() throws Exception {
         link(false);
         long at = System.currentTimeMillis() + 3_600_000;

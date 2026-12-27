@@ -128,6 +128,12 @@ export async function moveDrive(item: DriveItem, dir: string) {
   if (item.folder && inside(dir, item.path)) throw new Error('폴더를 자기 안으로 옮길 수 없습니다');
   await moveTo(item, `${dir}/${item.name}`);
 }
+/** 같은 이름이 있으면 드롭박스가 번호를 붙인다 */
+export async function copyDrive(item: DriveItem, dir: string) {
+  if (item.folder && inside(dir, item.path)) throw new Error('폴더를 자기 안에 복사할 수 없습니다');
+  if (isOurs(dir)) throw new Error('Journal이 쓰는 폴더에는 넣을 수 없습니다');
+  await outside().copy(item.path, `${dir}/${item.name}`);
+}
 export async function removeDrive(item: DriveItem) {
   if (isFixed(item.path)) throw new Error('앱이 쓰는 폴더라 지울 수 없습니다');
   await outside().remove(item.path);

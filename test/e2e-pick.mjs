@@ -18,6 +18,7 @@ const openDrive = async (p) => { await p.locator('.side').getByRole('button', { 
 const picked = (p) => p.locator('.drive-row.picked b').allInnerTexts().then((l) => l.join());
 const box = (p, name) => p.getByLabel(`${name} 고르기`);
 const bar = (p) => p.locator('.head.select');
+const more = async (p, name) => { await bar(p).getByRole('button', { name: '더보기' }).click(); await p.locator('.menu').getByRole('button', { name, exact: true }).click(); };
 await connect(P);
 await synced(P);
 
@@ -42,8 +43,12 @@ await step('고르기', async () => {
   ok('Ctrl로 고르고 Shift로 넓힌다', await picked(P) === '나.txt,다.txt,라.txt', await picked(P));
   await P.keyboard.press('Control+a');
   ok('Ctrl+A는 모두 고른다', (await picked(P)).split(',').length === 8);
-  await bar(P).getByRole('button', { name: '모두 빼기' }).click();
+  await more(P, '전체 선택 해제');
   ok('모두 뺀다', await picked(P) === '');
+  await box(P, '나.txt').click();
+  await more(P, '전체 선택');
+  ok('더보기의 전체 선택', (await picked(P)).split(',').length === 8, await picked(P));
+  await P.keyboard.press('Escape');
 });
 
 const drag = async (from, to, mods) => {

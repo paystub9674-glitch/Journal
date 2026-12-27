@@ -7,6 +7,7 @@ import { isHoliday } from '../core/phonecal';
 import { daysOfWeek, MIN_LINES, planWeek, spread, Track, weekNumber, weekOf, WEEKS, type Placed, type WeekPlan } from '../core/weeks';
 import { canvasScale, useDevice } from './device';
 import { clickSuppressed, holdStart, installTouchGuard } from './dnd';
+import type { Busy } from './busyPng';
 
 export interface Calendar {
   goTo: (day: string) => void;
@@ -101,6 +102,9 @@ export interface MonthsProps {
   setMonth: (m: string) => void;
   setDay: (d: string) => void;
   over: string | null;
+  /** 미팅 불가 날짜를 고르는 중이면 지금까지 고른 것 */
+  busy: Busy | null;
+  mark: (days: string[], on: boolean) => void;
   span: { from: string; to: string };
   setSpan: (s: { from: string; to: string }) => void;
   term: boolean;
@@ -212,8 +216,8 @@ export function Months(p: MonthsProps) {
       const next = `${new Date(d.getFullYear(), d.getMonth() + (e.key === 'PageDown' ? 2 : 0), 0).toLocaleDateString('sv').slice(0, 7)}-01`;
       p.setDay(next);
       goTo(next);
-    } else if (e.key === 'Enter' && e.target === e.currentTarget) p.pick(day);
-    else if (e.code === 'KeyC' && p.write) p.write(day);
+    } else if (e.key === 'Enter' && e.target === e.currentTarget) { if (p.busy) p.mark([day], !p.busy.days.includes(day)); else p.pick(day); }
+    else if (e.code === 'KeyC' && p.write && !p.busy) p.write(day);
     else if (e.key === 'Home') {
       p.setDay(today);
       goTo(today);
@@ -221,15 +225,41 @@ export function Months(p: MonthsProps) {
     e.preventDefault();
   };
 
+  const off = useMemo(() => new Set(p.busy?.days), [p.busy]);
+  /** 마우스로 끌면 지나간 날을 한꺼번에 넣거나 뺀다 */
+  const sweep = useRef<{ from: string; on: boolean; at: string } | null>(null);
+  const dayUnder = (e: React.PointerEvent) => document.elementsFromPoint(e.clientX, e.clientY).find((x): x is HTMLElement => x instanceof HTMLElement && !!x.dataset.day)?.dataset.day;
+  const brush = p.busy ? {
+    onPointerDown: (e: React.PointerEvent) => {
+      const d = e.pointerType === 'mouse' && e.button === 0 && dayUnder(e);
+      if (!d) return;
+      sweep.current = { from: d, on: !off.has(d), at: d };
+      p.mark([d], !off.has(d));
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const s = sweep.current;
+      if (!s) return;
+      if (!(e.buttons & 1)) return void (sweep.current = null);
+      const d = dayUnder(e);
+      if (!d || d === s.at) return;
+      s.at = d;
+      const [a, b] = d < s.from ? [d, s.from] : [s.from, d];
+      const days = [a];
+      while (days.at(-1)! < b) days.push(addDays(days.at(-1)!, 1));
+      p.mark(days, s.on);
+    },
+    onPointerUp: () => { sweep.current = null; }
+  } : {};
+
   const rows = [];
   if (m && track)
     for (let w = range[0]; w <= range[1]; w++)
       rows.push(<Week key={w} week={w} top={track.top(w)} height={track.height(w)} plan={plans.get(w) ?? EMPTY} m={m} month={month}
-        today={weekOf(today) === w ? today : ''} day={weekOf(day) === w ? day : ''} over={over && weekOf(over) === w ? over : ''} act={act} />);
+        today={weekOf(today) === w ? today : ''} day={weekOf(day) === w ? day : ''} over={over && weekOf(over) === w ? over : ''} busy={p.busy ? daysOfWeek(w).map((d, i) => (d < today ? '-' : off.has(d) || (p.busy!.weekend && i > 4) ? 'x' : 'o')).join('') : ''} act={act} />);
   return (
     <>
       <div className="cal-week" style={m ? { paddingLeft: m.gutter } : undefined} aria-hidden="true">{DAY_LETTERS.map((w, i) => <span key={i}>{w}</span>)}</div>
-      <div className="cal-grid" ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}
+      <div className={`cal-grid${p.busy ? ' marking' : ''}`} {...brush} ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}
         style={m ? { '--gut': `${m.gutter}px`, '--fs': `${m.size}px`, '--num': `${m.head}px` } as CSSProperties : undefined}>
         <div className="cal-long" style={{ height: track?.top(WEEKS) }}>{rows}</div>
       </div>
@@ -247,9 +277,11 @@ interface WeekProps {
   today: string;
   day: string;
   over: string;
+  /** 미팅 불가 날짜를 고르는 중의 요일마다: x 불가, o 가능, - 지난 날. 고르는 중이 아니면 빈 글 */
+  busy: string;
   act: React.RefObject<MonthsProps>;
 }
-const Week = memo(function Week({ week, top, height, plan, m, month, today, day, over, act }: WeekProps) {
+const Week = memo(function Week({ week, top, height, plan, m, month, today, day, over, busy, act }: WeekProps) {
   const days = daysOfWeek(week);
   const rows = Math.max(m.rows, plan.need);
   const fits = linesFor(m);
@@ -264,7 +296,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
     const drag = act.current!.canDrag(x);
     const dim = bar && days.slice(b.col, b.col + b.span).every((d) => d.slice(0, 7) !== month);
     return (
-      <button type="button" key={x.key} data-drag-ok title={`${x.time ? `${x.time} ` : ''}${x.title}`}
+      <button type="button" key={x.key} data-drag-ok data-drop={x.event && `event:${x.key}`} title={`${x.time ? `${x.time} ` : ''}${x.title}`}
         className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.event?.wait ? ' wait' : ''}`}
         style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + 1px)`, width: `calc((100% - var(--gut)) / 7 * ${b.span} - 3px)` } : {}) }}
         onPointerDown={(e) => { if (drag) act.current!.grab(e, x); }}
@@ -289,13 +321,13 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
         const t = first && tone(first.x);
         const n = Number(d.slice(8));
         const red = i === 6 || [...bars, ...list].some((b) => b.x.event && isHoliday(b.x.event));
-        const cls = ['cal-day', t?.cls, first && 'some', i === 5 && 'sat', red && 'red', d === today && 'today', d === day && 'on', d === over && 'over', d.slice(0, 7) !== month && 'other', bars.some((b) => b.col + b.span - 1 > i) && 'join', bars.some((b) => b.col < i) && 'joined'];
+        const cls = ['cal-day', t?.cls, first && 'some', i === 5 && 'sat', red && 'red', d === today && 'today', d === day && 'on', d === over && 'over', d.slice(0, 7) !== month && 'other', bars.some((b) => b.col + b.span - 1 > i) && 'join', bars.some((b) => b.col < i) && 'joined', busy[i] === 'x' && 'busy', busy[i] === '-' && 'gone'];
         return (
           <div key={d} data-day={d} data-drop={`day:${d}`} className={cls.filter(Boolean).join(' ')} style={t?.style}
-            title={act.current!.phone ? undefined : '누르면 그날의 일정을 봅니다. 길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
-            onClick={() => !clickSuppressed() && act.current!.pick(d)}
-            onPointerDown={(e) => { if (!(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); act.current!.remind(d); }); }}>
-            <button type="button" className="cal-num" data-drag-ok tabIndex={-1} aria-label={`${dayTitle(d)}, ${bars.length + list.length}건`} aria-pressed={d === day}><span>{n === 1 ? `${Number(d.slice(5, 7))}/1` : n}</span></button>
+            title={act.current!.phone || busy ? undefined : '누르면 그날의 일정을 봅니다. 길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
+            onClick={(e) => { if (busy) { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') act.current!.mark([d], !act.current!.busy?.days.includes(d)); } else if (!clickSuppressed()) act.current!.pick(d); }}
+            onPointerDown={(e) => { if (!busy && !(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); act.current!.remind(d); }); }}>
+            <button type="button" className="cal-num" data-drag-ok tabIndex={-1} aria-label={`${dayTitle(d)}, ${bars.length + list.length}건${busy[i] === 'x' ? ', 미팅 불가' : ''}`} aria-pressed={busy ? busy[i] === 'x' : d === day}><span>{n === 1 ? `${Number(d.slice(5, 7))}/1` : n}</span></button>
             {spread(list, rows, fits).map((b) => chip(b, false))}
           </div>
         );
@@ -303,4 +335,4 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
       {plan.bars.map((b) => chip(b, true))}
     </div>
   );
-}, (a, b) => a.week === b.week && a.top === b.top && a.height === b.height && a.plan === b.plan && a.m === b.m && a.month === b.month && a.today === b.today && a.day === b.day && a.over === b.over);
+}, (a, b) => a.week === b.week && a.top === b.top && a.height === b.height && a.plan === b.plan && a.m === b.m && a.month === b.month && a.today === b.today && a.day === b.day && a.over === b.over && a.busy === b.busy);
