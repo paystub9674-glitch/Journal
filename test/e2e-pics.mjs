@@ -52,14 +52,14 @@ await step('이미지 모으기', async () => {
   await card.getByRole('button', { name: '페이지 이미지 일괄 저장' }).click();
   await box.locator('.pic').first().waitFor({ timeout: 30000 });
   const got = await sizes();
-  ok('400픽셀이 되는 것만 보이고, 같은 그림은 하나만 둔다', got.slice().sort().join() === '1600×1200,500×900,640×640,800×600,840×600', got.join());
+  ok('페이지에 나온 차례대로 400픽셀이 되는 것만 보이고, 같은 그림은 하나만 둔다', got.join() === '800×600,500×900,1600×1200,840×600,640×640', got.join());
   ok('작은 그림을 누르면 나오는 원래 그림을 찾는다', got.includes('1600×1200') && !got.includes('200×150'));
   ok('탭이 남지 않는다', pc.ctx.pages().length <= 2);
   await pc.shot('pics-list');
 });
 
 await step('고르기와 저장', async () => {
-  const save = box.getByRole('button', { name: /개 저장$/ });
+  const save = box.locator('.pics-bar .btn');
   ok('고르지 않으면 저장할 수 없다', await save.isDisabled());
   await box.getByLabel('전체 선택').check();
   ok('전체 선택', await box.locator('.pic.on').count() === 5 && (await save.innerText()) === '5개 저장');
@@ -102,6 +102,7 @@ await step('확장 프로그램이 없는 브라우저', async () => {
   const b = d.page.getByRole('dialog', { name: '페이지 이미지' });
   await b.locator('.pic').first().waitFor({ timeout: 9000 });
   ok('저장한 페이지가 있으면 어디서나 된다', await b.locator('.pic').count() >= 3);
+  await b.locator('.pic img').last().evaluate((i) => i.decode());
   await d.shot('pics-phone');
 });
 

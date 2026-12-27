@@ -83,7 +83,7 @@ export function PageImages({ url, page, onClose }: { url: string; page?: WebPage
               </select>
             </label>
             <span className="grow" />
-            <button type="button" className="btn" disabled={!chosen.length || !!saving} onClick={() => void save()}>{saving ? `저장하는 중 ${saving}` : `${chosen.length}개 저장`}</button>
+            <button type="button" className="btn" disabled={!chosen.length || !!saving} onClick={() => void save()}>{saving ? `저장하는 중 ${saving}` : chosen.length ? `${chosen.length}개 저장` : '저장'}</button>
           </div>
           {list.length ? <div className="pics">{list.map((p, i) => <Thumb key={i} p={p} on={picked.has(p)} turn={() => turn(p)} />)}</div>
             : <p className="edit-empty">{all.length ? `가로와 세로가 모두 ${min}픽셀을 넘는 이미지가 없습니다. 위에서 크기를 낮추면 작은 이미지 ${all.length}개가 보입니다` : '이 페이지에서 이미지를 찾지 못했습니다'}</p>}

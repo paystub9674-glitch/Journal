@@ -112,8 +112,13 @@ async function fromArchive(a: Archive, url: string, say: (s: string) => void): P
   // 저장한 페이지에는 여러 크기를 적어 둔 것(srcset)이 빠지므로 원래 페이지의 글도 본다
   const now = canGrab() ? await get(url, 5_000_000).catch(() => null) : null;
   if (now?.status && now.status < 400) docs.push({ d: new DOMParser().parseFromString(await decodeHtml(now), 'text/html'), base: now.url || url });
-  const big = new Map(docs.flatMap(({ d, base }) => refsOf(d, base)).filter((r) => r.big).map((r) => [r.src, r.big] as const));
+  const refs = docs.flatMap(({ d, base }) => refsOf(d, base));
+  const order = new Map<string, number>();
+  refs.forEach((r, i) => { if (!order.has(r.src)) order.set(r.src, i); });
+  const big = new Map(refs.filter((r) => r.big).map((r) => [r.src, r.big] as const));
   const found = await each(a.parts.filter((p) => kindOf(p.bytes)), async (p) => ({ loc: p.loc.replace(/#.*$/, ''), pic: await measure(p.bytes, p.loc) }));
+  // 저장한 파일에는 차례가 뒤섞여 있어 페이지에 나온 차례대로 늘어놓는다. 배경 그림처럼 자리를 모르는 것은 뒤로 보낸다.
+  found.sort((x, y) => (order.get(x.loc) ?? 1e9) - (order.get(y.loc) ?? 1e9));
   const more = await each(parts.flatMap(inline), (b) => measure(b, ''));
   const tries = canGrab() ? found.filter((x) => x.pic && big.has(x.loc)).slice(0, 80) : [];
   let n = 0;
