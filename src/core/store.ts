@@ -88,6 +88,8 @@ export interface Settings {
   hide?: Hide;
   /** 이 기기에서 마지막으로 백업한 때 */
   backupAt?: number;
+  /** 이 기기에서 마지막으로 구글 드라이브에 옮긴 때 */
+  googleAt?: number;
   /** 메모의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
   tools?: boolean;
 }
