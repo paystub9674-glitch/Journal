@@ -154,7 +154,7 @@ export async function startMock(port = 0) {
       const cut = (v) => Array.isArray(v) ? v.map(cut) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'path_lower' || k === 'path_display') && typeof x === 'string' ? x.slice(low.length) : cut(x)])) : v;
       res.end = (raw) => end(raw && res.getHeader('content-type') === 'application/json' ? Buffer.from(JSON.stringify(cut(JSON.parse(raw)))) : raw);
     }
-    if (token !== 'access-1' && !(token === 'access-app' && state.box)) return err(res, 401, 'expired_access_token/');
+    if (token !== 'access-1' && !(token === 'access-app' && state.box && !(state.realRevoke && state.appLost))) return err(res, 401, 'expired_access_token/');
     // 느린 인터넷. 파일마다 따로 기다리므로 한꺼번에 여러 개를 청하면 함께 기다린다.
     if (state.delay) await new Promise((r) => setTimeout(r, typeof state.delay === 'function' ? state.delay(url, req.headers['dropbox-api-arg'] ?? '') : state.delay));
     if (state.failNext > 0) {
@@ -174,8 +174,11 @@ export async function startMock(port = 0) {
       deep(arg);
     }
 
+    // 이 요청이 닿기 바로 전에 끼어드는 일
+    await state.before?.(url, arg);
     if (url === '/2/auth/token/revoke') {
       state.revoked++;
+      if (state.realRevoke && token === 'access-app') state.appLost = true;
       return send(res, 200, null);
     }
     if (url === '/2/files/list_folder' || url === '/2/files/list_folder/continue') {
@@ -291,6 +294,8 @@ export async function startMock(port = 0) {
     if (url === '/2/files/delete_v2') {
       const cur = files.get(arg.path.toLowerCase());
       if (arg.parent_rev && cur && cur.rev !== arg.parent_rev) return err(res, 409, 'path_write/conflict/file/..');
+      // 판을 적으면 폴더는 지우지 않는다
+      if (arg.parent_rev && !cur && exists(arg.path)) return err(res, 409, 'path_write/conflict/folder/..');
       if (!removePath(arg.path)) return err(res, 409, 'path_lookup/not_found/..');
       return send(res, 200, { metadata: {} });
     }

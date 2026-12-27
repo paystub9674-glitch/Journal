@@ -151,10 +151,10 @@ await step('기기 확인', async () => {
   const list = d.getByRole('list', { name: 'Journal을 쓴 기기' });
   await list.waitFor();
   const all = await list.innerText();
-  ok('쓴 기기와 버전을 보여 준다', /휴대폰/.test(all) && /Journal 8\.2/.test(all) && /태블릿 SM-X910/.test(all) && /8\.0이나 그 전/.test(all), all);
+  ok('쓴 기기와 버전을 보여 준다', /휴대폰/.test(all) && /Journal 8\.3/.test(all) && /태블릿 SM-X910/.test(all) && /8\.0이나 그 전/.test(all), all);
   const go = d.getByRole('button', { name: '암호화 시작' });
   await d.getByLabel('위 목록에 없는 기기에서는 Journal을 쓰지 않습니다').check();
-  ok('옛 버전을 쓰는 기기가 있으면 시작하지 못한다', await go.isDisabled() && await d.getByText('태블릿 SM-X910에서 Journal을 8.2로 올리고').count() === 1);
+  ok('옛 버전을 쓰는 기기가 있으면 시작하지 못한다', await go.isDisabled() && await d.getByText('태블릿 SM-X910에서 Journal을 8.3으로 올리고').count() === 1);
   await pc.shot('safe-05-devices');
   await d.getByLabel('이제 쓰지 않는 기기입니다').check();
   ok('쓰지 않는 기기로 정하면 시작할 수 있다', await go.isEnabled());
@@ -478,6 +478,51 @@ await step('복구 열쇠 다시 만들기', async () => {
   await W.getByRole('button', { name: '열기' }).click();
   await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
   ok('새 복구 열쇠로만 열린다', true);
+});
+
+await step('암호화 끄기', async () => {
+  const d = await setting(P, TAB);
+  const off = d.locator('section', { has: P.getByRole('heading', { name: '암호화 끄기' }) });
+  await off.getByRole('button', { name: '암호화 끄기' }).click();
+  const go = off.getByRole('button', { name: '암호화 끄기 시작' });
+  await off.getByRole('list', { name: 'Journal을 쓴 기기' }).waitFor();
+  await off.getByLabel('위 목록에 없는 기기에서는 Journal을 쓰지 않습니다').check();
+  ok('옛 버전을 쓰는 기기가 있으면 끄지 못한다', await go.isDisabled());
+  await off.getByLabel('이제 쓰지 않는 기기입니다').check();
+  await off.scrollIntoViewIfNeeded();
+  await pc.shot('safe-24-off');
+  // 도중에 인터넷이 끊긴다
+  mock.state.cut = (url) => (url.includes('finish_batch') ? 'before' : null);
+  await go.click();
+  await off.getByText('암호화를 끄다가 멈췄습니다').waitFor({ timeout: 30000 });
+  mock.state.cut = undefined;
+  await off.scrollIntoViewIfNeeded();
+  await pc.shot('safe-25-stopped');
+  ok('멈추면 암호화한 것이 그대로 있다', keys().some((k) => inBox(k) && k.includes('/notes/')) && !keys().some((k) => k.startsWith('/journal/notes/')));
+  await M.locator('button.sync').dispatchEvent('click');
+  await M.waitForTimeout(700);
+  const waits = await M.evaluate(() => document.querySelector('button.sync')?.outerHTML ?? '');
+  ok('그동안 다른 기기는 기다린다', /암호화 작업이 끝나면/.test(waits), waits.slice(0, 300));
+  await off.getByRole('button', { name: '이어서 끄기' }).click();
+  await P.getByText('암호화를 끄고 메모를 원래 자리로 되돌렸습니다').waitFor({ timeout: 30000 });
+  await d.getByRole('button', { name: '암호화 준비하기' }).waitFor();
+  await pc.shot('safe-26-back');
+  ok('암호화한 폴더를 비운다', !keys().some(inBox), keys().filter(inBox).join());
+  ok('메모를 풀어 원래 자리에 둔다', keys().filter((k) => k.startsWith('/journal/notes/')).some((k) => mock.files.get(k).data.toString('utf8').includes('배수 펌프 점검')));
+  await P.keyboard.press('Escape');
+  await synced(P);
+  ok('메모는 그대로 보인다', await row(P, '배수 펌프 점검').count() === 1);
+  await synced(M);
+  ok('다른 기기는 묻지 않고 이어진다', await M.locator('button.sync.idle').count() === 1 && await M.getByRole('dialog').count() === 0);
+  await write(M, '암호화를 끈 뒤에 쓴 글');
+  await synced(M);
+  await synced(P);
+  ok('두 기기가 계속 주고받는다', await row(P, '암호화를 끈 뒤에 쓴 글').count() === 1);
+  await W.reload();
+  await W.locator('button.sync').first().waitFor();
+  await W.waitForTimeout(1200);
+  await w.shot('safe-27-out');
+  ok('복구 열쇠로 연 PC는 로그아웃된다', await W.locator('button.sync.lost').count() === 1 && await row(W, '배수 펌프 점검').count() === 1, await W.locator('button.sync').first().getAttribute('class'));
 });
 
 await finish();

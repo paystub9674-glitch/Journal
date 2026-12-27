@@ -754,7 +754,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
       status === 'offline' ? '이 기기에 저장했습니다. 인터넷에 연결되면 동기화합니다'
       : status === 'lost' ? '이 기기에 저장했습니다. 드롭박스를 다시 연결해 주세요'
       : status === 'locked' ? '이 기기에 저장했습니다. 이 기기를 열어 주면 이어서 동기화합니다'
-      : status === 'wait' ? '이 기기에 저장했습니다. 다른 기기에서 암호화를 마치면 동기화합니다'
+      : status === 'wait' ? '이 기기에 저장했습니다. 다른 기기에서 하고 있는 암호화 작업이 끝나면 동기화합니다'
       : status === 'error' ? `이 기기에 저장했지만 동기화하지 못했습니다: ${message}`
       : '저장하고 동기화했습니다'
     );

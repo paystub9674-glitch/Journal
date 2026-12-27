@@ -16,7 +16,8 @@ import { startMock } from './mock-dropbox.mjs';
  *   4. 끝나면 모든 기기와 드롭박스의 내용이 같고, 메모의 첨부가 모두 드롭박스에 있다.
  *   5. 한 기기에서만 고쳤으면 인터넷이 끊겨도 겹친 수정본이 생기지 않는다.
  *   6. 암호화한 뒤에는 옛 자리에 암호화하지 않은 메모가 남지 않는다.
- * 셋 가운데 하나는 처음부터 암호화한 채로, 하나는 도중에 어느 기기가 암호화하면서 한다. 다른 기기는 제멋대로 늦게 암호를 넣는다.
+ *   7. 암호화를 끈 뒤에는 암호화한 폴더에 아무것도 남지 않고, 모든 기기가 묻지 않고 원래 자리로 돌아온다.
+ * 넷 가운데 하나는 처음부터 암호화한 채로, 하나는 도중에 어느 기기가 암호화하면서, 하나는 암호화한 것을 도중에 끄면서 한다. 다른 기기는 제멋대로 늦게 암호를 넣는다.
  * MANY로 횟수를, SEED로 첫 씨앗을 정한다. 틀린 씨앗은 SEED=그 번호 SAME=1로 되풀이할 수 있다. TRACE=1이면 한 일을 모두 보여 준다.
  */
 const MANY = Number(process.env.MANY ?? 60);
@@ -82,7 +83,7 @@ async function clean() {
 }
 
 interface Seen { id: string; words: Set<string>; what: 'erase' | 'trash' }
-type Seal = 'never' | 'before' | 'during';
+type Seal = 'never' | 'before' | 'during' | 'undo';
 async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal }) {
   const r = dice(seed);
   await clean();
@@ -118,8 +119,28 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     trace.push(`${d.name} 복구 열쇠 넣기`);
     await d.store.openSafe(SPARE).then((ok) => { if (!ok && safeOf(d).need) throw new Error('복구 열쇠가 맞지 않다'); }, (e) => { trace.push(`${d.name} 복구 열쇠 넣기 실패: ${e.message}`); if (!mock.state.cut) throw e; });
   };
-  if (o.seal === 'before') await move(r.pick(devices));
-  const when = o.seal === 'during' ? r.int(o.steps) : -1;
+  if (o.seal === 'before' || o.seal === 'undo') await move(r.pick(devices));
+  /** 암호화를 끄기 시작한 기기. 끄다가 멈추면 이어서 하거나, 그만두고 다른 기기가 처음부터 하기도 한다 */
+  let opener: Device | null = null;
+  let undone = false;
+  const undo = async (d: Device) => {
+    trace.push(`${d.name} 암호화 끄기`);
+    opener = d;
+    try {
+      if (safeOf(d).undo === 'mine' && r.next() < 0.3) {
+        await d.store.stopUndo();
+        trace.push(`${d.name} 끄기를 그만둠`);
+        opener = null;
+        return;
+      }
+      await d.store.startUndo();
+      trace.push(`${d.name} 암호화 끄기 끝`);
+    } catch (e) {
+      trace.push(`${d.name} 암호화 끄기 멈춤: ${(e as Error).message}`);
+      if (!mock.state.cut && d.on && !/동기화|연결|기기/.test((e as Error).message)) throw e;
+    }
+  };
+  const when = o.seal === 'during' || o.seal === 'undo' ? r.int(o.steps) : -1;
 
   const act = async (d: Device) => {
     const [live, bin] = [shown(d).filter((x) => !x.trashed), shown(d).filter((x) => x.trashed)];
@@ -191,7 +212,10 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     const bad = r.next() < 0.25 ? 0.02 + r.next() * 0.2 : 0;
     mock.state.cut = bad ? (url: string) => (url.includes('oauth2') || url.includes('revoke') ? null : r.next() < bad ? (r.next() < 0.5 ? 'before' : 'after') : null) : undefined;
     const jobs: Promise<unknown>[] = [];
-    if (i === when) jobs.push(move(o.solo ? devices[0] : r.pick(devices.filter((d) => d.on).concat(devices.every((d) => !d.on) ? devices : []))));
+    if (o.seal === 'undo') {
+      const can = devices.filter((d) => d.on && safeOf(d).on);
+      if (can.length && (i === when || (i > when && r.next() < 0.4))) jobs.push(undo(opener && can.includes(opener) ? opener : r.pick(can)));
+    } else if (i === when) jobs.push(move(o.solo ? devices[0] : r.pick(devices.filter((d) => d.on).concat(devices.every((d) => !d.on) ? devices : []))));
     else if (sealer && !safeOf(sealer).on && !safeOf(sealer).need && sealer.on && r.next() < 0.5) jobs.push(move(sealer));
     for (const d of devices) if (safeOf(d).need && r.next() < 0.4) jobs.push(enter(d));
     for (let k = 0; k <= r.int(3); k++) {
@@ -206,6 +230,16 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
   }
   mock.state.cut = undefined;
   for (const d of devices) if (!d.on) await d.store.connect({ ...auth, appKey: ['PC', 'PHONE', 'TAB'][devices.indexOf(d)] }), (d.on = true);
+  if (o.seal === 'undo') {
+    for (let i = 0; i < 12 && !undone; i++) {
+      for (const d of devices) await d.store.syncNow();
+      for (const d of devices) if (safeOf(d).need) await enter(d);
+      const d = opener && safeOf(opener).on ? opener : devices.find((x) => safeOf(x).on);
+      if (d) await undo(d);
+      undone = devices.every((x) => !safeOf(x).on && !safeOf(x).need);
+    }
+    sealer = null;
+  }
   if (sealer && !safeOf(sealer).on && !safeOf(sealer).need) { await (sealer as Device).store.syncNow(); if (!safeOf(sealer).need) await move(sealer); }
   if (sealer) for (const d of devices) { if (!safeOf(d).on) await d.store.syncNow(); if (safeOf(d).need) await enter(d); }
   // 서로 주고받은 것이 가라앉을 때까지
@@ -220,6 +254,12 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     const bare = [...mock.files.keys()].filter((k) => /^\/journal\/(?!claude\/|alerts\/|app\/|where\.json$|(notes|files|history)$)/.test(k));
     if (bare.length) fail.push(`옛 자리에 암호화하지 않은 것이 남았다: ${bare.slice(0, 5).join(', ')}`);
     for (const d of devices) if (!safeOf(d).on) fail.push(`${d.name}이(가) 암호화한 폴더를 쓰지 않는다`);
+  }
+  if (o.seal === 'undo') {
+    if (!undone) fail.push(`암호화를 끄지 못했다: ${devices.map((d) => `${d.name} ${safeOf(d).on} ${safeOf(d).need?.state} ${d.store.getState().sync.message}`).join(', ')}`);
+    const rest = [...mock.files.keys()].filter((k) => k.startsWith(`${SAFE.toLowerCase()}/`));
+    if (rest.length) fail.push(`암호화한 폴더에 남은 것이 있다: ${rest.slice(0, 5).join(', ')}`);
+    for (const d of devices) if (safeOf(d).rest) fail.push(`${d.name}이(가) 아직 비우는 중이라고 한다`);
   }
   const plain = (l: Note[]) => JSON.stringify(l.map((x) => [x.id, x.title, x.content, x.trashed, x.color, x.autoKeywords, x.attachments]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
   for (const d of devices) {
@@ -242,7 +282,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
   if (o.solo && json.some((x) => x.title.includes('겹친 수정본'))) fail.push('한 기기에서만 고쳤는데 사본이 생겼다');
   if (fail.length && process.env.TRACE) for (const l of await devices[0].store.allLogs()) for (const x of l.list) trace.push(`기록 ${x.at % 1e6} ${l.name}/${l.device} ${x.what} ${x.id.slice(0, 4)} ${x.title} ${x.why ?? ''}`);
   if (fail.length && process.env.TRACE) trace.push(JSON.stringify(json.map((x) => [x.id.slice(0, 4), [...wordsOf(x)], x.trashed, x.title])));
-  if (process.env.COUNT) console.log(['암호화 끝', '암호화 멈춤', '복구 열쇠 넣기', '넣기 실패'].map((w) => `${w} ${trace.filter((t) => t.includes(w)).length}`).join(', '), sealer && !devices.every((d) => safeOf(d).on) ? '덜 됨' : '');
+  if (process.env.COUNT) console.log(['암호화 끝', '암호화 멈춤', '복구 열쇠 넣기', '넣기 실패', '끄기 끝', '끄기 멈춤', '끄기를 그만둠'].map((w) => `${w} ${trace.filter((t) => t.includes(w)).length}`).join(', '), sealer && !devices.every((d) => safeOf(d).on) ? '덜 됨' : '');
   return { fail, trace, count: json.length };
 }
 
@@ -252,7 +292,7 @@ describe('무작위로 겹친 동기화', () => {
     let notes = 0;
     for (let i = 0; i < MANY && wrong.length < 3; i++) {
       const seed = process.env.SAME ? SEED : SEED + i;
-      const { fail, trace, count } = await play(seed, { steps: 12 + (seed % 20), solo: seed % 5 === 0, seal: (process.env.SEAL as Seal | undefined) ?? (['never', 'before', 'during'] as const)[seed % 3] });
+      const { fail, trace, count } = await play(seed, { steps: 12 + (seed % 20), solo: seed % 5 === 0, seal: (process.env.SEAL as Seal | undefined) ?? (['never', 'before', 'during', 'undo'] as const)[seed % 4] });
       notes += count;
       if (fail.length) wrong.push(`씨앗 ${seed}\n  ${[...new Set(fail)].slice(0, 8).join('\n  ')}\n  ${process.env.TRACE ? trace.join('\n  ') : ''}`);
     }
