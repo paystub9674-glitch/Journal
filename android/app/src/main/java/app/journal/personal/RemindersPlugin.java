@@ -197,6 +197,7 @@ public class RemindersPlugin extends Plugin {
             .putString("appKey", call.getString("appKey"))
             .putString("refreshToken", call.getString("refreshToken"));
         Safe.set(getContext(), e, call.getString("safeRoot"), call.getString("safeKey"));
+        if (Boolean.TRUE.equals(call.getBoolean("plain"))) Safe.release(getContext(), e);
         e.commit();
         SyncWorker.start(getContext());
         call.resolve();

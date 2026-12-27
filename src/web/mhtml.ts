@@ -115,7 +115,7 @@ const textOf = (p: Part) => {
     return new TextDecoder().decode(p.bytes);
   }
 };
-const parseHtml = (p: Part) => new DOMParser().parseFromString(textOf(p), 'text/html');
+export const parseHtml = (p: Part) => new DOMParser().parseFromString(textOf(p), 'text/html');
 
 /** 찾기에 쓸 글 */
 export function pageText(a: Archive, max = 8000): string {

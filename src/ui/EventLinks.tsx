@@ -4,6 +4,7 @@ import { nameOf } from '../core/calendar';
 import { addDays, dayKey, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import { allKeywords, type EventLink, type Note } from '../core/model';
+import { alike } from '../core/alike';
 import { isTied, tiedNotes, tieKey } from '../core/ties';
 import { healTie, tieEvent, untieEvent, useNotes, useStore } from '../core/store';
 import { findEvent, useFeedEvents } from '../web/feeds';
@@ -36,22 +37,36 @@ export function LinkedNotes({ e, openNote, write }: { e: FeedEvent; openNote: (i
   );
 }
 
-/** 일정에 이을 메모를 찾아 고른다. 다시 누르면 끊는다. */
+/** 비슷한 것을 먼저, 나머지는 하던 차례대로 */
+function Ranked<T>({ near, rest, name, row, none }: { near: T[]; rest: T[]; name: string; row: (x: T) => React.ReactNode; none: string }) {
+  return (
+    <div className="menu-scroll">
+      {near.length > 0 && <div role="group" aria-label={`비슷한 ${name}`}><p className="menu-title">비슷한 {name}</p>{near.map(row)}</div>}
+      {near.length > 0 && rest.length > 0 && <p className="menu-title">다른 {name}</p>}
+      {rest.map(row)}
+      {!near.length && !rest.length && <p className="dim pad">{none}</p>}
+    </div>
+  );
+}
+
+/** 일정에 이을 메모를 찾아 고른다. 일정의 제목, 장소, 설명과 비슷한 메모를 먼저 보여 준다. 다시 누르면 끊는다. */
 function NotePicker({ e }: { e: FeedEvent }) {
   const notes = useNotes();
   const [q, setQ] = useState('');
-  const words = plain(useDeferredValue(q).trim()).split(/\s+/).filter(Boolean);
-  const list = notes.filter((n) => !n.trashed && words.every((w) => plain(`${n.title}\n${n.text}\n${allKeywords(n).join('\n')}`).includes(w))).sort(compareNotes('edited')).slice(0, 40);
+  const key = plain(useDeferredValue(q).trim());
+  const [near, rest] = useMemo(() => {
+    const words = key.split(/\s+/).filter(Boolean);
+    const list = notes.filter((n) => !n.trashed && words.every((w) => plain(`${n.title}\n${n.text}\n${allKeywords(n).join('\n')}`).includes(w))).sort(compareNotes('edited'));
+    const near = alike({ title: e.title, body: `${e.where ?? ''}\n${e.note ?? ''}` }, list, (n) => ({ title: n.title || n.text.split('\n', 1)[0], body: `${n.text}\n${allKeywords(n).join('\n')}` }));
+    return [near, list.filter((n) => !near.includes(n)).slice(0, 40)];
+  }, [notes, key, e]);
   return (
     <div className="menu tie-menu">
       <div className="field-row"><input data-focus value={q} onChange={(x) => setQ(x.target.value)} placeholder="이을 메모 찾기" aria-label="이을 메모 찾기" /></div>
-      <div className="menu-scroll">
-        {list.map((n) => {
-          const on = !!n.events?.some((l) => isTied(e, l));
-          return <button type="button" key={n.id} className="menu-item" role="checkbox" aria-checked={on} onClick={() => void (on ? untieEvent(n.id, (l) => isTied(e, l)) : tieEvent(n.id, e))}><span className="grow">{nameOf(n)}</span>{on && <Check size={16} />}</button>;
-        })}
-        {!list.length && <p className="dim pad">찾는 메모가 없습니다</p>}
-      </div>
+      <Ranked near={near} rest={rest} name="메모" none="찾는 메모가 없습니다" row={(n) => {
+        const on = !!n.events?.some((l) => isTied(e, l));
+        return <button type="button" key={n.id} className="menu-item" role="checkbox" aria-checked={on} onClick={() => void (on ? untieEvent(n.id, (l) => isTied(e, l)) : tieEvent(n.id, e))}><span className="grow">{nameOf(n)}</span>{on && <Check size={16} />}</button>;
+      }} />
     </div>
   );
 }
@@ -90,26 +105,30 @@ function Tie({ note, l, open }: { note: Note; l: EventLink; open: (l: EventLink)
   );
 }
 
-/** 메모에 이을 일정을 찾아 고른다. 처음에는 가까운 날의 것부터 보여 준다. */
+/** 메모에 이을 일정을 찾아 고른다. 메모의 제목과 글이 비슷한 일정을 먼저, 그다음에는 가까운 날의 것부터 보여 준다. */
 export function EventPicker({ note }: { note: Note }) {
   const today = dayKey(new Date());
   const [q, setQ] = useState('');
   const key = plain(useDeferredValue(q).trim());
-  const events = useFeedEvents(addDays(today, key ? -730 : -14), addDays(today, key ? 730 : 60));
-  const list = useMemo(() => {
-    const far = (e: FeedEvent) => { const d = dayOf(e.date).getTime() - dayOf(today).getTime(); return d < 0 ? -d * 3 : d; };
-    return events.filter((e) => !key || plain(`${e.title}\n${e.where ?? ''}`).includes(key)).sort((a, b) => far(a) - far(b) || a.start - b.start).slice(0, 60);
-  }, [events, key, today]);
+  const events = useFeedEvents(addDays(today, key ? -730 : -180), addDays(today, key ? 730 : 365));
+  const [near, rest] = useMemo(() => {
+    const ago = (e: FeedEvent) => (dayOf(e.date).getTime() - dayOf(today).getTime()) / 86_400_000;
+    const far = (e: FeedEvent) => { const d = ago(e); return d < 0 ? -d * 3 : d; };
+    const list = events.filter((e) => !key || plain(`${e.title}\n${e.where ?? ''}\n${e.note ?? ''}`).includes(key)).sort((a, b) => far(a) - far(b) || a.start - b.start);
+    // 되풀이되는 일정은 가장 가까운 것 하나만 권한다
+    const seen = new Set<string>();
+    const once = list.filter((e) => { const k = `${e.feed.id}|${e.uid}`; return !seen.has(k) && seen.add(k); });
+    const near = alike({ title: note.title || note.text.split('\n', 1)[0], body: `${note.text}\n${allKeywords(note).join('\n')}` }, once, (e) => ({ title: e.title, body: `${e.where ?? ''}\n${e.note ?? ''}` }), 6, (e) => 1 / (1 + far(e) / 30));
+    return [near, list.filter((e) => !near.includes(e) && (key || (ago(e) >= -14 && ago(e) <= 60))).slice(0, 60)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, key, today, note.title, note.text]);
   return (
     <div className="menu tie-menu">
       <div className="field-row"><input data-focus autoFocus value={q} onChange={(x) => setQ(x.target.value)} placeholder="이을 일정 찾기" aria-label="이을 일정 찾기" /></div>
-      <div className="menu-scroll">
-        {list.map((e) => {
-          const on = !!note.events?.some((l) => isTied(e, l));
-          return <button type="button" key={e.key} className="menu-item" role="checkbox" aria-checked={on} onClick={() => void (on ? untieEvent(note.id, (l) => isTied(e, l)) : tieEvent(note.id, e))}><span className="grow">{e.title}<small className="dim">{when(e)}</small></span>{on && <Check size={16} />}</button>;
-        })}
-        {!list.length && <p className="dim pad">{key ? '찾는 일정이 없습니다' : '가까운 날에 일정이 없습니다. 이름으로 찾아 보세요.'}</p>}
-      </div>
+      <Ranked near={near} rest={rest} name="일정" none={key ? '찾는 일정이 없습니다' : '가까운 날에 일정이 없습니다. 이름으로 찾아 보세요.'} row={(e) => {
+        const on = !!note.events?.some((l) => isTied(e, l));
+        return <button type="button" key={e.key} className="menu-item" role="checkbox" aria-checked={on} onClick={() => void (on ? untieEvent(note.id, (l) => isTied(e, l)) : tieEvent(note.id, e))}><span className="grow">{e.title}<small className="dim">{when(e)}</small></span>{on && <Check size={16} />}</button>;
+      }} />
     </div>
   );
 }

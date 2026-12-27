@@ -8,6 +8,7 @@ import { ALARMS, alarmText, canEdit } from '../core/phonecal';
 import { changeEvent, getState, moveTies, setSettings } from '../core/store';
 import { MonthGrid } from './DateField';
 import { LinkedNotes } from './EventLinks';
+import { NONE, zone } from './events';
 import { shareText } from './files';
 import { typing } from './keys';
 import { Backdrop, useKeep } from './Modal';
@@ -19,22 +20,8 @@ import { dayTitle, tone } from './Months';
  */
 const DAY = 86_400_000;
 const pad = (n: number) => String(n).padStart(2, '0');
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const NONE = '(제목 없음)';
 
 /* ---------- 일정의 때 ---------- */
-/** 며칠 옮긴 일정. 시각과 길이는 그대로다. */
-export function moved(e: FeedEvent, days: number): EventFields {
-  const shift = (ms: number) => {
-    if (!e.time) return ms + days * DAY;
-    const d = new Date(ms);
-    d.setDate(d.getDate() + days);
-    return d.getTime();
-  };
-  const start = shift(e.start);
-  return { title: e.title === NONE ? '' : e.title, where: e.where ?? '', allDay: !e.time, start, end: start + (e.end - e.start), zone: e.time ? zone() : 'UTC', rrule: e.rrule ?? null };
-}
-
 const RULE_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 const NTH = ['첫째', '둘째', '셋째', '넷째', '다섯째'];
 /** 되풀이 규칙을 우리말로 */
