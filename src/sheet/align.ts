@@ -1,3 +1,4 @@
+import { areaOf, loopsOf, retag } from './area';
 import { dimEnds, DIM_STYLE, given, restack, type DimStyle } from './dims';
 import { fieldOf, type Draft, type Field } from './field';
 import { around, fitDims, spotOn, type Clash, type Fit } from './fit';
@@ -78,6 +79,7 @@ export function alignDims(pages: Record<number, readonly Stroke[]>, h: number, s
       return f ? resit(s, { ...f, c: back(f.c), w: f.w / MM, h: f.h / MM }) : s;
     }
     const c = middle(s);
+    if (s.r?.m) return retag(s, { ...s.r, m: areaOf(loopsOf(s.r.m).map((l) => ({ ...l, p: l.p.map((p) => back(spotOn(fit, p))) }))) }, to(c));
     if (s.g?.k === 'arrow') {
       const [x0, y0, x1, y1] = s.g.p;
       const v = [to([x0, y0]), to([x1, y1])];
@@ -123,7 +125,7 @@ export function alignDims(pages: Record<number, readonly Stroke[]>, h: number, s
   return { draft, added: more.length, left };
 }
 /** 자리와 값이 그대로인지 */
-const alike = (a: Stroke, b: Stroke) => a.d?.v === b.d?.v && a.d?.by === b.d?.by && a.p.length === b.p.length && a.p.every((n, i) => Math.abs(n - b.p[i]) < 0.006);
+const alike = (a: Stroke, b: Stroke) => a.x?.s === b.x?.s && a.d?.v === b.d?.v && a.d?.by === b.d?.by && a.p.length === b.p.length && a.p.every((n, i) => Math.abs(n - b.p[i]) < 0.006);
 
 /**
  * 블록을 적은 거리만큼 벽이나 다른 블록에서 띄운다. 거리를 적지 않은 것은 가까운 벽에서 10 mm 단위로 떨어지게 조금 옮긴다.

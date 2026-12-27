@@ -1,22 +1,25 @@
 import { uid } from '../core/model';
 import { dimText } from './dims';
+import { areaLine, type Area } from './area';
 import type { As, Draft, Field } from './field';
 import { boxOf, place, type Stroke } from './ink';
 import { dist, type V } from './walls';
 
-/** 방 이름과 천장 높이. 이 기능이 없는 옛 앱에서는 x에 적힌 두 줄짜리 글로 보인다. */
+/** 방 이름과 천장 높이, 면적. 이 기능이 없는 옛 앱에서는 x에 적힌 두 줄짜리 글로 보인다. */
 export interface RoomTag {
   /** 이름. 펜으로 쓴 방이면 비어 있다. */
   n: string;
   /** 천장 높이(mm). 적지 않았으면 0 */
   c: number;
+  /** 잰 면적 */
+  m?: Area;
 }
 /** 고를 수 있는 방 이름. 여기 없는 이름은 펜으로 쓴다. */
 export const ROOMS = ['사무실', '회의실', '임원실', '탕비실', '창고', '서버실', '라운지', '접견실'];
 const HIGH = 18;
 const INK = '#1d2321';
 
-export const roomText = ({ n, c }: RoomTag) => [n, c ? `CH ${dimText(c)}` : ''].filter(Boolean).join('\n');
+export const roomText = ({ n, c, m }: RoomTag) => [n, c ? `CH ${dimText(c)}` : '', m ? areaLine(m.v) : ''].filter(Boolean).join('\n');
 /** 가운데가 at에 오도록 놓은 방 이름 */
 export function roomStroke(at: V, r: RoomTag, more: Partial<Stroke> = {}): Stroke {
   const s: Stroke = { id: uid(), t: 'pen', c: INK, w: 1.5, at: Date.now(), ms: 0, ...more, p: [0, 0, 0.5], x: { s: roomText(r), h: more.x?.h ?? HIGH }, r };
@@ -43,6 +46,8 @@ export interface RoomInfo {
   name: string;
   /** 천장 높이 */
   text: string;
+  /** 잰 면적. 없으면 비어 있다. */
+  area: string;
   has: boolean;
 }
 interface Host {
@@ -105,6 +110,11 @@ export class RoomPad {
     this.fresh = false;
     this.write();
   }
+  /** 적어 둔 면적을 뺀다 */
+  bare() {
+    delete this.now.m;
+    this.write();
+  }
   /** 고르던 것을 버리고 닫는다 */
   clear() {
     this.preview = this.at = null;
@@ -144,6 +154,6 @@ export class RoomPad {
     this.tell();
   }
   private tell() {
-    this.host.changed(this.at ? { n: this.n, name: this.now.n, text: this.now.c ? dimText(this.now.c) : '', has: !!this.at.old } : null);
+    this.host.changed(this.at ? { n: this.n, name: this.now.n, text: this.now.c ? dimText(this.now.c) : '', area: this.now.m ? areaLine(this.now.m.v) : '', has: !!this.at.old } : null);
   }
 }

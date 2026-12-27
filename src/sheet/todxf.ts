@@ -6,6 +6,7 @@ import { retie, tieOf } from './gaps';
 import { boxOf, inkBounds, trails, wholeOf, type InkDoc, type Stroke } from './ink';
 import { isPlan, MM } from './look';
 import { isOpen, type OpenKind } from './opens';
+import { loopsOf, netArea } from './area';
 import { roomText } from './rooms';
 import { outline } from './shapes';
 import { corners, frameOf, isSym, onSheet, rdp, SIZE, symStroke, touch, type Frame, type Sym, type SymAt } from './symbols';
@@ -143,7 +144,9 @@ function fitted(m: Space, blocks: Blocks, field: Field, shapes: readonly Stroke[
     m.dim(a, b, off, DIMS[k][0], { ...on(by === 'guess' ? '치수_추론' : by === 'exact' ? '치수_정확' : '치수'), along, ...(long !== v && { text: dimText(v) }) });
   }
   for (const { s } of field.rooms) {
-    const text = roomText(s.r!);
+    // 면적은 맞춘 도면에서 다시 잰다. 맞춘 도면은 1이 1 mm다.
+    const size = s.r!.m && { ...s.r!.m, v: netArea(loopsOf(s.r!.m).map((l) => ({ ...l, p: l.p.map((p) => spotOn(fit, p)) }))) };
+    const text = roomText({ ...s.r!, m: size });
     if (!text) continue;
     const at = middle(s);
     const [lo, hi] = around(fit.segs, at, 0);

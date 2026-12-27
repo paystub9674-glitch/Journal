@@ -1,6 +1,6 @@
 import {
   Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
-  PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, Tag, Trash2, Undo2
+  PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, SquareDashed, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { kvDrop, kvGet, kvSet } from '../core/db';
@@ -38,6 +38,8 @@ import type { RoomInfo } from './rooms';
 import { openSource, type PageSource } from './source';
 import { shelf } from './symbase';
 import { CutTray, ExtendIcon, FilletIcon, FilletTray, OsnapIcon, OtrackIcon, SnapTray, TrackTray, TrimIcon } from './SnapTray';
+import { SurveyCard } from './SurveyCard';
+import type { SurveyInfo } from './survey';
 import { SymDrawer, Thumb, useSymbols } from './SymDrawer';
 import { SIZE, type SymItem } from './symbols';
 import type { Tune } from './tune';
@@ -135,6 +137,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   const [tray, setTray] = useState<Tool | Flip | null>(null);
   /** Fillet에서 첫 벽을 골랐는지 */
   const [half, setHalf] = useState(false);
+  /** 제도에서 재고 있는 값 */
+  const [survey, setSurvey] = useState<SurveyInfo | null>(null);
   /** Trim, Extend, Fillet을 써 보았는지. 쓰는 법을 더 알리지 않는다. */
   const [cutOnce, setCutOnce] = useState(false);
   /** 블록 서랍이 열려 있는지 */
@@ -274,6 +278,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           noSym: () => { if (!shutting.current) setDrawer(true); },
           twin: setTwin,
           say: (text) => toast(text),
+          survey: setSurvey,
           cut: (half, done) => { setHalf(half); if (done) setCutOnce(true); },
           back: (id) => shelved.current.get(id)?.back,
           turned: (id, back) => { const s = shelved.current.get(id); if (s && !s.free && s.back !== back) void saveSymbols([{ ...s, back }]); },
@@ -657,6 +662,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
         <>
           <button type="button" className="menu-item" onClick={() => { close(); take('window'); }}><Grid2x2 size={17} /> 창 놓기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('room'); }}><Tag size={17} /> 방 이름 적기</button>
+          <button type="button" className="menu-item" onClick={() => { close(); take('dist'); }}><Ruler size={17} /> 거리 재기</button>
+          <button type="button" className="menu-item" onClick={() => { close(); take('space'); }}><SquareDashed size={17} /> 면적 재기</button>
           <div className="menu-item menu-pick" role="group" aria-label="출력 축척">A4 축척 {PERS.map((n) => <button type="button" key={n} className={`btn ghost${doc.current?.per === n ? ' on' : ''}`} aria-pressed={doc.current?.per === n} onClick={() => { board.current?.setPer(n); bump((x) => x + 1); }}>1/{n}</button>)}</div>
           <hr />
         </>
@@ -794,11 +801,12 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
               {!busy && !twin && (picked.count > 0 || hint) && !over && (
                 <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
+              {survey && <SurveyCard info={survey} board={board.current!} off={info.off > 0} close={() => set({ tool: READY.plan[0] })} />}
               {pad && <Keypad info={pad} board={board.current!} />}
               {!pad && room && <RoomCard info={room} board={board.current!} write={() => set({ tool: 'pen' })} />}
               {line && !line.waiting && <LineCard info={line} board={board.current!} />}
               {widing && !pad && !room && !line && <WideCard label={widing === 'window' ? '창 너비' : '문 너비'} now={o.wide[widing]} board={board.current!} save={(mm) => { set({ wide: { ...o.wide, [widing]: mm } }); setWiding(null); }} close={() => setWiding(null)} />}
-              {plan && info.off > 0 && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><Proportions size={18} /> 치수에 맞추기 <span className="dim">{info.off}곳</span></button>}
+              {plan && info.off > 0 && !survey && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><Proportions size={18} /> 치수에 맞추기 <span className="dim">{info.off}곳</span></button>}
               {making && !pad && !room && <MakeCard {...making} sure={plan} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}
               {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
             </>

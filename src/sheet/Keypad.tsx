@@ -135,6 +135,7 @@ export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board;
       </div>
       <div className="keypad-value" aria-live="polite" aria-label="천장 높이"><span className="dim">천장 높이</span><b>{info.text || <span className="dim">CH</span>}</b> <span className="dim">mm</span></div>
       <Keys to={rooms} />
+      {info.area && <p className="line-note plain room-area">{info.area} <button type="button" className="btn ghost" onClick={() => rooms.bare()}>면적 지우기</button></p>}
       <div className="keypad-end">
         {info.has && <button type="button" className="btn ghost" aria-label="이 방 이름 지우기" data-t="삭제" title="이 방 이름 지우기" onClick={() => rooms.drop()}><Trash2 size={19} /></button>}
         <button type="button" className="btn" data-close onClick={() => rooms.close()}><Check size={18} /> 확인</button>

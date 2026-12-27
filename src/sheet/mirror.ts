@@ -1,4 +1,5 @@
 import { uid } from '../core/model';
+import { carried } from './area';
 import { dimEnds, dimStroke, normal, upright, type DimStyle } from './dims';
 import { boxOf, place, type Stroke } from './ink';
 import { isOpen, openEnds, reopen } from './opens';
@@ -42,7 +43,7 @@ export function mirrored(list: readonly Stroke[], at: V, n: V): Stroke[] {
       const e = openEnds(s);
       return { ...reopen(s, { a: to(e.a), b: to(e.b), s: -s.o!.s as 1 | -1 }), id };
     }
-    if (written(s)) return { ...(free.includes(s) ? shift(s, from!) : shift(s, middle([s]))), id };
+    if (written(s)) return { ...carried(free.includes(s) ? shift(s, from!) : shift(s, middle([s])), to), id };
     const p = pairs(s.p, 3).flatMap((q, i) => [...to(q), s.p[i * 3 + 2]]);
     const { g } = s;
     if (!g) return { ...s, id, p };

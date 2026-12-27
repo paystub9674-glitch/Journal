@@ -1,3 +1,4 @@
+import { reArea, retag } from './area';
 import { dimEnds, dimStroke, firstRow, measures, normal, redim, restack, sameSpan, upright } from './dims';
 import { agrees, revalue, tens, trail } from './gaps';
 import { place, type Stroke } from './ink';
@@ -46,7 +47,7 @@ export function fieldOf(pages: Pages, h: number): Field {
 }
 
 /** 벽, 치수, 문 가운데 서로 맞출 것이 있는 종이인지 */
-export const tied = (list: readonly Stroke[]) => list.some((s) => s.d || s.o);
+export const tied = (list: readonly Stroke[]) => list.some((s) => s.d || s.o || s.r?.m);
 
 /**
  * 벽이나 문, 치수를 바꾼 뒤에 서로 맞춘다. 문과 창은 벽에 붙이고, 벽이 없어진 것은 지운다.
@@ -57,7 +58,8 @@ export const tied = (list: readonly Stroke[]) => list.some((s) => s.d || s.o);
 export function fixDims(before: Pages, draft: Draft, h: number): Draft {
   const pages: Pages = { ...before, ...Object.fromEntries(draft) };
   const now = fieldOf(pages, h);
-  if (!now.dims.length && !now.opens.length) return draft;
+  const areas = now.rooms.filter((o) => o.s.r!.m);
+  if (!now.dims.length && !now.opens.length && !areas.length) return draft;
   const old = fieldOf(before, h);
   /** 바꿀 획(첫 쪽의 좌표). null이면 지운다 */
   const to = new Map<string, Stroke | null>();
@@ -114,9 +116,16 @@ export function fixDims(before: Pages, draft: Draft, h: number): Draft {
   }
   const lined = now.dims.flatMap(({ s }) => { const q = to.get(s.id); return q === null ? [] : [q ?? s]; });
   for (const [id, s] of restack(lined)) to.set(id, s);
+  // 면적은 둘레를 두른 벽을 따라 다시 잰다
+  const kept = new Map(old.rooms.map((o) => [o.s.id, o.s.r!.m]));
+  for (const { s } of areas) {
+    const m = s.r!.m!;
+    const next = kept.has(s.id) ? reArea(m, old, now) : m;
+    if (next !== m) to.set(s.id, retag(s, { ...s.r!, m: next }));
+  }
   if (!to.size) return draft;
   const out: Draft = new Map(draft);
-  for (const page of new Set([...now.dims, ...now.opens].filter(({ s }) => to.has(s.id)).map((d) => d.page)))
+  for (const page of new Set([...now.dims, ...now.opens, ...areas].filter(({ s }) => to.has(s.id)).map((d) => d.page)))
     out.set(page, pages[page].flatMap((s) => {
       const q = to.get(s.id);
       return q === undefined ? [s] : q ? [page ? place(q, 1, 0, -page * h) : q] : [];
