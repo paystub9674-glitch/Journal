@@ -68,5 +68,11 @@ export function datesIn(line: string, base: Date): { date: string; time?: string
   return [...out.values()];
 }
 
+/** 시각은 그대로 두고 날짜만 바꾼 때 */
+export function sameTime(ms: number, date: string): number {
+  const [d, t] = [dayOf(date), new Date(ms)];
+  d.setHours(t.getHours(), t.getMinutes(), 0, 0);
+  return d.getTime();
+}
 /** 두 날 사이의 날수 */
 export const daysBetween = (a: string, b: string) => Math.round((dayOf(b).getTime() - dayOf(a).getTime()) / 86_400_000);

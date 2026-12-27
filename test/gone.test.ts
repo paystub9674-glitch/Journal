@@ -166,6 +166,22 @@ describe('쓴 글이 없어지지 않는다', () => {
     await pc.run(); await phone.run();
     expect((await phone.all()).map((x) => x.text)).toEqual(['가나']);
   });
+  it('올렸다는 답을 받지 못한 채 이어 쓴 글은, 비슷한 때 다른 기기가 고치고 지웠어도 남는다', async () => {
+    const [pc, phone] = [await device(), await device()];
+    await pc.run(); await phone.run();
+    const n = newNote({ title: '회의', content: text('원본'), text: '원본' });
+    await pc.add(n);
+    mock.state.cut = (url: string) => (url.includes('/upload') ? 'after' : null);
+    await pc.run().catch(() => {});
+    mock.state.cut = undefined;
+    await phone.run();
+    const at = Date.now();
+    await pc.edit(n.id, { content: text('원본에 더 씀'), text: '원본에 더 씀', editedAt: at }, at);
+    await phone.edit(n.id, { content: text('휴대폰이 고침'), text: '휴대폰이 고침', editedAt: at + 5 }, at + 5);
+    await phone.kill(n.id); await phone.run();
+    await pc.run(); await phone.run();
+    expect([(await pc.all()).map((x) => x.text), (await phone.all()).map((x) => x.text)]).toEqual([['원본에 더 씀'], ['원본에 더 씀']]);
+  });
   it('드롭박스에서 메모 파일이 한꺼번에 없어지면 기록에 남기고, 이 기기에서 되찾을 수 있다', async () => {
     const [pc, phone] = [await device(), await device()];
     for (let i = 0; i < 20; i++) await pc.add(newNote({ title: `메모 ${i}`, text: 'x', content: text('x') }));

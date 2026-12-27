@@ -1,6 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import { ArchiveRestore, BellRing, BookOpenText, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { folderPath, trashLeft, type Attachment, type Later, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
 import { awayFolder, bring, readAttachment, setContent, toast, useStore } from '../core/store';
@@ -10,11 +10,16 @@ import { useInTurn } from './files';
 import { reminderLabel, SnoozeMenu } from './menus';
 import { PopButton } from './Popover';
 
+/** 카드형은 카드 높이가 정해져 있어, 그림이 얼마나 줄어들 수 있는지 알려면 그림의 생김새를 먼저 알아야 한다(styles.css의 .masonry .thumbs) */
+const shape = (e: SyntheticEvent<HTMLImageElement>) => {
+  const { naturalWidth: w, naturalHeight: h, parentElement: box } = e.currentTarget;
+  if (w && box?.classList.contains('n1')) box.style.setProperty('--r', (h / w).toFixed(3));
+};
 function Thumb({ note, attId }: { note: Note; attId: string }) {
   const a = note.attachments.find((x) => x.id === attId);
   const d = note.derived?.[attId];
   const drawn = !!a && (sheetKind(a) !== 'image' || !!a.ink);
-  if (drawn && d?.thumb) return <img src={d.thumb} alt="" draggable={false} className="sheet-thumb" />;
+  if (drawn && d?.thumb) return <img src={d.thumb} alt="" draggable={false} className="sheet-thumb" onLoad={shape} />;
   return drawn && d?.later ? <Waiting id={note.id} /> : <Photo a={a} />;
 }
 /** 아직 받지 않은 미리보기의 자리. 화면에 보이면 받는다. */
@@ -35,7 +40,7 @@ function Photo({ a }: { a: Attachment | undefined }) {
     return () => { now.current = undefined; setUrl(undefined); };
   }, [id]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  return url ? <img src={url} alt="" draggable={false} /> : <span className="thumb-wait" ref={box} />;
+  return url ? <img src={url} alt="" draggable={false} onLoad={shape} /> : <span className="thumb-wait" ref={box} />;
 }
 
 const collect = (doc: JSONContent | null, type: string): JSONContent[] =>
@@ -75,7 +80,7 @@ const inline = (n: JSONContent, k: number): ReactNode => {
 
 /** 카드에 보이는 본문. 편집기를 메모마다 띄우지 않고 가볍게 그린다. */
 function Body({ note }: { note: Note }) {
-  let budget = 24;
+  let budget = 34;
   const block = (n: JSONContent, path: number[]): ReactNode => {
     if (budget <= 0) return null;
     const key = path.join('.');
@@ -174,7 +179,7 @@ function WebMini({ note }: { note: Note }) {
 export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Note; showFolder: boolean }) {
   const photos = pictures(note);
   return (
-    <>
+    <div className="card-in">
       {photos.length > 0 && (
         <div className={`thumbs n${Math.min(photos.length, 3)}`}>
           {photos.slice(0, 3).map((id) => <Thumb key={id} note={note} attId={id} />)}
@@ -192,7 +197,7 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
       {note.locked ? <p className="locked-line"><Lock size={15} /> 잠겨진 메모</p> : <Body note={note} />}
       {!note.locked && <WebMini note={note} />}
       <Chips note={note} showFolder={showFolder} />
-    </>
+    </div>
   );
 });
 

@@ -115,6 +115,73 @@ describe('이전 버전 남기기', () => {
   });
 });
 
+describe('빈 메모', () => {
+  const empty = { type: 'doc', content: [{ type: 'paragraph' }] };
+  const trash = (d: Awaited<ReturnType<typeof device>>) => d.store.getState().notes.map((n) => [n.text, n.trashed]);
+  it('처음부터 비어 있던 메모는 새것이든 전에 만든 것이든 닫으면 흔적 없이 지운다', async () => {
+    const d = await device();
+    const [a, b] = [await d.store.addNote({}), await d.store.addNote({})];
+    await d.store.finishEditing(a.id, true);
+    await d.store.finishEditing(b.id, false);
+    expect(trash(d)).toEqual([]);
+  });
+  it('쓰던 글을 모두 지운 메모는 지우기 전의 글을 담아 Deleted에 두고, 되살릴 수 있다', async () => {
+    const d = await device();
+    const { id } = await d.store.addNote({ title: '장보기', content: text('우유'), text: '우유' });
+    wait(DAY);
+    d.store.beginEditing(id);
+    await d.store.setTitle(id, '');
+    await d.store.setContent(id, empty);
+    await d.store.finishEditing(id, false);
+    expect(d.note(id)).toMatchObject({ title: '장보기', text: '우유', trashed: true, trashedAt: Date.now() });
+    await d.store.setTrashed([id], false);
+    expect(d.note(id)).toMatchObject({ title: '장보기', text: '우유', trashed: false });
+  });
+  it('사진만 있던 메모에서 사진을 빼도 사진까지 되살린다', async () => {
+    const d = await device();
+    const { id } = await d.store.addNote({});
+    const a = await d.store.attach(id, new Blob(['사진'], { type: 'image/png' }), 'a.png');
+    await d.store.setContent(id, { type: 'doc', content: [photo(a.id)] });
+    await d.store.finishEditing(id, true);
+    wait(DAY);
+    d.store.beginEditing(id);
+    await d.store.setContent(id, empty);
+    await d.store.finishEditing(id, false);
+    expect([d.note(id).trashed, d.note(id).attachments.map((x) => x.id), await d.files()]).toEqual([true, [a.id], [a.id]]);
+  });
+  it('알림을 걸어 둔 메모는 비어 있어도 남긴다. 달력에서 만들며 저절로 걸린 알림은 보지 않는다', async () => {
+    const d = await device();
+    const bell = { start: Date.now() + DAY, at: Date.now() + DAY, repeat: 'none' as const };
+    const [auto, mine, old] = [await d.store.addNote({ reminder: bell }), await d.store.addNote({}), await d.store.addNote({ reminder: bell })];
+    await d.store.setReminder(mine.id, bell);
+    await d.store.finishEditing(auto.id, true);
+    await d.store.finishEditing(mine.id, true);
+    await d.store.finishEditing(old.id, false);
+    expect(d.store.getState().notes.map((n) => n.id).sort()).toEqual([mine.id, old.id].sort());
+  });
+  it('빈 메모를 지우면 Deleted를 거치지 않고, 함께 고른 글 있는 메모만 Deleted로 간다', async () => {
+    const d = await device();
+    const [a, b] = [await d.store.addNote({}), await d.store.addNote({ content: text('글'), text: '글' })];
+    await d.store.setTrashed([a.id, b.id], true);
+    expect(trash(d)).toEqual([['글', true]]);
+  });
+  it('남아 있던 빈 메모는 동기화한 뒤에 치운다. 열어 둔 것과 방금 만든 것은 두고, 다른 기기에서 이어 쓰면 살린다', async () => {
+    const [pc, phone] = [await device(), await device()];
+    await pc.link(); await phone.link();
+    const [old, open] = [await pc.store.addNote({}), await pc.store.addNote({})];
+    await pc.store.syncNow(); await phone.store.syncNow();
+    wait(2 * 3_600_000);
+    const late = await pc.store.addNote({});
+    pc.store.openHere.set(open.id, 1);
+    phone.store.openHere.set(old.id, 1); phone.store.openHere.set(open.id, 1);
+    await phone.store.setContent(old.id, text('휴대폰에서 이제 씀'));
+    await pc.store.syncNow();
+    expect(pc.store.getState().notes.map((n) => n.id).sort()).toEqual([open.id, late.id].sort());
+    await phone.store.syncNow(); await pc.store.syncNow();
+    expect(pc.note(old.id)).toMatchObject({ text: '휴대폰에서 이제 씀', trashed: false });
+  });
+});
+
 describe('복구', () => {
   it('제목과 본문을 되돌리고, 되돌리기 전 내용도 남긴다', async () => {
     const d = await device();

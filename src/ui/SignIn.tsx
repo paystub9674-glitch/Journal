@@ -66,7 +66,7 @@ export function OpenApp({ ask, close }: { ask: string; close: () => void }) {
       <h1>Journal</h1>
       <p>다른 기기의 로그인을 허용하려면 이 휴대폰에 설치한 Journal에서 여세요.</p>
       <a className="btn" href={toApp(ask)}>Journal로 열기</a>
-      <p className="dim">눌러도 열리지 않으면 이 휴대폰에 Journal 8.2가 설치되어 있는지 확인해 주세요. 다음부터 이 화면을 거치지 않게 하려면 앱의 Setting → 잠금과 암호화에서 <b>QR을 Journal로 바로 열기</b>를 켜세요.</p>
+      <p className="dim">눌러도 열리지 않으면 이 휴대폰에 Journal이 설치되어 있는지 확인해 주세요. 다음부터 이 화면을 거치지 않게 하려면 앱의 Setting → 잠금과 암호화에서 <b>QR을 Journal로 바로 열기</b>를 켜세요.</p>
       <button type="button" className="btn ghost quiet" onClick={() => { leaveIn(); close(); }}>이 브라우저에서 Journal 쓰기</button>
     </main>
   );
