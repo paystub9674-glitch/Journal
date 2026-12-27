@@ -27,7 +27,6 @@ import {
 } from '../core/store';
 import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
-import { sheetKind } from '../sheet/kind';
 import { AskPanel, askClaude } from './Ask';
 import { calendarBack, calendarFind, CalendarView, showEvent } from './CalendarView';
 import { hands, nodeFor, toDrive, type Carry } from './carry';
@@ -1445,11 +1444,6 @@ function SelectionBar({ ids, trash, merge, clear }: { ids: string[]; trash: bool
   );
 }
 
-const weight = (n: Note) => {
-  const lines = n.text.split('\n').slice(0, 14).reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0);
-  return 50 + Math.min(lines, 14) * 20 + (n.title ? 26 : 0) + (n.attachments.some((a) => sheetKind(a)) ? 150 : 0) + (n.tags.length || n.folderId || n.reminder ? 32 : 0);
-};
-
 interface ListProps {
   groups: { title: string; notes: Note[] }[];
   view: ViewMode;
@@ -1546,13 +1540,8 @@ function NoteList({ groups, view, picked, active, term, click, press, openNote, 
         const part = g.notes.slice(0, left);
         left -= part.length;
         const columns: Note[][] = Array.from({ length: cols }, () => []);
-        const h = new Array(cols).fill(0);
-        if (view === 'cards')
-          for (const n of part) {
-            const k = h.indexOf(Math.min(...h));
-            columns[k].push(n);
-            h[k] += weight(n);
-          }
+        // 카드는 크기가 모두 같으므로 왼쪽부터 차례로 놓으면 줄이 맞는다
+        if (view === 'cards') part.forEach((n, i) => columns[i % cols].push(n));
         return (
           <section key={g.title}>
             {g.title && <h2>{g.title === '알림이 온 메모' && <Bell size={14} />}{g.title}</h2>}
