@@ -66,11 +66,22 @@ describe('블록의 모양', () => {
       expect(Math.max(w, h)).toBeGreaterThan(10);
     }
   });
+  it('이름에 적힌 크기가 블록의 실제 크기이고, 파티션은 66 mm로 알아본다', () => {
+    const named = BASE.filter((s) => /\d+×\d+$/.test(s.n) && !/탁자|식탁/.test(s.n));
+    expect(named.length).toBeGreaterThan(30);
+    for (const s of named) expect([s.w, s.h].map((v) => Math.abs((v * s.mm!) / SIZE)).map((v, i) => Math.abs(v - +s.n.match(/(\d+)×(\d+)$/)![i + 1]) < 0.6), s.n).toEqual([true, true]);
+    for (const w of [14, 16, 18]) {
+      const s = BASE.find((q) => q.id === `std:cube${w}`)!;
+      expect(s.mm).toBe(w * 100 + 66);
+      expect(lapOf(s)!.map((v, i) => Math.round((v * (i % 2 ? s.w : s.h) * s.mm!) / SIZE))).toEqual([66, 0, 0, 66]);
+      expect(lapOf(BASE.find((q) => q.id === `std:part${w}`)!)?.map((v) => Math.round(v * 100))).toEqual([100, 0, 100, 0]);
+    }
+  });
   it('이름을 보고 종류를 나눈다', () => {
     const by = (k: string, ...names: string[]) => expect(names.map((n) => [n, kindOf(n)])).toEqual(names.map((n) => [n, k]));
     by('desk', 'Desk_01', '책상 1800', '임원석');
     by('table', 'TABLE_4P', '회의 테이블', 'conf-8');
-    by('seat', 'Office Chair', 'SOFA_2', '의자');
+    by('seat', 'Office Chair', 'SOFA_2', '의자', '퀸 침대', 'BED_1500');
     by('store', 'cabinet_800', '옷걸이', '책장');
     by('gear', 'TV_65', '냉장고', 'printer', '화분');
     by('wet', '세면대', 'toilet_m', 'SINK', '소변기');

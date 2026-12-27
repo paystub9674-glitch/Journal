@@ -47,8 +47,8 @@ export type Side = 0 | 1 | 2 | 3;
 
 /* ---------- 종류 ---------- */
 export const KINDS = [
-  ['own', '직접 그린 것'], ['desk', '책상'], ['table', '탁자'], ['seat', '의자와 소파'], ['store', '수납'], ['gear', '가전과 집기'], ['wet', '위생'],
-  ['build', '건물'], ['elec', '전기와 통신'], ['fire', '소방과 공조'], ['door', '문과 창'], ['etc', '그 밖']
+  ['own', '직접 그린 것'], ['desk', '책상'], ['table', '탁자'], ['seat', '의자·소파·침대'], ['store', '수납'], ['gear', '가전과 집기'], ['wet', '위생'],
+  ['build', '건물'], ['elec', '전기와 통신'], ['fire', '소방과 공조'], ['door', '문과 창'], ['etc', '외부와 그 밖']
 ] as const;
 export type KindId = (typeof KINDS)[number][0];
 export const kindName = (k: KindId) => KINDS.find(([id]) => id === k)![1];
@@ -61,7 +61,7 @@ const WORDS: [KindId, RegExp][] = [
   ['wet', /toilet|변기|세면|소변|대변|양변|wash|sink|싱크|개수대|urinal|lavator|basin|(?:^|[^a-z])wc|bidet|샤워|shower|bath/],
   ['desk', /desk|데스크|책상|(?:[가-힣]{2,})석$/],
   ['table', /table|테이블|탁자|회의|conf|meeting|^tb[l_-]/],
-  ['seat', /chair|의자|체어|sofa|소파|쇼파|bench|벤치|stool|스툴|loveseat|^ch[_-]/],
+  ['seat', /chair|의자|체어|sofa|소파|쇼파|bench|벤치|stool|스툴|loveseat|^ch[_-]|(?:^|[^a-z])bed(?!side)|침대|매트리스/],
   ['store', /cabinet|캐비[넷닛]|closet|locker|락커|로커|사물함|shelf|shelv|선반|책장|서가|rack|옷장|옷걸이|hanger|wardrobe|dresser|수납|서랍|drawer|cred|크레덴|storage|bookcase|파일함|airdress|에어드레|스타일러/],
   ['elec', /outlet|콘센트|switch|스위치|분전|배전|panel_?board|통신함|단자함/],
   ['fire', /sprinkler|스프링|소화|감지기|detector|hydrant|에어컨|냉난방|fcu|diffuser|디퓨저/],

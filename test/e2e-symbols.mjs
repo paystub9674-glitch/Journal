@@ -120,7 +120,7 @@ await step('블록 놓기', async () => {
   await tool('블록').tap();
   await drawer.waitFor();
   await wait(200);
-  ok('처음에는 서랍이 열리고 기본 블록이 있다', await drawer.locator('.sym-tile').count() === 18, String(await drawer.locator('.sym-tile').count()));
+  ok('처음에는 서랍이 열리고 기본 블록이 있다', await drawer.locator('.sym-tile').count() === 76, String(await drawer.locator('.sym-tile').count()));
   await tb.shot('01-drawer');
   await tile('싱크대').tap();
   await wait(150);
