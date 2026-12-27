@@ -1,4 +1,5 @@
 import type { PDFContentStream, PDFDict, PDFObject, PDFRef } from 'pdf-lib';
+import { fixInk, readJson } from '../core/shape';
 import { around, lay, spotOf, type Doc, type Lib } from './export';
 import { boxOf, emptyInk, inkOn, trails, type InkDoc, type Stroke } from './ink';
 
@@ -46,7 +47,13 @@ export async function peelInk(blob: Blob): Promise<Peeled> {
       const a = doc.context.lookup(ref);
       const data = a instanceof lib.PDFDict && doc.context.lookup(a.get(mark));
       if (!(data instanceof lib.PDFRawStream)) continue;
-      const kept = JSON.parse(new TextDecoder().decode(lib.decodePDFRawStream(data).decode())) as Kept;
+      // 다른 프로그램이 고치다 깨뜨린 필기는 꺼내지 않는다. 문서에는 그림으로 남아 있다.
+      const kept = readJson(new TextDecoder().decode(lib.decodePDFRawStream(data).decode()), (v): Kept => {
+        const { strokes, scale } = v as Partial<Kept>;
+        const d = fixInk({ v: 1, pages: { 0: strokes }, scale: { 0: scale } });
+        return { v: 1, strokes: d.pages[0], scale: d.scale?.[0] };
+      });
+      if (!kept?.strokes) continue;
       out.ink.pages[i] = [...kept.strokes, ...(out.ink.pages[i] ?? [])];
       if (kept.scale) out.ink.scale = { ...out.ink.scale, [i]: kept.scale };
       annots!.remove(k);

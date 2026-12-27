@@ -170,7 +170,7 @@ function Back({ close }: { close: () => void }) {
   if (done) {
     const rows: [number, string][] = [
       [done.added, '없던 메모를 되살렸습니다'], [done.newer, '백업의 것이 더 새것이라 바꾸고, 있던 내용은 이전 버전에 두었습니다'],
-      [done.older, '지금 것이 더 새것이라 그대로 두고, 백업의 내용은 이전 버전에 두었습니다'], [done.same, '이미 같은 내용입니다'], [done.skipped, '잠금 비밀번호가 다른 때 만든 메모라 건너뛰었습니다']
+      [done.older, '지금 것이 더 새것이라 그대로 두고, 백업의 내용은 이전 버전에 두었습니다'], [done.same, '이미 같은 내용입니다'], [done.skipped, '잠금 비밀번호가 다른 때 만든 메모라 건너뛰었습니다'], [done.broken, '백업 파일에서 깨져 있어 되살리지 못했습니다']
     ];
     return (
       <div className="result">

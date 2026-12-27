@@ -53,7 +53,7 @@ const rich = (i: number, p: Partial<Note> = {}) =>
   newNote({
     title: `사진 ${i}`, content: text(`본문 ${i}`), text: `본문 ${i}`, createdAt: 1_000_000 + i, updatedAt: 1_000_000 + i,
     attachments: [{ id: `a${i}`, name: `${i}.jpg`, mime: 'image/jpeg', size: 3 }],
-    derived: { [`a${i}`]: { thumb: PIC + i, text: `간판 ${i}`, inkText: `필기 ${i}`, inkLines: [{ text: `필기 ${i}` }] as never, at: 5 } },
+    derived: { [`a${i}`]: { thumb: PIC + i, text: `간판 ${i}`, inkText: `필기 ${i}`, inkLines: [{ k: `h${i}`, t: `필기 ${i}` }], at: 5 } },
     web: { 'https://example.com/': { title: '예', desc: '', site: 'example.com', thumb: PIC, text: `기사 ${i}`, at: 6 } },
     ...p
   });

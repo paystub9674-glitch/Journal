@@ -8,6 +8,33 @@ import { StarterKit } from '@tiptap/starter-kit';
 import { Find } from './find';
 import { FileChipView, PhotoView, SheetBox } from './nodeViews';
 
+/**
+ * 사진과 파일의 자리에서 온 일을 편집기가 맡을지 정한다. TipTap의 기본과 같은 일을 하되,
+ * 기본은 누를 때마다 문서 전체에 '끌기가 끝나면' 듣는 것을 두 개씩 남겨 메모를 닫아도 편집기가 기억에 남는다.
+ */
+let held = false;
+const ENDS = ['mouseup', 'dragend', 'drop'] as const;
+const letGo = () => {
+  held = false;
+  for (const k of ENDS) document.removeEventListener(k, letGo);
+};
+const stopEvent = ({ event }: { event: Event }): boolean => {
+  const at = event.target as HTMLElement;
+  const drag = event.type.startsWith('drag');
+  if ((['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(at.tagName) || at.isContentEditable) && event.type !== 'drop' && !drag) return true;
+  const grip = !!at.closest('[data-drag-handle]');
+  if (drag && !held && !grip) {
+    event.preventDefault();
+    return false;
+  }
+  const was = held;
+  if (event.type === 'mousedown' && !held && grip && at.closest<HTMLElement>('.ProseMirror')?.isContentEditable) {
+    held = true;
+    for (const k of ENDS) document.addEventListener(k, letGo);
+  }
+  return !(was || ['dragover', 'dragenter', 'drop', 'copy', 'paste', 'cut', 'mousedown'].includes(event.type));
+};
+
 /** 사진. 파일은 따로 저장하고 본문에는 id만 둔다. strokesId는 1.0에서 그린 그림에만 있다. */
 export const Photo = Node.create({
   name: 'photo',
@@ -17,7 +44,7 @@ export const Photo = Node.create({
   addAttributes: () => ({ attId: { default: null }, strokesId: { default: null } }),
   parseHTML: () => [{ tag: 'div[data-photo]' }],
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-photo': '' })],
-  addNodeView: () => ReactNodeViewRenderer(PhotoView)
+  addNodeView: () => ReactNodeViewRenderer(PhotoView, { stopEvent })
 });
 
 export const FileChip = Node.create({
@@ -28,7 +55,7 @@ export const FileChip = Node.create({
   addAttributes: () => ({ attId: { default: null }, name: { default: '' } }),
   parseHTML: () => [{ tag: 'div[data-file]' }],
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-file': '' })],
-  addNodeView: () => ReactNodeViewRenderer(FileChipView)
+  addNodeView: () => ReactNodeViewRenderer(FileChipView, { stopEvent })
 });
 
 /** 도면·PDF·종이. 첫 쪽 그림을 보여 주고 누르면 전체 화면으로 열린다. */
@@ -40,7 +67,7 @@ export const Sheet = Node.create({
   addAttributes: () => ({ attId: { default: null }, name: { default: '' } }),
   parseHTML: () => [{ tag: 'div[data-sheet]' }],
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-sheet': '' })],
-  addNodeView: () => ReactNodeViewRenderer(SheetBox)
+  addNodeView: () => ReactNodeViewRenderer(SheetBox, { stopEvent })
 });
 
 /**

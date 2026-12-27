@@ -329,6 +329,7 @@ export interface Tidy {
 }
 
 export type SortKey = 'edited' | 'created' | 'title' | 'manual';
+const SORTS: ReadonlySet<string> = new Set<SortKey>(['edited', 'created', 'title', 'manual']);
 /** 한 자리의 메모를 늘어놓는 차례. id는 'inbox', 'folder:<폴더 id>'처럼 적고, '*'는 따로 고르지 않은 자리에 쓴다. */
 export interface Sorting { id: string; by: SortKey; updatedAt: number }
 
@@ -345,7 +346,11 @@ export interface Meta {
   tidy: Tidy | null;
 }
 
-export const sortOf = (m: Meta, place: string): SortKey => (m.sorts?.find((x) => x.id === place) ?? m.sorts?.find((x) => x.id === '*'))?.by ?? 'created';
+export const sortOf = (m: Meta, place: string): SortKey => {
+  const by = (m.sorts?.find((x) => x.id === place) ?? m.sorts?.find((x) => x.id === '*'))?.by;
+  // 더 새로운 앱이 만든 정렬일 수 있다
+  return by && SORTS.has(by) ? by : 'created';
+};
 
 /* 왼쪽 메뉴의 두 묶음. 폴더처럼 쓰지만 이름을 바꾸거나 옮기거나 지울 수 없어 드롭박스에는 적지 않는다. */
 export const TODO = 'todo';

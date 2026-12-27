@@ -5,6 +5,7 @@ import type { Safe } from './keys';
 import { isBlank, type Note } from './model';
 import { boxOf } from './move';
 import { SafeBox } from './safe';
+import { fixNote } from './shape';
 
 /*
  * 사라진 메모 찾기. 드롭박스는 지운 파일을 30일(요금제에 따라 180일) 동안 남겨 둔다.
@@ -67,8 +68,7 @@ async function readRev(dbx: Dropbox, id: string, rev: string): Promise<Note | nu
     await dbx.remove(path);
   }
   try {
-    const n = JSON.parse(text) as Note;
-    return typeof n?.id === 'string' && 'content' in n ? n : null;
+    return fixNote(JSON.parse(text));
   } catch {
     return null;
   }

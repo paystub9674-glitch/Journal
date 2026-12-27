@@ -3,9 +3,10 @@ import { DbxError, type Dropbox } from './dropbox';
 import { deviceId } from './hand';
 import { loadSafe, parseVault, type Safe, type VaultFile, type Where } from './keys';
 import { mergeMeta } from './merge';
-import { absorbLate, adopt, BEAT, boxOf, BYTES, carry, CHUNK, cutLink, gone, secret, worth, type Moved, type Step } from './move';
+import { absorbLate, adopt, BEAT, boxOf, BYTES, carry, CHUNK, cutLink, gone, readAt, secret, worth, type Moved, type Step } from './move';
 import { isDead, type GoneMap } from './gone';
-import { HANDS, kindOf, LINK, MOVED, unfence, VAULT, WHERE, type SafeBox } from './safe';
+import { HANDS, kindOf, LINK, MOVED, readWhere, unfence, VAULT, WHERE, type SafeBox } from './safe';
+import { fixGone, fixMeta, fixMoved, fixSymbols } from './shape';
 import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, noteIdOf, notePath, parseNote, ROOT } from './sync';
 import { quietly } from './errors';
@@ -31,8 +32,7 @@ async function mark(box: SafeBox, undo: VaultFile['undo']) {
   const { undo: _, ...v } = parseVault(text);
   await box.writeVault(JSON.stringify({ ...v, ...(undo && { undo }) }), rev).catch((e) => { throw e instanceof DbxError && e.conflict ? busy() : e; });
 }
-const whereOf = async (bare: Dropbox) => { const d = await gone(bare.download(WHERE)); return d && (JSON.parse(await d.blob.text()) as Where); };
-const mapOf = async (bare: Dropbox): Promise<Moved> => { const d = await gone(bare.download(MOVED)); return d ? JSON.parse(await d.blob.text()) : {}; };
+const mapOf = async (bare: Dropbox): Promise<Moved> => (await readAt(bare, MOVED, fixMoved)) ?? {};
 
 /** 이 기기가 암호화를 끄다가 말았는지 */
 export const undoing = async (s: Safe | null) => !!s?.vault.undo && s.vault.undo.by === (await deviceId());
@@ -43,7 +43,7 @@ export async function undoAll(box: SafeBox, on: (s: Step) => void): Promise<void
   const by = await deviceId();
   const was = parseVault((await box.readVault()).text).undo;
   if (was && was.by !== by && Date.now() - was.at < 2 * BEAT) throw busy();
-  let where = await whereOf(bare);
+  let where = await readWhere(bare);
   if (where?.id !== box.place.id) throw new Error('암호화한 곳을 적어 둔 파일이 이 기기가 쓰는 것과 다릅니다. 동기화를 누른 다음 다시 해 주세요');
   if (where.state === 'off') return;
   let beat = 0;
@@ -100,8 +100,7 @@ export async function undoAll(box: SafeBox, on: (s: Step) => void): Promise<void
   const seen = await there();
   const lost = Object.keys(map).filter((p) => !seen.has(p));
   if (!lost.length) return;
-  const g = await gone(bare.download(`${ROOT}/gone.json`));
-  const dead = g ? ((JSON.parse(await g.blob.text()).gone ?? {}) as GoneMap) : {};
+  const dead: GoneMap = (await readAt(bare, `${ROOT}/gone.json`, fixGone)) ?? {};
   const back = (await box.list(ROOT, null)).entries.filter((e) => lost.includes(e.path_lower) && !isDead(dead[noteIdOf(e.path_lower) ?? '']));
   if (back.length) await bare.put(shown(MOVED), JSON.stringify({ ...map, ...(await carry(box, bare, back)) }), { mode: 'overwrite' });
 }
@@ -120,7 +119,7 @@ export async function keepSealed(box: SafeBox): Promise<void> {
 export async function comeBack(bare: Dropbox, where: Where | null = null): Promise<void> {
   const s = await loadSafe();
   if (!s) return;
-  const w = where ?? (await whereOf(bare));
+  const w = where ?? (await readWhere(bare));
   await kvSet(LEFT, { ...s, root: s.root || w!.root, where: w ?? s.where, lite: undefined } satisfies Safe);
   await kvSet('safeWas', s);
   const map = await mapOf(bare);
@@ -175,12 +174,12 @@ export async function takeSealed(bare: Dropbox): Promise<(() => Promise<void>) |
     if (/^\/journal\/(files|history|calendar\/edits)\//.test(path)) {
       if (!(await gone(bare.meta(path))) && (await carry(box, bare, [it]))[path]?.[0] !== rev) continue;
     } else if (path === `${ROOT}/meta.json`) {
-      const m = await gone(box.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
-      if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) await editMeta((x) => mergeMeta(x, m));
+      const m = await readAt(box, path, fixMeta);
+      if (m) await editMeta((x) => mergeMeta(x, m));
     } else if (path === `${ROOT}/symbols.json`) {
       // 끄는 사이에 다른 기기에서 서랍에 담은 블록
-      const l = await gone(box.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
-      if (Array.isArray(l)) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
+      const l = await readAt(box, path, fixSymbols);
+      if (l) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
     }
     out.push({ path: real, rev });
   }

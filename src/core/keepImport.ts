@@ -4,6 +4,7 @@ import { unzip, type Unzipped } from 'fflate';
 import { extensions } from '../editor/extensions';
 import { allRecs, putFile } from './db';
 import { docText, newNote, uid, type Attachment, type ColorId, type Note } from './model';
+import { fixKeep, readJson } from './shape';
 import { addNotes, addTag, labelFolder } from './store';
 
 /** 구글 테이크아웃이 내보내는 킵 메모 한 개 */
@@ -110,13 +111,8 @@ export async function importKeep(files: File[], onStep: (s: string) => void): Pr
   let i = 0;
   for (const [name, data] of jsons) {
     if (i++ % 25 === 0) onStep(`메모 옮기는 중… ${i} / ${jsons.length}`);
-    let k: unknown;
-    try {
-      k = JSON.parse(new TextDecoder().decode(data));
-    } catch {
-      continue;
-    }
-    if (!looksKeep(k)) continue;
+    const k = readJson(new TextDecoder().decode(data), (v) => (looksKeep(v) ? fixKeep<KeepNote>(v) : null));
+    if (!k) continue;
     if (k.isTrashed) {
       res.trashed++;
       continue;

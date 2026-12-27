@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { layInk, peelInk } from '../src/sheet/inkpdf';
 import type { InkDoc, Stroke } from '../src/sheet/ink';
 
-const pen = (id: string, x: number, y: number, more: Partial<Stroke> = {}): Stroke => ({ id, t: 'pen', c: '#1d2321', w: 2.5, p: [x, y, 0.5, x + 40, y + 12, 0.6, x + 90, y, 0.7], ...more }) as Stroke;
+const pen = (id: string, x: number, y: number, more: Partial<Stroke> = {}): Stroke => ({ id, t: 'pen', c: '#1d2321', w: 2.5, p: [x, y, 0.5, x + 40, y + 12, 0.6, x + 90, y, 0.7], at: 1, ms: 2, ...more }) as Stroke;
 const plain = async (o: { turn?: number } = {}) => {
   const d = await PDFDocument.create();
   for (let i = 0; i < 2; i++) {

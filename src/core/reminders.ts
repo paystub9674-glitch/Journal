@@ -37,10 +37,11 @@ function unit(start: number, repeat: Repeat, rule: Rule, k: number): Date[] {
   return [d];
 }
 
-/** after보다 뒤에 오는 첫 시각. 더 없으면 null */
+/** after보다 뒤에 오는 첫 시각. 더 없으면 null. 규칙이 깨져 있어도 끝없이 찾지 않는다. */
 export function nextAfter(r: Series, after: number): number | null {
   if (r.repeat === 'none') return r.start > after ? r.start : null;
-  const rule = r.rule ?? {};
+  if (!Number.isFinite(r.start) || !STEP[r.repeat]) return null;
+  const rule = (r.rule?.every ?? 1) >= 1 ? (r.rule ?? {}) : { ...r.rule, every: 1 };
   const extra = Math.min(...(rule.extra ?? []).filter((t) => t > after), Infinity);
   const best = (t: number) => (Math.min(t, extra) === Infinity ? null : Math.min(t, extra));
   // 횟수를 정했으면 처음부터 세어야 한다
@@ -50,6 +51,8 @@ export function nextAfter(r: Series, after: number): number | null {
     const list = unit(r.start, r.repeat, rule, k);
     empty = list.length ? 0 : empty + 1;
     for (const d of list) {
+      // 날짜로 나타낼 수 없을 만큼 멀다
+      if (Number.isNaN(d.getTime())) return best(Infinity);
       if (d.getTime() < r.start) continue;
       if ((rule.count && ++seen > rule.count) || (rule.until && dayKey(d) > rule.until)) return best(Infinity);
       if (rule.early && weekdayOf(d) > 5) d.setDate(d.getDate() - (weekdayOf(d) - 5));

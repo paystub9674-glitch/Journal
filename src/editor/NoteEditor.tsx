@@ -44,6 +44,7 @@ import { PageView } from '../web/PageView';
 import { WebCards, WebMenu } from '../web/WebCards';
 import { editors, type EditorHandle } from './current';
 import { extensions } from './extensions';
+import { EMPTY, isOdd, shown } from './fit';
 import { FindBar, NoteMenu } from './NoteMenu';
 import { EditorContext, type EditorCtx } from './nodeViews';
 import { fromPlain, toPlain } from './plain';
@@ -51,7 +52,6 @@ import { Versions } from './Versions';
 
 export type StartWith = 'text' | 'checklist' | 'draw' | 'photo';
 
-const EMPTY: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 /** 사진이나 필기가 골라져 있으면 그것을 바꿔 버리지 않고 바로 아래에 넣는다 */
 function addHere(ed: Editor, content: JSONContent[]) {
   const s = ed.state.selection;
@@ -152,7 +152,9 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
   const [past, setPast] = useState(false);
   /** 제목과 본문을 고칠 수 없는지 */
-  const fixed = note.trashed || !!note.readOnly;
+  /** 이 앱이 모르는 서식이 들어 있어 글자만 보이는지 */
+  const [odd, setOdd] = useState(() => isOdd(initial));
+  const fixed = note.trashed || !!note.readOnly || odd;
 
   /** 저장소에 있는 본문으로 마지막에 확인한 값. 다른 기기의 변경이 들어왔는지 가리는 기준 */
   const seen = useRef(storedOf(note));
@@ -255,7 +257,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
 
   const editor = useEditor({
     extensions: useMemo(extensions, []),
-    content: startWith === 'checklist' ? CHECKLIST : initial,
+    content: startWith === 'checklist' ? CHECKLIST : shown(initial),
     autofocus: isNew && startWith !== 'draw' ? 'end' : false,
     editable: !fixed,
     editorProps: {
@@ -292,8 +294,12 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   useEffect(() => {
     if (!editor || pending.current || saving.current || stored === seen.current) return;
     seen.current = stored;
-    if (note.locked) void readSecret(note).then((c) => c && editor.commands.setContent(c.content ?? EMPTY, { emitUpdate: false }));
-    else if (JSON.stringify(editor.getJSON()) !== stored) editor.commands.setContent(note.content ?? EMPTY, { emitUpdate: false });
+    const show = (c: JSONContent | null) => {
+      setOdd(isOdd(c));
+      editor.commands.setContent(shown(c), { emitUpdate: false });
+    };
+    if (note.locked) void readSecret(note).then((c) => c && show(c.content));
+    else if (JSON.stringify(editor.getJSON()) !== stored) show(note.content);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stored, editor]);
 
@@ -467,6 +473,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
           {!term && <Marks note={note} />}
+          {odd && !note.trashed && <p className="notice">더 새로운 Journal에서 쓴 서식이 있어 글자만 보입니다. 이 기기의 Journal을 새 버전으로 바꾸면 고칠 수 있습니다.</p>}
           <div className="title-row"><input
             className="title-input"
             value={title}

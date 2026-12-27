@@ -2,6 +2,7 @@ import { editVersions, kvGet, kvUpdate, markVersion, versionsOf, type Version, t
 import { DbxError, pool, type Dropbox, type Entry } from './dropbox';
 import { docAttachmentIds, fileIdsOf, type Note } from './model';
 import { isOffline } from './net';
+import { Broken, fixBody, readJson } from './shape';
 
 /*
  * 메모의 이전 버전. 고치기 시작할 때마다 그 직전의 내용을 하나씩 남긴다.
@@ -45,7 +46,11 @@ export function keepVersions<T extends { saved: number }>(list: T[], now: number
 }
 
 /** 버전의 내용을 드롭박스에서 읽기만 한다 */
-export const bodyOf = async (v: Version, dbx: Dropbox): Promise<VersionBody> => JSON.parse(await (await dbx.download(versionPath(v))).blob.text());
+export async function bodyOf(v: Version, dbx: Dropbox): Promise<VersionBody> {
+  const body = readJson(await (await dbx.download(versionPath(v))).blob.text(), fixBody);
+  if (!body) throw new Broken('이 버전의 파일이 깨져 있어 읽을 수 없습니다');
+  return body;
+}
 
 /** 다른 기기가 남긴 버전은 볼 때 받는다 */
 export async function loadBody(v: Version, dbx: Dropbox | null): Promise<VersionBody> {

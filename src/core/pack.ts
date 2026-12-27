@@ -4,6 +4,7 @@ import { loadGraves } from './gone';
 import type { Note } from './model';
 import { addWords, isUnread, slim, wordsOf, type Words } from './thin';
 import { quietly } from './errors';
+import { Broken, fixNote, isObj } from './shape';
 
 /*
  * 글 묶음(/Journal/pack). 새 기기가 메모를 하나씩 받지 않고 한꺼번에 받아, 바로 찾고 열고 고칠 수 있게 한다.
@@ -49,7 +50,21 @@ const placeOf = (froms: number[], at: number) => Math.max(0, froms.findLastIndex
 
 const through = (b: Blob, t: CompressionStream | DecompressionStream) => new Response(b.stream().pipeThrough(t)).blob();
 const zip = (v: unknown) => through(new Blob([JSON.stringify(v)]), new CompressionStream('gzip'));
-const unzip = async (b: Blob) => JSON.parse(await (await through(b, new DecompressionStream('gzip'))).text());
+const unzip = async (b: Blob): Promise<{ notes: { rev: string; note: Note }[]; words: Words[] } | null> => {
+  const x: unknown = JSON.parse(await (await through(b, new DecompressionStream('gzip'))).text());
+  if (!isObj(x) || x.v !== 1) return null;
+  const rows = (v: unknown) => (Array.isArray(v) ? v.filter(isObj).filter((r) => typeof r.rev === 'string') : []);
+  // 묶음에 든 것 하나가 깨졌으면 그 메모만 빼고, 뒤에서 따로 받는다
+  const notes = rows(x.notes).flatMap((r) => {
+    try {
+      return [{ rev: r.rev as string, note: fixNote(r.note) }];
+    } catch (e) {
+      if (e instanceof Broken) return [];
+      throw e;
+    }
+  });
+  return { notes, words: rows(x.words).filter((r) => typeof r.id === 'string') as unknown as Words[] };
+};
 
 /* ---------- 만들기 ---------- */
 /** 받은 목록에서 다른 기기가 새로 만든 묶음을 알아차린다. whole: entries가 드롭박스에 있는 것 전부다 */
@@ -166,11 +181,11 @@ async function childrenOf(dbx: Dropbox): Promise<Entry[]> {
 export function takePacks(dbx: Dropbox, on: { got: (recs: Rec[]) => void | Promise<void>; read: () => void }): { notes: Promise<void>; words: Promise<void> } {
   const skip = quietly('글 묶음 받기');
   const found = childrenOf(dbx).then((l) => l.filter((e) => e['.tag'] === 'file' && read(e.path_lower)).map((e) => e.path_lower).sort((a, b) => Number(read(b)![1]) - Number(read(a)![1])), (e) => (skip(e), []));
-  const get = (part: string, n: number, use: (x: { v: number; notes?: { rev: string; note: Note }[]; words?: Words[] }) => Promise<void>) =>
+  const get = (part: string, n: number, use: (x: { notes: { rev: string; note: Note }[]; words: Words[] }) => Promise<void>) =>
     found.then((l) => pool(l.filter((p) => read(p)![2] === part), n, async (p) => {
       try {
         const x = await unzip((await dbx.download(p)).blob);
-        if (x.v === 1) await use(x);
+        if (x) await use(x);
       } catch (e) {
         skip(e);
       }
@@ -178,12 +193,12 @@ export function takePacks(dbx: Dropbox, on: { got: (recs: Rec[]) => void | Promi
   const notes = get('1', 4, async (x) => {
     // 이 기기에서 완전히 지운 메모를 되살리지 않는다
     const gone = new Set([...((await kvGet<string[]>('deletes')) ?? []), ...Object.keys(await loadGraves()).map((id) => `/journal/notes/${id}.json`)]);
-    const recs = x.notes!.flatMap(({ rev, note }) => (gone.has(`/journal/notes/${note.id}.json`) ? [] : [{ id: note.id, note, base: note, rev, dirty: false }]));
+    const recs = x.notes.flatMap(({ rev, note }) => (gone.has(`/journal/notes/${note.id}.json`) ? [] : [{ id: note.id, note, base: note, rev, dirty: false }]));
     const added = await addRecs(recs);
     if (added.length) await on.got(added);
   });
   const words = notes.then(() => get('2', 3, async (x) => {
-    const by = new Map(x.words!.map((w) => [w.id, w]));
+    const by = new Map(x.words.map((w) => [w.id, w]));
     await editRecs([...by.keys()], (r) => (r.rev !== by.get(r.id)!.rev || !isUnread(r.note) ? undefined : { ...r, note: addWords(r.note, by.get(r.id)!), base: r.base && addWords(r.base, by.get(r.id)!) }));
     on.read();
   }));

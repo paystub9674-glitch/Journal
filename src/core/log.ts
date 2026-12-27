@@ -3,6 +3,7 @@ import { kvGet, kvSet, kvUpdate } from './db';
 import type { Dropbox } from './dropbox';
 import { deviceId } from './hand';
 import type { Note } from './model';
+import { fixLog, readJson } from './shape';
 
 /*
  * 메모 기록. 언제 어느 기기에서 왜 바꾸거나 지웠는지를 기기마다 파일 하나(/Journal/log/{기기}.json)에 90일 동안 적는다.
@@ -106,9 +107,9 @@ export async function readLogs(dbx: Dropbox | null): Promise<Log[]> {
     const had = got.get(id);
     if (had?.rev === e.rev) return had!.log;
     try {
-      const x = JSON.parse(await (await dbx.download(e.path_lower)).blob.text()) as Log;
-      if (!Array.isArray(x.list)) return null;
-      const log = { device: id, name: String(x.name || '다른 기기'), list: x.list, app: x.app, seen: x.seen ?? (Date.parse(e.server_modified ?? '') || 0) };
+      const x = readJson(await (await dbx.download(e.path_lower)).blob.text(), fixLog);
+      if (!x) return null;
+      const log = { ...x, device: id, seen: x.seen ?? (Date.parse(e.server_modified ?? '') || 0) };
       got.set(id, { rev: e.rev!, log });
       return log;
     } catch {

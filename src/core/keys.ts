@@ -1,5 +1,6 @@
 import { kvGet, kvSet } from './db';
 import type { Vault } from './model';
+import { fixVaultFile, readJson } from './shape';
 import { fromB64, toB64, unwrap, wrap } from './vault';
 
 /*
@@ -73,13 +74,8 @@ export async function makeVault(spare: string): Promise<{ vault: VaultFile; raw:
   return { raw: toB64(raw), vault: { v: 1, id: newId(), spare: await wrap(readSpare(spare)!, raw), at: Date.now() } };
 }
 export function parseVault(text: string): VaultFile {
-  let v: VaultFile | null = null;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    /* 아래에서 알린다 */
-  }
-  if (!v?.id || !v.spare?.wrapped) throw new Error('암호화한 폴더의 열쇠 파일이 깨져 있습니다. 드롭박스 홈페이지에서 vault.json의 이전 버전을 되돌려 주세요');
+  const v = readJson(text, fixVaultFile);
+  if (!v) throw new Error('암호화한 폴더의 열쇠 파일이 깨져 있습니다. 드롭박스 홈페이지에서 vault.json의 이전 버전을 되돌려 주세요');
   return v;
 }
 /** 복구 열쇠로 연다. 틀리면 null */

@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Sealed, Vault, WebPage } from './model';
+import { fixDoc } from './shape';
 
 /**
  * 메모 잠금. 비밀번호로 만든 열쇠(KEK)로 무작위 데이터 열쇠를 감싸 둔다.
@@ -89,7 +90,8 @@ export async function seal(key: CryptoKey, body: SecretBody): Promise<Sealed> {
 
 export async function unseal(key: CryptoKey, s: Sealed): Promise<SecretBody> {
   const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(s.iv) }, key, fromB64(s.ct));
-  return JSON.parse(dec.decode(raw));
+  const b = JSON.parse(dec.decode(raw)) as SecretBody;
+  return { ...b, content: fixDoc(b.content), text: String(b.text ?? '') };
 }
 
 /** 첨부 파일: 앞 12바이트가 iv */

@@ -1,4 +1,3 @@
-import type { JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { ArrowLeft, RotateCcw, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -10,11 +9,11 @@ import { thumbFor } from '../sheet/derive';
 import { isSheet } from '../sheet/kind';
 import { openAttachment } from '../ui/files';
 import { extensions } from './extensions';
+import { shown } from './fit';
 import { EditorContext, type EditorCtx } from './nodeViews';
 import { Backdrop } from '../ui/Modal';
 import { tell } from '../core/errors';
 
-const EMPTY: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 const size = (b: { text: string }) => `${b.text.replace(/\s/g, '').length.toLocaleString('ko-KR')}자`;
 
 /** 메모를 고치기 전의 내용들. 하나를 골라 보고 되돌린다. */
@@ -74,7 +73,7 @@ function Preview({ v, note }: { v: Version; note: Note }) {
 }
 
 function Shown({ body, note }: { body: VersionBody; note: Note }) {
-  const editor = useEditor({ extensions: useMemo(extensions, []), content: body.content ?? EMPTY, editable: false, editorProps: { attributes: { 'aria-label': '이전 버전의 본문' } } });
+  const editor = useEditor({ extensions: useMemo(extensions, []), content: shown(body.content), editable: false, editorProps: { attributes: { 'aria-label': '이전 버전의 본문' } } });
   /** 그때의 필기로 만든 미리보기 */
   const [derived, setDerived] = useState<Record<string, Derived>>({});
   useEffect(() => {

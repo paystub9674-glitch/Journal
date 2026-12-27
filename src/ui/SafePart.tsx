@@ -11,11 +11,12 @@ import { SafeAppHelp, say } from './DropboxLogin';
 import { flatFolders } from './menus';
 import { SafeOpen } from './SafeAsk';
 import { isOffline } from '../core/net';
+import { readJson, withTexts } from '../core/shape';
 
 /** 드롭박스에 다녀오는 사이 휴대폰이 앱을 닫아도 이어서 하도록 남겨 둔다. 허용한 코드와 짝이 되는 값일 뿐 열쇠가 아니다. */
 const GOING = 'journal-safe';
 type Going = { key: string; verifier: string };
-const going = (): Going | null => JSON.parse(localStorage.getItem(GOING) ?? 'null') as Going | null;
+const going = (): Going | null => readJson(localStorage.getItem(GOING), withTexts('key', 'verifier'));
 
 /** 설정의 '잠금과 암호화' 맨 위 */
 export function SafePart({ toBackup }: { toBackup: () => void }) {

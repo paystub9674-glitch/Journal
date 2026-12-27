@@ -32,12 +32,13 @@ export interface PageSource {
 
 export const stopped = () => new DOMException('stopped', 'AbortError');
 
-export async function openSource(kind: SheetKind, blob: Blob | null, ink: InkDoc): Promise<PageSource> {
+/** @param signal 도면은 읽는 데 오래 걸린다. 그 사이 필기장을 닫으면 멈춘다. */
+export async function openSource(kind: SheetKind, blob: Blob | null, ink: InkDoc, signal?: AbortSignal): Promise<PageSource> {
   if (kind === 'paper') return paper(ink);
   if (!blob) throw new Error('파일이 없습니다');
   if (kind === 'pdf') return (await import('./pdf')).openPdf(blob);
   if (kind === 'image') return image(blob);
-  return (await import('./cad')).openCad(blob, kind, ink.frame);
+  return (await import('./cad')).openCad(blob, kind, ink.frame, signal);
 }
 
 /** 쪽 수와 무늬는 필기 문서에 들어 있어 쓰는 동안 바뀔 수 있다 */

@@ -9,7 +9,7 @@ import { putNow } from '../core/draft';
 import { tuneHere } from '../core/hand';
 import { josa } from '../core/josa';
 import { isNative } from '../core/native';
-import { getState, readAttachment, saveInk, saveSymbols, saveTune, toast, useStore } from '../core/store';
+import { getState, readAttachment, rescueInk, saveInk, saveSymbols, saveTune, toast, useStore } from '../core/store';
 import { AskSave } from '../ui/AskSave';
 import { useDusk, useMedia } from '../ui/bars';
 import { openAttachment, saveBlob } from '../ui/files';
@@ -46,7 +46,8 @@ import { SIZE, type SymItem } from './symbols';
 import type { Tune } from './tune';
 import type { Under } from './under';
 import { UnderPick } from './UnderPick';
-import { quietly, tell } from '../core/errors';
+import { quietly, report, tell } from '../core/errors';
+import { fixInk, fixSettings } from '../core/shape';
 
 const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
 const MARKS = ['#ffd400', '#7bd15a', '#5cc7f2', '#ff8fb5', '#ffa64d'];
@@ -76,6 +77,15 @@ const NO_GAUGE: GaugeInfo = { page: 0, points: 0, scale: null, length: 0, closin
 
 interface Draft { of: string | null; doc: InkDoc }
 
+/** 초안이 깨졌으면 저장해 둔 필기로 연다 */
+function readable(d: InkDoc): InkDoc | null {
+  try {
+    return fixInk(d);
+  } catch (e) {
+    report(e, '필기 초안 되살리기');
+    return null;
+  }
+}
 /** 다른 기기에서 필기가 바뀐 사이 저장되지 않은 획이 남아 있으면 버리지 않고 합친다 */
 function join(cur: InkDoc, draft: InkDoc): InkDoc {
   const pages = { ...cur.pages };
@@ -116,6 +126,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const source = useRef<PageSource | null>(null);
   const doc = useRef<InkDoc | null>(null);
   const dirty = useRef(false);
+  /** 잠겨진 메모의 것인지. 여는 동안 메모에서 빠지면 a로는 알 수 없다 */
+  const secret = useRef(false);
   /** 초안을 적는 중인지, 적는 사이 더 썼는지 */
   const drafting = useRef<'idle' | 'busy' | 'again'>('idle');
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
@@ -227,8 +239,13 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     const had = getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId)?.ink;
     // 그린 것을 모두 지운 제도 종이가 필기로 바뀌지 않게 한다
     const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank') || (paper && !!had && d.mode === 'plan') || !!d.under || !!Object.keys(d.scale ?? {}).length;
+    const blob = worth ? new Blob([JSON.stringify(out)], { type: 'application/json' }) : null;
     try {
-      await saveInk(noteId, attId, worth ? new Blob([JSON.stringify(out)], { type: 'application/json' }) : null);
+      if (getState().notes.find((n) => n.id === noteId)?.attachments.some((x) => x.id === attId)) await saveInk(noteId, attId, blob);
+      else if (blob) {
+        await rescueInk(noteId, blob, secret.current);
+        toast('다른 기기에서 지운 것이라, 여기에 쓰던 필기를 새 스케치로 남겼습니다');
+      }
       await kvSet(draftKey, null);
       void deriveAll();
     } catch (e) {
@@ -241,14 +258,17 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   useEffect(() => {
     if (!a || !kind) return;
     let live = true;
+    const quit = new AbortController();
+    secret.current = !!a.enc;
     void (async () => {
       try {
         const [pen, drafter, tuned, ink, draft, blob] = await Promise.all([
           kvGet<PenSettings>(PENS.note), kvGet<PenSettings>(PENS.plan), tuneHere(), file ? structuredClone(file.ink) : loadInk(a), kvGet<Draft | null>(draftKey), file ? file.blob : kind === 'paper' ? null : readAttachment(a)
         ]);
         if (file) saved.current.ink = JSON.stringify(ink.pages);
-        if (draft && !a.enc && !readOnly) {
-          Object.assign(ink, draft.of === (file ? file.rev : (a.ink ?? null)) ? draft.doc : join(ink, draft.doc));
+        const left = draft?.doc && !a.enc && !readOnly ? readable(draft.doc) : null;
+        if (left) {
+          Object.assign(ink, draft!.of === (file ? file.rev : (a.ink ?? null)) ? left : join(ink, left));
           dirty.current = true;
           if (file) toast('저장하지 않고 닫힌 필기를 되살렸습니다');
         }
@@ -260,11 +280,11 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
           now.current = ink.mode;
           setMode(ink.mode);
         }
-        const src = await openSource(kind, blob, ink);
+        const src = await openSource(kind, blob, ink, quit.signal);
         if (!live || !host.current) return src.close();
         if (src.frame) ink.frame ??= src.frame;
-        const note: PenSettings = { ...PEN_DEFAULTS, ...pen };
-        const plan: PenSettings = { ...PLAN_DEFAULTS, ...drafter, ...shared(note) };
+        const note = fixSettings(pen, PEN_DEFAULTS);
+        const plan: PenSettings = { ...fixSettings(drafter, PLAN_DEFAULTS), ...shared(note) };
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
         const start = (o: PenSettings, m: Mode): PenSettings => ({ ...o, tool: readOnly || kind !== 'paper' ? 'hand' : READY[m].includes(o.tool) ? o.tool : READY[m][0] });
         pens.current = { note: start(note, 'note'), plan: start(plan, 'plan') };
@@ -317,6 +337,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     document.addEventListener('visibilitychange', hide);
     return () => {
       live = false;
+      quit.abort();
       document.removeEventListener('visibilitychange', hide);
       board.current?.destroy();
       board.current = null;
@@ -392,7 +413,25 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   useDusk(plan);
   /** 도구를 한 줄에 다 놓을 수 없는 휴대폰 */
   const small = useMedia('(orientation: portrait) and (max-width: 640px), (orientation: landscape) and (max-height: 520px)');
-  if (!a || !kind) return null;
+  // 연 사이 다른 기기가 이 첨부를 지웠다. 닫으면서 쓰던 것은 새 스케치로 남는다.
+  const lost = !a || !kind;
+  useEffect(() => {
+    if (!lost) return;
+    if (!dirty.current) toast('다른 기기에서 지운 것이라 필기장을 닫았습니다');
+    onClose(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lost]);
+  /** 적어 둔 치수의 값들. 고쳤는지 견줄 때 쓴다. */
+  const valuesNow = () => JSON.stringify(Object.values(doc.current!.pages).flatMap((l) => l.flatMap((s) => (s.d ? [[s.id, s.d.v]] : []))));
+  // 어긋난 치수를 고치고 숫자판을 닫으면 다시 살펴 보인다. 고치지 않고 닫았으면 그만둔 것이다.
+  useEffect(() => {
+    if (pad || fixing.current === null) return;
+    const { was, then } = fixing.current;
+    fixing.current = null;
+    if (valuesNow() !== was) then();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pad]);
+  if (lost) return null;
   const ready = state === 'ready';
   const inks = plan ? CAD_INKS : INKS;
 
@@ -441,8 +480,6 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     fixing.current = null;
     setCad({ ...doc.current!, pages: { ...doc.current!.pages } });
   };
-  /** 적어 둔 치수의 값들. 고쳤는지 견줄 때 쓴다. */
-  const valuesNow = () => JSON.stringify(Object.values(doc.current!.pages).flatMap((l) => l.flatMap((s) => (s.d ? [[s.id, s.d.v]] : []))));
   const fixDim = (id: string, then: () => void) => {
     setCad(null);
     setClash(null);
@@ -460,15 +497,6 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     const mark = board.current?.last;
     toast(`치수에 맞췄습니다.${r.added ? ` 알아낸 치수 ${r.added}곳은 노란색입니다.` : ''}${left}`, { label: '되돌리기', run: () => { if (board.current?.last === mark) board.current?.undo(); else toast('그 뒤에 그린 것이 있습니다. 도구줄의 되돌리기로 하나씩 되돌려 주세요'); } });
   };
-  // 어긋난 치수를 고치고 숫자판을 닫으면 다시 살펴 보인다. 고치지 않고 닫았으면 그만둔 것이다.
-  useEffect(() => {
-    if (pad || fixing.current === null) return;
-    const { was, then } = fixing.current;
-    fixing.current = null;
-    if (valuesNow() !== was) then();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pad]);
-
   const readWords = async () => {
     setWords({ text: null });
     try {

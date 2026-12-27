@@ -4,9 +4,10 @@ import { useSyncExternalStore } from 'react';
 import { file as fileAlert, sendAlert, type Alert } from './alerts';
 import { markOrder, type Order, type OrderFile } from './claude';
 import {
-  allFeeds, allRecs, allWiki, clearDrive, clearWiki, dropFeed, dropFile, editFeed, editVersions, getFile, getRec, idleFiles, kvGet, kvSet, kvSetAll, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
+  allFeeds, allRecs, allWiki, clearDrive, clearWiki, dropFeed, dropFile, editFeed, editRecs, editVersions, getFile, getRec, idleFiles, kvGet, kvSet, kvSetAll, markFilesPending, putFile, putRecs, touchFile, updateRec, versionsOf,
   type FeedRec, type Rec, type Version, type VersionBody, type WikiFile
 } from './db';
+import { whenTorn } from './atrest';
 import { addDays, dayKey } from './dates';
 import { diaryOf, ledgerTitle, newDiary } from './diary';
 import { allDrafts, dropDraft } from './draft';
@@ -29,7 +30,7 @@ import {
 import { adopt, boxOf, cutLink, giveUp, loadNext, moveAll, prepare, readLink, readMoved, takeHand, vaultIn, writeLink, type Step } from './move';
 import { sealFor, type Ask, type Bundle } from './pair';
 import { drop, leave, look } from './relay';
-import { OffError, SafeBox, VAULT, WHERE } from './safe';
+import { OffError, readWhere, SafeBox, VAULT } from './safe';
 import { comeBack, keepSealed, sealedLeft, undoAll, undoing } from './back';
 import { isOffline } from './net';
 import { fromTodos, longWhen, onceAt } from './bells';
@@ -47,6 +48,7 @@ import { editHand, setTune, type Sample } from './hand';
 import { dropSymbols, putSymbols } from './symbols';
 import { editMeta, feedPath, fetchNote, filePath, forgetRemote, letGo, loadBad, loadMeta, markSent, moveIn, MovedError, MovingError, notePath, onEdits, queueDelete, queueEdit, ROOT, syncOnce, type Bad, type Follow } from './sync';
 import { changePassword, createVault, keyFrom, openVault, rawKey, seal, sealBlob, unseal, unsealBlob, type SecretBody } from './vault';
+import { fixMeta, fixSettings, fixVault, saveNote } from './shape';
 import { isThin } from './thin';
 import { urlsOf } from './urls';
 import { fetchWiki, saveWiki } from './wiki';
@@ -1066,7 +1068,12 @@ export const renameFolder = (id: string, name: string) => editFolder(id, { name:
 
 /** 자기 자신이나 하위 폴더 안으로는 옮길 수 없다 */
 export function canNest(folders: Meta['folders'], id: string, into: string | null): boolean {
-  for (let p = into; p; p = folders.find((f) => f.id === p)?.parentId ?? null) if (p === id) return false;
+  // 두 기기가 서로의 폴더 안으로 옮겼으면 폴더가 물려 있을 수 있다. 본 곳을 또 만나면 멈춘다.
+  const seen = new Set<string>();
+  for (let p = into; p && !seen.has(p); p = folders.find((f) => f.id === p)?.parentId ?? null) {
+    if (p === id) return false;
+    seen.add(p);
+  }
   return true;
 }
 export async function nestFolder(id: string, parentId: string) {
@@ -1308,6 +1315,21 @@ export async function saveInk(noteId: string, attId: string, ink: Blob | null): 
     })
   }));
   if (a.ink) await queueDelete(await releaseFiles([a.ink], noteId));
+}
+/**
+ * 필기장을 연 사이 다른 기기가 지운 스케치나 파일에 쓰던 것을 새 스케치로 남긴다. 메모까지 지워졌으면 새 메모를 만든다.
+ * @param secret 잠겨진 메모에 쓰던 것인지
+ */
+export async function rescueInk(noteId: string, ink: Blob, secret: boolean): Promise<void> {
+  if (secret && !key) throw new Error('잠금을 먼저 풀어 주세요');
+  let n = findNote(noteId);
+  if (!n) await addNotes([(n = newNote({ title: '지운 메모에 쓰던 필기', locked: secret }))]);
+  const { id } = n;
+  const a = await addPaper(id);
+  await saveInk(id, a.id, ink);
+  n = findNote(id)!;
+  const doc = n.locked ? (await readSecret(n))?.content : n.content;
+  await setContent(id, { type: 'doc', content: [...(doc?.content ?? []), { type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] });
 }
 export async function readInk(a: Attachment): Promise<string | null> {
   if (!a.ink) return null;
@@ -1955,7 +1977,7 @@ export function openSafe(typed: string): Promise<boolean> {
     if (!auth || !need) return state.safe.on;
     const bare = new Dropbox(auth);
     // 화면을 켜 둔 사이 다른 기기에서 암호화를 껐으면 열쇠가 필요 없다
-    const now = await bare.download(WHERE).then(async (d) => JSON.parse(await d.blob.text()) as Where, (e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
+    const now = await readWhere(bare);
     if (now?.state !== 'done') {
       await showSafe();
       await syncNow();
@@ -1996,8 +2018,7 @@ async function widen(full: Auth) {
   const s = (await loadSafe())!;
   const box = new Dropbox(full);
   try {
-    const d = await box.download(WHERE).catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
-    const where = d && (JSON.parse(await d.blob.text()) as Where);
+    const where = await readWhere(box);
     if (where?.state === 'off' && where.id === s.vault.id) {
       // 다른 기기에서 암호화를 껐다. 이 기기에만 있는 글을 지키며 원래 자리로 돌아간다
       await alone(async () => { await kvSetAll({ auth: full, root: null }); await comeBack(box, where); });
@@ -2436,7 +2457,7 @@ export async function saveBackup(o: { password: string; sink: WritableStream<Uin
 export async function applyBackup(b: Opened, on: (p: Progress) => void): Promise<Restored> {
   const { restoreBackup } = await import('./backup');
   const r = await writing(() => restoreBackup(b, key, on));
-  set({ settings: { ...DEFAULTS, ...(await kvGet<Settings>('settings')) } });
+  set({ settings: fixSettings(await kvGet('settings'), DEFAULTS) });
   await Promise.all([reload(), loadFeeds()]);
   await settleAll();
   announce();
@@ -2542,12 +2563,30 @@ const fileFault = async (a: Alert, first: boolean) => {
 /** 되지 않아도 메모를 보고 쓰는 데는 지장이 없는 일 */
 const soft = (where: string, fn: () => Promise<unknown>): Promise<unknown> => fn().catch((e: unknown) => report(e, `Journal 열기: ${where}`));
 
+/** 8.5까지는 깨진 메모도 받은 그대로 저장했다. 한 번만 살펴 고친다. 그 뒤로는 받을 때마다 살핀다. */
+async function checkStored() {
+  if ((await kvGet<number>('shaped')) === 1) return;
+  let n = 0;
+  await editRecs((await allRecs()).map((r) => r.id), (r) => {
+    const [note, base] = [saveNote(r.note), r.base && saveNote(r.base)];
+    if (!note || (note === r.note && base === r.base)) return undefined;
+    n++;
+    return { ...r, note, base };
+  });
+  const { meta } = await loadMeta();
+  const good = fixMeta(meta) ?? { ...emptyMeta(), vault: fixVault((meta as Partial<Meta> | null)?.vault) };
+  if (good !== meta) await editMeta(() => good);
+  await kvSet('shaped', 1);
+  if (n) console.info(`모양이 다른 메모 ${n}개를 고쳤습니다`);
+}
+
 async function begin() {
   begun = true;
+  whenTorn((e, k) => report(new Error(`이 기기에 저장한 것 ${k}개를 풀지 못해 건너뛰었습니다`, { cause: e }), 'Journal 열기: 저장한 메모'));
   await showSafe();
   const [settings, auth] = await Promise.all([kvGet<Settings>('settings'), kvGet<Auth>('auth')]);
   // 메모를 먼저 보여 주고 동기화는 그 뒤에 시작한다. 그 사이에 연결하지 않은 것처럼 로그인 단추가 스치지 않게 한다
-  set({ settings: { ...DEFAULTS, ...settings }, auth: auth ?? null, ...(auth ? { sync: { status: 'busy', at: null, message: '' } } : {}) });
+  set({ settings: fixSettings(settings, DEFAULTS), auth: auth ?? null, ...(auth ? { sync: { status: 'busy', at: null, message: '' } } : {}) });
   unfinished = !!auth && !(await kvGet('cursor'));
   // 7.0까지는 '최근 수정순'이 처음 값이었다. 한 번만 '최근 작성순'으로 바꾸고, 그 뒤에 직접 고른 것은 그대로 둔다.
   if (settings && !(await kvGet('sort71')) && settings.sort === 'edited') await setSettings({ sort: 'created' });
@@ -2559,6 +2598,7 @@ async function begin() {
     await kvSet('sort73', true);
   }
   if (!state.settings.webFrom) await setSettings({ webFrom: Date.now() });
+  await soft('저장한 메모 살피기', checkStored);
   await Promise.all([reload(), soft('업무위키', loadWiki), soft('구독하는 달력', loadFeeds)]);
   await soft('치던 글 되살리기', restoreDrafts);
   await soft('건너뛴 파일', async () => set({ bad: Object.values(await loadBad()) }));

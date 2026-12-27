@@ -8,7 +8,8 @@ import { forgetLog } from './log';
 import { mergeMeta, mergeNote, sameNote } from './merge';
 import type { Note } from './model';
 import { settle } from './reminders';
-import { FENCES, HANDS, isFence, kindOf, LINK, MOVED, OVER, SafeBox, VAULT, WHERE } from './safe';
+import { FENCES, HANDS, isFence, kindOf, LINK, MOVED, OVER, readWhere, SafeBox, SealError, VAULT, WHERE } from './safe';
+import { Broken, fixMeta, fixMoved, fixSymbols, readJson, withTexts } from './shape';
 import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, feedPath, filePath, leaveCopy, notePath, parseNote, remapMeta, ROOT } from './sync';
 import { fromB64 } from './vault';
@@ -27,6 +28,11 @@ export type Moved = Record<string, [string, string]>;
 export interface Step { what: string; done: number; all: number }
 
 const hex = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
+/** 작은 파일 하나를 읽는다. 없거나 모양이 다르면 null. 받지 못한 것은 던진다. 없는 것으로 보면 부르는 쪽이 읽지 않은 파일을 치우게 된다. */
+export async function readAt<T>(dbx: Dropbox, path: string, fix: (v: unknown) => T | null): Promise<T | null> {
+  const d = await gone(dbx.download(path)).catch((e) => { if (e instanceof SealError) return null; throw e; });
+  return d && readJson(await d.blob.text(), fix);
+}
 export const gone = <T>(p: Promise<T>) => p.catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
 /** 옮길 것 */
 export const secret = (e: Entry) => e['.tag'] === 'file' && !!kindOf(e.path_lower) && !isFence(e.path_lower);
@@ -54,9 +60,8 @@ const notFolder = () => new Error('App folder가 아니라 Full Dropbox로 만�
  * @returns 없거나 끊겼으면 null. 드롭박스에서 다시 허용해야 한다.
  */
 export async function readLink(box: SafeBox, id: string): Promise<Auth | null> {
-  const d = await gone(box.download(LINK));
-  if (!d) return null;
-  const app = JSON.parse(await d.blob.text()) as Auth;
+  const app = await readAt(box, LINK, readApp);
+  if (!app) return null;
   try {
     if ((await vaultIn(app)).id !== id) return null;
   } catch (e) {
@@ -65,12 +70,13 @@ export async function readLink(box: SafeBox, id: string): Promise<Auth | null> {
   }
   return app;
 }
+const readApp = withTexts('appKey', 'refreshToken', 'account') as (v: unknown) => Auth | null;
 export const writeLink = ({ appKey, refreshToken, account }: Auth, box: SafeBox) => box.put(LINK, JSON.stringify({ appKey, refreshToken, account }), { mode: 'overwrite' });
 /** 그 연결을 쓰는 기기는 모두 더 받아 가거나 올리지 못한다 */
 export async function cutLink(box: SafeBox): Promise<void> {
-  const d = await gone(box.download(LINK));
-  if (!d) return;
-  await new Dropbox(JSON.parse(await d.blob.text()) as Auth).revoke().catch((e) => { if (!(e instanceof AuthLostError)) throw e; });
+  if (!(await gone(box.meta(LINK)))) return;
+  const app = await readAt(box, LINK, readApp);
+  if (app) await new Dropbox(app).revoke().catch((e) => { if (!(e instanceof AuthLostError)) throw e; });
   await box.remove(LINK);
 }
 
@@ -91,8 +97,7 @@ export async function takeHand(dbx: Dropbox, root: string, id: string): Promise<
  */
 export async function prepare(full: Dropbox, app: Auth, spare: string): Promise<Safe> {
   if (full.auth.account && app.account && full.auth.account !== app.account) throw new Error('지금 연결한 드롭박스와 다른 계정으로 허용했습니다. 같은 계정으로 다시 해 주세요');
-  const old = await gone(full.download(WHERE));
-  if (old && (JSON.parse(await old.blob.text()) as Where).state === 'done') throw new Error('이미 암호화했습니다. 이 화면을 닫고 동기화를 누른 다음 이 기기를 열어 주세요');
+  if ((await readWhere(full))?.state === 'done') throw new Error('이미 암호화했습니다. 이 화면을 닫고 동기화를 누른 다음 이 기기를 열어 주세요');
   const inside = new Dropbox(app);
   const there = await inside.children('');
   if (there.some((e) => [ROOT, '/업무위키'].includes(e.path_lower))) throw notFolder();
@@ -148,9 +153,8 @@ export async function moveAll(full: Dropbox, safe: Safe, on: (s: Step) => void):
     where = { ...where, state, at: (beat = Date.now()) };
     await full.put(WHERE, JSON.stringify(where), { mode: 'overwrite' });
   };
-  const before = await gone(full.download(WHERE));
-  if (before) {
-    const w = JSON.parse(await before.blob.text()) as Where;
+  const w = await readWhere(full);
+  if (w) {
     if (w.state === 'done') {
       if (w.id !== safe.vault.id) throw new Error('다른 기기에서 이미 암호화했습니다. 동기화를 누른 다음 이 기기를 열어 주세요');
       return { safe: { ...safe, where: w }, map: await readMoved(box) };
@@ -198,16 +202,15 @@ export async function moveAll(full: Dropbox, safe: Safe, on: (s: Step) => void):
   return { safe: { ...safe, where }, map };
 }
 export async function readMoved(box: SafeBox): Promise<Moved> {
-  const d = await gone(box.download(MOVED));
-  return d ? JSON.parse(await d.blob.text()) : {};
+  return (await readAt(box, MOVED, fixMoved)) ?? {};
 }
 /** 옮기다 그만둔다. 원래 파일은 그대로 두고, 기다리던 기기를 풀어 준다. */
 export async function giveUp(full: Dropbox) {
-  const d = await gone(full.download(WHERE));
-  const w = d && (JSON.parse(await d.blob.text()) as Where);
+  const next = await loadNext();
+  // 옮기는 사이 깨졌으면 이 기기가 적던 것으로 고친다
+  const w = await readWhere(full).catch((e) => { if (e instanceof Broken) return next?.where ?? null; throw e; });
   // 지우지 않고 적어 둔다. 전에 암호화했다가 끈 것을 아직 모르는 기기가 있을 수 있다
   if (w?.state === 'moving') await full.put(WHERE, JSON.stringify({ ...w, state: 'off', at: 0 } satisfies Where), { mode: 'overwrite' });
-  const next = await loadNext();
   if (next) await cutLink(boxOf(full.auth, next));
   await kvSet('safeNext', null);
   await kvSet('safeDone', null);
@@ -315,12 +318,12 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
         if (did[path]?.[0] !== rev) return;
       }
     } else if (kind === 'meta.json') {
-      const m = await gone(bare.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
-      if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) await editMeta((x) => mergeMeta(x, m));
+      const m = await readAt(bare, path, fixMeta);
+      if (m) await editMeta((x) => mergeMeta(x, m));
     } else if (kind === 'symbols.json') {
       // 옮기는 사이에 다른 기기에서 담은 블록
-      const l = await gone(bare.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
-      if (Array.isArray(l)) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
+      const l = await readAt(bare, path, fixSymbols);
+      if (l) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
     }
     out.push({ path, rev });
   });

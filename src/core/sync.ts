@@ -15,7 +15,8 @@ import { takeLate } from './move';
 import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from './model';
 import { keepPacks, mustRedo, noteChanged, seePacks, takePacks } from './pack';
 import { settle } from './reminders';
-import { isFence, SafeBox, SealError, unfence, WHERE } from './safe';
+import { isFence, readWhere, SafeBox, SealError, unfence, WHERE } from './safe';
+import { Broken, fixEdit, fixGone, fixHand, fixMeta, fixNote, fixSymbols, readJson } from './shape';
 import { loadSymbols, mergeSymbols, sameSymbols, updateSymbols, type SymSave } from './symbols';
 import { fill, isThin, isUnread } from './thin';
 import { hash } from './records';
@@ -70,8 +71,6 @@ export const editMeta = (fn: (m: Meta) => Meta) =>
 export const queueDelete = (paths: string[]) => kvUpdate<string[]>('deletes', [], (d) => [...new Set([...d, ...paths])]);
 
 /* ---------- 문제 있는 파일 ---------- */
-/** 받았지만 내용을 읽을 수 없다 */
-class Broken extends Error {}
 export interface Bad {
   /** 드롭박스 안의 경로나 하던 일의 이름 */
   path: string;
@@ -102,7 +101,7 @@ async function apart(path: string, fn: () => Promise<unknown>): Promise<void> {
 }
 
 /** 3.0까지는 필기만 한 종이를 다른 이름으로 적었다 */
-const parse = async (b: Blob) => {
+const parse = async (b: Blob): Promise<unknown> => {
   const text = (await b.text()).replaceAll('application/x-rememo-paper', PAPER);
   try {
     return JSON.parse(text);
@@ -110,11 +109,7 @@ const parse = async (b: Blob) => {
     throw new Broken('파일의 내용이 깨져 있어 읽을 수 없습니다');
   }
 };
-export const parseNote = async (b: Blob): Promise<Note> => {
-  const n = await parse(b);
-  if (!n || typeof n !== 'object' || typeof n.id !== 'string' || typeof n.title !== 'string' || !Array.isArray(n.attachments) || !Array.isArray(n.tags) || !('content' in n)) throw new Broken('메모의 모양이 아닙니다');
-  return { ...n, text: n.text ?? '', editedAt: n.editedAt ?? n.updatedAt ?? 0, updatedAt: n.updatedAt ?? 0, createdAt: n.createdAt ?? 0 };
-};
+export const parseNote = async (b: Blob): Promise<Note> => fixNote(await parse(b));
 
 /** 풀리지 않는 파일은 글이 깨진 파일처럼 다룬다. 이 기기에 멀쩡한 것이 있으면 그것으로 고쳐 쓴다. */
 const take = (dbx: Dropbox, path: string): Promise<{ blob: Blob; rev: string }> =>
@@ -188,7 +183,7 @@ async function absorbGone(remote: GoneMap, rev: string) {
     return { gone, rev, dirty: !sameGone(gone, remote) };
   });
 }
-const readGone = async (b: Blob): Promise<GoneMap> => (await parse(b)).gone ?? {};
+const readGone = async (b: Blob): Promise<GoneMap> => fixGone(await parse(b));
 /** 삭제 기록을 드롭박스에서 새로 받는다. 읽을 수 없으면 이 기기의 것으로 고쳐 쓴다. */
 async function freshGone(dbx: Dropbox): Promise<void> {
   try {
@@ -347,8 +342,8 @@ async function absorbMeta(remote: Meta, rev: string) {
 /** 폴더 목록이 깨져 있으면 이 기기의 것으로 고쳐 쓴다. 다른 기기들이 가진 것이 다시 합쳐지므로 잃지 않는다. */
 async function freshMeta(dbx: Dropbox) {
   const d = await take(dbx, META);
-  const m = await parse(d.blob).catch(() => null);
-  if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) return absorbMeta(m, d.rev);
+  const m = fixMeta(await parse(d.blob).catch(() => null));
+  if (m) return absorbMeta(m, d.rev);
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: d.rev, dirty: true }));
 }
 /** 메모와 별도로, 파일 하나를 모든 기기가 함께 고치는 것 */
@@ -363,8 +358,8 @@ interface Shared<T = unknown> {
   sent(body: T, rev: string): Promise<unknown>;
   /** 드롭박스에 없다 */
   lost(): Promise<unknown>;
-  /** 받은 것이 이 파일의 모양인지 */
-  fits(body: unknown): boolean;
+  /** 받은 것을 살펴 쓸 수 있는 것만 남긴다. 이 파일의 모양이 아니면 null */
+  fix(body: unknown): T | null;
   /** 드롭박스의 것이 깨져 있어 이 기기의 것으로 고쳐 쓴다 */
   mend(rev: string): Promise<unknown>;
 }
@@ -379,7 +374,7 @@ const HAND: Shared<Hand> = {
     }),
   sent: (body, rev) => updateHand((c) => ({ ...c, rev, dirty: !sameHand(c.hand, body) })),
   lost: () => updateHand((r) => ({ ...r, rev: null, dirty: anyHand(r.hand) })),
-  fits: (body) => Array.isArray((body as Hand | null)?.samples),
+  fix: fixHand,
   mend: (rev) => updateHand((r) => ({ ...r, rev, dirty: true }))
 };
 const SYMBOLS: Shared<SymSave[]> = {
@@ -393,14 +388,14 @@ const SYMBOLS: Shared<SymSave[]> = {
     }),
   sent: (body, rev) => updateSymbols((c) => ({ ...c, rev, dirty: !sameSymbols(c.list, body) })),
   lost: () => updateSymbols((r) => ({ ...r, rev: null, dirty: r.list.length > 0 })),
-  fits: Array.isArray,
+  fix: fixSymbols,
   mend: (rev) => updateSymbols((r) => ({ ...r, rev, dirty: true }))
 };
 const SHARED = [HAND, SYMBOLS] as Shared[];
 async function takeShared(dbx: Dropbox, x: Shared) {
   const d = await take(dbx, x.path);
-  const body = await parse(d.blob).catch(() => null);
-  await (x.fits(body) ? x.absorb(body, d.rev) : x.mend(d.rev));
+  const body = x.fix(await parse(d.blob).catch(() => null));
+  await (body ? x.absorb(body, d.rev) : x.mend(d.rev));
 }
 
 /** 옛 이름의 폴더를 새 이름으로 바꾸고, 이 기기의 동기화 기록도 새 폴더에 맞춘다. 연결할 때마다 한 번만 한다. */
@@ -460,14 +455,14 @@ async function takeEdits(dbx: Dropbox, entries: Entry[]) {
   }
   for (const e of entries) {
     if (e['.tag'] !== 'file' || !e.path_lower.startsWith(EDITS)) continue;
-    let edit: EventEdit;
+    let edit: EventEdit | null;
     try {
-      edit = JSON.parse(await (await dbx.download(e.path_lower)).blob.text());
+      edit = readJson(await (await dbx.download(e.path_lower)).blob.text(), fixEdit);
     } catch (err) {
-      if (err instanceof DbxError && !err.notFound) throw err;
-      continue;
+      if (err instanceof DbxError && err.notFound) continue;
+      throw err;
     }
-    if (done.has(edit.id) || !(await phone.has(edit.feed))) continue;
+    if (!edit || done.has(edit.id) || !(await phone.has(edit.feed))) continue;
     await kvUpdate<EventEdit[]>('calMine', [], (l) => [...l, edit]);
     if (await dbx.remove(e.path_lower)) await phone.apply(edit);
     await kvUpdate<EventEdit[]>('calMine', [], (l) => l.filter((x) => x.id !== edit.id));
@@ -489,7 +484,7 @@ const silent: Follow = { packed: () => {}, read: () => {}, some: () => {}, pulle
 
 /** 폴더와 글 묶음을 먼저 받는다. 받지 못해도 뒤에서 다시 받으므로 넘어간다. */
 function ahead(dbx: Dropbox, on: Follow) {
-  const folders = dbx.download(META).then(async (d) => absorbMeta(await parse(d.blob), d.rev)).catch(() => {});
+  const folders = freshMeta(dbx).catch(() => {});
   return { folders, ...takePacks(dbx, { got: async (recs) => (await folders, on.packed(recs)), read: on.read }) };
 }
 /**
@@ -541,19 +536,13 @@ const PATIENCE = 30 * 60_000;
 async function checkMoved(dbx: Dropbox, sign: Entry | undefined): Promise<void> {
   if (dbx instanceof SafeBox) return checkUndo(dbx);
   if (sign?.['.tag'] !== 'file') return;
-  let w: Where;
-  try {
-    w = await parse((await dbx.download(WHERE)).blob);
-  } catch (e) {
-    if (e instanceof DbxError && e.notFound) return;
-    throw e;
-  }
+  const w = await readWhere(dbx);
+  if (!w) return;
   if (w.state === 'done') throw new MovedError(w);
   if (w.state === 'off') return;
   if (w.by !== (await deviceId()) && Date.now() - w.at < PATIENCE) throw new MovingError('다른 기기에서 메모를 암호화하고 있습니다. 끝날 때까지 기다립니다');
 }
 
-const whereNow = (dbx: Dropbox): Promise<Where | null> => dbx.download(WHERE).then(async (d) => JSON.parse(await d.blob.text()), (e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
 /** 다른 기기가 암호화를 끄는 중이거나 껐는지 본다. 그러면 암호화한 폴더에서 없어진 메모를 지운 것으로 보지 않는다 */
 async function checkUndo(dbx: SafeBox): Promise<void> {
   const u = dbx.undo;
@@ -590,7 +579,7 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
   try {
     await checkMoved(dbx, latest.get(WHERE));
     // 암호화를 껐는데 막아 둔 파일이 남았거나 늦게 생겼으면 치운다. 그대로 두면 아무것도 올리지 못한다
-    if (!(dbx instanceof SafeBox) && [...latest.values()].some((e) => e['.tag'] === 'file' && isFence(e.path_lower)) && (await whereNow(dbx))?.state === 'off') await unfence(dbx);
+    if (!(dbx instanceof SafeBox) && [...latest.values()].some((e) => e['.tag'] === 'file' && isFence(e.path_lower)) && (await readWhere(dbx))?.state === 'off') await unfence(dbx);
   } catch (e) {
     // 먼저 받기 시작한 것이 뒤늦게 저장되지 않게 기다린다
     await first?.notes;

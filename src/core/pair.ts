@@ -1,5 +1,6 @@
 import type { Auth } from './dropbox';
 import type { VaultFile } from './keys';
+import { fixBundle, readJson } from './shape';
 import { fromB64, toB64 } from './vault';
 
 /*
@@ -77,8 +78,8 @@ export async function wait(way: Way, challenge = ''): Promise<Waiting> {
       try {
         const [from, iv, ct] = sealed.split('.').map(un64);
         const key = await shared(pair.privateKey, from, pub, from);
-        const b = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(asked.id) }, key, ct))) as Bundle;
-        if (b.v === 1 && fromB64(b.raw).length === 32 && b.vault?.id && b.vault.spare?.wrapped) return b;
+        const b = readJson(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(asked.id) }, key, ct)), fixBundle);
+        if (b && fromB64(b.raw).length === 32) return b;
       } catch {
         /* 아래에서 알린다 */
       }

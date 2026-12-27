@@ -3,6 +3,7 @@ import { beginAuth, finishAuth, type Auth } from '../core/dropbox';
 import { APP_KEY, backTo, canLogin, login, SAFE_KEY, SCOPES } from '../core/login';
 import { useStore } from '../core/store';
 import { tell } from '../core/errors';
+import { readJson, withTexts } from '../core/shape';
 
 export const say = (e: unknown) => tell(e, '드롭박스 로그인', '인터넷 연결을 확인해 주세요');
 const PENDING = 'journal-auth';
@@ -14,7 +15,7 @@ const PENDING = 'journal-auth';
 export function DropboxLogin({ fresh, done }: { fresh: boolean; done: (a: Auth) => Promise<void> }) {
   const known = useStore((s) => (s.safe.lite ? '' : s.auth?.appKey));
   // 휴대폰에서는 브라우저로 나갔다 오는 사이 앱이 다시 시작될 수 있어 진행 상태를 남겨 둔다
-  const saved = JSON.parse(localStorage.getItem(PENDING) ?? 'null') as { appKey: string; verifier: string } | null;
+  const saved = readJson(localStorage.getItem(PENDING), withTexts('appKey', 'verifier'));
   const [appKey, setAppKey] = useState(APP_KEY || saved?.appKey || known || '');
   const [verifier, setVerifier] = useState(saved?.verifier ?? '');
   const [code, setCode] = useState('');

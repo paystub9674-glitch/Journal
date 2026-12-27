@@ -3,6 +3,7 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { AuthLostError, Dropbox, DbxError, type Auth, type Entry, type Watch, type WriteMode } from './dropbox';
 import type { VaultFile, Where } from './keys';
+import { Broken, fixVaultFile, fixWhere, isObj, readJson } from './shape';
 
 /*
  * 종단간 암호화. 드롭박스에 올리기 전에 이 기기에서 AES-256-GCM으로 감싸고, 받은 다음 이 기기에서 푼다.
@@ -145,13 +146,8 @@ export class SafeBox extends Dropbox {
   /** 암호화를 껐으면 OffError를 던진다 */
   async stillOn(): Promise<void> {
     if (this.place.only) return;
-    const text = await super.download(WHERE).then((d) => d.blob.text(), (e) => { if (e instanceof DbxError && e.notFound) return 'null'; throw e; });
-    let w: Where | null = null;
-    try {
-      w = JSON.parse(text);
-    } catch {
-      /* 깨져 있으면 껐다고 보지 않는다 */
-    }
+    // 깨져 있으면 껐다고 보지 않는다
+    const w = await readWhere(this).catch((e) => { if (e instanceof Broken) return null; throw e; });
     // 다른 열쇠가 적혀 있으면 이 열쇠의 폴더는 그 전에 껐다
     if (w && (w.state === 'off' || w.id !== this.place.id)) throw new OffError(w);
   }
@@ -207,12 +203,7 @@ export class SafeBox extends Dropbox {
   /** 같은 열쇠의 폴더인지 확인한다. 다른 폴더에 섞어 올리면 서로 풀지 못한다. */
   private async check(path: string) {
     const text = await (await super.download(path)).blob.text();
-    let id: unknown;
-    try {
-      id = JSON.parse(text).id;
-    } catch {
-      /* 아래에서 알린다 */
-    }
+    const id = readJson(text, (v) => (isObj(v) ? v.id : null));
     if (id !== this.place.id) await this.stillOn();
     if (id !== this.place.id) throw new SafeLostError('드롭박스의 암호화한 폴더가 이 기기가 쓰던 것과 다릅니다. 이 기기의 메모는 그대로 있습니다');
     if (text === this.place.vault) return;
@@ -259,7 +250,9 @@ export class SafeBox extends Dropbox {
       return { entries: [], cursor: null };
     }
     const sign = r.entries.findLast((e) => e.path_lower === WHERE);
-    if (this.place.where && (sign ? sign['.tag'] !== 'file' : !cursor)) await this.point();
+    // 깨져 있으면 다른 기기가 어디에 올릴지 알 수 없어 멈추므로 다시 적는다
+    const lost = async () => (sign?.['.tag'] === 'file' ? readWhere(this).then(() => false, (e) => { if (e instanceof Broken) return true; throw e; }) : !!sign || !cursor);
+    if (this.place.where && (await lost())) await this.point();
     const mine: Entry[] = [];
     for (const e of r.entries) {
       if (!kindOf(e.path_lower)) mine.push(e);
@@ -271,7 +264,7 @@ export class SafeBox extends Dropbox {
 
   override async list(path: string, cursor: string | null) {
     if (low(path) !== HOME) return super.list(path, cursor);
-    const at: Cursors = cursor?.startsWith('{') ? JSON.parse(cursor) : { s: null, p: null };
+    const at: Cursors = readJson(cursor, (v) => (isObj(v) && [v.s, v.p].every((x) => x === null || typeof x === 'string') ? (v as unknown as Cursors) : null)) ?? { s: null, p: null };
     const s = await this.pull(at.s);
     const p = this.place.only ? { entries: [], cursor: null } : await this.open(at.p);
     return { entries: [...p.entries, ...s.entries], cursor: JSON.stringify({ s: s.cursor, p: p.cursor } satisfies Cursors) };
@@ -343,13 +336,21 @@ export class SafeBox extends Dropbox {
   }
 }
 
-const parseUndo = (vault: string): VaultFile['undo'] => {
+const parseUndo = (vault: string): VaultFile['undo'] => readJson(vault, fixVaultFile)?.undo;
+
+/** 암호화한 곳을 적어 둔 파일을 읽는다. 없으면 null, 읽을 수 없으면 Broken을 던진다. 읽을 수 없는데 없다고 보면 암호화하지 않은 글을 올리게 된다. */
+export async function readWhere(bare: Dropbox): Promise<Where | null> {
+  let text: string;
   try {
-    return (JSON.parse(vault) as VaultFile).undo;
-  } catch {
-    return undefined;
+    text = await (await bare.download(WHERE)).blob.text();
+  } catch (e) {
+    if (e instanceof DbxError && e.notFound) return null;
+    throw e;
   }
-};
+  const w = readJson(text, fixWhere);
+  if (!w) throw new Broken('메모를 암호화한 곳을 적어 둔 파일(드롭박스의 /Journal/where.json)이 깨져 있습니다. 암호화를 시작한 기기에서 Journal을 한 번 열면 고쳐집니다. 암호화한 적이 없으면 드롭박스에서 그 파일을 지워 주세요');
+  return w;
+}
 
 /* ---------- 옛 자리 막기 ---------- */
 /** 암호화하기 전의 폴더 자리에 같은 이름의 파일을 둔다. 옛 버전이 그 아래에 암호화하지 않은 글을 올리지 못하고, 올리지 못한 글은 그 기기에 남는다. */

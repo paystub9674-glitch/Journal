@@ -7,11 +7,12 @@ import { openSource, type PageSource } from './source';
 import { paintUnder } from './under';
 import { quietly } from '../core/errors';
 import { isOffline } from '../core/net';
+import { parseInk } from '../core/shape';
 
 export async function loadInk(a: Attachment): Promise<InkDoc> {
   const raw = await readInk(a);
   const kind = sheetKind(a);
-  return raw ? (JSON.parse(raw) as InkDoc) : kind === 'paper' ? newPaper() : emptyInk();
+  return raw ? parseInk(raw) : kind === 'paper' ? newPaper() : emptyInk();
 }
 
 /**

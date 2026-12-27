@@ -4,6 +4,7 @@
  */
 import { beginAuth, DbxError, finishAuth, type Auth } from './dropbox';
 import { isNative } from './native';
+import { isObj, readJson, withTexts } from './shape';
 
 /**
  * 드롭박스 앱의 App key. 비밀값이 아니다. 어느 앱이 연결을 청하는지 알릴 뿐이고, 메모를 읽으려면 드롭박스 계정으로 로그인해야 한다.
@@ -53,7 +54,7 @@ export function takeReply(): URLSearchParams | null {
 
 /** @returns 연결 정보. 드롭박스 화면에서 취소했으면 null */
 export async function finishLogin(q: URLSearchParams): Promise<{ auth: Auth; guest: boolean } | null> {
-  const going = JSON.parse(localStorage.getItem(GOING) ?? 'null') as Going | null;
+  const going = readJson(localStorage.getItem(GOING), (v) => (isObj(v) && typeof v.at === 'number' && withTexts('state', 'appKey', 'verifier', 'back')(v) ? (v as unknown as Going) : null));
   localStorage.removeItem(GOING);
   // 내가 누른 로그인의 답이 아니면 받지 않는다. 남의 계정으로 연결시키려는 주소일 수 있다.
   if (!going || q.get('state') !== going.state || Date.now() - going.at > HOUR) throw new Error('로그인을 마치지 못했습니다. Dropbox로 로그인을 다시 눌러 주세요');

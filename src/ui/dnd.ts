@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { buzz } from './haptic';
+import { onLift } from './hold';
 
 /**
  * 마우스와 손가락에서 똑같이 동작하는 끌어다 놓기.
@@ -176,9 +177,8 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
     end();
     buzz('lift');
     // 손을 뗄 때 따라오는 클릭으로 뒤의 것이 눌리지 않게 한다
-    const off = () => { suppressUntil = performance.now() + 400; };
     suppressUntil = Infinity;
-    for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, off, { once: true, capture: true });
+    onLift(() => { suppressUntil = performance.now() + 400; });
     run();
   }, 550);
   window.addEventListener('pointermove', move);

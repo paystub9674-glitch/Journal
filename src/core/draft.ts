@@ -2,6 +2,7 @@ import type { JSONContent } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { isShutText, open, openText, shut, shutText } from './atrest';
 import { db, kvAll, kvDrop, lose, run } from './db';
+import { fixDoc, isObj, readJson } from './shape';
 
 /*
  * 글자를 칠 때마다 이 기기에 바로 적어 두는 초안.
@@ -29,7 +30,22 @@ export const jsonOf = (doc: Node): string => {
   });
   return `{"type":${JSON.stringify(doc.type.name)},"content":[${out.join(',')}]}`;
 };
-const readable = ({ json, ...d }: Draft & Written): Draft => (json === undefined ? d : { ...d, content: JSON.parse(json) as JSONContent });
+/** 초안 하나가 깨져 있으면 그것만 버린다 */
+const fixDraft = (v: unknown): Draft | null => {
+  if (!isObj(v) || typeof v.id !== 'string' || typeof v.at !== 'number' || (v.title !== undefined && typeof v.title !== 'string')) return null;
+  const content = v.content === undefined ? null : fixDoc(v.content);
+  return { id: v.id, at: v.at, ...(v.title === undefined ? {} : { title: v.title }), ...(content ? { content } : {}) };
+};
+const readable = (v: unknown): Draft | null => {
+  if (!isObj(v)) return null;
+  const { json, ...d } = v;
+  const content = typeof json === 'string' ? readJson(json, (x) => x) : d.content;
+  try {
+    return typeof json === 'string' && !content ? null : fixDraft({ ...d, ...(content ? { content } : {}) });
+  } catch {
+    return null;
+  }
+};
 
 let base: Awaited<ReturnType<typeof db>> | null = null;
 void Promise.resolve().then(db).then((d) => (base = d), () => {});
@@ -71,9 +87,16 @@ const quick = {
   },
   all(): Draft[] {
     try {
-      return Object.keys(localStorage).filter((k) => k.startsWith(KEY)).map((k) => JSON.parse(openText(localStorage.getItem(k)!)) as Draft);
+      return Object.keys(localStorage).filter((k) => k.startsWith(KEY)).flatMap((k) => quick.read(k) ?? []);
     } catch {
       return [];
+    }
+  },
+  read(k: string): Draft | null {
+    try {
+      return readJson(openText(localStorage.getItem(k) ?? ''), fixDraft);
+    } catch {
+      return null;
     }
   },
   drop(id: string, at?: number) {
@@ -134,7 +157,7 @@ export async function dropDraft(id: string, at?: number): Promise<void> {
 /** 두 곳에 적힌 것 가운데 나중 것 */
 export async function allDrafts(): Promise<Draft[]> {
   const all = new Map<string, Draft>();
-  for (const d of [...(await kvAll<Draft & Written>(KEY)).map(readable), ...quick.all()])
+  for (const d of [...(await kvAll<unknown>(KEY)).flatMap((x) => readable(x) ?? []), ...quick.all()])
     if (!all.has(d.id) || d.at > all.get(d.id)!.at) all.set(d.id, d);
   return [...all.values()];
 }

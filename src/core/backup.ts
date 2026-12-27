@@ -1,7 +1,7 @@
 import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter, type Entry, type FileEntry } from '@zip.js/zip.js/lib/zip-core-native.js';
 import { allFeeds, allRecs, allWiki, editFeed, editVersions, getFile, kvGet, kvUpdate, putFile, updateRec, versionsOf, type Version, type VersionBody } from './db';
-import { editHand, loadHand, mergeHand, type Hand } from './hand';
-import { loadSymbols, mergeSymbols, updateSymbols, type SymSave } from './symbols';
+import { editHand, loadHand, mergeHand } from './hand';
+import { loadSymbols, mergeSymbols, updateSymbols } from './symbols';
 import { AuthLostError, DbxError, type Dropbox } from './dropbox';
 import { unbury } from './gone';
 import { bodyOf, snapshot } from './history';
@@ -14,6 +14,7 @@ import { fill } from './thin';
 import { unseal } from './vault';
 import { fetchWiki } from './wiki';
 import { isOffline } from './net';
+import { fixBody, fixHand, fixMeta, fixSymbols, isObj, readJson, saveNote } from './shape';
 
 /*
  * 전체 백업. 압축 파일 두 겹이다.
@@ -258,6 +259,8 @@ export interface Opened {
   settings: Record<string, unknown>;
   read(path: string): Promise<Blob | null>;
   paths: string[];
+  /** 깨져 있어 읽지 못한 메모 */
+  broken: number;
   close(): Promise<void>;
 }
 const isFile = (e: Entry): e is FileEntry => !e.directory;
@@ -266,43 +269,60 @@ const isFile = (e: Entry): e is FileEntry => !e.directory;
 export async function openBackup(file: Blob, password: string): Promise<Opened> {
   const bad = (e?: unknown) => new Error('Journal 백업이 아니거나 손상된 파일입니다', { cause: e });
   let zip = new ZipReader(new BlobReader(file), BASIC);
-  let list = await zip.getEntries().catch((e) => { throw bad(e); });
-  const locked = list.find((e) => isFile(e) && e.encrypted);
-  if (list.length === 1 && locked && isFile(locked)) {
-    let inner: Blob;
-    try {
-      inner = await locked.getData(new BlobWriter('application/zip'), { password, checkSignature: true, ...BASIC });
-    } catch (e) {
-      if (!password || /password/i.test((e as Error).message)) throw new WrongPassword('비밀번호가 맞지 않습니다');
-      throw bad(e);
-    }
-    await zip.close();
-    zip = new ZipReader(new BlobReader(inner), BASIC);
-    list = await zip.getEntries().catch((e) => { throw bad(e); });
+  try {
+    return await open();
+  } catch (e) {
+    // 열다가 그만두면 닫는다. 큰 파일을 붙들고 있지 않게 한다.
+    await zip.close().catch(() => {});
+    throw e;
   }
-  const at = new Map(list.map((e) => [e.filename, e]));
-  const read = async (path: string) => {
-    const e = at.get(path);
-    return e && isFile(e) ? e.getData(new BlobWriter(), { checkSignature: true, ...BASIC }) : null;
-  };
-  const json = async <T>(path: string): Promise<T> => {
-    const e = at.get(path);
-    if (!e || !isFile(e)) throw bad();
-    return JSON.parse(await e.getData(new TextWriter(), { checkSignature: true, ...BASIC })) as T;
-  };
-  const info = await json<Info>(INFO);
-  if (info.app !== 'Journal') throw bad();
-  if (info.format > FORMAT) throw new Error('더 새로운 Journal에서 만든 백업입니다. 앱을 새 버전으로 바꾼 다음 되살려 주세요');
-  return {
-    info,
-    notes: await json<Note[]>('data/notes.json'),
-    meta: await json<Meta>('data/meta.json'),
-    settings: await json<Record<string, unknown>>('data/settings.json'),
-    read,
-    paths: [...at.keys()],
-    close: () => zip.close()
-  };
+  async function open(): Promise<Opened> {
+    let list = await zip.getEntries().catch((e) => { throw bad(e); });
+    const locked = list.find((e) => isFile(e) && e.encrypted);
+    if (list.length === 1 && locked && isFile(locked)) {
+      let inner: Blob;
+      try {
+        inner = await locked.getData(new BlobWriter('application/zip'), { password, checkSignature: true, ...BASIC });
+      } catch (e) {
+        if (!password || /password/i.test((e as Error).message)) throw new WrongPassword('비밀번호가 맞지 않습니다');
+        throw bad(e);
+      }
+      await zip.close();
+      zip = new ZipReader(new BlobReader(inner), BASIC);
+      list = await zip.getEntries().catch((e) => { throw bad(e); });
+    }
+    const at = new Map(list.map((e) => [e.filename, e]));
+    const read = async (path: string) => {
+      const e = at.get(path);
+      return e && isFile(e) ? e.getData(new BlobWriter(), { checkSignature: true, ...BASIC }) : null;
+    };
+    const json = async <T>(path: string, fix: (v: unknown) => T | null): Promise<T> => {
+      const e = at.get(path);
+      if (!e || !isFile(e)) throw bad();
+      const v = readJson(await e.getData(new TextWriter(), { checkSignature: true, ...BASIC }).catch((x) => { throw bad(x); }), fix);
+      if (!v) throw bad();
+      return v;
+    };
+    const info = await json(INFO, fixInfo);
+    if (info.format > FORMAT) throw new Error('더 새로운 Journal에서 만든 백업입니다. 앱을 새 버전으로 바꾼 다음 되살려 주세요');
+    const rows = await json('data/notes.json', (v) => (Array.isArray(v) ? (v as unknown[]) : null));
+    // 메모 하나가 깨져 있어도 나머지는 되살린다
+    const notes = rows.flatMap((n) => saveNote(n) ?? []);
+    return {
+      info,
+      notes,
+      broken: rows.length - notes.length,
+      meta: await json('data/meta.json', fixMeta),
+      settings: await json('data/settings.json', (v) => (isObj(v) ? v : {})),
+      read,
+      paths: [...at.keys()],
+      close: () => zip.close()
+    };
+  }
 }
+/** Journal이 만든 백업이 아니면 null */
+const fixInfo = (v: unknown): Info | null =>
+  isObj(v) && v.app === 'Journal' && typeof v.format === 'number' ? ({ ...v, at: typeof v.at === 'number' ? v.at : 0, files: isObj(v.files) ? v.files : {}, missing: Array.isArray(v.missing) ? v.missing : [] } as unknown as Info) : null;
 
 export interface Restored {
   /** 없어서 되살린 메모 */
@@ -316,7 +336,13 @@ export interface Restored {
   files: number;
   /** 잠금이 달라 열 수 없는 메모 */
   skipped: number;
+  /** 백업 파일이 깨져 있어 되살리지 못한 것 */
+  broken: number;
 }
+
+interface Past { note: string; saved: number; edited: number; body: VersionBody }
+const fixPast = (v: unknown): Past[] | null =>
+  Array.isArray(v) ? v.filter(isObj).flatMap((x) => (typeof x.note === 'string' && typeof x.saved === 'number' && isObj(x.body) ? [{ note: x.note, saved: x.saved, edited: typeof x.edited === 'number' ? x.edited : x.saved, body: fixBody(x.body) }] : [])) : null;
 
 const sameVault = (a: Vault, b: Vault) => a.wrapped === b.wrapped && a.salt === b.salt;
 const written = (n: Note) => JSON.stringify([n.title, n.locked ? n.enc : n.content, n.attachments.map((a) => [a.id, a.ink ?? null]), n.ledger ?? null]);
@@ -326,7 +352,7 @@ const written = (n: Note) => JSON.stringify([n.title, n.locked ? n.enc : n.conte
  * @param key 잠금을 풀어 둔 열쇠
  */
 export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Progress) => void): Promise<Restored> {
-  const out: Restored = { added: 0, same: 0, older: 0, newer: 0, versions: 0, files: 0, skipped: 0 };
+  const out: Restored = { added: 0, same: 0, older: 0, newer: 0, versions: 0, files: 0, skipped: 0, broken: b.broken };
   const have = new Map((await allRecs()).map((r) => [r.id, r.note]));
   const now = (await loadMeta()).meta;
   let notes = b.notes;
@@ -344,6 +370,12 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
     theirs = { ...theirs, vault: now.vault };
   }
 
+  /** 압축 안의 파일 하나가 깨졌으면 그것만 건너뛴다. 백업 파일 자체를 읽지 못하게 된 것(USB를 뺐다)이면 멈춘다. */
+  const part = (path: string) => b.read(path).catch((e: unknown) => {
+    if (e instanceof DOMException && ['NotReadableError', 'NotFoundError', 'AbortError'].includes(e.name)) throw new Error('백업 파일을 더 읽을 수 없습니다. 파일이 있는 곳을 확인하고 다시 해 주세요', { cause: e });
+    out.broken++;
+    return null;
+  });
   const needed = new Set<string>();
   const folders = new Set<string>();
   const tags = new Set<string>();
@@ -391,22 +423,29 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
     return { ...x, folders: revive(x.folders, folders), tags: revive(x.tags, tags) };
   });
   for (const f of theirs.feeds ?? []) {
-    const text = f.deleted ? null : await b.read(`data/calendar/${f.id}.ics`);
+    const text = f.deleted ? null : await part(`data/calendar/${f.id}.ics`);
     if (text) {
       const s = await text.text();
       await editFeed(f.id, (r) => (r.text ? r : { ...r, text: s, dirty: !f.phone }));
     }
   }
-  const hand = await b.read('data/hand.json');
+  /** 이것이 깨졌다고 메모까지 되살리지 못하면 안 된다 */
+  const side = async <T>(path: string, fix: (v: unknown) => T | null): Promise<T | null> => {
+    const f = await part(path);
+    const v = f && readJson(await f.text(), fix);
+    if (f && !v) out.broken++;
+    return v;
+  };
+  const hand = await side('data/hand.json', fixHand);
   // 배운 것을 지운 뒤라도 백업을 되살리면 다시 배운 것으로 한다
   if (hand) {
-    const { samples, tunes } = JSON.parse(await hand.text()) as Hand;
+    const { samples, tunes } = hand;
     await editHand((h) => mergeHand(h, { samples: samples.map((s) => (s.at > h.cleared ? s : { ...s, at: h.cleared + 1 })), cleared: 0, tunes }));
   }
-  const symbols = await b.read('data/symbols.json');
+  const symbols = await side('data/symbols.json', fixSymbols);
   // 백업에 있던 블록은 그 뒤에 뺐더라도 되살린다
   if (symbols) {
-    const list = (JSON.parse(await symbols.text()) as SymSave[]).filter((s) => !('gone' in s));
+    const list = symbols.filter((s) => !('gone' in s));
     await updateSymbols((r) => {
       const out = new Map(r.list.filter((s) => 'gone' in s).map((s) => [s.id, s.at]));
       return { ...r, list: mergeSymbols(r.list, list.map((s) => (out.has(s.id) ? { ...s, at: Math.max(s.at, out.get(s.id)! + 1) } : s))), dirty: true };
@@ -418,7 +457,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   const old = new Set((await versionsOf()).map((v) => v.key));
   const parts = b.paths.filter((p) => p.startsWith('data/versions/')).sort();
   for (const [i, p] of parts.entries()) {
-    const list = JSON.parse(await (await b.read(p))!.text()) as { note: string; saved: number; edited: number; body: VersionBody }[];
+    const list = (await side(p, fixPast)) ?? [];
     for (const v of list) {
       const one: Version = { key: `${v.note}/${String(v.saved).padStart(15, '0')}`, note: v.note, saved: v.saved, edited: v.edited, files: false, uploaded: false, body: v.body };
       if (!live.has(v.note) || old.has(one.key) || (v.body.locked && !(await opens(v.body)))) continue;
@@ -439,7 +478,7 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   for (const id of needed) {
     const path = b.info.files[id];
     if (path && !(await getFile(id))) {
-      const blob = await b.read(path);
+      const blob = await part(path);
       if (blob) {
         await putFile({ id, blob, uploaded: false });
         out.files++;

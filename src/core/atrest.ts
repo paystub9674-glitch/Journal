@@ -53,11 +53,30 @@ export function shut<T>(v: T, keep?: keyof T): T {
   return { ...(keep && { [keep]: v[keep] }), $x: shutBytes(v) } as T;
 }
 export const open = <T>(v: T): T => (isShut(v) ? openBytes<T>(v.$x) : v);
+/** 저장소에서 하나가 깨져 있었다. n은 그 수 */
+let onTorn = (_e: unknown, _n: number) => {};
+export const whenTorn = (f: (e: unknown, n: number) => void) => (onTorn = f);
+/** 하나가 깨졌다고 나머지까지 못 보게 하지 않는다. 하나도 풀지 못하면 열쇠가 다른 것이므로 던진다. */
 export async function openAll<T>(list: T[]): Promise<T[]> {
   if (!list.some(isShut)) return list;
   need();
   const k = await fast!;
-  return Promise.all(list.map(async (v) => (isShut(v) ? parse<T>(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.$x.slice(0, 12) }, k, v.$x.slice(12))) : v)));
+  const torn: unknown[] = [];
+  let good = 0;
+  const out = await Promise.all(list.map(async (v): Promise<T[]> => {
+    if (!isShut(v)) return [v];
+    try {
+      const x = parse<T>(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.$x.slice(0, 12) }, k, v.$x.slice(12)));
+      good++;
+      return [x];
+    } catch (e) {
+      torn.push(e);
+      return [];
+    }
+  }));
+  if (torn.length && !good) throw torn[0];
+  if (torn.length) onTorn(torn[0], torn.length);
+  return out.flat();
 }
 /** 잠금을 켜거나 끌 때 이미 적혀 있던 것을 바꾼다. 바꿀 것이 없으면 undefined */
 export function turn<T>(v: T, keep?: keyof T): T | undefined {
