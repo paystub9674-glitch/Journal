@@ -214,7 +214,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     const jobs: Promise<unknown>[] = [];
     if (o.seal === 'undo') {
       const can = devices.filter((d) => d.on && safeOf(d).on);
-      if (can.length && (i === when || (i > when && r.next() < 0.4))) jobs.push(undo(opener && can.includes(opener) ? opener : r.pick(can)));
+      if (can.length && (i === when || (i > when && r.next() < 0.4))) jobs.push(undo(can.find((d) => safeOf(d).undo === 'mine') ?? (opener && can.includes(opener) ? opener : r.pick(can))));
     } else if (i === when) jobs.push(move(o.solo ? devices[0] : r.pick(devices.filter((d) => d.on).concat(devices.every((d) => !d.on) ? devices : []))));
     else if (sealer && !safeOf(sealer).on && !safeOf(sealer).need && sealer.on && r.next() < 0.5) jobs.push(move(sealer));
     for (const d of devices) if (safeOf(d).need && r.next() < 0.4) jobs.push(enter(d));
@@ -234,7 +234,8 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     for (let i = 0; i < 12 && !undone; i++) {
       for (const d of devices) await d.store.syncNow();
       for (const d of devices) if (safeOf(d).need) await enter(d);
-      const d = opener && safeOf(opener).on ? opener : devices.find((x) => safeOf(x).on);
+      // 끄다가 만 기기가 있으면 그 기기가 끝낸다. 다른 기기는 30분 뒤에야 이어받는다
+      const d = devices.find((x) => safeOf(x).undo === 'mine') ?? devices.find((x) => safeOf(x).on);
       if (d) await undo(d);
       undone = devices.every((x) => !safeOf(x).on && !safeOf(x).need);
     }
@@ -278,7 +279,9 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     if (!x || (e.what === 'trash' && x.trashed) || restored.has(e.id)) continue;
     if (![...partsOf(x)].some((w) => !e.words.has(w))) fail.push(`${e.what === 'erase' ? '지운' : '버린'} 메모 ${e.id.slice(0, 4)}이(가) 다시 나타났다`);
   }
-  for (const x of json) for (const a of x.attachments) if (!mock.files.has(`${root}/files/${a.id}`)) fail.push(`${x.id.slice(0, 4)}의 첨부가 드롭박스에 없다`);
+  // 암호화한 폴더에만 있던 첨부를 완전히 지웠고, 그 메모를 살린 기기는 연결을 끊었다 이어 열쇠를 갖고 있지 않으면 첨부까지 되찾지는 못한다
+  const unread = (id: string) => o.seal === 'undo' && trace.some((t) => t.endsWith('연결 끊기')) && events.some((e) => e.what === 'erase' && e.words.has(id));
+  for (const x of json) for (const a of x.attachments) if (!mock.files.has(`${root}/files/${a.id}`) && !unread(a.id)) fail.push(`${x.id.slice(0, 4)}의 첨부가 드롭박스에 없다`);
   if (o.solo && json.some((x) => x.title.includes('겹친 수정본'))) fail.push('한 기기에서만 고쳤는데 사본이 생겼다');
   if (fail.length && process.env.TRACE) for (const l of await devices[0].store.allLogs()) for (const x of l.list) trace.push(`기록 ${x.at % 1e6} ${l.name}/${l.device} ${x.what} ${x.id.slice(0, 4)} ${x.title} ${x.why ?? ''}`);
   if (fail.length && process.env.TRACE) trace.push(JSON.stringify(json.map((x) => [x.id.slice(0, 4), [...wordsOf(x)], x.trashed, x.title])));

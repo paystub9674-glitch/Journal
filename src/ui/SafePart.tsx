@@ -282,7 +282,7 @@ function OffPart() {
         </>
       ) : undo === 'other' ? (
         <>
-          <p className="warn" role="status">다른 기기에서 암호화를 끄고 있습니다. 끝나면 이 기기는 묻지 않고 이어집니다. 그 기기를 쓸 수 없게 되었으면 여기서 이어서 끌 수 있습니다.</p>
+          <p className="warn" role="status">다른 기기에서 암호화를 끄고 있습니다. 끝나면 이 기기는 묻지 않고 이어집니다. 그 기기를 쓸 수 없게 되었으면 30분 뒤부터 여기서 이어서 끌 수 있습니다.</p>
           <div className="field-row wrap"><button type="button" className="btn ghost" onClick={() => void run()}>이 기기에서 끄기</button></div>
         </>
       ) : open ? <OffStart run={run} back={() => setOpen(false)} setMsg={setMsg} /> : (
