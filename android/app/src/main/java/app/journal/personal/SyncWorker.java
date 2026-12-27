@@ -69,9 +69,11 @@ public class SyncWorker extends Worker {
             return Result.success();
         } catch (IOException e) {
             return Result.retry();
-        } catch (JSONException e) {
+        } catch (JSONException | RuntimeException e) {
+            Faults.keep(c, "화면 뒤의 동기화", e);
             return Result.failure();
         } finally {
+            // 받는 데 실패했어도 이미 아는 알림은 울린다
             Reminders.tick(c);
             Tidy.tick(c);
             Heard.kick(c);
@@ -113,26 +115,22 @@ public class SyncWorker extends Worker {
         for (Map.Entry<String, JSONObject> e : latest.entrySet()) {
             String id = e.getKey();
             if (dirty.contains(id)) continue;
-            JSONObject note = null;
-            if (e.getValue().getString(".tag").equals("file")) {
-                Reply r;
-                try {
-                    r = download(box, NOTES + id + ".json");
-                } catch (Safe.Broken x) {
-                    // 깨진 파일 하나 때문에 있던 알림을 지우지 않는다. 앱 화면이 고친다.
-                    continue;
+            // 깨진 파일 하나 때문에 있던 알림을 지우거나 나머지를 받지 못하는 일이 없게 한다. 그 파일은 앱 화면이 고친다.
+            try {
+                JSONObject note = null;
+                if (e.getValue().getString(".tag").equals("file")) {
+                    Reply r = download(box, NOTES + id + ".json");
+                    if (r.code != 409) {
+                        r.check();
+                        note = new JSONObject(r.body);
+                    }
                 }
-                if (r.code != 409) {
-                    r.check();
-                    note = new JSONObject(r.body);
-                }
+                see(c, id, note);
+            } catch (Safe.Broken x) {
+                // 열쇠가 다르거나 덜 올라간 것이다
+            } catch (JSONException | RuntimeException x) {
+                Faults.keep(c, "화면 뒤에서 메모 하나를 받기", x);
             }
-            Reminders.upsert(c, id, note == null ? null : toItem(note));
-            Alerts.note(c, id, note);
-            NoteIndex.of(c).upsert(id, note);
-            Learn.upsert(c, id, note);
-            Bought.note(c, id, note);
-            Widgets.note(c, id, note);
         }
         // 다른 기기가 메모로 만든 것은 위에서 이미 띄웠고, 아직 아무도 가져가지 않은 것만 남아 있다
         for (JSONObject e : alerts.values()) {
@@ -141,7 +139,11 @@ public class SyncWorker extends Worker {
             Reply r = download(box, e.getString("path_lower"));
             if (r.code == 409) continue;
             r.check();
-            Alerts.file(c, id, Alerts.parse(e.optString("name"), r.body));
+            try {
+                Alerts.file(c, id, Alerts.parse(e.optString("name"), r.body));
+            } catch (JSONException | RuntimeException x) {
+                Faults.keep(c, "화면 뒤에서 프로그램 알림 띄우기", x);
+            }
         }
         // PC에서 정리 주기를 바꿨으면 앱을 열지 않아도 따른다
         if (meta) {
@@ -154,6 +156,8 @@ public class SyncWorker extends Worker {
                 }
             } catch (Safe.Broken x) {
                 // 앱 화면이 고친다
+            } catch (JSONException x) {
+                Faults.keep(c, "화면 뒤에서 정리 주기 읽기", x);
             }
         }
         Calendars.take(c, box, edits);
@@ -162,6 +166,16 @@ public class SyncWorker extends Worker {
         synchronized (Reminders.class) {
             if (start.equals(p.getString("cursor", null))) p.edit().putString("cursor", cursor).commit();
         }
+    }
+
+    /** 바뀐 메모 하나를 알림, 찾기, 위젯에 반영한다. note가 null이면 지운 것이다. */
+    private static void see(Context c, String id, JSONObject note) throws JSONException {
+        Reminders.upsert(c, id, note == null ? null : toItem(note));
+        Alerts.note(c, id, note);
+        NoteIndex.of(c).upsert(id, note);
+        Learn.upsert(c, id, note);
+        Bought.note(c, id, note);
+        Widgets.note(c, id, note);
     }
 
     /** 바뀐 것을 모두 받는다. @return 다음에 이어 받을 자리. 처음부터 다시 받아야 하면 null */
@@ -260,7 +274,6 @@ public class SyncWorker extends Worker {
         }
     }
 
-    /** 무엇을 올리려고 할 때. 연결하지 않았거나, 연결이 끊겼거나, 암호를 기다리거나, 암호화한 폴더가 제자리에 없으면 null이고 올릴 것은 그대로 둔다. */
     /** 암호화를 끄는 중이거나 껐는지. src/core/back.ts가 열쇠 파일에 적고, 다 비우면 그 파일도 지운다 */
     private static boolean undone(Box box) throws IOException, JSONException {
         Reply r = post(content + "/2/files/download", box.token, null, ascii(new JSONObject().put("path", box.safe.root + Safe.VAULT).toString()), "");
@@ -269,6 +282,7 @@ public class SyncWorker extends Worker {
         return new JSONObject(r.body).has("undo");
     }
 
+    /** 무엇을 올리려고 할 때. 연결하지 않았거나, 연결이 끊겼거나, 암호를 기다리거나, 암호화한 폴더가 제자리에 없으면 null이고 올릴 것은 그대로 둔다. */
     static Box ready(SharedPreferences p) throws IOException, JSONException {
         if (Safe.waiting(p)) return null;
         Box box = box(p);

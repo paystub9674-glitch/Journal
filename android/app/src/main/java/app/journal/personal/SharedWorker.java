@@ -14,6 +14,11 @@ public class SharedWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-        return Shared.send(getApplicationContext()) ? Result.success() : Result.retry();
+        try {
+            return Shared.send(getApplicationContext()) ? Result.success() : Result.retry();
+        } catch (RuntimeException e) {
+            Faults.keep(getApplicationContext(), "공유로 받은 것을 보내기", e);
+            return Result.failure();
+        }
     }
 }

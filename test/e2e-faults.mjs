@@ -129,6 +129,20 @@ await step('필기장을 연 사이 다른 기기가 그 스케치를 지울 때
   await ctx.close();
 });
 
+await step('안드로이드 앱이 화면 뒤에서 꺼졌을 때', async () => {
+  const fault = { id: 'x1', where: '앱이 꺼짐(main)', at: Date.now() - 60_000, app: '8.5.9', facts: ['안드로이드: 14 (API 34), 가짜 기기'], name: 'NullPointerException', message: '', stack: 'at app.journal.personal.Widgets.draw(Widgets.java:12)' };
+  const { page: p, ctx } = await device({ ...devices['Pixel 7'], init: fakeAndroid });
+  await connect(p);
+  await p.evaluate((x) => { window.phone.faults = [x]; document.dispatchEvent(new Event('visibilitychange')); }, fault);
+  await p.locator('article', { hasText: 'NullPointerException' }).first().waitFor({ timeout: 15000 });
+  // 메모로 적은 다음에야 앱의 기록을 지운다
+  ok('다음에 열 때 메모로 남기고 앱의 기록은 지운다', await p.waitForFunction(() => window.phone.faults.length === 0, null, { timeout: 5000 }).then(() => true, () => false));
+  await synced(p);
+  const n = notes().find((x) => x.title.includes('NullPointerException'));
+  ok('자바의 자리와 그때의 기기가 적힌다', !!n && n.pinned && ['Widgets.java:12', '가짜 기기', 'Journal 8.5.9'].every((x) => n.text.includes(x)), n?.text.slice(0, 400));
+  await ctx.close();
+});
+
 await step('이 기기의 저장소가 고장 났을 때', async () => {
   const shut = await device({ viewport: { width: 1000, height: 700 }, init: () => { if (sessionStorage.getItem('fine')) return; IDBFactory.prototype.open = () => { throw new DOMException('Internal error opening backing store for indexedDB.open.', 'UnknownError'); }; } });
   const box = shut.page.locator('.fence.whole');

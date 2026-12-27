@@ -167,6 +167,17 @@ describe('메모에 적는 글', () => {
     for (const x of ['TypeError: Cannot read properties of null', '메모 열기', 'inbox, cards', '메모: 3개', '누름 button.icon', '/assets/index-abc.js:1:200', 'NoteCard', '속 원인', 'Claude에게 전달']) expect(text).toContain(x);
     expect(text.split('\n')[0]).toMatch(/^1번 · Journal .* · 메모 열기 · 화면: inbox, cards$/);
   });
+  it('안드로이드 앱이 화면 뒤에서 적어 둔 것을 받는다', async () => {
+    const got = collect();
+    const one = { id: 'a', where: '화면 뒤의 동기화', at: Date.now() - 3_600_000, app: '8.5.9', facts: ['안드로이드: 14 (API 34), 가짜'], name: 'IllegalStateException', message: '', stack: 'at app.journal.personal.SyncWorker.pull(SyncWorker.java:100)\nat java.lang.Thread.run(Thread.java:1)', cause: { name: 'NullPointerException', message: '', stack: 'at app.journal.personal.Safe.open(Safe.java:7)' } };
+    E.receive([one, { ...one, id: 'b', at: one.at + 5000 }, null as never, { id: 'c' } as never]);
+    await E.flush();
+    const { a } = got.find((x) => x.a.title.includes('IllegalStateException'))!;
+    expect(a).toMatchObject({ at: one.at + 5000, times: 2 });
+    expect(a.title).toBe('IllegalStateException — SyncWorker.java');
+    for (const x of ['Journal 8.5.9', '안드로이드 앱: 화면 뒤의 동기화', 'SyncWorker.java:100', 'NullPointerException', 'Safe.java:7', '안드로이드: 14']) expect(a.body).toContain(x);
+    expect(a.body).not.toContain('브라우저');
+  });
   it('원본의 파일과 줄을 찾는다', async () => {
     const t = { files: ['src/ui/App.tsx', 'react-dom'], lines: [[0, 1, 0, 100, 0, 12, 250, 0, 13]] };
     expect(E.placeAt(t, 1, 201)).toBe('src/ui/App.tsx:12');

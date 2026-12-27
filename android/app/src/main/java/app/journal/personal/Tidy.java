@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -42,6 +43,7 @@ final class Tidy {
     private static final String TEXT = "Journal 앱에서 정해 둔 시각이 되어 시작했다. 운영규칙대로 대기 중인 기록을 정리한다.";
     /** 이만큼 실패하면 그 차례는 포기하고 알린다. 갈수록 간격이 벌어져 반나절쯤 된다. */
     static final int TRIES = 8;
+    private static final Pattern TIME = Pattern.compile("([01]?\\d|2[0-3]):[0-5]?\\d");
     @VisibleForTesting static String api = "https://api.anthropic.com";
 
     enum Result { DONE, RETRY, FAILED }
@@ -51,7 +53,8 @@ final class Tidy {
     private static JSONObject cycle(SharedPreferences p) {
         try {
             String s = p.getString("tidy", null);
-            return s == null ? null : new JSONObject(s);
+            JSONObject o = s == null ? null : new JSONObject(s);
+            return o != null && TIME.matcher(o.optString("time")).matches() ? o : null;
         } catch (JSONException e) {
             return null;
         }
@@ -69,6 +72,7 @@ final class Tidy {
     static synchronized void change(Context c, JSONObject to) throws JSONException {
         SharedPreferences p = Reminders.prefs(c);
         if (p.getString("tidyToken", null) == null) return;
+        if (!TIME.matcher(to.getString("time")).matches()) return;
         String next = new JSONObject().put("mode", to.getString("mode")).put("days", to.getJSONArray("days")).put("time", to.getString("time")).toString();
         // 주기를 새로 정하면 이미 지난 시각의 정리를 뒤늦게 시작하지 않는다
         if (!next.equals(p.getString("tidy", null))) p.edit().putString("tidy", next).putLong("tidyDone", System.currentTimeMillis()).commit();

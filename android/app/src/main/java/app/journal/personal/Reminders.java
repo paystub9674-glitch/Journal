@@ -98,61 +98,65 @@ final class Reminders {
         save(c, "items", items);
     }
 
+    /** 지난 알림이면 띄운다. @return 다음에 울릴 시각. 없으면 가장 먼 때 */
+    private static long ring(Context c, String id, JSONObject it, JSONObject acked, JSONObject shown, long now) throws JSONException {
+        long at = it.optLong("at");
+        long snooze = it.optLong("snoozeAt");
+        long fired = it.optLong("firedAt");
+        if (snooze > 0 && snooze <= now) {
+            fired = Math.max(fired, snooze);
+            snooze = 0;
+        }
+        if (at > 0 && at <= now) {
+            String repeat = it.optString("repeat", "none");
+            JSONObject rule = it.optJSONObject("rule");
+            long last = at;
+            long n = Repeats.nextAfter(it.optLong("start", at), repeat, rule, now);
+            // now 직전의 차례를 마지막으로 울린 시각으로 본다
+            for (long x = at; x > 0 && x <= now; x = Repeats.nextAfter(it.optLong("start", at), repeat, rule, x)) last = x;
+            fired = Math.max(fired, last);
+            at = n;
+        }
+        it.put("at", at).put("snoozeAt", snooze).put("firedAt", fired);
+        if (fired > acked.optLong(id) && fired != shown.optLong(id)) {
+            if (now - fired < STALE) show(c, id, it);
+            shown.put(id, fired);
+        }
+        return Math.min(at > 0 ? at : Long.MAX_VALUE, snooze > 0 ? snooze : Long.MAX_VALUE);
+    }
+
     /** 지난 알림을 띄우고, 확인된 알림은 거두고, 다음 알람을 건다. */
     static synchronized void tick(Context c) {
-        try {
-            long now = System.currentTimeMillis();
-            JSONObject items = map(c, "items");
-            JSONObject shown = map(c, "shown");
-            JSONObject acked = map(c, "acked");
-            long next = Long.MAX_VALUE;
+        long now = System.currentTimeMillis();
+        JSONObject items = map(c, "items");
+        JSONObject shown = map(c, "shown");
+        JSONObject acked = map(c, "acked");
+        long next = Long.MAX_VALUE;
 
-            for (String id : keys(items)) {
-                JSONObject it = items.getJSONObject(id);
-                long at = it.optLong("at");
-                long snooze = it.optLong("snoozeAt");
-                long fired = it.optLong("firedAt");
-                if (snooze > 0 && snooze <= now) {
-                    fired = Math.max(fired, snooze);
-                    snooze = 0;
-                }
-                if (at > 0 && at <= now) {
-                    String repeat = it.optString("repeat", "none");
-                    JSONObject rule = it.optJSONObject("rule");
-                    long last = at;
-                    long n = Repeats.nextAfter(it.optLong("start", at), repeat, rule, now);
-                    // now 직전의 차례를 마지막으로 울린 시각으로 본다
-                    for (long x = at; x > 0 && x <= now; x = Repeats.nextAfter(it.optLong("start", at), repeat, rule, x)) last = x;
-                    fired = Math.max(fired, last);
-                    at = n;
-                }
-                it.put("at", at).put("snoozeAt", snooze).put("firedAt", fired);
-                if (at > 0) next = Math.min(next, at);
-                if (snooze > 0) next = Math.min(next, snooze);
-
-                if (fired > acked.optLong(id) && fired != shown.optLong(id)) {
-                    if (now - fired < STALE) show(c, id, it);
-                    shown.put(id, fired);
-                }
+        for (String id : keys(items)) {
+            // 하나가 깨져 있어도 나머지 알림은 울린다. 깨진 것은 화면이 열릴 때 다시 넘겨준다.
+            try {
+                next = Math.min(next, ring(c, id, items.getJSONObject(id), acked, shown, now));
+            } catch (JSONException | RuntimeException x) {
+                items.remove(id);
+                Faults.keep(c, "알림 하나 울리기", x);
             }
-            // 다른 기기나 앱 화면에서 확인한 알림은 알림창에서도 치운다
-            for (String id : keys(shown)) {
-                JSONObject it = items.optJSONObject(id);
-                if (it == null || it.optLong("firedAt") == 0) {
-                    NotificationManagerCompat.from(c).cancel(id, 1);
-                    shown.remove(id);
-                }
-            }
-            for (String id : keys(acked)) if (!items.has(id)) acked.remove(id);
-
-            save(c, "items", items);
-            save(c, "shown", shown);
-            save(c, "acked", acked);
-            arm(c, next);
-            Widgets.refresh(c);
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
         }
+        // 다른 기기나 앱 화면에서 확인한 알림은 알림창에서도 치운다
+        for (String id : keys(shown)) {
+            JSONObject it = items.optJSONObject(id);
+            if (it == null || it.optLong("firedAt") == 0) {
+                NotificationManagerCompat.from(c).cancel(id, 1);
+                shown.remove(id);
+            }
+        }
+        for (String id : keys(acked)) if (!items.has(id)) acked.remove(id);
+
+        save(c, "items", items);
+        save(c, "shown", shown);
+        save(c, "acked", acked);
+        arm(c, next);
+        Widgets.refresh(c);
     }
 
     /** 알림창의 '확인' 또는 '1시간 뒤' */

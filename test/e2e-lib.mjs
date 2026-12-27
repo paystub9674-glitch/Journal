@@ -267,6 +267,7 @@ export function fakeAndroid() {
       takeActions: async () => { const n = P.next; P.next = { actions: [], openId: null, query: null, go: null }; return n; },
       linkState: async () => ({ on: !!P.links, can: true }), openLinkSettings: async () => { C.links = (C.links ?? 0) + 1; },
       status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true }),
+      takeFaults: async () => ({ list: [...(P.faults ?? [])] }), doneFaults: async (o) => { P.faults = P.faults?.filter((x) => !o.ids.includes(x.id)); },
       takeShared: async () => ({ list: P.shared.splice(0) }),
       doneShared: async (o) => { C.done.push(o); },
       setWidget: async (o) => { C.widget.push(structuredClone(o)); },

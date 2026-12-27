@@ -27,6 +27,18 @@ export interface NativeAction {
   /** snooze: 다시 울릴 시각, done: 누른 시각 */
   at: number;
 }
+/** 화면 뒤에서 난 오류나 앱이 꺼진 까닭(Faults.java) */
+export interface NativeFault {
+  id: string;
+  where: string;
+  at: number;
+  app: string;
+  facts: string[];
+  name: string;
+  message: string;
+  stack: string;
+  cause?: Pick<NativeFault, 'name' | 'message' | 'stack' | 'cause'>;
+}
 export interface NativeStatus {
   notifications: boolean;
   exactAlarm: boolean;
@@ -101,6 +113,9 @@ interface RemindersPlugin {
   openHeardSettings(o: { page: 'access' | 'app' }): Promise<void>;
   /** 앱이 닫혀 있어도 거래처와 물품을 채우고 물을 수 있게 전에 적은 것을 넘긴다. 물품을 적은 내역의 물음은 알림창에서 치운다. */
   setLearned(o: { list: Known[] }): Promise<void>;
+  /** 적어 둔 다음 doneFaults를 부른다 */
+  takeFaults(): Promise<{ list: NativeFault[] }>;
+  doneFaults(o: { ids: string[] }): Promise<void>;
   /** 다른 앱에서 공유한 것과 위젯에서 찍은 사진. 저장소에 넣은 다음 doneShared를 부른다. ok가 false면 다음에 다시 준다. */
   takeShared(): Promise<{ list: { note: Note; dir: string }[] }>;
   doneShared(o: { id: string; ok: boolean }): Promise<void>;

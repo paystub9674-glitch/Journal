@@ -254,6 +254,20 @@ public class RemindersPlugin extends Plugin {
         call.resolve();
     }
 
+    /** 화면 뒤에서 난 오류와 앱이 꺼진 까닭. 화면이 적고 나면 doneFaults로 알린다. */
+    @PluginMethod
+    public void takeFaults(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("list", Faults.take(getContext()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void doneFaults(PluginCall call) {
+        Faults.done(getContext(), call.getArray("ids", new JSArray()));
+        call.resolve();
+    }
+
     @PluginMethod
     public void pinWidget(PluginCall call) {
         call.resolve(new JSObject().put("ok", Widgets.pin(getContext(), call.getString("kind", Widgets.ALL))));

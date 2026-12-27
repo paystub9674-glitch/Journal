@@ -14,7 +14,7 @@ import { allDrafts, dropDraft } from './draft';
 import { AuthLostError, DbxError, Dropbox, pool, type Auth } from './dropbox';
 import type { Made, Opened, Progress, Restored } from './backup';
 import { extend, markdownDoc, rewrite } from './fromMarkdown';
-import { about, quietly, report, startFiling, tell } from './errors';
+import { about, flush, quietly, receive, report, startFiling, tell } from './errors';
 import { bury, dropLost, mark, unbury } from './gone';
 import { darkFolders, isHidden, NO_FOLDERS, visible, type Hide } from './hide';
 import { heldByVersions, loadBody, snapshot, sweep, versionPath } from './history';
@@ -1005,6 +1005,17 @@ const takeShared = () => (sharing = sharing.then(async () => {
   pushNativeSoon();
   syncSoon();
 }).catch(() => {}));
+
+/** 화면 뒤에서 난 오류를 가져와 적는다. 적은 다음에 지우게 한다. */
+async function takeNativeFaults() {
+  const { list } = await Native.takeFaults();
+  if (!list.length) return;
+  receive(list);
+  // 앞서 시작한 것이 있으면 그것이 끝난 다음에 이번 것을 적는다. 적기 전에 지우게 하면 잃는다
+  await flush();
+  await flush();
+  await Native.doneFaults({ ids: list.map((x) => x.id) });
+}
 
 /** 알림창에서 누른 '확인', '1시간 뒤'와 알림을 눌러 연 메모를 가져온다 */
 async function takeNativeActions() {
@@ -2609,6 +2620,7 @@ async function begin() {
   if (!auth) await soft('오래된 것 비우기', async () => { await emptyOldTrash(); await sweepVersions(); });
   set({ ready: true });
   startFiling({ file: fileFault, full: toast });
+  if (isNative) void takeNativeFaults().catch(quietly('화면 뒤의 오류 가져오기'));
   void navigator.storage?.persist?.();
   if (auth) {
     dbx = await boxFor(auth);
@@ -2628,6 +2640,7 @@ async function begin() {
       void settleAll();
       void takeNativeActions();
       void readPhone();
+      if (isNative) void takeNativeFaults().catch(quietly('화면 뒤의 오류 가져오기'));
     }
     // 화면을 떠날 때도 남은 변경을 바로 올린다
     void syncNow();

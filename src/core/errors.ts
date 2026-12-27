@@ -1,6 +1,7 @@
 import type { Alert } from './alerts';
 import { kvGet, kvSet, kvUpdate } from './db';
 import { deviceId } from './hand';
+import type { NativeFault } from './native';
 import { isOffline } from './net';
 import { trail } from './trail';
 
@@ -186,6 +187,19 @@ export function report(e: unknown, where: string, parts = ''): void {
     console.error('오류를 적지 못했습니다', x);
   }
 }
+/** 안드로이드 앱이 화면 뒤에서 적어 둔 것(Faults.java)을 받는다. 그때의 화면은 알 수 없으므로 앱이 적은 것만 쓴다. */
+export function receive(list: NativeFault[]): void {
+  for (const x of list) {
+    try {
+      const at = Number.isFinite(x.at) ? x.at : Date.now();
+      const f = { ...make(x, `안드로이드 앱: ${x.where}`, '', at), steps: [], facts: Array.isArray(x.facts) ? x.facts.map(String) : [], app: String(x.app ?? '') };
+      pile.set(f.key, add(pile.get(f.key), f));
+      soon();
+    } catch (e) {
+      console.error('오류를 적지 못했습니다', e);
+    }
+  }
+}
 /** 지금 화면에서 바로 옮겨 갈 수 있는 글 */
 export const copyOf = (e: unknown, where: string, parts = ''): string => textOf(make(e, where, parts));
 
@@ -314,9 +328,10 @@ export const setFaults = (f: Faults) => kvSet(KEY, f);
 /** 원본의 첫 자리. 줄 번호는 버전마다 달라지므로 파일 이름만 쓴다. */
 const spotIn = (f: Fault) => {
   const own = /^(src\/[^\s:]+):\d+/m.exec(f.stack)?.[1] ?? /\/(src\/[^\s:?]+)/.exec(f.stack)?.[1];
-  return own ? fileOf(own) : '';
+  return own ? fileOf(own) : (/^at app\.journal\.personal\.[^(]*\((\w+\.java):\d+\)/m.exec(f.stack)?.[1] ?? '');
 };
-export const titleOf = (f: Fault): string => [cut(`${f.name}: ${f.message}`, 120), spotIn(f)].filter(Boolean).join(' — ');
+const saying = (f: Fault) => (f.message ? `${f.name}: ${f.message}` : f.name);
+export const titleOf = (f: Fault): string => [cut(saying(f), 120), spotIn(f)].filter(Boolean).join(' — ');
 
 /** Claude에게 그대로 넘기면 되는 글. 첫 줄은 나중에 접었을 때 남는 요약이다. */
 export function textOf(f: Fault): string {
@@ -325,7 +340,7 @@ export function textOf(f: Fault): string {
   return [
     `${f.count}번 · Journal ${f.app || '?'} · ${f.where} · ${f.facts[0] ?? ''}`,
     '',
-    ...part('오류', `${f.name}: ${f.message}`),
+    ...part('오류', saying(f)),
     ...part('하던 일', f.where),
     ...part(`난 때 (UTC${zone < 0 ? '' : '+'}${zone}, 모두 ${f.count}번)`, f.times.map(stampOf)),
     ...part('프로그램', `Journal ${f.app || '?'} (github.com/paystub9674-glitch/Journal)`),

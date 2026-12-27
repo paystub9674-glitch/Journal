@@ -14,10 +14,15 @@ public class TidyWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-        switch (Tidy.run(getApplicationContext(), getRunAttemptCount())) {
-            case RETRY: return Result.retry();
-            case FAILED: return Result.failure();
-            default: return Result.success();
+        try {
+            switch (Tidy.run(getApplicationContext(), getRunAttemptCount())) {
+                case RETRY: return Result.retry();
+                case FAILED: return Result.failure();
+                default: return Result.success();
+            }
+        } catch (RuntimeException e) {
+            Faults.keep(getApplicationContext(), "정리 시작하기", e);
+            return Result.failure();
         }
     }
 }

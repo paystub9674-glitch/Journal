@@ -31,6 +31,7 @@
 
     <!-- 메모와 드롭박스 연결 정보가 구글 백업으로 나가지 않게 한다. 백업은 드롭박스가 맡는다. -->
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

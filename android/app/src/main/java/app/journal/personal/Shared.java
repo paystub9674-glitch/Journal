@@ -269,6 +269,9 @@ final class Shared {
                     if (!claim(d)) continue;
                     try {
                         sent |= send(box, d);
+                    } catch (JSONException | RuntimeException e) {
+                        // 하나가 깨져 있어도 나머지는 보낸다. 남은 것은 화면이 가져간다.
+                        Faults.keep(c, "공유로 받은 것 하나를 보내기", e);
                     } finally {
                         release();
                     }

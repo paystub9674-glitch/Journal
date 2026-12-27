@@ -14,6 +14,11 @@ public class HeardWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-        return Heard.run(getApplicationContext()) ? Result.success() : Result.retry();
+        try {
+            return Heard.run(getApplicationContext()) ? Result.success() : Result.retry();
+        } catch (RuntimeException e) {
+            Faults.keep(getApplicationContext(), "결제 알림을 가계부에 적기", e);
+            return Result.failure();
+        }
     }
 }

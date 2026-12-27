@@ -3,11 +3,13 @@ package app.journal.personal;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -19,7 +21,9 @@ import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 import java.util.List;
 
 public class MainActivity extends BridgeActivity {
@@ -52,6 +56,22 @@ public class MainActivity extends BridgeActivity {
         lockChanged();
         if (Lock.closed(this)) hide();
         watchKeys();
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public boolean onRenderProcessGone(WebView web, RenderProcessGoneDetail why) {
+                return revive(why.didCrash());
+            }
+        });
+    }
+
+    /** 메모 화면을 그리는 쪽만 죽었다. 그대로 두면 안드로이드가 앱을 통째로 끈다. 글자마다 저장해 두므로 화면을 새로 만들면 이어서 쓸 수 있다. */
+    private boolean revive(boolean crashed) {
+        boolean shown = getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
+        if (!Faults.screen(this, crashed, shown, SystemClock.elapsedRealtime())) return false;
+        // 보이지 않으면 닫아 두고 다음에 열 때 새로 만든다
+        if (shown) recreate();
+        else finish();
+        return true;
     }
 
     /** 화면 자판이 메모 화면을 실제로 가린 높이를 알려 준다. 자판이 뜰 때 화면을 줄이는 방식이 휴대폰과 WebView 판마다 달라 보이는 자리로 잰다. */
