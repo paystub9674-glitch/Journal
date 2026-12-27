@@ -146,6 +146,42 @@ describe('암호화 끄기', () => {
     }
   }, 60_000);
 
+  it('스케치의 블록 서랍도 풀어서 되돌리고, 끄는 사이에 다른 기기에서 담은 것도 합친다', async () => {
+    const item = (id: string, n: string, at: number) => ({ id, k: 'mine', n, w: 10, h: 10, l: [[0, 0, 10, 10]], at });
+    const pc = await device();
+    const pcSyms = await import('../src/core/symbols');
+    await pcSyms.putSymbols([item('a', '비밀 책상', 1)] as never);
+    await pc.store.addNote({ title: '회의' });
+    await seal(pc);
+    const phone = await device();
+    const phoneSyms = await import('../src/core/symbols');
+    expect(await phone.store.openSafe(SPARE)).toBe(true);
+    await calm(phone);
+    const ids = async (x: typeof pcSyms) => (await x.loadSymbols()).list.map((s) => s.id);
+    expect(await ids(phoneSyms)).toEqual(['a']);
+    // 휴대폰이 올리던 것이, PC가 마지막으로 확인한 다음 폴더를 비우기 전에 떨어진다
+    let [begun, drop] = [() => {}, () => {}];
+    const [asked, dropped] = [new Promise<void>((ok) => (begun = ok)), new Promise<void>((ok) => (drop = ok))];
+    let late: Promise<void> | null = null;
+    mock.state.before = async (url: string, arg: { path?: string }) => {
+      const path = url.endsWith('/upload') ? arg?.path?.toLowerCase() : null;
+      if (path === `${SAFE}/symbols.json`.toLowerCase()) { begun(); await dropped; }
+      if (path === '/journal/moved.json') { drop(); await late; }
+    };
+    await phoneSyms.putSymbols([item('b', '늦은 의자', 2)] as never);
+    late = phone.store.syncNow();
+    await asked;
+    await pc.store.startUndo();
+    mock.state.before = undefined;
+    expect(pc.s().safe.on).toBe(false);
+    // 담은 기기가 다시 켜지지 않아도 남는다
+    expect(await ids(pcSyms)).toEqual(['a', 'b']);
+    await calm(phone, pc);
+    for (const x of [pcSyms, phoneSyms]) expect(await ids(x)).toEqual(['a', 'b']);
+    expect(JSON.parse(mock.files.get('/journal/symbols.json')!.data.toString()).map((x: { id: string }) => x.id)).toEqual(['a', 'b']);
+    expect(sealed()).toEqual([]);
+  }, 60_000);
+
   it('어디서 끊겨도 아무것도 잃지 않고, 다시 누르면 이어서 끝낸다', async () => {
     const { pc, phone } = await pair();
     for (let i = 0; i < 12; i++) await pc.store.addNote({ title: `메모 ${String(i).padStart(2, '0')}` });

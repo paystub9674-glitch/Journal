@@ -55,7 +55,7 @@ export function faceOf(i: Item): { name: string; from: string } | null {
     return { name: nameOf(n), from: i.bell ? `리마인더 ${formatWhen(i.bell.at)}` : folder?.name ?? (n.archived ? 'Archive' : 'Inbox') };
   }
   const a = attOf(i);
-  return a ? { name: a.name || '필기', from: nameOf(n) } : null;
+  return a ? { name: a.name || '스케치', from: nameOf(n) } : null;
 }
 
 /* ---------- 올려 둔 것 ---------- */

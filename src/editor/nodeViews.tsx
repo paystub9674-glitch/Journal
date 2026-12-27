@@ -92,7 +92,7 @@ export function SheetBox({ node, deleteNode, selected }: NodeViewProps) {
   const kind = a && sheetKind(a);
   const d = a && ctx.derived[a.id];
   const paper = kind === 'paper';
-  const label = paper ? '필기' : (a?.name ?? node.attrs.name);
+  const label = paper ? '스케치' : (a?.name ?? node.attrs.name);
   return (
     <NodeViewWrapper className={`sheet-box${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a)}>
       <button type="button" className="sheet-open" data-drag-ok onClick={() => a && !clickSuppressed() && ctx.open(a)} aria-label={`${label} 열기`} disabled={!a}>

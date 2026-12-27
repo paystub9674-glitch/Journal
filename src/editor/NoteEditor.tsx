@@ -23,6 +23,8 @@ import {
 } from '../core/store';
 import { deriveAll } from '../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../sheet/ink';
+import { AskSketch } from '../sheet/AskSketch';
+import type { Mode } from '../sheet/look';
 import { SheetView } from '../sheet/SheetView';
 import { filesIn, nodeFor } from '../ui/carry';
 import { LinkedEvents } from '../ui/EventLinks';
@@ -133,6 +135,10 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
   const [sheet, setSheet] = useState<string | null>(null);
+  /** 새 스케치를 필기로 할지 제도로 할지 고르는 중 */
+  const [sketching, setSketching] = useState(false);
+  /** 방금 만든 스케치와 그 쓰임 */
+  const [made, setMade] = useState<{ id: string; mode: Mode; /** PDF 도면을 까는 것부터 시작한다 */ under?: boolean } | null>(null);
   /** 펼쳐 놓은 웹페이지의 주소 */
   const [page, setPage] = useState<string | null>(null);
   /** 이미지를 골라 저장하는 웹페이지의 주소 */
@@ -231,13 +237,15 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     }
   }, [id]);
 
-  const addDrawing = useCallback(async () => {
+  const addDrawing = useCallback(async (mode: Mode, under?: boolean) => {
+    setSketching(false);
     try {
       const a = await addPaper(id);
       const ed = editorRef.current;
-      // 새 그림 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
+      // 새 스케치 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
       if (ed?.isEmpty) ed.commands.setContent({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] }, { emitUpdate: true });
       else if (ed) addHere(ed, [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]);
+      setMade({ id: a.id, mode, under });
       setSheet(a.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : '종이를 만들지 못했습니다');
@@ -319,8 +327,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     if (started.current || !editor) return;
     started.current = true;
     if (startWith === 'photo') void pickFiles('image/*').then(addFiles);
-    if (startWith === 'draw') void addDrawing();
-  }, [startWith, addFiles, addDrawing, editor]);
+    if (startWith === 'draw') setSketching(true);
+  }, [startWith, addFiles, editor]);
 
   const ctx = useMemo<EditorCtx>(
     () => ({
@@ -349,6 +357,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const closeSheet = (blank: boolean) => {
     const attId = sheet;
     setSheet(null);
+    // 새로 만들 때 고른 것은 그때 한 번만 쓴다
+    setMade(null);
     // 필기가 골라진 채로 두면 이어서 치는 글이 필기를 지우므로 커서를 바로 아래로 옮긴다
     const ed = editorRef.current;
     const s = ed?.state.selection;
@@ -451,7 +461,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
         {top && !sheet && !page && !past ? createPortal(head, top) : head}
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
-          ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => void addDrawing()} fold={() => void setSettings({ tools: false })} />
+          ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} />
           : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} data-t="/서식" aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
@@ -482,7 +492,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           </div>
         )}
       </div>
-      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} onClose={closeSheet} />}
+      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} under={made?.id === sheet && made.under} onClose={closeSheet} />}
+      {sketching && createPortal(<AskSketch pick={(m, under) => void addDrawing(m, under)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
       {past && <Versions note={note} phone={phone} close={() => setPast(false)} />}
       {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
       {pics && <PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} />}
@@ -586,7 +597,7 @@ function Related({ note, openNote }: { note: Note; openNote: (id: string) => voi
 
 /** 터미널 화면에서 그림 대신 보여 줄 글 */
 const SHORT: Record<string, string> = {
-  체크리스트: '[ ]', 사진: '사진', '필기와 그림': '필기', '파일 첨부 (PDF·DWG 포함)': '첨부', 굵게: 'B', '제목 크기': '#', 기울임: 'I', 밑줄: 'U', 취소선: 'S', 형광펜: '형광펜',
+  체크리스트: '[ ]', 사진: '사진', 스케치: '스케치', '파일 첨부 (PDF·DWG 포함)': '첨부', 굵게: 'B', '제목 크기': '#', 기울임: 'I', 밑줄: 'U', 취소선: 'S', 형광펜: '형광펜',
   '글머리 목록': '-', '번호 목록': '1.', 인용: '>', 코드: '{}', 구분선: '---', '실행 취소': 'undo', '다시 실행': 'redo', '서식 도구 접기': '/접기'
 };
 function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy: boolean; addFiles: (f: File[]) => Promise<void>; draw: () => void; fold: () => void }) {
@@ -631,7 +642,7 @@ function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy:
       <div className="tool-row">
       {B('체크리스트', <ListChecks size={z} />, () => run().toggleTaskList().run(), s.task)}
       {B('사진', <ImagePlus size={z} />, () => void pickFiles('image/*').then(addFiles), false, busy)}
-      {B('필기와 그림', <Brush size={z} />, draw)}
+      {B('스케치', <Brush size={z} />, draw)}
       {B('파일 첨부 (PDF·DWG 포함)', <Paperclip size={z} />, () => void pickFiles('').then(addFiles), false, busy)}
       <PopButton label="표" t="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
         {(close) => (

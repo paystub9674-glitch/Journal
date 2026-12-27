@@ -2,7 +2,7 @@
 // LIVE로 전달함이 없는 판을 시험하면 QR 대신 드롭박스 로그인과 복구 열쇠로 새 PC를 연다.
 import { readFileSync } from 'node:fs';
 import jsQR from 'jsqr';
-import { allow, devices, fakeAndroid, LIVE, seed, setting, start } from './e2e-lib.mjs';
+import { allow, devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
 
 process.env.VITE_RELAY = 'journal-test';
 process.env.VITE_SAFE_KEY = '';
@@ -313,6 +313,49 @@ await step('숨길 것 고르기', async () => {
   ok('숨김을 풀면 일기 메뉴가 나온다', true);
 });
 
+await step('암호화한 스케치', async () => {
+  const cad = async (p) => {
+    await p.getByRole('button', { name: '더 보기' }).last().click();
+    await p.getByRole('button', { name: /AutoCAD/ }).click();
+    const d = p.getByRole('dialog', { name: 'AutoCAD로 보내기' });
+    await d.waitFor();
+    return d;
+  };
+  const shut = async (p) => {
+    await p.locator('.cad-send').getByRole('button', { name: '취소', exact: true }).click();
+    await p.getByRole('button', { name: '필기 닫기' }).click();
+    await p.locator('.sheet').waitFor({ state: 'detached' });
+  };
+  await newDrawing(W, '제도');
+  const b = await W.locator('.board').boundingBox();
+  await W.mouse.move(b.x + 300, b.y + 300);
+  await W.mouse.down();
+  await W.mouse.move(b.x + 600, b.y + 304, { steps: 12 });
+  await W.mouse.up();
+  await W.locator('.keypad').waitFor();
+  await W.keyboard.type('3000');
+  await W.keyboard.press('Enter');
+  await W.keyboard.press('Escape');
+  let d = await cad(W);
+  ok('QR로 로그인한 PC에서는 도면을 그 PC에만 저장한다', await d.getByRole('button', { name: '이 기기에 저장' }).count() === 1 && !/드롭박스/.test(await d.innerText()), await d.innerText());
+  await w.shot('safe-15-cad');
+  await shut(W);
+  await W.getByLabel('제목', { exact: true }).fill('현장 도면');
+  await W.keyboard.press('Escape');
+  await synced(W);
+  const ink = keys().filter((k) => k.endsWith('.ink'));
+  ok('스케치도 암호화한 폴더에만 있다', ink.length > 0 && ink.every((k) => inBox(k) && text(k).startsWith('JNS1')), ink.join());
+  await synced(P);
+  await row(P, '현장 도면').click();
+  await P.locator('.sheet-open').click();
+  await P.locator('.kit').waitFor();
+  d = await cad(P);
+  ok('클로드를 연결한 기기에서는 드롭박스에 저장할 수 있고, 암호화하지 않는다고 알린다', await d.getByRole('button', { name: '드롭박스에 저장' }).count() === 1 && /도면은 암호화하지 않습니다/.test(await d.innerText()));
+  await pc.shot('safe-16-cad-home');
+  await shut(P);
+  await P.keyboard.press('Escape');
+});
+
 const claudeBtn = (p) => p.locator('.side').getByRole('button', { name: /클로드 연결/ });
 await step('클로드 연결과 끊기', async () => {
   await claudeBtn(W).click();
@@ -380,7 +423,7 @@ await step('로그아웃', async () => {
   await W.getByRole('main', { name: '로그인' }).waitFor({ timeout: 15000 });
   const seen = await stored(W);
   ok('이 브라우저에 아무것도 남기지 않는다', !/JNS1|safekey|vault|refresh-/.test(seen), /JNS1|safekey|vault|refresh-\w+/.exec(seen)?.[0]);
-  ok('다른 기기의 메모는 그대로다', keys().filter((k) => inBox(k) && k.includes('/notes/')).length === 6, String(keys().filter((k) => inBox(k) && k.includes('/notes/')).length));
+  ok('다른 기기의 메모는 그대로다', keys().filter((k) => inBox(k) && k.includes('/notes/')).length === 7, String(keys().filter((k) => inBox(k) && k.includes('/notes/')).length));
 });
 
 if (RELAY) {

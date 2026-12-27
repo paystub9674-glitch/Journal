@@ -30,7 +30,7 @@
     <string name="snap_none">사진을 찍을 카메라 앱이 없습니다</string>
     <string name="w_note">새 메모</string>
     <string name="w_photo">사진 찍어 새 메모</string>
-    <string name="w_pen">필기로 새 메모</string>
+    <string name="w_pen">새 스케치</string>
     <string name="w_all">Journal 한눈에</string>
     <string name="w_today">Journal 오늘</string>
     <string name="w_plan">Journal 일정</string>

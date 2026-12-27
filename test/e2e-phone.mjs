@@ -1,6 +1,6 @@
 // 휴대폰 앱에서만 되는 것 시험: node test/e2e-phone.mjs [스크린샷 폴더]
 // 공유로 받기, 위젯, 지문, 파일 저장. 휴대폰이 하는 일은 가짜로 바꾸고, 주고받는 값과 그 뒤의 흐름을 본다. 휴대폰 쪽은 Robolectric 시험이 본다.
-import { devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, pickMode, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('phone', 8874);
 
 const day = (n) => new Date(Date.now() + 9 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
@@ -85,7 +85,9 @@ await step('위젯에서 누른 것', async () => {
   await M.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
   ok('Inbox에 있다', await seen(M.locator('article', { hasText: '위젯에서 적음' })));
   await wake({ go: 'draw' });
-  ok('필기를 누르면 그림판을 연다', await seen(M.locator('.sheet .board')));
+  ok('스케치를 누르면 필기와 제도를 묻는다', await seen(M.getByRole('dialog', { name: '새 스케치 고르기' })));
+  await pickMode(M);
+  ok('고르면 그림판을 연다', await seen(M.locator('.sheet .board')));
   await M.getByRole('button', { name: '필기 닫기' }).click();
   await M.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
   await settings('홈 화면 위젯');

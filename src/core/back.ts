@@ -6,6 +6,7 @@ import { mergeMeta } from './merge';
 import { absorbLate, adopt, BEAT, boxOf, BYTES, carry, CHUNK, cutLink, gone, secret, worth, type Moved, type Step } from './move';
 import { isDead, type GoneMap } from './gone';
 import { HANDS, kindOf, LINK, MOVED, unfence, VAULT, WHERE, type SafeBox } from './safe';
+import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, noteIdOf, notePath, parseNote, ROOT } from './sync';
 
 /*
@@ -175,6 +176,10 @@ export async function takeSealed(bare: Dropbox): Promise<(() => Promise<void>) |
     } else if (path === `${ROOT}/meta.json`) {
       const m = await gone(box.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
       if (m && Array.isArray(m.folders) && Array.isArray(m.tags)) await editMeta((x) => mergeMeta(x, m));
+    } else if (path === `${ROOT}/symbols.json`) {
+      // 끄는 사이에 다른 기기에서 서랍에 담은 블록
+      const l = await gone(box.download(path)).then(async (d) => d && JSON.parse(await d.blob.text())).catch(() => null);
+      if (Array.isArray(l)) await updateSymbols((r) => ({ ...r, list: mergeSymbols(r.list, l), dirty: true }));
     }
     out.push({ path: real, rev });
   }

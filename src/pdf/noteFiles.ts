@@ -54,7 +54,7 @@ export function plainOf(doc: JSONContent | null): string {
     if (n.type === 'paragraph' || n.type === 'heading' || n.type === 'codeBlock') return inline(n).split('\n');
     if (n.type === 'horizontalRule') return ['---'];
     if (n.type === 'photo') return ['[사진]'];
-    if (n.type === 'fileChip' || n.type === 'sheet') return [`[${n.attrs?.name || '필기'}]`];
+    if (n.type === 'fileChip' || n.type === 'sheet') return [`[${n.attrs?.name || '스케치'}]`];
     if (n.type === 'tableRow') return [kids.map((c) => lines(c).join(' ')).join('\t')];
     if (n.type === 'bulletList' || n.type === 'orderedList' || n.type === 'taskList')
       return kids.flatMap((li, i) => {

@@ -229,7 +229,7 @@ async function one(w: Work, id: string, stop: Stop) {
   const missing: string[] = [];
   const absent = (what: string) => { missing.push(`${name}: ${what}`); return { name: `${what} (받지 못했습니다)`, pics: [] }; };
   for (const a of n.attachments) {
-    const what = a.name || '필기';
+    const what = a.name || '스케치';
     let files: File[];
     try {
       files = (await filesFor({ noteId: n.id, a })).files;

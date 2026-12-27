@@ -169,7 +169,7 @@ export function recognize(raw: number[][], still = 0): Geo | null {
   if (arrow) return arrow;
 
   if (chord < 0.34 * D && len > 1.7 * D) {
-    const g = closedShape(p, D);
+    const g = closedShape(p, D, still, src);
     if (g) return g;
   }
   // 스스로 엇갈리는 획은 글씨로 본다
@@ -353,12 +353,20 @@ function asArc(p: V[], D: number): { g: Geo; off: number } | null {
   return off < 0.032 ? { g, off } : null;
 }
 
-function closedShape(raw: V[], D: number): Geo | null {
+/** 이보다 길쭉하면 복도처럼 좁은 방이다(반폭과 대각선의 비) */
+const NARROW = 0.09;
+function closedShape(raw: V[], D: number, still: number, src: V[]): Geo | null {
   const p = join(raw);
   const h = hull(p);
   if (h.length < 3) return null;
   const R = minRect(h);
-  if (Math.min(R.w, R.h) < 0.06 * D) return null;
+  const thin = Math.min(R.w, R.h);
+  // 같은 줄을 두 번 그은 것까지 네모로 보지는 않는다
+  if (thin < Math.max(0.02 * D, still * 0.6)) return null;
+  if (thin < NARROW * D) {
+    const g = rect(R, p);
+    return misfit(p, g, D) < 0.02 && ends(p, R) ? g : null;
+  }
   // 단순한 도형부터 놓고, 꼭짓점이 늘어날수록 그만큼 더 잘 맞아야 고른다
   let best: { g: Geo; cost: number } | null = null;
   const add = (g: Geo, extra: number) => {
@@ -378,9 +386,95 @@ function closedShape(raw: V[], D: number): Geo | null {
     if (n < 3 || n > 12) continue;
     const legs = c.map((q, i) => dist(q, c[(i + 1) % n]));
     if (Math.min(...legs) < 0.07 * D || bends(c, true) < 24 || crisp(loop, at, true) < 0.7) continue;
-    add(n === 3 ? triangle(c) : { k: 'poly', p: flat(n > 4 ? squareLoop(c) : c), closed: true }, 0.003 + 0.004 * (n - 3));
+    const sq = n > 4 ? squareLoop(c, D) : c;
+    // 모두 직각인 방은 꼭짓점이 많아도 흔한 모양이다
+    add(n === 3 ? triangle(c) : { k: 'poly', p: flat(sq), closed: true }, 0.003 + (sq === c ? 0.004 : 0.002) * (n - 3));
   }
-  return (best as { g: Geo } | null)?.g ?? null;
+  const one = (best as { g: Geo } | null)?.g ?? null;
+  const steps = stepped(join(resample(src, FINE)), D);
+  // 작은 단은 전체에 견주어 짧아 위에서는 펴져 버린다. 단을 살린 쪽이 어긋난 데가 뚜렷이 적으면 그쪽을 고른다.
+  if (!steps || !one) return steps ?? one;
+  // 변이 많은데 어딘가 기울었으면 직각인 방을 비뚤게 그린 것일 때가 많다
+  const askew = one.k === 'poly' && one.p.length > 8 && !level(one.p);
+  return worst(p, steps) < worst(p, one) * (askew ? 1.4 : 0.62) ? steps : one;
+}
+
+const level = (p: number[]) => p.every((_, i) => i % 2 || Math.abs(p[i] - p[(i + 2) % p.length]) < 1e-6 || Math.abs(p[i + 1] - p[(i + 3) % p.length]) < 1e-6);
+const FINE = 360;
+/** 가장 많이 어긋난 곳 */
+const worst = (p: V[], g: Geo) => {
+  const o = outline(g);
+  return Math.max(...p.map((q) => near(q, o)));
+};
+/** 모든 벽이 가로세로인 방을 나아가는 방향으로 읽는다. 벽이 여섯 개가 넘을 때만 쓴다. */
+function stepped(p: V[], D: number): Geo | null {
+  const q = soften([...p.slice(-6), ...p, ...p.slice(0, 6)], 3).slice(6, -6);
+  const n = q.length;
+  const at = (i: number) => q[((i % n) + n) % n];
+  // 0 오른쪽, 1 아래, 2 왼쪽, 3 위
+  const way = q.map((_, i) => ((Math.round(angle(at(i - 4), at(i + 4)) / (Math.PI / 2)) % 4) + 4) % 4);
+  let runs: { d: number; from: number; to: number }[] = [];
+  const first = way.findIndex((d, i) => d !== way[(i - 1 + n) % n]);
+  if (first < 0) return null;
+  for (let k = 0; k < n; k++) {
+    const d = way[(first + k) % n];
+    const l = runs[runs.length - 1];
+    if (l?.d === d) l.to = first + k;
+    else runs.push({ d, from: first + k, to: first + k });
+  }
+  const size = (r: (typeof runs)[number]) => r.to - r.from + 1;
+  // 잠깐 흔들린 방향은 앞뒤 벽에 넘긴다
+  const least = Math.max(4, Math.round(n * 0.013));
+  for (;;) {
+    if (runs.length < 6) return null;
+    const i = runs.reduce((m, r, k) => (size(r) < size(runs[m]) ? k : m), 0);
+    if (size(runs[i]) >= least) break;
+    const l = runs[(i - 1 + runs.length) % runs.length];
+    const r = runs[(i + 1) % runs.length];
+    if (l === r) return null;
+    const cut = runs[i];
+    runs = runs.filter((x) => x !== cut);
+    // 앞뒤가 같은 방향이면 한 벽이다. 처음과 끝에 걸친 것은 번호가 이어지게 옮긴다.
+    if (l.d === r.d) {
+      const span = (((r.to - l.from) % n) + n) % n;
+      l.to = l.from + span;
+      runs = runs.filter((x) => x !== r);
+    }
+  }
+  if (runs.length % 2 || runs.length > 16 || runs.some((r, i) => (r.d + runs[(i + 1) % runs.length].d) % 2 === 0)) return null;
+  const sides = runs.map((r) => {
+    const trim = Math.floor(size(r) * 0.2);
+    const pts = Array.from({ length: size(r) - trim * 2 }, (_, k) => at(r.from + trim + k));
+    const flat = r.d % 2 === 0;
+    const [a, b] = [pts[0], pts[pts.length - 1]];
+    const lean = Math.atan2(Math.abs(flat ? b[1] - a[1] : b[0] - a[0]), Math.abs(flat ? b[0] - a[0] : b[1] - a[1]) || 1e-9) / DEG;
+    // 긴 벽이 기울었으면 비스듬한 방이다
+    return { flat, at: mean(pts.map((v) => v[flat ? 1 : 0])), ok: dist(a, b) < 0.2 * D || lean < 12 };
+  });
+  if (sides.some((x) => !x.ok)) return null;
+  const c = sides.map((x, i): V => {
+    const l = sides[(i - 1 + sides.length) % sides.length];
+    return x.flat ? [l.at, x.at] : [x.at, l.at];
+  });
+  if (c.some((v, i) => dist(v, c[(i + 1) % c.length]) < 0.03 * D)) return null;
+  const g: Geo = { k: 'poly', p: flat(c), closed: true };
+  return misfit(p, g, D) < 0.02 && worst(p, g) < 0.05 * D ? g : null;
+}
+
+/** 좁은 네모의 양 끝이 뭉툭한지. 끝이 뾰족하면 눈 모양이거나 왔다 갔다 한 글씨다. */
+function ends(p: V[], R: ReturnType<typeof minRect>): boolean {
+  const long = R.w > R.h;
+  const [c, s] = [Math.cos(R.r), Math.sin(R.r)];
+  const [half, wide] = long ? [R.w, R.h] : [R.h, R.w];
+  return [-1, 1].every((d) => {
+    const v = p.flatMap((q) => {
+      const [x, y] = [q[0] - R.cx, q[1] - R.cy];
+      const [u, w] = [x * c + y * s, -x * s + y * c];
+      const [a, b] = long ? [u, w] : [w, u];
+      return a * d > half * 0.86 ? [b] : [];
+    });
+    return v.length > 1 && Math.max(...v) - Math.min(...v) > wide * 1.1;
+  });
 }
 
 /** 덜 닫혔거나 지나친 끝을 조금씩 옮겨 한 바퀴를 잇는다 */
@@ -406,13 +500,13 @@ function triangle(t: V[]): Geo {
   return { k: 'poly', p: flat(t), closed: true };
 }
 
-/** 모든 변이 가로세로에 가까운 도형(ㄱ자, ㄷ자 평면 등)은 직각으로 맞춘다 */
-function squareLoop(c: V[]): V[] {
+/** 모든 변이 가로세로에 가까운 도형(ㄱ자, ㄷ자 평면 등)은 직각으로 맞춘다. 짧은 변은 손이 조금만 떨려도 많이 기울므로 넉넉히 본다. */
+function squareLoop(c: V[], D: number): V[] {
   const n = c.length;
   const side = c.map((q, i) => {
     const r = c[(i + 1) % n];
     const t = between(angle(q, r), 0) % 90;
-    if (Math.min(t, 90 - t) > 14) return null;
+    if (Math.min(t, 90 - t) > (dist(q, r) < 0.2 * D ? 26 : 14)) return null;
     return Math.abs(r[0] - q[0]) > Math.abs(r[1] - q[1]) ? { flat: true, at: (q[1] + r[1]) / 2 } : { flat: false, at: (q[0] + r[0]) / 2 };
   });
   if (side.some((s, i) => !s || s.flat === side[(i + 1) % n]?.flat)) return c;

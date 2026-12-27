@@ -30,7 +30,7 @@
   body { font: 16px/26px var(--note-font); }
   *, *::before, *::after { border-radius: 0 !important; }
   /* 글자 크기는 하나뿐이다. 좁은 달력 칸과 그림 위의 글만 따로 정한다. */
-  body :not(.cal-scroll *, .mini-grid *, .board-page, .dot, .feed-dot) { font-size: inherit !important; }
+  body :not(.cal-scroll *, .mini-grid *, .board-page, .dot, .feed-dot, .sym-art text) { font-size: inherit !important; }
   :is(h1, h2, h3, h4, .ProseMirror, .card-body, .md, .cal-open, .web-text, .page-name) { line-height: inherit; }
   :is(code, pre, textarea) { font-family: inherit !important; }
   :focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
@@ -253,7 +253,12 @@
   .drive-up { min-height: 0; padding: 4px 14px; border: 0; } .drive-open { min-height: 0; padding: 5px 8px 5px 14px; } .drive-row .icon { min-height: 0; } .ask-save, .drive-work { border: 1px solid var(--dim); }
   :is(.main, .popover, .modal, .toast, .editor-scroll), .modal > * { animation: none !important; }
   .sheet-bar, .gauge { background: #000; }
-  .sheet-tools .btn.on { background: var(--accent); color: var(--accent-text); }
+  .door-kind::before, .door-kind::after, .ask-sketch > div .btn::before, .ask-sketch > div .btn::after { content: none !important; }
+  .kit button { letter-spacing: -0.06em; font-size: 13px !important; span { font-size: inherit !important; white-space: normal; word-break: keep-all; line-height: 1.15; } } .kit-line.draw { animation: none !important; }
+  .dusk .kit-line.draw { background: #000; }
+  @media (min-width: 481px) { .kit button span { overflow-wrap: normal; } }
+  :is(.sheet-tools, .held, .keypad) .btn.on, .on > .sym-check { background: var(--accent); color: var(--accent-text); }
+  .tray .sep { height: 0; } .tray, .held, .keypad, .syms { border: 1px solid var(--line); } .sym-now::before, .sym-now::after, .sym-tile::before, .sym-tile::after { content: none !important; }
   .ink, .dot, .feed-dot { border-radius: 50% !important; }
 }
 

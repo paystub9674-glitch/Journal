@@ -1,5 +1,4 @@
 import { App as CapApp } from '@capacitor/app';
-import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { JSONContent } from '@tiptap/core';
 import {
   Archive, ArchiveRestore, ArrowLeft, ArrowUpDown, Bell, Brush, CheckCheck, Columns2, Combine, EllipsisVertical, Folder, FolderPlus, LayoutGrid, Menu as Burger, MessageCircleQuestion, Palette, Pin,
@@ -29,12 +28,13 @@ import {
 import { entries, searchDocs, TABS } from '../core/wikiDocs';
 import { deriveAll } from '../sheet/derive';
 import { AskPanel, askClaude } from './Ask';
+import { setBars, useMedia } from './bars';
 import { calendarBack, calendarFind, CalendarView, showEvent } from './CalendarView';
 import { hands, nodeFor } from './carry';
 import { useDevice } from './device';
 import { DiaryView } from './DiaryView';
 import { parentOf } from '../core/drive';
-import { DriveView, MoveBox } from './DriveView';
+import { DriveView } from './DriveView';
 import { warmUp } from '../editor/warm';
 import { clickSuppressed, installTouchGuard, marqueeStart, pickByClick, pressStart, type Anchor, slideStart, useDrag } from './dnd';
 import { glide, rise, rowOf, smooth, spots, still, type Spots } from './motion';
@@ -46,6 +46,7 @@ import { LedgerView } from './Ledger';
 import { ColorMenu, flatFolders, FolderMenu, TagMenu } from './menus';
 import { announceAlerts, announceFired, ensureNotifications } from './notify';
 import { Backdrop } from './Modal';
+import { MoveBox } from './MoveBox';
 import { NoteCard, NoteRow } from './NoteView';
 import { PopButton } from './Popover';
 import { PullSync } from './PullSync';
@@ -71,8 +72,6 @@ const VIEWS: [ViewMode, typeof LayoutGrid, string][] = [
   ['split', Columns2, '계층형']
 ];
 interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boolean }
-/** 화면 테마마다 상태 표시줄에 쓰는 색 */
-const BARS = { light: '#f4f4f4', dark: '#181818', terminal: '#000000' };
 /** 목록 말고 따로 만든 화면 */
 const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger', 'drive'];
 const SORTS: Record<SortKey, string> = { created: '최근 작성순', edited: '최근 수정순', title: '제목순', manual: '사용자 지정' };
@@ -89,17 +88,6 @@ function recentGroups(list: Note[]): { title: string; notes: Note[] }[] {
   for (const n of list) out[steps.findIndex(([from]) => dayKey(new Date(n.editedAt)) >= from)].notes.push(n);
   return out.filter((g) => g.notes.length);
 }
-
-const useMedia = (q: string) => {
-  const [m, setM] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const l = matchMedia(q);
-    const f = () => setM(l.matches);
-    l.addEventListener('change', f);
-    return () => l.removeEventListener('change', f);
-  }, [q]);
-  return m;
-};
 
 /** 처음 여는 기기면 로그인 화면을, 아니면 Journal을 보인다 */
 export function App() {
@@ -127,8 +115,7 @@ export function App() {
       document.documentElement.dataset.theme = look;
       // 잠금 화면은 설정을 읽기 전에 나오므로 따로 적어 둔다
       if (!isNative) localStorage.setItem('look', look);
-      document.querySelector('meta[name=theme-color]')?.setAttribute('content', BARS[look]);
-      if (isNative) void SystemBars.setStyle({ style: look === 'light' ? SystemBarsStyle.Light : SystemBarsStyle.Dark });
+      setBars(look);
     };
     f();
     dark.addEventListener('change', f);
@@ -345,7 +332,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   back.current = (esc) => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     else if (document.querySelector('[data-close]')) document.querySelector<HTMLElement>('[data-close]')!.click();
-    else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon')!.click();
+    else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon, .sheet .kit button')!.click();
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
@@ -933,7 +920,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
     return [
       { name: '새 메모', en: 'new', hint: 'Ctrl+N', run: () => void create('text') },
       { name: '체크리스트', en: 'check', run: () => void create('checklist') },
-      { name: '필기', en: 'draw', run: () => void create('draw') },
+      { name: '스케치', en: 'draw', run: () => void create('draw') },
       { name: '사진', en: 'photo', run: () => void create('photo') },
       ...own,
       ...(picked.size > 1 ? [{ name: '병합', en: 'merge', run: () => void merge() }] : []),
@@ -1079,7 +1066,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
   /** 오른쪽 아래의 새로 쓰기 단추. 태블릿에서는 늘 두고, 펜으로 그리기도 함께 둔다. */
   const fab = !term && canCreate && !picked.size && (tablet ? view === 'split' || !shown : phone && !shown) && (
     <div className="fab-row">
-      {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 그림" title="펜으로 그리기"><Brush size={20} /></button>}
+      {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 스케치" title="펜으로 그리기"><Brush size={20} /></button>}
       <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모" title="새 메모"><Plus size={26} /></button>
     </div>
   );
@@ -1152,7 +1139,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
                 {phone ? canCreate && !picked.size && (
                   <>
                     {tool('/체크', '새 체크리스트', () => void create('checklist'))}
-                    {tablet && tool('/필기', '새 그림', () => void create('draw'))}
+                    {tablet && tool('/스케치', '새 스케치', () => void create('draw'))}
                     {newFolder}
                     {tool('/새 메모', '새 메모', () => void create('text'))}
                   </>
@@ -1163,7 +1150,7 @@ function Journal({ asker, answered }: { asker: string | null; answered: () => vo
                     {here && !dual ? <span className="term-note" ref={setBar} /> : (
                       <>
                         {tool('/체크', '새 체크리스트', () => void create('checklist'))}
-                        {tablet && tool('/필기', '새 그림', () => void create('draw'))}
+                        {tablet && tool('/스케치', '새 스케치', () => void create('draw'))}
                         {tool('/사진', '새 사진 메모', () => void create('photo'))}
                       </>
                     )}

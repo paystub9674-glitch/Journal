@@ -233,6 +233,8 @@ await step('파일 정리', async () => {
   await pc.shot('d5-move');
   await box.getByRole('button', { name: '‘보관함’으로 옮기기' }).click();
   await toast(P, '옮겼습니다');
+  // 알림이 먼저 뜨고 목록은 조금 뒤에 새로 그려진다
+  await row(P, '바뀐 이름.hwp').waitFor({ state: 'detached' });
   ok('고른 폴더로 옮긴다', mock.files.has('/업무/보관함/바뀐 이름.hwp') && !(await rows(P)).includes('바뀐 이름.hwp'));
   const [fc] = await Promise.all([P.waitForEvent('filechooser'), (async () => { await P.getByRole('button', { name: 'Drive에 더하기' }).click(); await P.locator('.popover').getByRole('button', { name: '파일 올리기' }).click(); })()]);
   await fc.setFiles([{ name: '메모.txt', mimeType: 'text/plain', buffer: Buffer.from('new') }, { name: '새것.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
