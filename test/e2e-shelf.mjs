@@ -100,10 +100,12 @@ await step('메모를 올리고 폴더에 복사·이동', async () => {
   await d.shot('shelf-ask');
   await say('복사');
   await P.getByText('‘현장’에 복사했습니다').waitFor();
-  ok('복사하면 클립보드에 남는다', await count() === 1);
+  ok('복사하면 클립보드에서 빠지고, 남은 것이 없으면 클립보드도 사라진다', await count() === 0 && await P.locator('.shelf').count() === 0);
   await t.synced(P);
   const copy = notes().find((n) => n.title === '회의의 복사본');
   ok('사본이 그 폴더에 생기고 원래 메모는 그대로다', copy?.folderId === 'f1' && noteOf('c').folderId === null && copy.archived);
+  await side('Inbox').locator('.side-link').click();
+  await drag(row('회의'), CORNER);
   await open();
   await drag(held('회의'), side('현장'));
   await say('이동');
@@ -129,8 +131,10 @@ await step('일정을 다른 날과 메모에', async () => {
   await say('복사');
   await P.getByText('12월 30일에 복사했습니다').waitFor();
   await until(() => edits().some((e) => e.op === 'add'));
+  ok('복사한 것만 빠지고 나머지는 남는다', await count() === 1);
   const add = edits().find((e) => e.op === 'add');
   ok('같은 시각에 하나 더 만든다', add?.set.title === '현장 확인' && add.set.start === Date.parse('2026-12-30T14:00:00+09:00') && add.set.end === Date.parse('2026-12-30T15:30:00+09:00') && add.set.note === '사다리 챙기기', JSON.stringify(add));
+  await drag(item('현장 확인'), CORNER);
   await open();
   await drag(held('현장 확인'), dayCell('2026-12-31'));
   await say('이동');
@@ -159,7 +163,7 @@ await step('일정을 다른 날과 메모에', async () => {
   await d.shot('shelf-tie');
   await P.mouse.up();
   await P.getByText('이었습니다').waitFor();
-  ok('이으면 클립보드에 남는다', await count() === 1);
+  ok('이으면 클립보드에서 빠진다', await count() === 0);
   await t.synced(P);
   ok('메모에 일정이 이어진다', noteOf('b').events?.[0]?.uid === 'w3' && noteOf('b').events[0].title === '도면 검토 기간');
   await clear();
@@ -176,8 +180,7 @@ await step('메모를 일정과 날짜에', async () => {
   await P.mouse.up();
   await P.getByText('이었습니다').waitFor();
   await t.synced(P);
-  ok('메모를 일정에 놓아도 이어진다', noteOf('a').events?.[0]?.uid === 'w3');
-  await clear();
+  ok('메모를 일정에 놓아도 이어진다', noteOf('a').events?.[0]?.uid === 'w3' && await count() === 0);
   // 캘린더의 리마인더
   await drag(P.locator('.cal-item.reminder', { hasText: '울릴 메모' }), CORNER);
   await open();
@@ -207,8 +210,7 @@ await step('첨부와 Drive', async () => {
   await drag(held('현장 사진.png'), dr('사무실'));
   await say('복사');
   await P.getByText('폴더에 복사했습니다').waitFor();
-  ok('Drive의 폴더에 올라간다', paths('/사무실/').includes('현장 사진.png'), paths('/사무실/').join());
-  await clear();
+  ok('Drive의 폴더에 올라간다', paths('/사무실/').includes('현장 사진.png') && await count() === 0, paths('/사무실/').join());
   // Drive에서 메모로
   await dr('사무실').locator('.drive-open').click();
   await dr('견적.txt').waitFor();
@@ -236,6 +238,7 @@ await step('제도한 스케치', async () => {
   const paper = () => noteOf('b').attachments?.find((a) => a.mime === 'application/x-journal-paper');
   await until(() => paper()?.ink && mock.text(`/Journal/files/${paper().ink}`));
   const got = JSON.parse(mock.text(`/Journal/files/${paper().ink}`));
+  await drag(P.locator('.ProseMirror .sheet-open'), CORNER);
   ok('벽과 치수, 문, 축척까지 그대로 복사되고 원래 것과 따로 있다', JSON.stringify([got.pages, got.mode, got.per]) === JSON.stringify([plan.pages, 'plan', 200]) && paper().ink !== 'plan.json' && noteOf('s').attachments[0].ink === 'plan.json', JSON.stringify(paper()));
   await side('Drive').locator('.side-link').click();
   await P.locator('.drive-row', { hasText: '사무실' }).waitFor();
@@ -280,6 +283,13 @@ await step('메모를 Drive로', async () => {
   await until(() => paths('/사무실/자료/').includes('회의.txt'));
   const text = mock.text('/사무실/자료/회의.txt');
   ok('글 파일로 올라간다', text?.startsWith('\ufeff회의\r\n') && text.includes('배수 펌프 점검') && text.includes('2026-12-24 작성'), JSON.stringify(text));
+  await until(async () => await count() === 1);
+  ok('복사한 메모만 빠진다', await count() === 1);
+  await side('현장').locator('.side-link').click();
+  await drag(row('회의'), CORNER);
+  await side('Drive').locator('.side-link').click();
+  await dr('사무실').locator('.drive-open').click();
+  await dr('자료').waitFor();
   await open();
   await drag(held('회의'), dr('자료'));
   await ask.getByText('PDF', { exact: true }).click();
@@ -317,6 +327,8 @@ await step('긴 메모의 쪽 나누기', async () => {
 });
 
 await step('다시 열어도 남는다', async () => {
+  ok('쓴 것은 모두 빠져 클립보드가 없다', await P.locator('.shelf').count() === 0);
+  await drag(row('첨부가 든 메모'), CORNER);
   ok('올려 둔 것이 있다', await count() === 1);
   await P.reload();
   await btn.waitFor();

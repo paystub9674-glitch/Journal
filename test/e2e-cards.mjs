@@ -47,11 +47,11 @@ for (const [q, who] of [[P, 'PC'], [M, '휴대폰']])
       return { name: (c.querySelector('h3')?.textContent ?? '').slice(0, 12), w: b.width, h: b.height, pic: t ? (t.bottom - b.top) / b.height : 0, cut: x.scrollHeight > x.clientHeight + 1, seen: x.clientHeight, over: last.bottom - b.bottom, r: t ? t.height / t.width : 0 };
     }));
     const of = (n) => all.find((c) => c.name.startsWith(n));
-    ok(`${who}: 카드가 모두 너비의 158.5%다`, all.length === 10 && all.every((c) => Math.abs(c.h / c.w - 1.585) < 0.01), JSON.stringify(all));
+    ok(`${who}: 카드가 모두 너비의 130%다`, all.length === 10 && all.every((c) => Math.abs(c.h / c.w - 1.3) < 0.01), JSON.stringify(all));
     ok(`${who}: 글이 넘치면 그림은 위에서 40%를 넘지 않는다`, ['세로 사진과 긴 글', '필기와 긴 글'].every((n) => of(n.slice(0, 12)).cut && of(n.slice(0, 12)).pic <= 0.401 && of(n.slice(0, 12)).pic > 0.39), JSON.stringify(all));
     ok(`${who}: 글이 다 보이면 그림이 40%보다 커도 그대로 둔다`, of('세로 사진과 짧').pic > 0.45 && !of('세로 사진과 짧').cut && all.find((c) => !c.name).pic > 0.8, JSON.stringify(all));
     ok(`${who}: 작은 그림은 늘리지 않는다`, Math.abs(of('가로 사진과 긴').r - 0.3) < 0.02 && of('가로 사진과 긴').cut, JSON.stringify(of('가로 사진과 긴')));
-    ok(`${who}: 넘치는 글에도 읽을 자리가 남는다`, all.filter((c) => c.cut).every((c) => c.seen > 60), JSON.stringify(all));
+    ok(`${who}: 넘치는 글에도 읽을 자리가 남는다`, all.filter((c) => c.cut).every((c) => c.seen > 40), JSON.stringify(all));
     ok(`${who}: 카드 밖으로 나가는 것이 없다`, all.every((c) => c.over <= 0), JSON.stringify(all));
     await shot(q, q === P ? 'cards-pc' : 'cards-phone');
   });

@@ -23,7 +23,7 @@ import { copyEvent, moveEvent } from './events';
 /*
  * 클립보드. 메모, 일정, 첨부, Drive의 파일을 화면 오른쪽 아래에 끌어다 올려 두고, 다른 폴더나 캘린더, Drive를 연 다음 끌어 내려놓는다.
  * 올려 둔 것은 가리키기만 한다. 원래 것은 놓을 때까지 그대로이고, 이 기기에만 있다.
- * 옮기면 클립보드에서 빠지고 복사하거나 이으면 남아 여러 곳에 이어서 놓을 수 있다.
+ * 꺼내서 옮기거나 복사하거나 이으면 쓴 것만 클립보드에서 빠지고, 남은 것이 없으면 클립보드도 사라진다. 하지 못한 것은 남는다.
  */
 export type Bell = NonNullable<CalItem['bell']>;
 export type Item =
@@ -209,7 +209,10 @@ export async function land(t: string, all: Item[], at: { x: number; y: number })
     try {
       if (notes.length && copy) {
         let last = '';
-        for (const i of notes) last = await duplicate(i.noteId, placeIn(to));
+        for (const i of notes) {
+          last = await duplicate(i.noteId, placeIn(to));
+          unshelve([i.key]);
+        }
         toast(`${notes.length > 1 ? `메모 ${notes.length}개를` : what} ‘${name}’에 복사했습니다`, { label: '열기', run: () => hands.open(last) });
       } else if (notes.length) {
         await (to === 'archive' ? putAway(notes.map((i) => i.noteId), true) : moveToFolder(notes.map((i) => i.noteId), to));
@@ -233,9 +236,11 @@ export async function land(t: string, all: Item[], at: { x: number; y: number })
 async function tieAll(notes: Item[], e: FeedEvent | null | undefined, one?: string) {
   if (!e) return toast('그 일정을 찾지 못했습니다. 지워졌거나 이 기기에 없는 캘린더의 일정입니다');
   const ids = one ? [one] : notes.flatMap((i) => (i.k === 'note' ? [i.noteId] : []));
+  const tied = (id: string) => !!findNote(id)?.events?.some((x) => tieKey(x) === tieKey(tieOf(e)));
   for (const id of ids) await tieEvent(id, e);
+  unshelve(notes.filter((i) => tied(one ?? (i.k === 'note' ? i.noteId : ''))).map((i) => i.key));
   // 잠겨진 메모처럼 이을 수 없는 것은 tieEvent가 까닭을 알린다
-  if (ids.every((id) => findNote(id)?.events?.length)) toast(`${ids.length > 1 ? `메모 ${ids.length}개` : `‘${cut(nameOf(findNote(ids[0])!))}’ 메모`}와 일정 ‘${cut(e.title)}’${josa(e.title, '을')} 이었습니다`);
+  if (ids.every(tied)) toast(`${ids.length > 1 ? `메모 ${ids.length}개` : `‘${cut(nameOf(findNote(ids[0])!))}’ 메모`}와 일정 ‘${cut(e.title)}’${josa(e.title, '을')} 이었습니다`);
 }
 
 /* ---------- 달력의 날짜 ---------- */
@@ -281,8 +286,8 @@ async function onDay(date: string, list: Item[]) {
   const copy = async () => {
     try {
       let n = 0;
-      for (const { e, days } of events) if (await copyEvent(e, days)) n++;
-      for (const { i, b } of bells) { hands.bells(); await duplicate(i.noteId, { reminder: onceAt(sameTime(b.at, date)) }); n++; }
+      for (const { i, e, days } of events) if (await copyEvent(e, days)) { unshelve([i.key]); n++; }
+      for (const { i, b } of bells) { hands.bells(); await duplicate(i.noteId, { reminder: onceAt(sameTime(b.at, date)) }); unshelve([i.key]); n++; }
       if (n) toast(`${countOf(list)} ${day(date)}에 복사했습니다`);
     } catch (e) { said(e, '복사하지 못했습니다'); }
   };
@@ -322,7 +327,6 @@ async function dropSource(got: Awaited<ReturnType<typeof bring>>[]): Promise<str
       const now = (await listDrive(parentOf(g.item.path))).find((x) => driveKey(x.path) === driveKey(g.item.path));
       if (now && now.rev !== g.rev) { left++; continue; }
       if (now) await removeDrive(now);
-      unshelve([driveItem(g.item).key]);
     } catch { left++; }
   }
   return left ? `. Drive의 원본 ${left}개는 지우지 못해 그대로 두었습니다` : '';
@@ -338,8 +342,8 @@ async function fill(noteId: string, files: FileItem[], copy: boolean, at?: { x: 
       const a = attOf(i);
       if (!a) throw new Error('그 사이에 지워진 파일입니다');
       await toNote({ noteId: i.noteId, a }, noteId, at, copy);
-      if (!copy) unshelve([i.key]);
     }
+    unshelve([i.key]);
   }
   void deriveAll();
   if (!got.length) return '';
@@ -367,8 +371,12 @@ async function onNote(id: string, list: Item[], at?: { x: number; y: number }) {
   const to = findNote(id);
   if (!to) return;
   const notes = list.flatMap((i) => (i.k === 'note' ? [i.noteId] : []));
-  if (notes.length && at) editors.get(id)?.link(notes.map((x) => ({ id: x, name: nameOf(findNote(x)!) })), at.x, at.y);
-  for (const i of list) if (i.k === 'event') await tieAll([], await findEvent(i.link), id);
+  const editor = at && editors.get(id);
+  if (notes.length && editor) {
+    editor.link(notes.map((x) => ({ id: x, name: nameOf(findNote(x)!) })), at.x, at.y);
+    unshelve(list.flatMap((i) => (i.k === 'note' ? [i.key] : [])));
+  }
+  for (const i of list) if (i.k === 'event') await tieAll([i], await findEvent(i.link), id);
   const files = list.flatMap((i) => (i.k === 'att' || i.k === 'drive' ? [i] : []));
   if (!files.length) return;
   const no = whyNot(to);
@@ -412,24 +420,20 @@ async function onDrive(dir: string, list: Item[], what: string) {
       try {
         if (i.k === 'drive') {
           await (copy ? copyDrive : moveDrive)(i.item, dir);
-          if (!copy) unshelve([i.key]);
         } else if (i.k === 'att') {
           const a = attOf(i);
           if (!a) throw new Error('그 사이에 지워진 파일입니다');
           // 옮기지 못한 까닭은 toDrive가 알린다
           if (!(await toDrive({ noteId: i.noteId, a }, dir, copy))) continue;
-          if (!copy) unshelve([i.key]);
         } else if (i.k === 'note') {
           toast(`${countOf([i])} 파일로 만들어 올리는 중입니다`);
           const { noteToFiles } = await import('../pdf/noteFiles');
           const made = await noteToFiles(i.noteId, form, true);
           const at = made.files.length > 1 ? await freshDir(dir, made.name) : dir;
           for (const f of made.files) await uploadDrive(at, f);
-          if (!copy) {
-            await setTrashed([i.noteId], true);
-            unshelve([i.key]);
-          }
+          if (!copy) await setTrashed([i.noteId], true);
         }
+        unshelve([i.key]);
         done++;
       } catch (e) { bad.push(e instanceof Error ? why(e) : '하지 못했습니다'); }
     }

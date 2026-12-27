@@ -367,13 +367,13 @@ mark { background: #ffe36e; color: #1a1a1a; border-radius: 2px; }
 .chip.fired { background: var(--alert-soft); color: var(--alert); font-weight: 600; }
 
 /*
- * 카드형. 카드의 높이는 너비의 158.5%로 모두 같다. 마우스를 올리면 단추가 나오는 아래쪽 자리도 그 안에 든다.
+ * 카드형. 카드의 높이는 너비의 130%로 모두 같다. 마우스를 올리면 단추가 나오는 아래쪽 자리도 그 안에 든다.
  * 그림은 제 크기대로 두다가 글이 다 보이지 않으면 줄어든다. 카드 위에서 40%까지 줄고 나면 그다음부터 글이 잘린다.
  */
-.masonry { .col { container-type: inline-size; } .card { height: 158.5cqw; padding: 0 !important; } }
+.masonry { .col { container-type: inline-size; } .card { height: 130cqw; padding: 0 !important; } }
 .masonry .card-in { display: flex; flex-direction: column; height: 100%; padding: 12px 14px; border-radius: 11px; overflow: hidden; > * { flex: none; } > .card-body { flex: 1 1 auto; min-height: 0; max-height: none; animation: cut-text linear both !important; animation-timeline: scroll(self) !important; }
   h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } .chips { margin-top: auto; padding-top: 9px; max-height: 65px; overflow: hidden; } .thumbs ~ .web-mini ~ .web-mini { display: none; } }
-.masonry .thumbs { --own: calc(var(--r, 0.66) * (100cqw - 2px)); flex: 0 999999 var(--own); min-height: min(63.4cqw - 1px, var(--own)); img, .thumb-wait { height: 100%; max-height: none; min-height: 0; } &:not(.n1) { --own: calc(63.4cqw - 1px); } }
+.masonry .thumbs { --own: calc(var(--r, 0.66) * (100cqw - 2px)); flex: 0 999999 var(--own); min-height: min(52cqw - 1px, var(--own)); img, .thumb-wait { height: 100%; max-height: none; min-height: 0; } &:not(.n1) { --own: calc(52cqw - 1px); } }
 /* 글이 넘칠 때만 끝을 흐린다. 넘치지 않으면 스크롤할 것이 없어 움직임이 시작되지 않는다. 눈에 보이는 움직임은 아니라서 '움직임 줄이기'를 켜도 쓴다. */
 @keyframes cut-text { from, to { mask-image: linear-gradient(#000 calc(100% - 22px), transparent); } }
 @media (hover: hover) and (pointer: fine) { .masonry .card-in { padding-bottom: 45px; } }
