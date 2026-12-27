@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import type { Node } from '@tiptap/pm/model';
 import { isShutText, open, openText, shut, shutText } from './atrest';
 import { db, kvAll, kvDrop } from './db';
 
@@ -13,7 +14,22 @@ export interface Draft {
   content?: JSONContent;
   at: number;
 }
+/** 적을 때는 본문을 이미 글자로 바꾼 것(json)으로 받는다. 저장소에도 그대로 적어 다시 풀고 묶지 않는다. */
+type Written = Omit<Draft, 'content'> & { json?: string };
 const KEY = 'typing:';
+
+/** 글자 하나를 치면 그 줄만 새것이고 나머지 줄은 전과 같은 것이다. 줄마다 바꾼 글자를 기억해 고친 줄만 다시 바꾼다. */
+const lines = new WeakMap<Node, string>();
+export const jsonOf = (doc: Node): string => {
+  const out: string[] = [];
+  doc.forEach((n) => {
+    let s = lines.get(n);
+    if (s === undefined) lines.set(n, (s = JSON.stringify(n.toJSON())));
+    out.push(s);
+  });
+  return `{"type":${JSON.stringify(doc.type.name)},"content":[${out.join(',')}]}`;
+};
+const readable = ({ json, ...d }: Draft & Written): Draft => (json === undefined ? d : { ...d, content: JSON.parse(json) as JSONContent });
 
 let base: Awaited<ReturnType<typeof db>> | null = null;
 void Promise.resolve().then(db).then((d) => (base = d), () => {});
@@ -38,9 +54,9 @@ export async function putNow(key: string, value: unknown): Promise<void> {
  */
 const QUICK_MAX = 300_000;
 const quick = {
-  put(d: Draft) {
+  put({ json, ...d }: Written) {
     try {
-      const s = shutText(JSON.stringify(d));
+      const s = shutText(json === undefined ? JSON.stringify(d) : `${JSON.stringify(d).slice(0, -1)},"content":${json}}`);
       if (s.length < QUICK_MAX) localStorage.setItem(KEY + d.id, s);
       else localStorage.removeItem(KEY + d.id);
     } catch {
@@ -62,12 +78,45 @@ const quick = {
     }
   }
 };
-export function keepDraft(d: Draft) {
+/*
+ * 적는 데 걸린 시간의 열 배는 쉬었다가 다시 적는다. 짧은 메모는 글자마다 바로 적히고, 아주 긴 메모도 화면이 멈칫하지 않는다.
+ * 쉬는 동안 친 것은 쉬는 때가 끝나거나 화면이 가려질 때 적는다.
+ */
+const REST = 10;
+let wait: { id: string; make: () => Written; timer: ReturnType<typeof setTimeout> } | null = null;
+let free = 0;
+function write(make: () => Written) {
+  const from = performance.now();
+  const d = make();
   quick.put(d);
   void putNow(KEY + d.id, d);
+  const to = performance.now();
+  free = to + (to - from > 2 ? Math.min((to - from) * REST, 400) : 0);
+}
+/** 아직 적지 않은 초안을 바로 적는다 */
+export function settleDraft() {
+  if (!wait) return;
+  clearTimeout(wait.timer);
+  const { make } = wait;
+  wait = null;
+  write(make);
+}
+globalThis.addEventListener?.('pagehide', settleDraft);
+globalThis.document?.addEventListener('visibilitychange', settleDraft);
+/** @param make 적을 때 부른다. 쉬는 동안에는 부르지 않는다 */
+export function keepDraft(id: string, make: () => Written) {
+  if (wait && wait.id !== id) settleDraft();
+  if (wait) return void (wait.make = make);
+  const left = free - performance.now();
+  if (left <= 0) return write(make);
+  wait = { id, make, timer: setTimeout(settleDraft, left) };
 }
 /** @param at 주면 그때 적은 초안일 때만 지운다. 되살리는 사이 새로 친 글의 초안을 지우지 않기 위해서다. */
 export async function dropDraft(id: string, at?: number): Promise<void> {
+  if (wait?.id === id && at === undefined) {
+    clearTimeout(wait.timer);
+    wait = null;
+  }
   quick.drop(id, at);
   if (at === undefined) return kvDrop(KEY + id);
   const tx = (await db()).transaction('kv', 'readwrite');
@@ -77,7 +126,7 @@ export async function dropDraft(id: string, at?: number): Promise<void> {
 /** 두 곳에 적힌 것 가운데 나중 것 */
 export async function allDrafts(): Promise<Draft[]> {
   const all = new Map<string, Draft>();
-  for (const d of [...(await kvAll<Draft>(KEY)), ...quick.all()])
+  for (const d of [...(await kvAll<Draft & Written>(KEY)).map(readable), ...quick.all()])
     if (!all.has(d.id) || d.at > all.get(d.id)!.at) all.set(d.id, d);
   return [...all.values()];
 }

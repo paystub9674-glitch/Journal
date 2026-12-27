@@ -25,11 +25,11 @@ export type Moved = Record<string, [string, string]>;
 export interface Step { what: string; done: number; all: number }
 
 const hex = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
-const gone = <T>(p: Promise<T>) => p.catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
+export const gone = <T>(p: Promise<T>) => p.catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
 /** 옮길 것 */
-const secret = (e: Entry) => e['.tag'] === 'file' && !!kindOf(e.path_lower) && !isFence(e.path_lower);
+export const secret = (e: Entry) => e['.tag'] === 'file' && !!kindOf(e.path_lower) && !isFence(e.path_lower);
 /** 글 묶음에는 옛 자리의 판 번호가 적혀 있어 옮기지 않고 새로 만든다 */
-const worth = (e: Entry) => secret(e) && !/^\/journal\/(pack\/|index\.json)/.test(e.path_lower);
+export const worth = (e: Entry) => secret(e) && !/^\/journal\/(pack\/|index\.json)/.test(e.path_lower);
 
 export const boxOf = (auth: Auth, s: Safe) =>
   new SafeBox(auth, fromB64(s.raw), { root: s.root, only: !!s.lite, id: s.vault.id, vault: JSON.stringify(s.vault), where: s.where });
@@ -113,12 +113,12 @@ export async function prepare(full: Dropbox, app: Auth, spare: string): Promise<
 }
 
 /* ---------- 2~3. 옮기고 견주기 ---------- */
-const CHUNK = 100;
-const BYTES = 40 * 1024 * 1024;
-const BEAT = 5 * 60_000;
+export const CHUNK = 100;
+export const BYTES = 40 * 1024 * 1024;
+export const BEAT = 5 * 60_000;
 
-/** 원래 것을 암호화해 올리고, 다시 받아 풀어 견준다. @returns 견준 것만 */
-async function carry(from: Dropbox, to: SafeBox, list: Entry[]): Promise<Moved> {
+/** 이쪽 것을 저쪽에 올리고, 다시 받아 견준다. 암호화한 쪽은 올릴 때 감싸고 받을 때 푼다. @returns 견준 것만 */
+export async function carry(from: Dropbox, to: Dropbox, list: Entry[]): Promise<Moved> {
   const got = (await pool(list, 8, async (e) => {
     const d = await gone(from.download(e.path_lower));
     return d && { path: e.path_lower, rev: d.rev, blob: d.blob, sum: await hex(d.blob) };
@@ -153,7 +153,7 @@ export async function moveAll(full: Dropbox, safe: Safe, on: (s: Step) => void):
       if (w.id !== safe.vault.id) throw new Error('다른 기기에서 이미 암호화했습니다. 동기화를 누른 다음 이 기기를 열어 주세요');
       return { safe: { ...safe, where: w }, map: await readMoved(box) };
     }
-    if (w.by !== where.by && Date.now() - w.at < 2 * BEAT) throw new Error('다른 기기에서 암호화하는 중입니다. 끝난 다음 이 기기를 열어 주세요');
+    if (w.state === 'moving' && w.by !== where.by && Date.now() - w.at < 2 * BEAT) throw new Error('다른 기기에서 암호화하는 중입니다. 끝난 다음 이 기기를 열어 주세요');
   }
   await say('moving');
   let map = (await kvGet<Moved>('safeDone')) ?? {};
@@ -202,7 +202,9 @@ export async function readMoved(box: SafeBox): Promise<Moved> {
 /** 옮기다 그만둔다. 원래 파일은 그대로 두고, 기다리던 기기를 풀어 준다. */
 export async function giveUp(full: Dropbox) {
   const d = await gone(full.download(WHERE));
-  if (d && (JSON.parse(await d.blob.text()) as Where).state === 'moving') await full.remove(WHERE);
+  const w = d && (JSON.parse(await d.blob.text()) as Where);
+  // 지우지 않고 적어 둔다. 전에 암호화했다가 끈 것을 아직 모르는 기기가 있을 수 있다
+  if (w?.state === 'moving') await full.put(WHERE, JSON.stringify({ ...w, state: 'off', at: 0 } satisfies Where), { mode: 'overwrite' });
   const next = await loadNext();
   if (next) await cutLink(boxOf(full.auth, next));
   await kvSet('safeNext', null);
@@ -211,10 +213,10 @@ export async function giveUp(full: Dropbox) {
 
 /* ---------- 이 기기를 새 자리에 맞추기 ---------- */
 /**
- * 동기화 기록의 판 번호를 새 자리의 것으로 바꾼다. 메모는 그대로다.
+ * 동기화 기록의 판 번호를 새 자리의 것으로 바꾼다. 메모는 그대로다. 암호화를 끄고 원래 자리로 돌아갈 때는 safe가 null이다.
  * 옮길 때의 판과 다른 것은 새 자리의 메모와 견주어 합친다. 도중에 꺼지면 옛 자리로 알고 있다가 처음부터 다시 한다.
  */
-export async function adopt(safe: Safe, map: Moved): Promise<void> {
+export async function adopt(safe: Safe | null, map: Moved): Promise<void> {
   const to = (path: string, rev: string | null) => (rev && map[path.toLowerCase()]?.[0] === rev ? map[path.toLowerCase()][1] : null);
   const same = (path: string, rev: string | null) => !!rev && Object.hasOwn(map, path.toLowerCase()) && map[path.toLowerCase()][1] === rev;
   await kvSet('cursor', null);
@@ -242,19 +244,19 @@ export async function adopt(safe: Safe, map: Moved): Promise<void> {
   await saveSafe(safe);
   await kvSet('safeNext', null);
   await kvSet('safeDone', null);
-  await kvSet('plainLeft', !safe.lite);
+  await kvSet('plainLeft', !!safe && !safe.lite);
 }
 
 /* ---------- 4. 원래 자리 치우기 ---------- */
-/** 옮긴 뒤에 옛 자리에 올라온 메모를 합친다 */
-async function absorbLate(box: SafeBox, late: Note, was: [string, string] | undefined): Promise<void> {
+/** 옮긴 뒤에 떠난 자리에 올라온 메모를 합친다. was는 옮길 때 그 메모가 암호화한 폴더에서 갖던 판이다 */
+export async function absorbLate(box: SafeBox, late: Note, was: string | undefined): Promise<void> {
   const g = (await loadGone()).gone[late.id];
   if (isDead(g)) {
     if (!isRisen(late, g)) return;
     await revive([late.id]);
   }
   // 옮길 때의 글을 기준으로 삼는다. 드롭박스가 그 판을 더 가지고 있지 않으면 두 글을 모두 남긴다
-  const base = was ? await box.download(`rev:${was[1]}`).then((d) => parseNote(d.blob)).catch((e) => { if (e instanceof TypeError) throw e; return null; }) : null;
+  const base = was ? await box.download(`rev:${was}`).then((d) => parseNote(d.blob)).catch((e) => { if (e instanceof TypeError) throw e; return null; }) : null;
   let loser: Note | null = null;
   await updateRec(late.id, (r) => {
     loser = null;
@@ -271,12 +273,17 @@ async function absorbLate(box: SafeBox, late: Note, was: [string, string] | unde
  * 옛 자리에 남은 것을 살핀다. 옮긴 그대로인 것은 치우고, 달라진 것은 합친다.
  * @returns 합친 메모까지 올린 다음에 부를 것. 이때 옛 자리에서 지운다.
  */
+/** 그 사이 어느 기기가 암호화를 끄기 시작했는지 */
+const turning = async (box: SafeBox) => { const v = await gone(box.readVault()); return !v || !!parseVault(v.text).undo; };
 export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | null> {
-  if (box.place.only) return null;
+  // 암호화를 끄는 중이면 원래 자리에 있는 것은 풀어 놓은 사본이다
+  if (box.place.only || box.undo) return null;
   if (box.left) await kvSet('plainLeft', true);
   if (!(await kvGet('plainLeft'))) return null;
   const { bare } = box;
   const list = ((await gone(bare.list(ROOT, null)))?.entries ?? []).filter(secret);
+  // 목록을 받은 다음에 본다. 암호화를 끄는 기기는 끈다고 적은 뒤에 풀어 올리므로, 목록에 그것이 있으면 여기서 반드시 알게 된다
+  if (await turning(box)) return null;
   const map = list.length ? await readMoved(box) : {};
   const did = (await kvGet<Record<string, string>>('late')) ?? {};
   const out: { path: string; rev: string; note?: string }[] = [];
@@ -289,7 +296,7 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
       const n = d && (await parseNote(d.blob).catch(() => null));
       if (!d || d.rev !== rev) return;
       if (n && did[path] !== rev) {
-        await absorbLate(box, n, path === notePath(n.id).toLowerCase() ? map[path] : undefined);
+        await absorbLate(box, n, path === notePath(n.id).toLowerCase() ? map[path]?.[1] : undefined);
         await kvUpdate<Record<string, string>>('late', {}, (l) => ({ ...l, [path]: rev }));
       }
       // 읽을 수 없는 것은 있는 그대로 옮겨 둔다
@@ -311,7 +318,7 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
     const ready: typeof out = [];
     for (const x of out) if (!x.note || !(await getRec(x.note))?.dirty) ready.push(x);
     const ok = await bare.removeMany(ready);
-    const clean = ok.every(Boolean) && ready.length === list.length && (await fence(bare));
+    const clean = ok.every(Boolean) && ready.length === list.length && (await fence(box));
     if (!clean) return;
     box.left = false;
     await kvSet('plainLeft', false);
@@ -319,11 +326,12 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
   };
 }
 
-const SIGN = '이 폴더에 있던 것은 암호화해서 옮겼습니다. Journal 8.2부터 읽을 수 있습니다.\n옛 버전의 Journal이 암호화하지 않은 메모를 다시 올리지 못하게 이 파일을 두었습니다. 지우지 마세요.\n';
+const SIGN = '이 폴더에 있던 것은 암호화해서 옮겼습니다. Journal 8.3부터 읽을 수 있습니다.\n옛 버전의 Journal이 암호화하지 않은 메모를 다시 올리지 못하게 이 파일을 두었습니다. 지우지 마세요.\n';
 /** 비워진 폴더를 치우고 그 자리를 막는다. @returns 그 사이 새로 올라온 것이 있으면 false */
-async function fence(bare: Dropbox): Promise<boolean> {
+async function fence(box: SafeBox): Promise<boolean> {
+  const { bare } = box;
   const all = ((await gone(bare.list(ROOT, null)))?.entries ?? []).filter((e) => !!kindOf(e.path_lower));
-  if (all.some((e) => secret(e))) return false;
+  if (all.some((e) => secret(e)) || (await turning(box))) return false;
   // 폴더만 남은 것은 가장 바깥 것만 지운다
   for (const e of all) if (e['.tag'] === 'folder' && !all.some((x) => x !== e && x['.tag'] === 'folder' && e.path_lower.startsWith(`${x.path_lower}/`))) await bare.remove(e.path_lower);
   for (const f of FENCES) if (!all.some((e) => e['.tag'] === 'file' && e.path_lower === f)) await gone(bare.put(`/Journal${f.slice(ROOT.length)}`, SIGN, { mode: 'add' })).catch((e) => { if (!(e instanceof DbxError && e.conflict)) throw e; });

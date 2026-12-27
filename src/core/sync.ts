@@ -1,7 +1,7 @@
 import { allFeeds, allRecs, clearWiki, dropFeed, dropFile, editFeed, editRecs, getFeed, getFile, getRec, kvGet, kvSet, kvUpdate, markFilesPending, pendingFileIds, putFile, updateRec, type Rec } from './db';
 import { takeAlerts } from './alerts';
 import { pushClaude, seeClaude, takeOrders, type OrderFile } from './claude';
-import { Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
+import { AuthLostError, Dropbox, DbxError, pool, type Entry, type WriteMode } from './dropbox';
 import { dropGraves, isDead, isNews, isOld, isRisen, keepLost, loadGone, loadGraves, mark, mergeGone, putGone, revive, sameGone, sweepLost, updateGone, wrote, type GoneMap, type GoneRec } from './gone';
 import { adoptTune, anyHand, deviceId, loadHand, mergeHand, sameHand, updateHand, type Hand } from './hand';
 import { dropHistory, forgetVersions, heldByVersions, HISTORY, pullVersions, pushVersions } from './history';
@@ -10,11 +10,12 @@ import { forgetLog, log, pushLog } from './log';
 import type { Where } from './keys';
 import { undelete } from './lost';
 import { mergeMeta, mergeNote, sameMeta, sameNote } from './merge';
+import { takeSealed } from './back';
 import { takeLate } from './move';
 import { emptyMeta, noteFiles, PAPER, uid, webFiles, type Meta, type Note } from './model';
 import { keepPacks, mustRedo, noteChanged, seePacks, takePacks } from './pack';
 import { settle } from './reminders';
-import { SafeBox, SealError, WHERE } from './safe';
+import { isFence, SafeBox, SealError, unfence, WHERE } from './safe';
 import { fill, isThin, isUnread } from './thin';
 import { hash } from './records';
 import { exportRecords, INBOX, syncWiki, WIKI } from './wiki';
@@ -53,7 +54,7 @@ export const filePath = (id: string) => FILES + id;
 export const feedPath = (id: string) => `${ROOT}/calendar/${id}.ics`;
 const EDITS = `${ROOT}/calendar/edits/`;
 const feedIdOf = (path: string) => /\/calendar\/([^/]+)\.ics$/.exec(path)?.[1] ?? null;
-const noteIdOf = (path: string) => (path.startsWith(NOTES) && path.endsWith('.json') ? path.slice(NOTES.length, -5) : null);
+export const noteIdOf = (path: string) => (path.startsWith(NOTES) && path.endsWith('.json') ? path.slice(NOTES.length, -5) : null);
 
 interface MetaRec {
   meta: Meta;
@@ -232,8 +233,11 @@ async function vanished(dbx: Dropbox, id: string, quiet = false): Promise<Rec | 
     gone = kept = null;
     if (!r) return undefined;
     const from = r.base ?? r.was ?? null;
-    const known = !!g?.h.includes(mark(r.note)) && isDead(g);
-    const own = from ? r.dirty && !known && wrote(r.note, from) : !isDead(g) || isRisen(r.note, g);
+    const now = mark(r.note);
+    const known = !!g?.h.includes(now) && isDead(g);
+    // 올렸다는 답을 받지 못한 채 이어 쓴 글은 드롭박스에 간 적이 없다. 지운 기기가 비슷한 때에 고쳤어도 몰랐던 글이다.
+    const unsaid = !!r.sent?.length && r.dirty && !r.sent.includes(now) && !known && !g?.o?.includes(now);
+    const own = from ? r.dirty && !known && wrote(r.note, from) : !isDead(g) || unsaid || isRisen(r.note, g);
     if (own) {
       if (r.rev || isDead(g)) kept = r.note;
       return { id, note: r.note, base: null, rev: null, dirty: true, ...(from ? { was: from } : {}), ...(r.sent ? { sent: r.sent } : {}) };
@@ -492,7 +496,8 @@ export class MovingError extends Error {}
 /** 옮기다 꺼진 기기를 언제까지나 기다리지는 않는다 */
 const PATIENCE = 30 * 60_000;
 async function checkMoved(dbx: Dropbox, sign: Entry | undefined): Promise<void> {
-  if (dbx instanceof SafeBox || sign?.['.tag'] !== 'file') return;
+  if (dbx instanceof SafeBox) return checkUndo(dbx);
+  if (sign?.['.tag'] !== 'file') return;
   let w: Where;
   try {
     w = await parse((await dbx.download(WHERE)).blob);
@@ -501,7 +506,18 @@ async function checkMoved(dbx: Dropbox, sign: Entry | undefined): Promise<void> 
     throw e;
   }
   if (w.state === 'done') throw new MovedError(w);
+  if (w.state === 'off') return;
   if (w.by !== (await deviceId()) && Date.now() - w.at < PATIENCE) throw new MovingError('다른 기기에서 메모를 암호화하고 있습니다. 끝날 때까지 기다립니다');
+}
+
+const whereNow = (dbx: Dropbox): Promise<Where | null> => dbx.download(WHERE).then(async (d) => JSON.parse(await d.blob.text()), (e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
+/** 다른 기기가 암호화를 끄는 중이거나 껐는지 본다. 그러면 암호화한 폴더에서 없어진 메모를 지운 것으로 보지 않는다 */
+async function checkUndo(dbx: SafeBox): Promise<void> {
+  const u = dbx.undo;
+  if (!u) return;
+  await dbx.stillOn();
+  if (u.done) throw new AuthLostError('다른 기기에서 암호화를 껐습니다. 드롭박스로 다시 로그인해 주세요. 이 기기의 메모는 그대로 있습니다');
+  if (u.by !== (await deviceId()) && Date.now() - u.at < PATIENCE) throw new MovingError('다른 기기에서 암호화를 끄고 있습니다. 끝날 때까지 기다립니다');
 }
 
 /** @returns alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일 가운데 이 기기가 맡은 것 */
@@ -530,6 +546,8 @@ async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[]; orde
   for (const e of page.entries) latest.set(e.path_lower, e);
   try {
     await checkMoved(dbx, latest.get(WHERE));
+    // 암호화를 껐는데 막아 둔 파일이 남았거나 늦게 생겼으면 치운다. 그대로 두면 아무것도 올리지 못한다
+    if (!(dbx instanceof SafeBox) && [...latest.values()].some((e) => e['.tag'] === 'file' && isFence(e.path_lower)) && (await whereNow(dbx))?.state === 'off') await unfence(dbx);
   } catch (e) {
     // 먼저 받기 시작한 것이 뒤늦게 저장되지 않게 기다린다
     await first?.notes;
@@ -830,6 +848,7 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   const lite = dbx instanceof SafeBox && dbx.place.only;
   let tidyUp: (() => Promise<void>) | null = null;
   if (dbx instanceof SafeBox) await apart('암호화하기 전의 파일', async () => (tidyUp = await takeLate(dbx)));
+  else await apart('암호화한 폴더에 남은 파일', async () => (tidyUp = await takeSealed(dbx)));
   await apart(META, () => pushMeta(dbx));
   await apart(HAND, () => checkHand(dbx));
   await apart('캘린더', () => pushFeeds(dbx));

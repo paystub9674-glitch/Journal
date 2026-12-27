@@ -22,6 +22,7 @@ import { ensureNotifications } from './notify';
 import { TidySettings } from './TidySettings';
 import { VaultForm } from './VaultForm';
 import { Backdrop } from './Modal';
+import { GooglePart } from './GooglePart';
 import { SafePart } from './SafePart';
 import { VersionPart } from './UpdatePart';
 import { WebLockPart } from './WebLockSettings';
@@ -40,7 +41,7 @@ const TABS: [Tab, string, LucideIcon, string][] = [
   ['bell', '알림', Bell, '알림 허용, 프로그램 알림'],
   ['safe', '잠금과 암호화', LockKeyhole, '드롭박스 암호화, 메모와 앱 잠금'],
   ['find', '찾기와 복구', FileSearch, '중복 메모, 사라진 메모, 기록'],
-  ['backup', '백업과 가져오기', Archive, 'zip 백업, 구글 킵, 삼성 노트'],
+  ['backup', '백업과 가져오기', Archive, 'zip과 구글 드라이브, 구글 킵, 삼성 노트'],
   ['claude', 'Claude', MessageCircleQuestion, '업무위키 정리, 묻기'],
   ...(isNative ? [['phone', '휴대폰', Smartphone, '빠른 메모, 위젯, Finder'] as [Tab, string, LucideIcon, string]] : []),
   ['keys', '단축키', Keyboard, '자판으로 쓰는 법']
@@ -116,7 +117,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
               {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!lite && <AlertPart />}</>}
               {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
               {at === 'find' && <><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
-              {at === 'backup' && <><BackupPart /><KeepPart /><SamsungPart /></>}
+              {at === 'backup' && <><BackupPart /><GooglePart /><KeepPart /><SamsungPart /></>}
               {at === 'claude' && <><TidySettings /><ClaudePart /></>}
               {at === 'phone' && <><QuickPart /><WidgetPart /><FinderPart /></>}
               {at === 'keys' && <KeysPart />}

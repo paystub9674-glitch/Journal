@@ -72,8 +72,8 @@ export interface HeardState {
 interface RemindersPlugin {
   /** dirty: 아직 올리지 못한 메모, cursor: 드롭박스에서 어디까지 받았는지 */
   setAll(o: { items: NativeItem[]; alerts: NativeAlert[]; dirty: string[]; cursor: string | null }): Promise<void>;
-  /** safe: 암호화한 폴더의 자리와 열쇠. 앱이 닫혀 있을 때 알림과 일정을 받는 데 쓴다. 이 앱만 읽을 수 있는 곳에 적힌다 */
-  setAuth(o: { appKey: string; refreshToken: string; safeRoot?: string; safeKey?: string }): Promise<void>;
+  /** plain: 열쇠 없이 동기화되는 것을 확인했다. safe: 암호화한 폴더의 자리와 열쇠. 앱이 닫혀 있을 때 알림과 일정을 받는 데 쓴다. 이 앱만 읽을 수 있는 곳에 적힌다 */
+  setAuth(o: { appKey: string; refreshToken: string; safeRoot?: string; safeKey?: string; plain?: boolean }): Promise<void>;
   clearAuth(): Promise<void>;
   /** go: 위젯에서 누른 것, pair: 카메라로 찍은 QR에 적힌 것(pair.ts) */
   takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null; go?: Go | null; pair?: string | null }>;
@@ -250,5 +250,5 @@ export function indexItems(notes: Note[]): IndexItem[] {
     .filter((x) => x.title || x.body);
 }
 
-export const nativeAuth = (a: Auth | null, safe: Safe | null) =>
-  a ? Native.setAuth({ appKey: a.appKey, refreshToken: a.refreshToken, ...(safe && { safeRoot: safe.root, safeKey: safe.raw }) }) : Native.clearAuth();
+export const nativeAuth = (a: Auth | null, safe: Safe | null, plain = false) =>
+  a ? Native.setAuth({ appKey: a.appKey, refreshToken: a.refreshToken, ...(safe && { safeRoot: safe.root, safeKey: safe.raw }), ...(plain && { plain }) }) : Native.clearAuth();

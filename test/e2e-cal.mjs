@@ -298,7 +298,7 @@ await step('휴대폰', async () => {
   await m.shot('630-phone-month');
   const head = await M.locator('.topbar button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
   ok('휴대폰에서도 글이 차지하는 줄만큼만 자리를 준다', await loose(M) === '', await loose(M));
-  ok('위쪽에는 메뉴, 달 이름, 찾기, 오늘만 있다', head.join() === '메뉴,날짜로 가기,일정 찾기,오늘', head.join());
+  ok('위쪽에는 메뉴, 달 이름, 미팅 불가 날짜, 찾기, 오늘만 있다', head.join() === '메뉴,날짜로 가기,미팅 불가 날짜 알리기,일정 찾기,오늘', head.join());
   ok('옆으로 넘치지 않는다', await M.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await day(M, '2026-12-10').locator('.cal-num').tap();
   await M.locator('.day-pop').waitFor();
