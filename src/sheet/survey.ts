@@ -7,7 +7,7 @@ import { boxOf, place, type Stroke } from './ink';
 import { crossed } from './measure';
 import { roomStroke } from './rooms';
 import type { Snapped } from './osnap';
-import { dist, onWall, type V } from './walls';
+import { dist, onWall, type V, type Wall } from './walls';
 
 /*
  * 제도에서 거리와 면적을 재는 일. 재는 동안 값을 보이고, 확인을 누르면 치수나 방의 면적으로 적는다.
@@ -38,6 +38,8 @@ interface Host {
   /** 화면의 px을 종이의 길이로 */
   reach: (px: number) => number;
   snap: (p: V, prev?: V) => Snapped;
+  /** 네모 안을 지나는 밑 도면의 선 */
+  beneath: (b: [number, number, number, number]) => Wall[];
   commit: (d: Draft) => void;
   say: (text: string) => void;
   /** 꼭짓점을 잡았다 */
@@ -152,7 +154,7 @@ export class Survey {
     this.from = this.grip = this.path = null;
     if (this.k === 'space' && !grip) {
       if (moved) {
-        const loop = path && hug(path, this.host.field(), this.host.reach(HUG));
+        const loop = path && this.round(path);
         if (loop) this.push(loop);
         else this.host.say('잴 곳의 둘레를 한 바퀴 둘러 주세요');
       } else {
@@ -171,6 +173,14 @@ export class Survey {
     if (this.k === 'dist' && !this.grip) this.ends = [];
     this.from = this.grip = this.path = null;
     this.tell();
+  }
+  /** 두른 둘레를 벽과 블록, 밑 도면의 선에 맞춘다 */
+  private round(path: V[]): V[] | null {
+    const r = this.host.reach(HUG);
+    const field = this.host.field();
+    const [xs, ys] = [path.map((p) => p[0]), path.map((p) => p[1])];
+    const more = this.host.beneath([Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r]);
+    return hug(path, more.length ? { ...field, walls: [...field.walls, ...more] } : field, r);
   }
   /** 찍어 온 모서리를 이어 둘레 하나로 닫는다 */
   private shut() {

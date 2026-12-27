@@ -10,6 +10,7 @@ import { loopsOf, netArea } from './area';
 import { roomText } from './rooms';
 import { outline } from './shapes';
 import { corners, frameOf, isSym, onSheet, rdp, SIZE, symStroke, touch, type Frame, type Sym, type SymAt } from './symbols';
+import { underBox, unpack, type Under } from './under';
 import { dist, isWall, onWall, TOUCH, unit, type V, type Wall } from './walls';
 
 /*
@@ -21,7 +22,7 @@ import { dist, isWall, onWall, TOUCH, unit, type V, type Wall } from './walls';
 /** 앱의 제도 화면과 같은 색: 벽과 문은 초록, 가구는 회색. 치수는 적은 값이 빨강, 미루어 안 값이 노랑, 정해진 크기가 파랑이다. */
 const LAYERS = {
   벽: { aci: 3, weight: 35 }, 벽_어림: { aci: 3, weight: 25, line: '어림' }, 문창: { aci: 3, weight: 13 }, 가구: { aci: 253, weight: 9 },
-  치수: { aci: 1, weight: 9 }, 치수_추론: { aci: 2, weight: 9 }, 치수_정확: { aci: 150, weight: 9 }, 글자: { aci: 7, weight: 13 }, 원본: { aci: 9, weight: 13 }
+  치수: { aci: 1, weight: 9 }, 치수_추론: { aci: 2, weight: 9 }, 치수_정확: { aci: 150, weight: 9 }, 글자: { aci: 7, weight: 13 }, 밑도면: { aci: 8, weight: 9 }, 밑도면_글자: { aci: 8, weight: 9 }, 원본: { aci: 9, weight: 13 }
 } as const;
 type LayerName = keyof typeof LAYERS;
 const on = (layer: LayerName): Look => ({ layer });
@@ -60,11 +61,18 @@ export interface Checked {
 /** 치수가 서로 맞는지 살핀다. 파일을 만들기 전에 화면에 알려 준다. */
 export function checkCad(ink: InkDoc): Checked {
   const field = fieldOf(ink.pages, ink.size?.[1] ?? 0);
-  const fit = fitDims(field, isPlan(ink) ? MM : undefined);
+  const under = isPlan(ink) ? underBox(ink.under) : null;
+  // 밑 도면 위에 그린 것은 이미 실제 크기라 치수가 없어도 그대로 옮긴다
+  const fit = fitDims(field, isPlan(ink) ? MM : undefined) ?? (under && asDrawn(field));
   const ends = fit?.segs.flatMap((s) => [s.p, s.q]) ?? [];
   const size = [0, 1].map((f) => (ends.length ? Math.max(...ends.map((v) => v[f])) - Math.min(...ends.map((v) => v[f])) : 0)) as V;
-  return { field, fit, ok: !!fit && !fit.clash.length, loose: new Set(fit?.segs.filter((s) => !s.known).map((s) => `${s.w.id}.${s.w.i}`)).size, size, scale: scaleFor(size) };
+  return { field, fit, ok: !!fit && !fit.clash.length, loose: new Set(fit?.segs.filter((s) => !s.known).map((s) => `${s.w.id}.${s.w.i}`)).size, size, scale: scaleFor(under ? [(under[2] - under[0]) * MM, (under[3] - under[1]) * MM] : size) };
 }
+/** 그린 크기 그대로 */
+const asDrawn = ({ walls }: Field): Fit => {
+  const carry = (p: V): V => [p[0] * MM, p[1] * MM];
+  return { clash: [], scale: MM, segs: walls.map((w) => ({ w, a: w.a, b: w.b, p: carry(w.a), q: carry(w.b), known: true })), dims: new Map(), opens: new Map(), carry };
+};
 /** A3 한 장에 눕히거나 세워 들어가는 가장 큰 축척 */
 const scaleFor = ([w, h]: V) => SCALES.find((k) => [[w, h], [h, w]].some(([x, y]) => x / k + AROUND * 2 <= A3[0] && y / k + AROUND * 2 <= A3[1])) ?? SCALES[SCALES.length - 1];
 
@@ -78,14 +86,19 @@ export function toDxf(ink: InkDoc, title: string, checked = checkCad(ink)): stri
   file.style(FONT, 'malgun.ttf', '', '맑은 고딕');
   const blocks = new Blocks(file);
 
-  const b = inkBounds(ink);
+  const { under } = ink;
+  const own = { ...ink, under: undefined };
+  const b = inkBounds(own);
   const k = fit?.scale ?? (isPlan(ink) ? MM : guess(field));
   const scale = ok ? checked.scale : b ? scaleFor([(b[2] - b[0]) * k, (b[3] - b[1]) * k]) : SCALES[0];
   let right = 0;
   let top = 0;
   const m = file.model;
   if (fit && ok) {
-    top = Math.max(...fit.segs.flatMap((s) => [s.p[1], s.q[1]]));
+    const u = underBox(under);
+    const go = under && shiftOf(fit);
+    top = Math.max(...fit.segs.flatMap((s) => [s.p[1], s.q[1]]), ...(u && go ? [go([0, u[3]])[1]] : []));
+    if (under && go) beneath(m, under, (p) => { const [x, y] = go(p); return [x, top - y]; });
     dimStyles(file, field, scale);
     fitted(m, blocks, field, wholeOf(ink).filter(isShape), fit, scale, ([x, y]) => [x, top - y]);
     right = m.box()![2];
@@ -94,13 +107,35 @@ export function toDxf(ink: InkDoc, title: string, checked = checkCad(ink)): stri
     const x0 = right ? right + Math.max(20 * scale, right * 0.08) : 0;
     const wrong = new Set(fit?.clash.flatMap((c) => [...c.one, ...c.two].map((d) => d.id)));
     drawn(m, blocks, ink, field, k, ([x, y]) => [x0 + (x - b[0]) * k, top - (y - b[1]) * k], wrong);
+    if (under && !(fit && ok)) beneath(m, under, ([x, y]) => [x0 + (x - b[0]) * k, top - (y - b[1]) * k]);
     const day = new Date(Math.min(...wholeOf(ink).map((s) => s.at).filter((n) => n > 0)));
     const name = [title, ...(Number.isNaN(+day) ? [] : [day.toLocaleDateString('ko-KR')]), '현장에서 그린 모양'].join('  ·  ');
     m.text(name, [x0, top - (b[3] - b[1]) * k - 6 * scale], ROOM * scale, { ...on('원본'), style: FONT, corner: true });
   }
   const [x0, y0, x1, y1] = m.box() ?? [0, 0, 1000, 1000];
   const pad = Math.max(x1 - x0, y1 - y0) * 0.04;
-  return file.toString([x0 - pad, y0 - pad, x1 + pad, y1 + pad], { layer: '벽', style: FONT, ...(fit && ok && { dim: DIMS[field.dims[0].s.d!.k][0] }) });
+  return file.toString([x0 - pad, y0 - pad, x1 + pad, y1 + pad], { layer: '벽', style: FONT, ...(fit && ok && field.dims.length && { dim: DIMS[field.dims[0].s.d!.k][0] }) });
+}
+/** 맞추면서 도면이 통째로 옮겨진 만큼 밑 도면도 옮긴다. 저마다 조금씩 옮겨진 것의 가운데 값을 쓴다. */
+function shiftOf(fit: Fit): (p: V) => V {
+  const mid = (f: 0 | 1) => { const l = fit.segs.flatMap((s) => [s.p[f] - s.a[f] * MM, s.q[f] - s.b[f] * MM]).sort((a, b) => a - b); return l[l.length >> 1] ?? 0; };
+  const [dx, dy] = [mid(0), mid(1)];
+  return ([x, y]) => [x * MM + dx, y * MM + dy];
+}
+/** 밑에 깐 도면의 선과 글자. 끄거나 지우기 쉽게 레이어를 따로 쓴다. */
+function beneath(m: Space, u: Under, to: (p: V) => P) {
+  if (u.off) return;
+  const { xy, from, fill, words } = unpack(u.d);
+  const at = (x: number, y: number): P => to([u.at[0] + x * u.k, u.at[1] + y * u.k]);
+  for (let i = 0; i < fill.length; i++) {
+    const v: P[] = [];
+    for (let j = from[i]; j < from[i + 1]; j++) v.push(at(xy[j * 2], xy[j * 2 + 1]));
+    const shut = v.length > 3 && Math.hypot(v[0][0] - v[v.length - 1][0], v[0][1] - v[v.length - 1][1]) < 1;
+    if (v.length === 2) m.line(v[0], v[1], on('밑도면'));
+    else m.poly(shut ? v.slice(0, -1) : v, shut, on('밑도면'));
+  }
+  // 글줄의 왼쪽 아래를 글의 가운데로 옮긴다
+  for (const w of words) if (!w.shx) m.text(w.s, at(w.x + (Math.cos(w.a) * w.w) / 2 + Math.sin(w.a) * w.h * 0.36, w.y + (Math.sin(w.a) * w.w) / 2 - Math.cos(w.a) * w.h * 0.36), w.h * u.k * MM * 0.74, { ...on('밑도면_글자'), style: FONT, turn: (-w.a * 180) / Math.PI });
 }
 /** 치수가 없는 스케치의 축척. 문이 있으면 문으로 어림한다. */
 function guess(field: Field): number {

@@ -103,7 +103,8 @@ export function CadSend({ ink, name, locked, fix, close }: { ink: InkDoc; name: 
         <h2>AutoCAD로 보내기</h2>
         {ok ? (
           <>
-            <p>치수대로 맞춘 도면({size.map(dimText).join(' × ')})과 현장에서 그린 모양을 파일 하나에 담습니다. A3에 1/{scale}로 출력하면 글자가 2.5 mm입니다.</p>
+            <p>{size[0] ? `치수대로 맞춘 도면(${size.map((n) => dimText(ink.under ? Math.round(n) : n)).join(' × ')})과 현장에서 그린 모양` : '밑 도면의 크기에 맞춰 그린 것'}을 파일 하나에 담습니다. A3에 1/{scale}로 출력하면 글자가 2.5 mm입니다.</p>
+            {ink.under && !ink.under.off && <p className="dim">밑에 깐 PDF의 선과 글자는 ‘밑도면’과 ‘밑도면_글자’ 레이어에 따로 들어갑니다. 필요 없으면 레이어를 끄면 됩니다.</p>}
             {loose > 0 && <p className="dim">벽 {loose}개는 치수가 모자라 그린 비율로 어림합니다. ‘벽_어림’ 레이어에 점선으로 들어갑니다.</p>}
           </>
         ) : <p>{fit ? '치수가 맞지 않아 현장에서 그린 모양만 담습니다.' : '벽에 적은 치수가 없어 그린 모양만 담습니다.'} 크기는 어림한 것이니 재어 쓰지 마세요.</p>}

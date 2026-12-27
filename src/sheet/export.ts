@@ -7,12 +7,14 @@ import { colorOf, frameOf, gapOf, isPlan, MM, PER, PERS, printLook, seen, SHEET,
 import { isOpen, openEnds } from './opens';
 import type { PageSource } from './source';
 import { isSym, symFills, symWide } from './symbols';
+import { paintUnder, type Under } from './under';
 
 /** 벽의 치수나 문, 창, 방 이름, 블록이 있는 종이의 PDF 아래에 적을 한 줄. 글만 쓴 종이면 적지 않는다. 날짜는 처음 그린 날이다. */
 function footOf(ink: InkDoc, name: string, scale = '축척 없음'): string | null {
   const all = Object.values(ink.pages).flat();
-  if (!all.some((s) => s.d || s.o || s.r || s.y)) return null;
-  const day = new Date(Math.min(...all.map((s) => s.at).filter((n) => n > 0)));
+  if (!ink.under && !all.some((s) => s.d || s.o || s.r || s.y)) return null;
+  const at = all.map((s) => s.at).filter((n) => n > 0);
+  const day = new Date(at.length ? Math.min(...at) : NaN);
   return [name, ...(Number.isNaN(+day) ? [] : [day.toLocaleDateString('ko-KR')]), `${scale}, 치수는 mm`].join('  ·  ');
 }
 
@@ -47,6 +49,7 @@ export async function exportPhoto(ink: InkDoc): Promise<Blob> {
     paintPattern(g, ink.bg, w, h, false, x0, x1);
   }
   g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+  if (look && ink.under && !ink.under.off) paintUnder(g, ink.under, look.px, 'black');
   paintInk(g, wholeOf(ink), undefined, { look });
   const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
   c.width = c.height = 0;
@@ -71,7 +74,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   const foot = src.kind === 'paper' ? footOf(ink, title || '스케치') : null;
   doc ??= await PDFDocument.create();
   const font = Object.values(ink.pages).some((l) => l.some((s) => s.n)) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
-  if (src.kind === 'paper' && isPlan(ink) && inkCount(ink)) {
+  if (src.kind === 'paper' && isPlan(ink) && inkBounds(ink)) {
     await planSheet(lib, doc, ink, font, title || '스케치');
     return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
   }
@@ -150,11 +153,31 @@ async function planSheet(lib: Lib, doc: Doc, ink: InkDoc, font: Font | null, nam
   const k = (MM / per) * PT;
   const [ox, oy] = box[2] - box[0] === (L * per) / MM && box[0] === 0 ? [0, 0] : [(W * PT - (box[2] - box[0]) * k) / 2, ((H - foot + side) * PT - (box[3] - box[1]) * k) / 2];
   const map: Spot = (x, y) => [ox + (x - box[0]) * k, H * PT - oy - (y - box[1]) * k];
-  await lay(lib, doc, doc.addPage([W * PT, H * PT]), wholeOf(ink), map, font, printLook(per));
+  const sheet = doc.addPage([W * PT, H * PT]);
+  if (ink.under && !ink.under.off) await underlay(doc, sheet, ink.under, map, printLook(per).px);
+  await lay(lib, doc, sheet, wholeOf(ink), map, font, printLook(per));
   // 치수대로 맞추지 않은 벽이 있으면 재어 쓰지 않도록 어림이라고 적는다
   const off = offDims(fieldOf(ink.pages, ink.size![1]).dims);
   const text = footOf(ink, name, `${off ? '약 ' : ''}1/${per} (${page.name})`);
   if (text) await footer(doc, text);
+}
+
+/** 밑에 깐 도면은 1인치에 400점인 그림으로 넣는다. 선이 아주 많아 선으로 옮기면 파일이 몹시 커진다. */
+async function underlay(doc: Doc, page: Page, u: Under, map: Spot, px: number) {
+  const [a, b] = [map(...u.at), map(u.at[0] + u.w * u.k, u.at[1] + u.h * u.k)];
+  const [w, h] = [b[0] - a[0], a[1] - b[1]];
+  const f = Math.min(400 / 72, 7000 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * f);
+  c.height = Math.round(h * f);
+  const g = c.getContext('2d')!;
+  const k = (w * f) / (u.w * u.k);
+  g.setTransform(k, 0, 0, k, -u.at[0] * k, -u.at[1] * k);
+  paintUnder(g, u, px, 'black');
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+  c.width = c.height = 0;
+  if (!blob) throw new Error('PDF로 만들지 못했습니다');
+  page.drawImage(await doc.embedPng(await blob.arrayBuffer()), { x: a[0], y: b[1], width: w, height: h });
 }
 
 /** 종이 가장자리의 여백(pt). 10 mm */

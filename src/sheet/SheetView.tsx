@@ -1,5 +1,5 @@
 import {
-  Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
+  Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FileText, FileX, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
   PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, SquareDashed, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,6 +7,7 @@ import { kvDrop, kvGet, kvSet } from '../core/db';
 import { uid, type Attachment } from '../core/model';
 import { putNow } from '../core/draft';
 import { tuneHere } from '../core/hand';
+import { josa } from '../core/josa';
 import { isNative } from '../core/native';
 import { getState, readAttachment, saveInk, saveSymbols, saveTune, toast, useStore } from '../core/store';
 import { AskSave } from '../ui/AskSave';
@@ -22,11 +23,11 @@ import { DoorKinds, Wides } from './DoorKinds';
 import type { LineInfo } from './draft';
 import type { Clash } from './fit';
 import { Gauge, scaleName } from './Gauge';
-import { inkCount, lastUsed, type InkDoc, type Pattern, type Stroke } from './ink';
+import { inkBounds, inkCount, lastUsed, type InkDoc, type Pattern, type Stroke } from './ink';
 import { KitKey } from './Kit';
 import { ApartCard, Keypad, LineCard, MakeCard, RoomCard, WideCard } from './Keypad';
 import { sheetKind } from './kind';
-import { CAD_INKS, modeOf, PER, PERS, type Mode } from './look';
+import { CAD_INKS, MM, modeOf, PER, PERS, type Mode } from './look';
 import { PT } from './measure';
 import type { OpenKind } from './opens';
 import type { PadInfo } from './pad';
@@ -43,6 +44,8 @@ import type { SurveyInfo } from './survey';
 import { SymDrawer, Thumb, useSymbols } from './SymDrawer';
 import { SIZE, type SymItem } from './symbols';
 import type { Tune } from './tune';
+import type { Under } from './under';
+import { UnderPick } from './UnderPick';
 
 const INKS = ['#1d2321', '#d23f31', '#e8820c', '#2f8f4e', '#1f6fd1', '#7a4fc4'];
 const MARKS = ['#ffd400', '#7bd15a', '#5cc7f2', '#ff8fb5', '#ffa64d'];
@@ -102,7 +105,7 @@ export interface LooseFile {
 const loose = (f: LooseFile): Attachment => ({ id: f.key, name: f.name, mime: f.mime, size: f.blob.size }) as Attachment;
 
 /** 도면·PDF·사진·종이를 전체 화면으로 보고 그 위에 쓴다 */
-export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { noteId?: string; attId: string; file?: LooseFile; /** 새로 만든 스케치를 무엇으로 시작할지 */ mode?: Mode; onClose: (blank: boolean) => void }) {
+export function SheetView({ noteId = '', attId, file, mode: first, under: laying = false, onClose }: { noteId?: string; attId: string; file?: LooseFile; /** 새로 만든 스케치를 무엇으로 시작할지 */ mode?: Mode; /** PDF 도면을 까는 것부터 시작한다 */ under?: boolean; onClose: (blank: boolean) => void }) {
   const note = useStore((s) => s.notes.find((n) => n.id === noteId));
   const a = file ? loose(file) : note?.attachments.find((x) => x.id === attId);
   const kind = a ? sheetKind(a) : null;
@@ -150,6 +153,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
   /** 거리를 정해 복사하는 중 */
   const [twin, setTwin] = useState<'ask' | 'aim' | null>(null);
   const [cad, setCad] = useState<InkDoc | null>(null);
+  /** 밑에 깔 PDF를 고르는 중 */
+  const [under, setUnder] = useState(laying);
   /** 어긋난 치수를 고치러 갈 때의 치수들과 고친 뒤에 할 일. 고치는 중이 아니면 null */
   const fixing = useRef<{ was: string; then: () => void } | null>(null);
   /** 직접 그린 것을 블록으로 담는 중 */
@@ -220,7 +225,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : d;
     const had = getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId)?.ink;
     // 그린 것을 모두 지운 제도 종이가 필기로 바뀌지 않게 한다
-    const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank') || (paper && !!had && d.mode === 'plan') || !!Object.keys(d.scale ?? {}).length;
+    const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank') || (paper && !!had && d.mode === 'plan') || !!d.under || !!Object.keys(d.scale ?? {}).length;
     try {
       await saveInk(noteId, attId, worth ? new Blob([JSON.stringify(out)], { type: 'application/json' }) : null);
       await kvSet(draftKey, null);
@@ -395,7 +400,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     board.current?.shut();
     if (file?.save && ready && JSON.stringify(doc.current!.pages) !== saved.current.ink) return setAsking('ask');
     if (file) void kvDrop(draftKey);
-    onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current));
+    onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current) && !doc.current.under);
   };
   const saveFile = async (beside: boolean) => {
     setAsking('busy');
@@ -656,6 +661,32 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
     {R('trim', TrimIcon, 'Trim')}{R('extend', ExtendIcon, 'Extend')}{R('fillet', FilletIcon, 'Fillet')}
     <KitKey label="OSNAP" icon={OsnapIcon} lit={o.snaps.on} open={tray === 'osnap'} tap={() => set({ snaps: { ...o.snaps, on: !o.snaps.on } })} hold={() => setTray('osnap')} />
     <KitKey label="객체 추적" name="OTRACK" icon={OtrackIcon} lit={o.snaps.on && o.track.on} open={tray === 'otrack'} tap={() => tracking(!(o.snaps.on && o.track.on))} hold={() => setTray('otrack')} /></>;
+  /** 밑에 깔린 도면 */
+  const beneath = paper ? doc.current?.under : undefined;
+  /** 밑 도면을 바꾼다. 도면이 바뀌면 이미 적은 종이의 모습도 함께 바뀐다. */
+  const relay = (u: Under | null, look = false) => { board.current?.setUnder(u, look); bump((n) => n + 1); };
+  const layUnder = (u: Omit<Under, 'at'>) => {
+    setUnder(false);
+    const old = doc.current?.under;
+    const box = inkCount(doc.current!) ? inkBounds({ ...doc.current!, under: undefined }) : null;
+    // 같은 도면을 다시 깔면 그 자리에, 이미 그린 것이 있으면 겹치지 않게 그 오른쪽에 놓는다
+    relay({ ...u, at: old ? old.at : box ? [Math.ceil(box[2] / 100) * 100 + 200, 0] : [0, 0] }, true);
+    toast(`‘${u.name}’${josa(u.name, '을')} 깔았습니다. 그 위에 벽을 긋거나 블록을 놓으세요`);
+  };
+  /** 잰 두 점으로 밑 도면의 축척을 고치거나 자리를 옮긴다 */
+  const tuneUnder = (how: { mm: number } | 'move') => {
+    const [a, b] = board.current!.survey.ends;
+    const u = doc.current?.under;
+    if (!u || !a || !b) return;
+    const was = u;
+    if (how === 'move') relay({ ...u, at: [u.at[0] + b[0] - a[0], u.at[1] + b[1] - a[1]] });
+    else {
+      const f = how.mm / MM / Math.hypot(b[0] - a[0], b[1] - a[1]);
+      relay({ ...u, k: u.k * f, at: [a[0] + (u.at[0] - a[0]) * f, a[1] + (u.at[1] - a[1]) * f] });
+    }
+    board.current!.survey.clear();
+    toast(how === 'move' ? '밑 도면을 옮겼습니다' : '밑 도면을 잰 길이에 맞췄습니다', { label: '되돌리기', run: () => relay(was) });
+  };
   const more = (close: () => void) => (
     <div className="menu">
       {plan && !readOnly && (
@@ -664,13 +695,20 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           <button type="button" className="menu-item" onClick={() => { close(); take('room'); }}><Tag size={17} /> 방 이름 적기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('dist'); }}><Ruler size={17} /> 거리 재기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('space'); }}><SquareDashed size={17} /> 면적 재기</button>
+          <button type="button" className="menu-item" onClick={() => { close(); setUnder(true); }}><FileText size={17} /> {beneath ? '밑 도면 바꾸기' : 'PDF 도면 깔기'}</button>
+          {beneath && (
+            <>
+              <label className="menu-item"><input type="checkbox" checked={!beneath.off} onChange={(e) => { const { off: _off, ...rest } = beneath; relay(e.target.checked ? rest : { ...rest, off: true }); }} /> 밑 도면 보이기</label>
+              <button type="button" className="menu-item" onClick={() => { close(); relay(null); toast('밑 도면을 뺐습니다', { label: '되돌리기', run: () => relay(beneath) }); }}><FileX size={17} /> 밑 도면 빼기</button>
+            </>
+          )}
           <div className="menu-item menu-pick" role="group" aria-label="출력 축척">A4 축척 {PERS.map((n) => <button type="button" key={n} className={`btn ghost${doc.current?.per === n ? ' on' : ''}`} aria-pressed={doc.current?.per === n} onClick={() => { board.current?.setPer(n); bump((x) => x + 1); }}>1/{n}</button>)}</div>
           <hr />
         </>
       )}
       <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('pdf'); }}><FileDown size={17} /> {paper ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
-      {paper && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('png'); }}><ImageDown size={17} /> 사진으로 {isNative ? '보내기' : '저장'}</button>}
-      {plan && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); openCad(); }}><DraftingCompass size={17} /> AutoCAD(DXF)로 보내기</button>}
+      {paper && (inkCount(doc.current!) > 0 || (plan && beneath)) && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('png'); }}><ImageDown size={17} /> 사진으로 {isNative ? '보내기' : '저장'}</button>}
+      {plan && (inkCount(doc.current!) > 0 || beneath) && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); openCad(); }}><DraftingCompass size={17} /> AutoCAD(DXF)로 보내기</button>}
       {!paper && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
       {!file && !note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
       {!readOnly && (
@@ -783,7 +821,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
             <>
               {over && (
                 <div className={`tray${tray === 'line' || tray === 'pen' || tray === 'mark' || tray === 'erase' ? '' : ' dims'}`} role="group" aria-label="도구 설정">
-                  {tray === 'osnap' ? <SnapTray now={o.snaps} set={(snaps) => set({ snaps })} /> : tray === 'otrack' ? <TrackTray now={o.track} set={(t) => tracking(true, t.all)} />
+                  {tray === 'osnap' ? <SnapTray now={o.snaps} set={(snaps) => set({ snaps })} under={!!beneath} /> : tray === 'otrack' ? <TrackTray now={o.track} set={(t) => tracking(true, t.all)} />
                     : o.tool === 'trim' || o.tool === 'extend' ? <CutTray now={o.cut} set={(cut) => set({ cut })} extend={o.tool === 'extend'} />
                     : o.tool === 'fillet' ? <FilletTray now={o.round} only={o.roundOnly} set={set} />
                     : o.tool === 'dim' ? <DimTray dark={plan} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} clear={board.current!.guessed ? () => { board.current?.dropGuessed(); bump((n) => n + 1); } : undefined} />
@@ -801,7 +839,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
               {!busy && !twin && (picked.count > 0 || hint) && !over && (
                 <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
-              {survey && <SurveyCard info={survey} board={board.current!} off={info.off > 0} close={() => set({ tool: READY.plan[0] })} />}
+              {survey && <SurveyCard info={survey} board={board.current!} off={info.off > 0} under={beneath && !beneath.off && !readOnly ? tuneUnder : null} close={() => set({ tool: READY.plan[0] })} />}
               {pad && <Keypad info={pad} board={board.current!} />}
               {!pad && room && <RoomCard info={room} board={board.current!} write={() => set({ tool: 'pen' })} />}
               {line && !line.waiting && <LineCard info={line} board={board.current!} />}
@@ -813,6 +851,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, onClose }: { 
           )}
         </div>
       </div>
+      {under && ready && <UnderPick noteId={noteId} done={layUnder} close={() => setUnder(false)} />}
       {cad && <CadSend ink={cad} name={note?.title || '스케치'} locked={!!note?.locked} fix={readOnly ? undefined : (id) => fixDim(id, openCad)} close={() => setCad(null)} />}
       {clash && <ClashNote list={clash} fix={(id) => fixDim(id, alignIt)} close={() => setClash(null)} />}
       {asking && <AskSave name={a.name} busy={asking === 'busy'} only={file?.onlyBeside} save={(beside) => void saveFile(beside)} close={() => setAsking(false)}

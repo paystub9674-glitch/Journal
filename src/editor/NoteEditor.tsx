@@ -130,7 +130,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   /** 새 스케치를 필기로 할지 제도로 할지 고르는 중 */
   const [sketching, setSketching] = useState(false);
   /** 방금 만든 스케치와 그 쓰임 */
-  const [made, setMade] = useState<{ id: string; mode: Mode } | null>(null);
+  const [made, setMade] = useState<{ id: string; mode: Mode; /** PDF 도면을 까는 것부터 시작한다 */ under?: boolean } | null>(null);
   /** 펼쳐 놓은 웹페이지의 주소 */
   const [page, setPage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -229,7 +229,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     }
   }, [id]);
 
-  const addDrawing = useCallback(async (mode: Mode) => {
+  const addDrawing = useCallback(async (mode: Mode, under?: boolean) => {
     setSketching(false);
     try {
       const a = await addPaper(id);
@@ -237,7 +237,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
       // 새 스케치 메모면 맨 위 빈 줄 자리에, 아니면 커서 자리에 넣는다
       if (ed?.isEmpty) ed.commands.setContent({ type: 'doc', content: [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }] }, { emitUpdate: true });
       else if (ed) addHere(ed, [{ type: 'sheet', attrs: { attId: a.id, name: '' } }, { type: 'paragraph' }]);
-      setMade({ id: a.id, mode });
+      setMade({ id: a.id, mode, under });
       setSheet(a.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : '종이를 만들지 못했습니다');
@@ -349,6 +349,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   const closeSheet = (blank: boolean) => {
     const attId = sheet;
     setSheet(null);
+    // 새로 만들 때 고른 것은 그때 한 번만 쓴다
+    setMade(null);
     // 필기가 골라진 채로 두면 이어서 치는 글이 필기를 지우므로 커서를 바로 아래로 옮긴다
     const ed = editorRef.current;
     const s = ed?.state.selection;
@@ -482,8 +484,8 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           </div>
         )}
       </div>
-      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} onClose={closeSheet} />}
-      {sketching && createPortal(<AskSketch pick={(m) => void addDrawing(m)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
+      {sheet && <SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} under={made?.id === sheet && made.under} onClose={closeSheet} />}
+      {sketching && createPortal(<AskSketch pick={(m, under) => void addDrawing(m, under)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
       {past && <Versions note={note} phone={phone} close={() => setPast(false)} />}
       {page && web?.[page] && <PageView url={page} page={web[page]} onClose={() => setPage(null)} />}
     </EditorContext.Provider>

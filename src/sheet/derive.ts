@@ -4,6 +4,7 @@ import { emptyInk, inkBounds, inkCount, inkOn, lastUsed, newPaper, pageBox, pain
 import { sheetKind } from './kind';
 import { frameOf, modeOf, PAPER, type Look, type Tone } from './look';
 import { openSource, type PageSource } from './source';
+import { paintUnder } from './under';
 
 export async function loadInk(a: Attachment): Promise<InkDoc> {
   const raw = await readInk(a);
@@ -32,6 +33,7 @@ function planPicture(ink: InkDoc, [wide, high]: [number, number], css: number, t
   g.fillStyle = PAPER[tone];
   g.fillRect(0, 0, c.width, c.height);
   g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+  if (ink.under && !ink.under.off) paintUnder(g, ink.under, css / k, tone);
   paintInk(g, wholeOf(ink), undefined, { look: { px: css / k, tone } });
   return c;
 }

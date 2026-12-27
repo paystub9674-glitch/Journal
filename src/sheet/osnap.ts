@@ -7,13 +7,13 @@ import { catchWall, dist, joints, meet, onWall, TOUCH, unit, type V, type Wall }
 /*
  * AutoCAD의 OSNAP과 Object Snap Tracking. 좌표는 모두 첫 쪽의 좌표다.
  */
-export interface Snaps { on: boolean; end: boolean; mid: boolean; center: boolean; cross: boolean; ext: boolean }
+export interface Snaps { on: boolean; end: boolean; mid: boolean; center: boolean; cross: boolean; ext: boolean; /** 밑에 깐 도면의 선에는 달라붙지 않는다 */ bare?: boolean }
 /** all은 가로세로뿐 아니라 45도로도 따라가는지 */
 export interface Track { on: boolean; all: boolean }
 /** AutoCAD를 처음 깔았을 때의 값에 중간점을 더한 것 */
 export const SNAPS: Snaps = { on: true, end: true, mid: true, center: true, cross: true, ext: true };
 export const TRACK: Track = { on: true, all: false };
-export const SNAP_NAMES: [Exclude<keyof Snaps, 'on'>, string][] = [['end', '끝점'], ['mid', '중간점'], ['center', '중심'], ['cross', '교차점'], ['ext', '연장선']];
+export const SNAP_NAMES: [Exclude<keyof Snaps, 'on' | 'bare'>, string][] = [['end', '끝점'], ['mid', '중간점'], ['center', '중심'], ['cross', '교차점'], ['ext', '연장선']];
 
 export interface Spot {
   at: V;

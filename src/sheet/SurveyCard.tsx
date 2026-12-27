@@ -1,11 +1,14 @@
 import { Check, RotateCcw, Undo2, X } from 'lucide-react';
+import { useState } from 'react';
 import { areaLine } from './area';
 import type { Board } from './board';
 import type { SurveyInfo } from './survey';
 
 /** 제도에서 거리나 면적을 재는 동안 값을 보이는 칸 */
-export function SurveyCard({ info: i, board, off, close }: { info: SurveyInfo; board: Board; /** 아직 적은 치수에 맞추지 않은 곳이 있다 */ off: boolean; close: () => void }) {
+export function SurveyCard({ info: i, board, off, under, close }: { /** 밑에 깐 도면을 잰 길이에 맞춘다 */ under: ((how: { mm: number } | 'move') => void) | null; info: SurveyInfo; board: Board; /** 아직 적은 치수에 맞추지 않은 곳이 있다 */ off: boolean; close: () => void }) {
   const { survey } = board;
+  /** 밑 도면에서 잰 길이의 실제 값을 적는 중 */
+  const [real, setReal] = useState<string | null>(null);
   const dist = i.k === 'dist';
   const area = i.all - i.out;
   const ready = dist ? i.mm !== null && survey.ends.length > 1 : !i.bad && (survey.loops.length > 0 || i.open > 2);
@@ -30,6 +33,22 @@ export function SurveyCard({ info: i, board, off, close }: { info: SurveyInfo; b
         <button type="button" className="icon" data-close onClick={close} aria-label="재기 끝내기" title="재기 끝내기"><X size={20} /></button>
         <button type="button" className="btn" disabled={!ready} onClick={() => survey.keep()}><Check size={18} /> 확인</button>
       </div>
+      {under && dist && ready && (
+        <div className="survey-under">
+          {real === null ? (
+            <>
+              <button type="button" className="btn ghost" onClick={() => setReal('')}>밑 도면을 이 길이에 맞추기</button>
+              <button type="button" className="btn ghost" onClick={() => under('move')}>밑 도면을 이만큼 옮기기</button>
+            </>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); if (+real > 0) { under({ mm: +real }); setReal(null); } }}>
+              <label>잰 곳의 실제 길이 <input type="text" inputMode="numeric" aria-label="실제 길이" value={real} autoFocus maxLength={6} onChange={(e) => setReal(e.target.value.replace(/\D/g, ''))} /> mm</label>
+              <button type="submit" className="btn" disabled={!(+real > 0)}>맞추기</button>
+              <button type="button" className="btn ghost" onClick={() => setReal(null)}>취소</button>
+            </form>
+          )}
+        </div>
+      )}
       {off && i.any && <p className="survey-note">아직 치수에 맞추지 않아 그린 크기로 잽니다. 맞추면 값도 바뀝니다.</p>}
     </div>
   );

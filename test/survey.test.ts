@@ -16,7 +16,7 @@ function sheet(k: SurveyKind, l: Stroke[]) {
   const s = new Survey({
     field: () => fieldOf(pages, H), pages: () => pages, high: () => H, style: () => DIM_STYLE, reach: (px) => px,
     snap: (p, prev) => { const f = fieldOf(pages, H); return snapTo(p, 13, { spots: spotsOf(f), held: [], walls: f.walls, snaps: SNAPS, track: TRACK, prev }); },
-    commit: (d) => { for (const [i, q] of d) pages[i] = q; }, say: (t) => said.push(t), held: () => {}, changed: (i) => { info = i; }
+    beneath: () => [], commit: (d) => { for (const [i, q] of d) pages[i] = q; }, say: (t) => said.push(t), held: () => {}, changed: (i) => { info = i; }
   });
   s.start(k);
   return {

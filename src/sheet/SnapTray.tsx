@@ -15,11 +15,12 @@ const Check = ({ on, name, set }: { on: boolean; name: string; set: (on: boolean
   <label className="tray-check"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /> {name}</label>
 );
 
-export function SnapTray({ now, set }: { now: Snaps; set: (s: Snaps) => void }) {
+export function SnapTray({ now, set, under }: { now: Snaps; set: (s: Snaps) => void; /** 밑에 깐 도면이 있다 */ under: boolean }) {
   return (
     <>
       <b>달라붙을 점</b>
-      <div className="tray-checks">{SNAP_NAMES.map(([k, name]) => <Check key={k} on={now[k]} name={name} set={(on) => set({ ...now, on: true, [k]: on })} />)}</div>
+      <div className="tray-checks">{SNAP_NAMES.map(([k, name]) => <Check key={k} on={now[k]} name={name} set={(on) => set({ ...now, on: true, [k]: on })} />)}
+        {under && <Check on={!now.bare} name="밑 도면의 선" set={(on) => set({ ...now, on: true, bare: !on })} />}</div>
       <p className="dim">연장선은 끝점 위에 펜을 잠깐 띄워 두었다가 그 방향으로 옮기면 따라갑니다. 켜 둔 동안 벽 위에는 늘 붙습니다.</p>
     </>
   );

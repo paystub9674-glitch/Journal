@@ -1,6 +1,7 @@
 import { getStroke } from 'perfect-freehand';
 import { uid } from '../core/model';
 import { dimEnds, dimParts, dimStroke, type Dim } from './dims';
+import { underBox, type Under } from './under';
 import { colorOf, gapOf, PAPER, seen, tinted, wire, type Look, type Mode } from './look';
 import { NIBS, pencil, type Nib } from './nibs';
 import { isOpen, openEnds, type Open } from './opens';
@@ -59,6 +60,8 @@ export interface InkDoc {
   n?: number;
   /** 필기로 쓰는 종이인지, 제도로 쓰는 종이인지. 없으면 그린 것을 보고 정한다(look.ts). */
   mode?: Mode;
+  /** 제도할 때 밑에 깐 도면 */
+  under?: Under;
   /** 제도의 출력 축척(분모). 제도로 쓴 적이 있으면 적혀 있고, 그때는 종이 1이 10 mm다. */
   per?: number;
 }
@@ -755,7 +758,8 @@ export function lastUsed(d: InkDoc): number {
     const over = d.size ? Math.floor((spanOf(list)[1] - Math.max(...list.map((s) => s.w)) * 3) / d.size[1]) : 0;
     last = Math.max(last, +k + Math.max(0, over));
   }
-  return last;
+  const b = d.size && underBox(d.under);
+  return b ? Math.max(last, Math.floor((b[3] - 1) / d.size![1])) : last;
 }
 
 /** 종이의 모든 획을 첫 쪽의 좌표로 */
@@ -763,7 +767,7 @@ export const wholeOf = (d: InkDoc): Stroke[] => Object.keys(d.pages).map(Number)
 
 /** 획들이 실제로 차지하는 자리. 종이는 첫 쪽의 좌표로 잰다. 없으면 null. look을 주면 그 모습의 치수와 글자까지 담는다. */
 export function inkBounds(d: InkDoc, look?: Look): Box | null {
-  let r: Box | null = null;
+  let r: Box | null = d.size ? underBox(d.under) : null;
   for (const [k, list] of Object.entries(d.pages))
     for (const own of list) {
       const s = look ? seen(own, look) ?? own : own;

@@ -9,7 +9,7 @@ import { lengthOf as inMm, sizeDims } from './infer';
 import { dimsOf, fieldOf, fixDims, hitDim, tied, type Field } from './field';
 import type { Clash } from './fit';
 import { AREA_ALPHA, boxOf, enclosed, erase, hitStroke, inkBounds, lastUsed, paintInk, paintLabel, paintPattern, place, roomOf, spanOf, tidy, trails, type Box, type InkDoc, type Pattern, type Stroke } from './ink';
-import { CAD_INKS, isPlan, MM, modeOf, PAPER, PER, seen, SHEET, tall, type Look, type Mode } from './look';
+import { CAD_INKS, isPlan, MM, modeOf, PAPER, PER, seen, SHEET, tall, type Look, type Mode, type Tone } from './look';
 import { Pad, type PadInfo } from './pad';
 import { areaOf, BLUE, crossed, labels, lengthOf, stroke, type V } from './measure';
 import { Feeler, isExact, tiltOf, wayOfPen, type Nib } from './nibs';
@@ -23,6 +23,7 @@ import { drag, outline, recognize, type Geo } from './shapes';
 import { artOf, backOf, besideSym, CORNER, corners, flipped, frameOf, hitSym, inSym, isSym, leans, lapOf, refit, resit, rowOf, seatSym, spun, SIZE, sized, sizeOf, symFills, symOf, symStroke, symTexts, together, turned, type Art, type Frame, type Side, type Sym, type SymAt, type SymItem } from './symbols';
 import { Stamps } from './stamps';
 import { crossings, fillet, sweep, type Cut, type CutOptions } from './trim';
+import { paintUnder, underBox, underWalls, type Under } from './under';
 import { Survey, type SurveyInfo, type SurveyKind } from './survey';
 import { Steady, type Tune } from './tune';
 import type { Catch, PageSource, Spot } from './source';
@@ -202,6 +203,8 @@ const SEAT_PX = 34;
 const SLIDE_PX = 90;
 /** 블록은 벽과 옆의 블록에 이만큼(px) 가까우면 달라붙는다 */
 const SYM_PX = 20;
+/** 밑 도면에서 블록과 벽이 달라붙을 선과, 면적의 둘레를 맞출 선의 가장 짧은 길이(종이 1은 10 mm) */
+const [NEAR_SEG, FAR_SEG] = [15, 50];
 /** 블록의 손잡이. 작은 블록도 HOLD_BOX보다 좁게는 두르지 않고, 돌리는 손잡이와 줄 손잡이는 그 밖으로 이만큼 나와 있다. */
 const HOLD_BOX = 56;
 const HOLD_OUT = 30;
@@ -436,14 +439,15 @@ export class Board {
       changed: (i) => { this.redraw(); this.drawLive(); hook.line(i); },
       snapping: () => this.o.snaps.on,
       halts: (a, u, p, first) => {
-        const x = this.around0();
+        const x = this.around0(p);
         // 시작점은 머물지 않아도 늘 잡아 둔 것으로 본다. 방을 닫으려면 거기로 돌아와야 한다.
         return guides(a, u, p, this.reachOf(CATCH_PX), first ? { ...x, held: [...x.held, { at: first, k: 'end', out: [] }] } : x);
       }
     });
     this.survey = new Survey({
       field: () => this.fieldNow(), pages: () => doc.pages, high: () => this.slots[0].ph, style: () => this.dimStyle, reach: (px) => this.reachOf(px),
-      snap: (p, prev) => (this.mark = snapTo(p, this.reachOf(CATCH_PX), { ...this.around0(), prev })),
+      snap: (p, prev) => (this.mark = snapTo(p, this.reachOf(CATCH_PX), { ...this.around0(p), prev })),
+      beneath: (b) => (this.o.snaps.bare ? [] : underWalls(doc.under, b, FAR_SEG, 1500)),
       commit: (d) => this.commit([...d].map(([page, after]) => ({ page, before: doc.pages[page] ?? [], after }))),
       say: (t) => hook.say(t), held: () => buzz('drop'), changed: (i) => { this.drawLive(); this.tell(this.visible()); hook.survey(i); }
     });
@@ -501,6 +505,7 @@ export class Board {
     clearTimeout(this.slide?.timer);
     clearTimeout(this.long);
     clearTimeout(this.tapping);
+    clearTimeout(this.later);
     this.hiJob?.abort();
     this.base.remove();
     this.top.remove();
@@ -883,6 +888,7 @@ export class Board {
         g.setTransform(K, 0, 0, K, X, Y(i));
         paintPattern(g, this.doc.bg ?? 'blank', pw, ph, i === 0 && !y0, x0 / s, x1 / s);
       }
+      this.drawUnder(g, 'light');
     }
     const { look } = this;
     const pages = this.shown();
@@ -921,6 +927,8 @@ export class Board {
         g.stroke();
       }
     }
+    // 밑에 깐 도면은 A4보다 훨씬 커서 테두리가 어수선하기만 하다
+    if (this.drawUnder(g, 'dark')) return;
     const [x0, y0, x1, y1] = this.frameBox();
     const [L, T, R, B] = [(x0 - this.v.x) * z, (y0 - this.v.y) * z, (x1 - this.v.x) * z, (y1 - this.v.y) * z];
     g.setLineDash([7 * d, 6 * d]);
@@ -933,6 +941,79 @@ export class Board {
     // 테두리의 아래가 화면 밖이면 안쪽에 적는다
     g.fillText(`A4 1/${this.doc.per ?? PER}`, R - 2 * d, B + 15 * d < h ? B + 14 * d : B - 6 * d);
     g.textAlign = 'start';
+  }
+  /** 밑 도면을 화면보다 조금 넓게 그려 둔 그림(sharp)과, 쪽 전체를 작게 그린 그림(whole) */
+  private sheets: { of: Under; tone: Tone; whole: HTMLCanvasElement; sharp: HTMLCanvasElement | null; k: number; at: Box; cost: number } | null = null;
+  private later?: ReturnType<typeof setTimeout>;
+  /**
+   * 밑 도면을 그린다. 선이 많으면 그리는 데 오래 걸리므로 그려 둔 그림을 옮기거나 늘려 보이다가, 손을 멈추면 다시 그린다.
+   * @returns 깔린 도면이 있는지
+   */
+  private drawUnder(g: CanvasRenderingContext2D, tone: Tone): boolean {
+    const u = this.doc.under;
+    const box = underBox(u);
+    if (!u || !box) return false;
+    const { s } = this.slots[0];
+    /** 종이 1이 캔버스의 몇 점인지 */
+    const K = s * this.v.k * this.dpr;
+    const view: Box = [this.v.x / s, this.v.y / s, (this.v.x + this.vw / this.v.k) / s, (this.v.y + this.vh / this.v.k) / s];
+    const picture = (b: Box, k: number) => {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.ceil((b[2] - b[0]) * k));
+      c.height = Math.max(1, Math.ceil((b[3] - b[1]) * k));
+      const q = c.getContext('2d')!;
+      q.setTransform(k, 0, 0, k, -b[0] * k, -b[1] * k);
+      paintUnder(q, u, this.dpr / k, tone, b);
+      return c;
+    };
+    if (this.sheets?.of !== u || this.sheets.tone !== tone) {
+      const k = 1800 / Math.max(box[2] - box[0], box[3] - box[1]);
+      this.sheets = { of: u, tone, whole: picture(box, k), sharp: null, k: 0, at: box, cost: 0 };
+    }
+    const p = this.sheets;
+    const shown: Box = [Math.max(view[0], box[0]), Math.max(view[1], box[1]), Math.min(view[2], box[2]), Math.min(view[3], box[3])];
+    if (shown[0] >= shown[2] || shown[1] >= shown[3]) return true;
+    const covers = p.sharp && p.at[0] <= shown[0] + 0.01 && p.at[1] <= shown[1] + 0.01 && p.at[2] >= shown[2] - 0.01 && p.at[3] >= shown[3] - 0.01;
+    const same = covers && Math.abs(p.k / K - 1) < 1e-6;
+    if (!same && (!p.sharp || p.cost < 14 || this.fresher)) {
+      this.fresher = false;
+      const [mx, my] = [(view[2] - view[0]) * 0.25, (view[3] - view[1]) * 0.25];
+      const at: Box = [Math.max(box[0], view[0] - mx), Math.max(box[1], view[1] - my), Math.min(box[2], view[2] + mx), Math.min(box[3], view[3] + my)];
+      // 화면의 점에 맞추어 옮겨 그릴 때 흐려지지 않게 한다
+      [at[0], at[1]] = [Math.floor(at[0] * K) / K, Math.floor(at[1] * K) / K];
+      const t = performance.now();
+      if (p.sharp) p.sharp.width = p.sharp.height = 0;
+      Object.assign(p, { sharp: picture(at, K), k: K, at });
+      p.cost = performance.now() - t;
+    } else if (!same) {
+      clearTimeout(this.later);
+      this.later = setTimeout(() => { this.fresher = true; this.redraw(); }, 110);
+    }
+    const put = (c: HTMLCanvasElement, b: Box, k: number) => {
+      const [X, Y] = [(b[0] - view[0]) * K, (b[1] - view[1]) * K];
+      const f = K / k;
+      const flat = Math.abs(f - 1) < 1e-6;
+      g.drawImage(c, flat ? Math.round(X) : X, flat ? Math.round(Y) : Y, c.width * f, c.height * f);
+    };
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingQuality = 'medium';
+    if (p.sharp && (same || covers || p.cost < 14 || !p.whole)) put(p.sharp, p.at, p.k);
+    else put(p.whole, box, 1800 / Math.max(box[2] - box[0], box[3] - box[1]));
+    return true;
+  }
+  /** 손을 멈춰 밑 도면을 새로 그릴 때가 되었다 */
+  private fresher = false;
+  /** 밑 도면을 깔거나 바꾸거나 뺀다(null) */
+  setUnder(u: Under | null, look = false) {
+    if (u) this.doc.under = u; else delete this.doc.under;
+    clearTimeout(this.later);
+    this.sheets = null;
+    this.setPages(Math.max(this.slots.length, lastUsed(this.doc) + 2));
+    this.measureRoom();
+    this.hook.changed();
+    if (look) { this.framed = false; this.fit(); }
+    this.redraw();
+    this.drawLive();
   }
   /** 적는 중인 치수까지 넣은 쪽들 */
   private shown(): Record<number, readonly Stroke[]> {
@@ -1848,7 +1929,9 @@ export class Board {
     if (this.paper && l.s.t === 'pen' && (this.o.snaps.on || !this.sized)) {
       const { s, ph } = this.slots[l.page];
       l.walls ??= Object.entries(this.doc.pages).flatMap(([i, list]) => wallsIn(list, +i, (+i - l.page) * ph));
-      const to = join(g, l.walls, this.sized ? JOIN_PX / (this.v.k * s) : Math.min(22, Math.max(5, JOIN_PX / (this.v.k * s))));
+      const [pts, dy, r] = [outline(g), l.page * ph, this.reachOf(JOIN_PX)];
+      const more = this.sized ? this.beneath([Math.min(...pts.map((p) => p[0])) - r, Math.min(...pts.map((p) => p[1])) + dy - r, Math.max(...pts.map((p) => p[0])) + r, Math.max(...pts.map((p) => p[1])) + dy + r], NEAR_SEG) : [];
+      const to = join(g, more.length ? [...l.walls, ...more.map((w): Wall => ({ ...w, a: [w.a[0], w.a[1] - dy], b: [w.b[0], w.b[1] - dy] }))] : l.walls, this.sized ? JOIN_PX / (this.v.k * s) : Math.min(22, Math.max(5, JOIN_PX / (this.v.k * s))));
       g = to.g;
       if (to.marks.length && !l.marks?.length) buzz('back');
       l.marks = to.marks.map((m) => m.at);
@@ -2027,18 +2110,37 @@ export class Board {
 
   /** 치수 도구로 짚은 자리가 달라붙을 곳 */
   private nearWall(p: { x: number; y: number }, prev?: V) {
-    return snapTo(this.onPaper(p), this.reachOf(CATCH_PX), { ...this.around0(), prev });
+    const at = this.onPaper(p);
+    return snapTo(at, this.reachOf(CATCH_PX), { ...this.around0(at), prev });
   }
   /** 달라붙을 점과 벽, 잡아 둔 점과 설정 */
-  private around0() {
+  private around0(p: V) {
     const field = this.fieldNow();
     if (this.pins?.of !== field) this.pins = { of: field, all: spotsOf(field, roundsOf(this.doc.pages, this.slots[0].ph)) };
-    return { spots: this.pins.all, held: this.kept, walls: [...field.walls, ...edgeWalls(field.syms)], snaps: this.o.snaps, track: this.o.track };
+    const own = [...field.walls, ...edgeWalls(field.syms)];
+    const r = this.reachOf(CATCH_PX) * 1.5;
+    const more = this.beneath([p[0] - r, p[1] - r, p[0] + r, p[1] + r]);
+    return {
+      spots: more.length ? [...this.pins.all, ...spotsOf({ walls: [...more, ...own.filter((w) => onWall(p, w).d < r)], opens: [], syms: [] })] : this.pins.all,
+      held: this.kept, walls: more.length ? [...own, ...more] : own, snaps: this.o.snaps, track: this.o.track
+    };
+  }
+  /** 네모 안을 지나는 밑 도면의 선. 달라붙지 않게 했으면 없다. */
+  private beneath(b: Box, least = 0): Wall[] {
+    const { snaps } = this.o;
+    return snaps.on && !snaps.bare ? underWalls(this.doc.under, b, least) : [];
+  }
+  /** 블록을 붙일 벽. 밑 도면의 선에도 붙고, 이때는 선의 굵기만큼 띄우지 않고 실제 자리에 꼭 맞춘다. */
+  private wallsFor(f: Frame, at: V = f.c): Wall[] {
+    const { walls } = this.fieldNow();
+    const r = Math.hypot(f.w, f.h) / 2 + this.reachOf(SYM_PX) + 4;
+    const more = this.beneath([at[0] - r, at[1] - r, at[0] + r, at[1] + r], NEAR_SEG);
+    return this.doc.under && !this.doc.under.off ? [...walls.map((w) => ({ ...w, w: 0 })), ...more] : walls;
   }
   /** 펜이 점 위에 잠깐 머물면 그 점을 잡는다. 펜을 대지 않고 띄워 두어도 된다. */
   private dwell(p: { x: number; y: number }) {
     const { snaps, track } = this.o;
-    const pin = track.on || snaps.ext ? spotAt(this.onPaper(p), this.reachOf(CATCH_PX), this.around0().spots, snaps) : null;
+    const pin = track.on || snaps.ext ? spotAt(this.onPaper(p), this.reachOf(CATCH_PX), this.around0(this.onPaper(p)).spots, snaps) : null;
     const from = this.lines.from;
     if (pin && this.rest0 && dist(pin.at, this.rest0.pin.at) < TOUCH) return;
     clearTimeout(this.rest0?.timer);
@@ -2530,11 +2632,11 @@ export class Board {
   }
   /** at에 놓일 자리. 벽이나 옆의 블록에 달라붙는다. */
   private seat(f: Frame, at: V, y: Sym, back: Side, but?: string): { f: Frame; stuck: string } {
-    const { walls, syms } = this.fieldNow();
+    const { syms } = this.fieldNow();
     const near = Math.max(f.w, f.h) * 1.5 + 60;
     const others = syms.filter((o) => o.s.id !== but).map((o) => frameOf(o.s)).filter((o) => dist(o.c, at) < near + Math.max(o.w, o.h));
     const reach = this.reachOf(SYM_PX);
-    const on = seatSym(f, at, back, walls, others, reach, y.free);
+    const on = seatSym(f, at, back, this.wallsFor(f, at), others, reach, y.free);
     if (on.wall) return { f: on.f, stuck: `${on.wall.id}${on.tight ? '+' : ''}` };
     const by = besideSym(on.f, others, reach / 2);
     return by ? { f: by, stuck: '=' } : { f: on.f, stuck: '' };
@@ -2572,7 +2674,7 @@ export class Board {
   /** 이미 놓여 있는 블록을 잡는다 */
   private putFrom(at: Pick<Put, 'pointer' | 'touch' | 'from'>, o: SymAt, on: Hold | 'move', held: boolean) {
     const f = frameOf(o.s);
-    const lean = leans(f, this.fieldNow().walls);
+    const lean = leans(f, this.wallsFor(f));
     const how = on === 'move' || on === 'in' ? 'move' : on === 'turn' ? 'turn' : typeof on === 'number' ? 'size' : 'row';
     const [dx, dy] = how === 'row' ? this.symHolds(o.s).rows.find((r) => r.on === on)!.d : [0, 0];
     const way: V = [Math.cos(f.a) * dx * f.w - Math.sin(f.a) * dy * f.h, Math.sin(f.a) * dx * f.w + Math.cos(f.a) * dy * f.h];
@@ -2596,14 +2698,14 @@ export class Board {
       let to: Frame;
       if (l.how === 'turn') {
         const turn = Math.atan2(at[1] - f.c[1], at[0] - f.c[0]) - Math.atan2(from[1] - f.c[1], from[0] - f.c[0]);
-        to = turned(f, f.a + turn, this.fieldNow().walls);
+        to = turned(f, f.a + turn, this.wallsFor(f));
         stuck = to.a.toFixed(3);
         // 캐드처럼 반시계 방향으로 잰 각도
         l.label = `${(360 - Math.round((to.a * 180) / Math.PI)) % 360}°`;
       } else if (l.how === 'size') {
         // 잡은 자리와 모서리의 차이만큼은 빼서, 손을 대자마자 크기가 튀지 않게 한다
         const c = corners(f)[l.corner];
-        to = sized(f, l.corner, [c[0] + at[0] - from[0], c[1] + at[1] - from[1]], leans(f, this.fieldNow().walls)?.side ?? null, !!l.y.free);
+        to = sized(f, l.corner, [c[0] + at[0] - from[0], c[1] + at[1] - from[1]], leans(f, this.wallsFor(f))?.side ?? null, !!l.y.free);
         const { scale } = this;
         const mm = (n: number) => (Math.round((n * scale!) / 10) * 10).toLocaleString();
         l.label = scale && (l.y.mm || l.y.free || this.sized) ? `${this.sized ? '' : '약 '}${mm(to.w)} × ${mm(to.h)}` : '';
@@ -2769,7 +2871,7 @@ export class Board {
     const [u, v] = [Math.cos(f.a), Math.sin(f.a)];
     const at = (x: number, y: number): V => [c[0] + u * x - v * y, c[1] + v * x + u * y];
     // 벽에 붙은 블록은 벽 쪽으로 늘어놓지 않고, 돌리는 손잡이도 벽의 반대쪽 모서리에 둔다
-    const lean = leans(f, this.fieldNow().walls);
+    const lean = leans(f, this.wallsFor(f));
     const back = lean?.side ?? this.backFor(o.y);
     const out: V = [[0, 1], [f.flip ? 1 : -1, 0], [0, -1], [f.flip ? -1 : 1, 0]][back] as V;
     const side: V = [out[1], -out[0]];

@@ -128,14 +128,17 @@ export function hug(path: readonly V[], field: Pick<Field, 'walls' | 'syms'>, r:
     const b = v[(i + 1) % v.length];
     const u = unit(a, b);
     const c: V = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    let best: { w: Wall; d: number } | null = null;
+    const near: { w: Wall; d: number }[] = [];
     for (const w of edges) {
       const q = unit(w.a, w.b);
       if (Math.abs(cross(u, q)) > 0.35) continue;
       const d = Math.abs(cross(q, sub(c, w.a)));
       // 옆으로 비껴 있는 벽의 연장선에는 붙지 않는다
-      if (d < r && d < (best?.d ?? Infinity) && [c, a, b].some((p) => onWall(p, w).d < r * 1.3)) best = { w, d };
+      if (d < r && [c, a, b].some((p) => onWall(p, w).d < r * 1.3)) near.push({ w, d });
     }
+    // 가까운 벽에 붙되, 기둥처럼 짧은 면보다는 변을 길게 따라가는 벽을 고른다. 문으로 끊긴 벽은 한 줄로 이어 본다.
+    const long = (w: Wall) => { const l = { p: w.a, u: unit(w.a, w.b) }; return cover(foot(a, l), foot(b, l), near.map((x) => x.w)); };
+    const best = near.map((x) => ({ w: x.w, d: x.d + (near.length > 1 ? (1 - long(x.w)) * r * 0.4 : 0) })).sort((x, y) => x.d - y.d)[0];
     if (best) return { a, b, p: best.w.a, u: unit(best.w.a, best.w.b), on: true };
     const flat: V | null = Math.abs(u[1]) < 0.2 ? [1, 0] : Math.abs(u[0]) < 0.2 ? [0, 1] : null;
     return { a, b, p: c, u: flat ?? u, on: false };
