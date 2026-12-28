@@ -2,11 +2,11 @@
 import jsQR from 'jsqr';
 import { codeFor, devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
 
-// NO_RELAY=1이면 전달함을 만들지 않은 게시본처럼 코드로만 로그인한다
-process.env.VITE_RELAY = process.env.NO_RELAY ? '' : 'journal-test';
+// NO_RELAY=1이면 전달함을 만들지 않은 것처럼 코드로만 로그인한다. REAL_RELAY=1이면 진짜 Firebase 전달함을 거친다. 드롭박스는 그때도 가짜다
+if (!process.env.REAL_RELAY) process.env.VITE_RELAY = process.env.NO_RELAY ? '' : 'journal-test';
 process.env.VITE_SAFE_KEY = process.env.NO_RELAY ? 'safekey12345abc' : '';
 /** 전달함이 든 판인지 */
-const RELAY = !process.env.NO_RELAY && (!LIVE || !!process.env.LIVE_RELAY);
+const RELAY = !process.env.NO_RELAY;
 
 const { mock, ok, step, device, connect, synced, finish, expected } = await start('room', 9245);
 const BOX = '/앱/Journal Safe 7';
@@ -397,7 +397,7 @@ await step('로그아웃과 휴대폰에서 끊기', async () => {
   await M.keyboard.press('Escape');
 });
 
-if (RELAY) await step('전달함이 막힌 곳에서 코드로', async () => {
+if (RELAY && !process.env.REAL_RELAY) await step('전달함이 막힌 곳에서 코드로', async () => {
   await newPc();
   mock.state.relayDown = 'blocked';
   await W.reload();

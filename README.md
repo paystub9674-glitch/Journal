@@ -199,7 +199,7 @@
 
 ### 전달함 만들기
 
-전달함을 만들 때는 Firebase 프로젝트에 Firestore 데이터베이스를 만들고 규칙을 아래처럼 바꾼 다음, 프로젝트 ID를 `relayApp.ts`의 `BUILT`에 넣는다. 프로젝트 ID는 비밀값이 아니다.
+전달함을 만들 때는 Firebase 프로젝트에 Firestore 데이터베이스를 만들고 규칙을 아래처럼 바꾼 다음, 프로젝트 ID를 `relayApp.ts`의 `BUILT`에 넣는다. 프로젝트 ID는 비밀값이 아니다. 지금은 `journal-2e192`가 들어 있다.
 
 ```
 rules_version = '2';
@@ -413,7 +413,8 @@ node test/e2e-phone.mjs      # 공유로 받기, 위젯, 지문, 휴대폰에 �
 node test/e2e-faults.mjs     # 깨진 자료, 끊긴 인터넷, 막힌 저장소, 오류 메모
 node test/e2e-safe.mjs       # 드롭박스 암호화, QR로 로그인, 클로드 연결
 node test/e2e-room.mjs       # 고른 폴더만 열기
-NO_RELAY=1 node test/e2e-room.mjs  # 전달함을 만들지 않은 게시본처럼 코드로 로그인한다. e2e-safe도 같다
+NO_RELAY=1 node test/e2e-room.mjs  # 전달함을 만들지 않은 것처럼 코드로 로그인한다. e2e-safe도 같다
+REAL_RELAY=1 node test/e2e-room.mjs  # 진짜 Firebase 전달함을 거쳐 로그인한다. 드롭박스는 가짜다
 node test/e2e-ship.mjs       # 빌드한 결과물 (두 가지 build를 먼저 한다)
 cd android && ./gradlew :app:testDebugUnitTest
 ```

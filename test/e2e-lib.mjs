@@ -14,6 +14,8 @@ export { devices };
 
 /** 시험할 곳. LIVE에 게시된 주소를 넣으면 따로 빌드하지 않고 그 주소를 연다. */
 export const LIVE = process.env.LIVE ?? '';
+/** 진짜 전달함으로 시험한다. 지나가는 것은 시험용 드롭박스의 가짜 연결을 감싼 글뿐이고, 꺼내면서 지운다 */
+const REAL = !!process.env.REAL_RELAY;
 const LANG = { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
 
 /**
@@ -22,9 +24,9 @@ const LANG = { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
  */
 export async function stage(mock, port, outDir) {
   if (!LIVE) {
-    process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = process.env.VITE_RELAY_API = mock.url;
-    // 전달함도 가짜를 쓴다. 진짜 Firebase에는 닿지 않는다
-    process.env.VITE_RELAY ??= '';
+    process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = mock.url;
+    // 전달함도 가짜를 쓴다. REAL_RELAY가 아니면 진짜 Firebase에는 닿지 않는다
+    if (!REAL) { process.env.VITE_RELAY_API = mock.url; process.env.VITE_RELAY ??= ''; }
     // 처음 여는 기기에 QR이 먼저 나오는 것은 e2e-safe와 e2e-ship이 본다
     process.env.VITE_SAFE_KEY ??= '';
     // 구글 드라이브로 백업하는 것은 e2e-google만 가짜 구글로 본다
@@ -33,7 +35,7 @@ export async function stage(mock, port, outDir) {
     process.env.VITE_DBX_KEY ??= '';
     await build({ logLevel: 'error', build: { outDir, ...(process.env.PLAIN ? { minify: false } : {}) } });
     const srv = await preview({ logLevel: 'error', build: { outDir }, preview: { port, strictPort: true } });
-    return { url: `http://localhost:${port}/`, browser: await chromium.launch({ env: LANG }), ext: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] }, close: () => srv.close() };
+    return { url: `http://localhost:${port}/`, browser: await chromium.launch({ env: LANG, ...(REAL && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {}) }), ext: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1'] }, close: () => srv.close() };
   }
   const dir = mkdtempSync(join(tmpdir(), 'journal-live-'));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=mock', '-addext', 'subjectAltName=DNS:api.dropboxapi.com,DNS:content.dropboxapi.com,DNS:firestore.googleapis.com', '-keyout', `${dir}/key.pem`, '-out', `${dir}/cert.pem`], { stdio: 'ignore' });
@@ -47,7 +49,7 @@ export async function stage(mock, port, outDir) {
   await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   // 방금 만든 이 인증서 하나만 믿게 한다. 다른 주소의 인증서는 그대로 확인한다.
   const spki = createHash('sha256').update(new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
-  const hosts = ['api.dropboxapi.com', 'content.dropboxapi.com', 'firestore.googleapis.com'];
+  const hosts = ['api.dropboxapi.com', 'content.dropboxapi.com', ...(REAL ? [] : ['firestore.googleapis.com'])];
   const net = {
     ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: [...hosts, '*.test'].join(',') } } : {}),
     args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h}:443 127.0.0.1:${port}`).join(',')},MAP *.test 127.0.0.1`, `--ignore-certificate-errors-spki-list=${spki}`]

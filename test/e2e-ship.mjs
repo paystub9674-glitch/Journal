@@ -135,10 +135,21 @@ try {
   });
   // 처음 여는 기기
   const other = await ctx.browser().newContext();
+  const asked = [];
+  let shut = false;
+  await other.route('https://firestore.googleapis.com/**', (r) => {
+    asked.push(r.request().url());
+    return shut ? r.abort() : r.fulfill({ status: 404, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":{"code":404,"message":"Document not found."}}' });
+  });
   const fresh = await other.newPage();
   await fresh.goto('http://localhost:8807/Journal/');
   await fresh.locator('svg.qr').waitFor({ timeout: 10000 }).catch(() => {});
-  ok('처음 여는 기기에는 QR이 먼저 나오고, 비밀번호를 넣는 로그인은 접혀 있다', await fresh.locator('svg.qr').count() === 1 && await fresh.getByLabel('휴대폰에 나온 코드').isVisible() && !await fresh.getByRole('button', { name: 'Dropbox로 로그인' }).isVisible() && await fresh.getByLabel('암호화 폴더 App key').count() === 0, (await fresh.locator('body').innerText()).slice(0, 200));
+  ok('전달함이 들어 있어 코드를 적지 않고 QR로 로그인한다', await fresh.locator('svg.qr').count() === 1 && await fresh.getByLabel('휴대폰에 나온 코드').count() === 0 && asked.length > 0 && asked.every((u) => /\/v1\/projects\/[a-z0-9-]+\/databases\/\(default\)\/documents\/box\/[0-9a-f]{32}$/.test(u)), asked.join());
+  shut = true;
+  await fresh.reload();
+  await fresh.getByLabel('휴대폰에 나온 코드').waitFor({ timeout: 10000 }).catch(() => {});
+  await fresh.locator('svg.qr').waitFor({ timeout: 10000 }).catch(() => {});
+  ok('전달함이 막힌 곳에서도 QR이 먼저 나오고, 비밀번호를 넣는 로그인은 접혀 있다', await fresh.locator('svg.qr').count() === 1 && await fresh.getByLabel('휴대폰에 나온 코드').isVisible() && !await fresh.getByRole('button', { name: 'Dropbox로 로그인' }).isVisible() && await fresh.getByLabel('암호화 폴더 App key').count() === 0, (await fresh.locator('body').innerText()).slice(0, 200));
   await other.close();
   await page.getByRole('button', { name: 'Dropbox로 로그인' }).first().click();
   await page.getByText('로그인 화면').waitFor();
