@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { inAddress } from '../core/address';
-import { Dropbox, finishAuth, newProof } from '../core/dropbox';
+import { Dropbox, finishBrief, newProof } from '../core/dropbox';
 import { SAFE_KEY } from '../core/login';
 import { takeHand } from '../core/move';
 import { PASSWORD_MIN, webLock } from '../core/lock';
@@ -104,7 +104,7 @@ export function QrLogin({ done, fresh }: { done?: () => void; fresh?: boolean })
     setMsg('');
     try {
       let b: Bundle;
-      const temp = new Dropbox(await finishAuth(key.trim(), verifier.current, code).catch((e) => {
+      const temp = new Dropbox(await finishBrief(key.trim(), verifier.current, code).catch((e) => {
         if (isOffline(e)) throw e;
         throw new Error('코드가 맞지 않거나 시간이 지났습니다. 새 QR을 찍어 다시 해 주세요');
       }));

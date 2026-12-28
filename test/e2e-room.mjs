@@ -1,11 +1,12 @@
 // 고른 폴더만 열기: 휴대폰에서 폴더 고르기, 저장하지 않기, 새어 나가는 것 없음, 8시간, 다시 찍기, 로그아웃: node test/e2e-room.mjs [스크린샷 폴더]
 import jsQR from 'jsqr';
-import { devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
+import { codeFor, devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
 
-process.env.VITE_RELAY = 'journal-test';
-process.env.VITE_SAFE_KEY = '';
+// NO_RELAY=1이면 전달함을 만들지 않은 게시본처럼 코드로만 로그인한다
+process.env.VITE_RELAY = process.env.NO_RELAY ? '' : 'journal-test';
+process.env.VITE_SAFE_KEY = process.env.NO_RELAY ? 'safekey12345abc' : '';
 /** 전달함이 든 판인지 */
-const RELAY = !LIVE || !!process.env.LIVE_RELAY;
+const RELAY = !process.env.NO_RELAY && (!LIVE || !!process.env.LIVE_RELAY);
 
 const { mock, ok, step, device, connect, synced, finish, expected } = await start('room', 9245);
 const BOX = '/앱/Journal Safe 7';
@@ -77,7 +78,7 @@ async function allow(a, p, code = !RELAY) {
   await a.getByRole('button', { name: '같습니다. 허용' }).click();
   if (code) {
     await a.getByRole('button', { name: '드롭박스에서 코드 보기' }).click({ timeout: 15000 });
-    await p.getByLabel('휴대폰에 나온 코드').fill('app-code');
+    await p.getByLabel('휴대폰에 나온 코드').fill(codeFor(await M.evaluate(() => window.__auth)));
     const k = p.getByLabel('암호화 폴더 App key');
     if (await k.count()) await k.fill('safekey12345abc');
     await p.getByRole('button', { name: '로그인', exact: true }).click();
@@ -283,7 +284,7 @@ await step('시간이 끝나면 가리고, 다시 찍으면 이어 쓴다', asyn
   ok('그 뒤에 울린 메모의 제목도, 전에 뜬 말도 나오지 않는다', await W.locator('.toast').count() === 0, await W.locator('.toasts').innerText());
   mock.state.cut = null;
   await w.shot('room-10-over');
-  if (!RELAY) return;
+  if (!RELAY) return shift(M, 0);
   await shift(M, 8.1 * HOUR);
   await W.getByRole('button', { name: /새 QR 보이기|코드 없이 로그인/ }).first().click({ timeout: 3000 }).catch(() => {});
   const a = await scan(W);
@@ -405,6 +406,8 @@ if (RELAY) await step('전달함이 막힌 곳에서 코드로', async () => {
   await allow(a, W, true);
   await row(W, '방화문 기록').waitFor({ timeout: 20000 });
   ok('코드로도 고른 폴더만 연다', !SECRET.test(await W.locator('body').innerText()) && (await stored(W)).names.length === 0);
+  const net = await wire.read();
+  ok('코드로 로그인할 때도 오래가는 연결이 지나가지 않는다', /brief-code/.test(net) && !/refresh_token|refresh-\w+/.test(net), /.{80}refresh.{40}/.exec(net)?.[0]);
   await w.shot('room-13-code');
   mock.state.relayDown = null;
 });

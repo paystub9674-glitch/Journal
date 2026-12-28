@@ -432,3 +432,6 @@ export async function planZoom(cdp, b, n) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await new Promise((r) => setTimeout(r, 700));
 }
+
+/** 드롭박스가 그 주소에서 내어 줄 코드. 짧은 연결만 달라고 했는지에 따라 다르다 */
+export const codeFor = (url) => (new URL(url).searchParams.get('token_access_type') === 'online' ? 'brief-code' : 'app-code');

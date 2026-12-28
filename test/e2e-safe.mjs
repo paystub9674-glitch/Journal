@@ -2,12 +2,13 @@
 // LIVE로 전달함이 없는 판을 시험하면 새 PC에서 QR을 찍고 코드를 옮겨 적는다. App key가 든 판이라 적는 칸이 없다.
 import { readFileSync } from 'node:fs';
 import jsQR from 'jsqr';
-import { allow, devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
+import { allow, codeFor, devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
 
-process.env.VITE_RELAY = 'journal-test';
-process.env.VITE_SAFE_KEY = '';
+// NO_RELAY=1이면 전달함을 만들지 않은 게시본처럼 코드로만 로그인한다
+process.env.VITE_RELAY = process.env.NO_RELAY ? '' : 'journal-test';
+process.env.VITE_SAFE_KEY = process.env.NO_RELAY ? 'safekey12345abc' : '';
 /** 전달함이 든 판인지 */
-const RELAY = !LIVE || !!process.env.LIVE_RELAY;
+const RELAY = !process.env.NO_RELAY && (!LIVE || !!process.env.LIVE_RELAY);
 
 const { mock, ok, step, device, connect, synced, finish, expected } = await start('safe', 9081);
 const BOX = '/앱/Journal Safe 7';
@@ -284,7 +285,7 @@ async function answerLock(pw) {
 async function typeCode(a) {
   await a.getByRole('button', { name: '드롭박스에서 코드 보기' }).click();
   await a.getByRole('button', { name: '끝냈습니다' }).click();
-  await W.getByLabel('휴대폰에 나온 코드').fill('app-code');
+  await W.getByLabel('휴대폰에 나온 코드').fill(codeFor(await M.evaluate(() => window.__auth)));
   await W.getByRole('button', { name: '로그인', exact: true }).click();
 }
 async function bySpare(p) {

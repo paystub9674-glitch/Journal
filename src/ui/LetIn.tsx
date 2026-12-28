@@ -48,7 +48,8 @@ export function LetIn({ text, close, toSafe }: { text: string; close: () => void
       // 그 화면이 받아 가는 동안 메모를 보내기 시작한다
       if (!pick.whole) void syncNow().then(() => live.current && setSent(getState().sync.status === 'idle'));
       if (a.way === 'code') {
-        setUrl(allowUrl(b.app!.appKey, a.challenge!));
+        // 그 화면의 통신을 누가 들여다보아도 오래가는 연결은 지나가지 않게, 몇 시간이면 끝나는 것만 받게 한다
+        setUrl(allowUrl(b.app!.appKey, a.challenge!, { token_access_type: 'online' }));
         return setStep('code');
       }
       for (const end = Date.now() + PATIENCE; Date.now() < end; ) {

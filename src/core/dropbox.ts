@@ -92,7 +92,8 @@ export async function beginAuth(appKey: string, back?: string, scope?: string): 
   return { url: allowUrl(appKey, challenge, { ...(scope && { scope }), ...(back && { redirect_uri: back, state }) }), verifier, state };
 }
 
-export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth & { scope: string }> {
+/** 코드를 연결로 바꾼다 */
+async function trade(appKey: string, verifier: string, code: string, back?: string): Promise<Token> {
   const r = await request(`${API}/oauth2/token`, {
     method: 'POST',
     body: new URLSearchParams({
@@ -104,8 +105,19 @@ export async function finishAuth(appKey: string, verifier: string, code: string,
     })
   });
   const j = tokenOf(await r.json());
-  if (!r.ok || !j.refresh_token) throw new DbxError(r.status, j.error_description ?? j.error ?? '연결하지 못했습니다');
+  if (!r.ok) throw new DbxError(r.status, j.error_description ?? j.error ?? '연결하지 못했습니다');
+  return j;
+}
+export async function finishAuth(appKey: string, verifier: string, code: string, back?: string): Promise<Auth & { scope: string }> {
+  const j = await trade(appKey, verifier, code, back);
+  if (!j.refresh_token) throw new DbxError(200, '연결하지 못했습니다');
   return { appKey, refreshToken: j.refresh_token, account: j.account_id ?? '', scope: j.scope ?? '' };
+}
+/** 로그인하려는 화면이 휴대폰에 나온 코드로 잠깐 쓸 연결을 받는다. 오래가는 연결이 함께 와도 쓰지 않는다 */
+export async function finishBrief(appKey: string, verifier: string, code: string): Promise<Auth> {
+  const j = await trade(appKey, verifier, code);
+  if (!j.access_token) throw new DbxError(200, '연결하지 못했습니다');
+  return { appKey, refreshToken: '', account: '', pass: { token: j.access_token, until: Date.now() + (j.expires_in ?? 600) * 1000 } };
 }
 type Token = Partial<Record<'access_token' | 'refresh_token' | 'account_id' | 'scope' | 'error' | 'error_description', string>> & { expires_in?: number };
 /** 받은 것에서 모양이 맞는 것만 남긴다 */

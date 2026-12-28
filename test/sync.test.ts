@@ -369,6 +369,19 @@ describe('연결 오류 안내', () => {
     const fresh = await import('../src/core/dropbox');
     await expect(fresh.finishAuth('k', 'v', 'bad')).rejects.toThrow('코드를 다시 받아');
   });
+  it('로그인하려는 화면은 코드로 짧은 연결만 받는다', async () => {
+    vi.resetModules();
+    const { allowUrl, Dropbox, finishBrief } = await import('../src/core/dropbox');
+    expect(new URL(allowUrl('k', 'c', { token_access_type: 'online' })).searchParams.getAll('token_access_type')).toEqual(['online']);
+    // 예전 버전의 휴대폰이 허용하면 오래가는 연결도 함께 온다
+    const auth = await finishBrief('k', 'v', 'app-code');
+    expect(auth.refreshToken).toBe('');
+    expect(auth.pass!.until - Date.now()).toBeGreaterThan(3_600_000);
+    expect(JSON.stringify(auth)).not.toContain('refresh-app');
+    expect(new Dropbox(auth).ends).toBe(auth.pass!.until);
+    expect((await finishBrief('k', 'v', 'brief-code')).pass!.token).toBe('access-app');
+    await expect(finishBrief('k', 'v', 'bad')).rejects.toThrow();
+  });
 });
 
 describe('앱 이름이 바뀌기 전의 드롭박스 폴더', () => {
