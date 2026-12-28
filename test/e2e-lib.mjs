@@ -227,7 +227,7 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
       // 휴대폰에서는 메뉴를 열지 않아도 눌리게 한다
       await page.locator('button.sync').dispatchEvent('click');
       await page.waitForTimeout(300);
-      await page.locator('button.sync.idle').waitFor({ state: 'attached' });
+      await page.locator('button.sync.idle').waitFor({ state: 'attached', timeout: 15000 });
     },
     async finish() {
       const bad = errors.filter((e) => !expected.some((x) => e.includes(x)));
@@ -331,6 +331,8 @@ export function fakeAndroid() {
 export async function pickMode(page, mode = '필기') {
   await page.getByRole('dialog', { name: '새 스케치 고르기' }).getByRole('button', { name: new RegExp(`^${mode}`) }).click();
   await page.locator('.kit').waitFor();
+  // '여는 중…'일 때 그은 획은 종이에 닿지 않는다
+  await page.locator('.sheet canvas').first().waitFor({ state: 'attached', timeout: 10000 });
 }
 /** 태블릿 앱의 새 스케치 단추로 시작한다 */
 export async function newSketch(page, mode) {
