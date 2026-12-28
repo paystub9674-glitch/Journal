@@ -25,6 +25,8 @@ export async function stage(mock, port, outDir) {
     process.env.VITE_DBX_API = process.env.VITE_DBX_CONTENT = process.env.VITE_RELAY_API = mock.url;
     // 전달함도 가짜를 쓴다. 진짜 Firebase에는 닿지 않는다
     process.env.VITE_RELAY ??= '';
+    // 처음 여는 기기에 QR이 먼저 나오는 것은 e2e-safe와 e2e-ship이 본다
+    process.env.VITE_SAFE_KEY ??= '';
     // 구글 드라이브로 백업하는 것은 e2e-google만 가짜 구글로 본다
     process.env.VITE_GOOGLE_ID ??= '';
     // 모의 드롭박스에서는 앱 키를 직접 적는 화면으로 시험한다. 앱 키가 든 판은 e2e-login과 e2e-ship이 본다.
@@ -67,6 +69,7 @@ export async function link(mock, page, wait = true) {
   const login = page.getByRole('button', { name: 'Dropbox로 로그인' }).first();
   if (LIVE && await login.count()) {
     await allow(mock, page.context());
+    if (!await login.isVisible()) await page.getByText('휴대폰이 없을 때').click();
     await login.click();
     await page.waitForURL((u) => u.href.split('#')[0] === LIVE);
     // 메모가 수백 개면 처음 받는 데 몇 초 걸린다

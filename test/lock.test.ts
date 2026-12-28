@@ -186,6 +186,25 @@ describe('브라우저 잠금', () => {
     await same(t);
   });
 
+  it('로그인하면서 암호를 정하면 푸는 열쇠를 한 번도 그대로 적지 않는다', async () => {
+    let t = await tab();
+    const { IDBObjectStore } = globalThis as unknown as { IDBObjectStore: { prototype: { put: (...a: unknown[]) => unknown } } };
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    await t.shelter(PW);
+    await fill(t);
+    const wrote = put.mock.calls.map((c) => JSON.stringify(c)).join('\n');
+    put.mockRestore();
+    expect(wrote).toContain('wrapped');
+    expect(wrote).not.toMatch(/"self"|비밀/);
+    t = await tab();
+    expect(await t.loadLock()).toMatchObject({ idle: 60, done: true, kept: true });
+    expect(await t.openLock(PW)).toBe(true);
+    await same(t);
+    // 다시 로그인하며 다른 암호를 주어도 이미 있는 잠금을 바꾸지 않는다
+    await t.shelter('다른 암호 1234');
+    expect(await t.openLock(PW)).toBe(true);
+  });
+
   it('잠금을 켜 둔 브라우저에서 로그인하면, 나중에 잠금을 꺼도 글이 그대로 적히지 않는다', async () => {
     let t = await tab();
     await fill(t);

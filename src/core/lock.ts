@@ -9,7 +9,7 @@ import { changePassword, fromB64, makeKey, toB64, unwrap, wrap } from './vault';
  * 이 브라우저에만 해당한다. 드롭박스와 다른 기기의 메모는 그대로다. 휴대폰 앱에는 지문 잠금이 따로 있다.
  *
  * QR로 로그인한 브라우저는 묻지 않아도 언제나 감싸서 저장한다(shelter). 푸는 열쇠가 같은 브라우저에 있으므로 이 PC를 쓰는 사람을 막지는 못하고,
- * 파일을 훑는 프로그램이나 PC의 백업에 글이 그대로 드러나지 않게 할 뿐이다. 사람도 막으려면 여기에 암호를 더한다.
+ * 파일을 훑는 프로그램이나 PC의 백업에 글이 그대로 드러나지 않게 할 뿐이다. 사람도 막으려면 여기에 암호를 더한다. 로그인할 때 먼저 묻는다.
  */
 export interface WebLock extends Vault {
   /** 이만큼(분) 쓰지 않으면 잠근다 */
@@ -27,6 +27,8 @@ interface Shelter {
 export const SOLO = 'journal-solo';
 export const IDLE = [5, 15, 30, 60];
 export const PASSWORD_MIN = 8;
+/** 로그인하면서 암호를 정했을 때 쓰지 않으면 잠그는 시간(분). 설정에서 바꾼다. */
+const LOGIN_IDLE = 60;
 
 let lock: WebLock | Shelter | null = null;
 /** 암호를 묻는 잠금 */
@@ -89,9 +91,13 @@ export async function turnOn(password: string, idle: number) {
   await finish();
   watch();
 }
-/** 이제부터 언제나 감싸서 저장한다. 무엇이든 적기 전에 불러, 이 브라우저에 글이 그대로 남지 않게 한다. */
-export async function shelter() {
+/**
+ * 이제부터 언제나 감싸서 저장한다. 무엇이든 적기 전에 불러, 이 브라우저에 글이 그대로 남지 않게 한다.
+ * @param password 정하면 처음부터 이 암호로 잠근다. 나중에 켜면 그 전에 적어 둔 열쇠의 흔적이 디스크에 남을 수 있다.
+ */
+export async function shelter(password?: string) {
   await read();
+  if (password && !webLock()) await turnOn(password, LOGIN_IDLE);
   if (lock) return 'self' in lock ? undefined : put({ ...lock, kept: true });
   const raw = crypto.getRandomValues(new Uint8Array(32));
   await put({ self: toB64(raw), done: false });

@@ -133,6 +133,13 @@ try {
     went = Object.fromEntries(new URL(r.request().url()).searchParams);
     return r.fulfill({ contentType: 'text/html; charset=utf-8', body: '로그인 화면' });
   });
+  // 처음 여는 기기
+  const other = await ctx.browser().newContext();
+  const fresh = await other.newPage();
+  await fresh.goto('http://localhost:8807/Journal/');
+  await fresh.locator('svg.qr').waitFor({ timeout: 10000 }).catch(() => {});
+  ok('처음 여는 기기에는 QR이 먼저 나오고, 비밀번호를 넣는 로그인은 접혀 있다', await fresh.locator('svg.qr').count() === 1 && await fresh.getByLabel('휴대폰에 나온 코드').isVisible() && !await fresh.getByRole('button', { name: 'Dropbox로 로그인' }).isVisible() && await fresh.getByLabel('암호화 폴더 App key').count() === 0, (await fresh.locator('body').innerText()).slice(0, 200));
+  await other.close();
   await page.getByRole('button', { name: 'Dropbox로 로그인' }).first().click();
   await page.getByText('로그인 화면').waitFor();
   ok('웹판은 단추 하나로 드롭박스 로그인 화면에 간다', /^[a-z0-9]{15}$/.test(went.client_id) && went.redirect_uri === 'http://localhost:8807/Journal/' && went.code_challenge_method === 'S256', JSON.stringify(went));

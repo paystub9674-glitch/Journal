@@ -31,7 +31,7 @@ export function ClaudeLink({ close, toSafe }: { close: () => void; toSafe: () =>
         {lite ? (
           <>
             <p>지금은 암호화한 메모만 연결되어 있습니다. 클로드를 연결하면 이 기기에서도 <b>Drive, Wiki, Proposal, Claude에게 묻기, 백업</b>까지 모두 쓸 수 있습니다.</p>
-            <p className="warn">연결하는 동안 이 기기는 드롭박스 전체를 볼 수 있습니다. 여럿이 쓰는 PC라면 연결하지 마세요.</p>
+            <p className="warn">연결하는 동안 이 기기는 드롭박스 전체를 볼 수 있습니다. 여럿이 쓰거나 남이 관리하는 PC라면 연결하지 마세요. 그런 PC는 웹 통신을 풀어 볼 수 있어 드롭박스 비밀번호까지 보일 수 있습니다.</p>
             <DropboxLogin fresh={false} done={async (a) => { await connect(a); if (!getState().safe.lite) { toast('클로드를 연결했습니다'); close(); } }} />
           </>
         ) : step === 'link' ? <AppStep why="암호화한 메모만 보는 연결이 없습니다. 드롭박스에서 한 번 허용해 주세요." back={() => setStep('see')} done={async (a) => { await relink(a); await cut(); }} /> : (

@@ -1,5 +1,5 @@
 // 메모 암호화와 로그인: 준비, 옮기기, QR과 복구 열쇠로 열기, 클로드 연결, 로그아웃 시험: node test/e2e-safe.mjs [스크린샷 폴더]
-// LIVE로 전달함이 없는 판을 시험하면 QR 대신 드롭박스 로그인과 복구 열쇠로 새 PC를 연다.
+// LIVE로 전달함이 없는 판을 시험하면 새 PC에서 QR을 찍고 코드를 옮겨 적는다. App key가 든 판이라 적는 칸이 없다.
 import { readFileSync } from 'node:fs';
 import jsQR from 'jsqr';
 import { allow, devices, fakeAndroid, LIVE, newDrawing, seed, setting, start } from './e2e-lib.mjs';
@@ -12,6 +12,7 @@ const RELAY = !LIVE || !!process.env.LIVE_RELAY;
 const { mock, ok, step, device, connect, synced, finish, expected } = await start('safe', 9081);
 const BOX = '/앱/Journal Safe 7';
 const TAB = '잠금과 암호화';
+const PW = '긴 암호 12345';
 mock.state.box = BOX;
 mock.put('/Journal/meta.json', JSON.stringify({
   folders: [{ id: 'f-work', name: '현장 점검', parentId: 'root-notes', updatedAt: 1 }, { id: 'f-home', name: '집안일', parentId: 'root-notes', updatedAt: 1 }, { id: 'f-kid', name: '아이 학교', parentId: 'f-home', updatedAt: 1 }],
@@ -47,7 +48,22 @@ const stored = (p) => p.evaluate(async () => {
   return out.join('\n');
 });
 let spare = '';
-let W, w;
+let W, w, wire;
+/** 암호화 폴더의 App key. 게시된 판에는 진짜가 들어 있다 */
+const SAFE = LIVE ? /^[a-z0-9]{15}$/ : /^safekey12345abc$/;
+const fillKey = async (d) => { const i = d.getByLabel('암호화 폴더 App key'); if (await i.count()) await i.fill('safekey12345abc'); };
+/** 회사가 통신을 풀어 본다고 치고, 그 화면이 드롭박스와 전달함과 주고받는 것을 모두 적는다 */
+function tap(p) {
+  const all = [];
+  const add = (f) => all.push(f().catch(() => ''));
+  const both = (b) => (b ? b.toString('latin1') + b.toString('utf8') : '');
+  const away = (u) => /\/2\/|oauth2|\/v1\/projects/.test(u);
+  p.on('request', (r) => away(r.url()) && add(async () => `${r.url()} ${JSON.stringify(await r.allHeaders())} ${both(r.postDataBuffer())}`));
+  p.on('response', (r) => away(r.url()) && add(async () => both(await r.body())));
+  return { read: async () => (await Promise.all(all)).join('\n') };
+}
+/** 휴대폰이 가진, 메모를 푸는 열쇠 */
+const dataKey = async () => /"raw":"([^"]{40,})"/.exec(await stored(M))[1];
 /** 화면에 뜬 QR을 카메라처럼 그림으로 읽는다 */
 const reader = await (await device({ fresh: true, bypassCSP: true })).page;
 async function read(p) {
@@ -119,12 +135,12 @@ await step('암호화 준비', async () => {
   await d.getByRole('heading', { name: '메모 암호화' }).waitFor();
   await pc.shot('safe-02-about');
   await d.getByRole('button', { name: '암호화 준비하기' }).click();
-  await d.getByLabel('암호화 폴더 App key').fill('safekey12345abc');
+  await fillKey(d);
   await pc.shot('safe-03-app');
   await d.getByRole('button', { name: '드롭박스에서 허용하기' }).click();
   await d.getByLabel('암호화 폴더 코드').waitFor();
   const u = new URL(await P.evaluate(() => window.__auth));
-  ok('암호화 폴더용 앱으로 허용을 청한다', u.searchParams.get('client_id') === 'safekey12345abc' && u.searchParams.get('code_challenge_method') === 'S256' && !u.searchParams.has('redirect_uri'));
+  ok('암호화 폴더용 앱으로 허용을 청한다', SAFE.test(u.searchParams.get('client_id')) && u.searchParams.get('code_challenge_method') === 'S256' && !u.searchParams.has('redirect_uri'));
   await d.getByLabel('암호화 폴더 코드').fill('wrong');
   await d.getByRole('button', { name: '다음' }).click();
   await d.getByText('연결하지 못했습니다').waitFor();
@@ -247,10 +263,27 @@ await step('쓰던 태블릿을 QR로 열기', async () => {
 async function newPc() {
   w = await device({ viewport: { width: 1280, height: 860 }, fresh: true });
   W = w.page;
+  wire = tap(W);
   await W.getByRole('main', { name: '로그인' }).waitFor();
 }
+/** 휴대폰에서 허용한 다음 브라우저 잠금을 묻는 화면 */
+async function answerLock(pw) {
+  await W.getByText('휴대폰에서 허용했습니다').waitFor({ timeout: 15000 });
+  if (!pw) return W.getByRole('button', { name: '암호 없이 열기' }).click();
+  await W.getByLabel('새 암호').fill(pw);
+  await W.getByLabel('암호 한 번 더').fill(pw);
+  await W.getByRole('button', { name: '암호 정하고 열기' }).click();
+}
+/** 휴대폰의 드롭박스 화면에 나온 코드를 새 PC에 적는다 */
+async function typeCode(a) {
+  await a.getByRole('button', { name: '드롭박스에서 코드 보기' }).click();
+  await a.getByRole('button', { name: '끝냈습니다' }).click();
+  await W.getByLabel('휴대폰에 나온 코드').fill('app-code');
+  await W.getByRole('button', { name: '로그인', exact: true }).click();
+}
 async function bySpare(p) {
-  if (RELAY && !await p.getByLabel('복구 열쇠').count()) await p.getByText('휴대폰이 없을 때').click();
+  await p.getByText('휴대폰이 없을 때').click();
+  await p.getByText('남이 관리하는 PC에서는 쓰지 마세요').waitFor();
   await dropboxLogin(p);
   await p.getByLabel('복구 열쇠').waitFor({ timeout: 10000 });
 }
@@ -258,21 +291,23 @@ async function bySpare(p) {
 await step('새 PC에서 QR로 로그인', async () => {
   await newPc();
   ok('회사 PC라는 말이 없다', !/회사 PC/.test(await W.locator('body').innerText()));
-  if (!RELAY) {
-    await bySpare(W);
-    await W.getByLabel('복구 열쇠').fill(spare);
-    await W.getByRole('button', { name: '열기' }).click();
-  } else {
-    await W.locator('svg.qr').waitFor();
-    const n = await shownNumber(W);
-    await w.shot('safe-13-signin');
-    const a = await scan(W);
-    ok('새 PC의 숫자와 같은지 묻는다', await a.locator('.pair-number').innerText() === n, n);
-    await yes(a);
+  await W.locator('svg.qr').waitFor();
+  const n = await shownNumber(W);
+  await w.shot('safe-13-signin');
+  if (!RELAY) await M.evaluate(() => { window.open = (u) => ((window.__auth = u), null); });
+  const a = await scan(W);
+  ok('새 PC의 숫자와 같은지 묻는다', await a.locator('.pair-number').innerText() === n, n);
+  await yes(a);
+  if (!RELAY) await typeCode(a);
+  else {
     await a.getByText('로그인했습니다').waitFor({ timeout: 15000 });
     await a.getByRole('button', { name: '닫기' }).last().click();
     ok('전달함에 남는 것이 없다', mock.relay.size === 0);
   }
+  await W.getByText('휴대폰에서 허용했습니다').waitFor({ timeout: 15000 });
+  await w.shot('safe-13b-lock');
+  ok('암호를 정할지 묻기 전에는 아무것도 저장하지 않는다', !/refresh-|JNS1|"raw"|"self"/.test(await stored(W)));
+  await answerLock();
   await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
   await W.locator('button.sync.idle').waitFor({ state: 'attached' });
   await w.shot('safe-14-lite');
@@ -289,6 +324,9 @@ await step('새 PC에서 QR로 로그인', async () => {
   await synced(P);
   await row(P, '회사에서 쓴 글').waitFor();
   ok('여기서 쓴 글이 다른 기기에도 온다', true);
+  const [net, key] = [await wire.read(), await dataKey()];
+  const leak = /배수 펌프|두 대 모두|방화문|층마다|가족 여행|숙소를|회사에서 쓴 글|현장 점검|집안일/.exec(net)?.[0] ?? (net.includes(key) ? '메모를 푸는 열쇠' : '');
+  ok('회사가 통신을 풀어 봐도 메모의 글, 폴더 이름, 메모를 푸는 열쇠가 보이지 않는다', net.includes('JNS1') && !leak, leak || String(net.length));
 });
 
 await step('숨길 것 고르기', async () => {
@@ -450,11 +488,28 @@ if (RELAY) {
     ok('틀리면 새 QR을 보인다', await read(W) !== old);
     const b = await scan(W);
     await yes(b);
-    await b.getByRole('button', { name: '끝냈습니다' }).click();
-    await W.getByLabel('휴대폰에 나온 코드').fill('app-code');
-    await W.getByRole('button', { name: '로그인', exact: true }).click();
+    await typeCode(b);
+    await W.getByText('휴대폰에서 허용했습니다').waitFor({ timeout: 15000 });
+    await W.getByLabel('새 암호').fill('짧다');
+    await W.getByRole('button', { name: '암호 정하고 열기' }).click();
+    await W.getByText('8자 이상으로').waitFor();
+    await W.getByLabel('새 암호').fill(PW);
+    await W.getByLabel('암호 한 번 더').fill('다른 암호 1234');
+    await W.getByRole('button', { name: '암호 정하고 열기' }).click();
+    await W.getByText('두 암호가 서로 다릅니다').waitFor();
+    await answerLock(PW);
     await row(W, '배수 펌프 점검').waitFor({ timeout: 15000 });
     ok('코드로도 로그인된다', !/Drive/.test(await W.locator('.side').innerText()));
+    await W.locator('button.sync.idle').waitFor({ state: 'attached' });
+    const seen = await stored(W);
+    ok('암호를 정하면 이 PC에 푸는 열쇠를 남기지 않는다', seen.includes('"wrapped"') && !/"self"|refresh-|배수 펌프/.test(seen) && !seen.includes(await dataKey()), /"self"|refresh-\w+|배수 펌프/.exec(seen)?.[0]);
+    await W.reload();
+    await W.getByLabel('브라우저 잠금 암호').waitFor();
+    ok('다시 열면 암호부터 묻는다', await W.locator('article').count() === 0);
+    await W.getByLabel('브라우저 잠금 암호').fill(PW);
+    await W.getByRole('button', { name: '열기' }).click();
+    await row(W, '배수 펌프 점검').waitFor({ timeout: 10000 });
+    ok('암호를 넣으면 이어서 쓴다', true);
     mock.state.relayDown = undefined;
   });
 

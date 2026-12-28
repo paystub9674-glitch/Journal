@@ -28,11 +28,11 @@ export function SignIn({ solo }: { solo: () => void }) {
       <h1>Journal</h1>
       {need ? <WithSpare /> : linked ? <p role="status" className="dim">메모를 찾는 중…</p> : (
         <>
-          {qrFirst ? <QrLogin /> : box}
+          {qrFirst ? <QrLogin fresh /> : box}
           {(qrFirst || canQr) && (
             <details>
               <summary>{qrFirst ? '휴대폰이 없을 때' : '이미 로그인한 휴대폰으로 QR 찍기'}</summary>
-              {qrFirst ? box : <QrLogin />}
+              {qrFirst ? <><p className="warn"><b>남이 관리하는 PC에서는 쓰지 마세요.</b> 그런 PC는 웹 통신을 풀어 볼 수 있어 드롭박스 비밀번호까지 보일 수 있습니다. 위의 QR로 로그인하면 비밀번호를 이 PC에 넣지 않습니다.</p>{box}</> : <QrLogin fresh />}
             </details>
           )}
           <button type="button" className="btn ghost quiet" onClick={() => { localStorage.setItem(SOLO, '1'); solo(); }}>로그인하지 않고 이 기기에서만 쓰기</button>

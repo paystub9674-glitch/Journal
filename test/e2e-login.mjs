@@ -22,7 +22,12 @@ const P = pc.page;
 await dropbox(pc.ctx);
 const linked = () => P.locator('article', { hasText: '드롭박스에 있던 메모' });
 async function press() {
-  if (built) return P.getByRole('button', { name: 'Dropbox로 로그인' }).first().click();
+  if (built) {
+    const b = P.getByRole('button', { name: 'Dropbox로 로그인' }).first();
+    await b.waitFor({ state: 'attached' });
+    if (!await b.isVisible()) await P.getByText('휴대폰이 없을 때').click();
+    return b.click();
+  }
   await P.getByRole('button', { name: '드롭박스 연결' }).first().click();
   await P.getByLabel('App key').fill('testkey');
   if (!asks.length) await pc.shot('340-login-settings');

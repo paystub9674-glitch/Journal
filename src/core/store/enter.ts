@@ -16,8 +16,11 @@ import { dbx, inTurn, running, setBox, setUnfinished, soon, syncNow } from './se
 import { boxFor, claude, setGuest, showSafe, unlock, widen } from './safe';
 
 /* ---------- QR로 로그인하기 ---------- */
-/** 로그인한 기기에서 건네받은 것으로 이 기기를 연다 */
-export function enter({ raw, vault, app }: Bundle): Promise<void> {
+/**
+ * 로그인한 기기에서 건네받은 것으로 이 기기를 연다
+ * @param password 이 브라우저를 열 때마다 물을 암호
+ */
+export function enter({ raw, vault, app }: Bundle, password?: string): Promise<void> {
   return inTurn(async () => {
     const { auth, safe } = state;
     const other = new Error('QR을 찍은 휴대폰이 다른 드롭박스를 쓰고 있습니다. 같은 계정을 쓰는 휴대폰으로 찍어 주세요');
@@ -30,7 +33,7 @@ export function enter({ raw, vault, app }: Bundle): Promise<void> {
     // 로그인이 풀렸던 기기다. 다른 드롭박스의 메모와 섞이면 안 된다
     const had = await loadSafe();
     if (now.id !== vault.id || (had && had.vault.id !== now.id)) throw other;
-    if (!isNative) await shelter();
+    if (!isNative) await shelter(password);
     await link(app, { raw, root: '', vault: now, lite: true });
   });
 }
