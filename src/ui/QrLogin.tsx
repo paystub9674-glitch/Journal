@@ -12,8 +12,8 @@ import { say } from './DropboxLogin';
 import { Qr } from './Qr';
 import { isOffline } from '../core/net';
 
-/** QR이 살아 있는 시간. 열어 두고 자리를 비운 화면이 남의 손에서 열리지 않게 짧게 둔다. */
-const LIFE = 120_000;
+/** QR이 살아 있는 시간. 열어 두고 자리를 비운 화면이 남의 손에서 열리지 않게 짧게 두되, 휴대폰에서 폴더를 고를 틈은 준다. */
+const LIFE = 240_000;
 const EVERY = 2000;
 /** QR로 로그인할 수 있게 준비되어 있는지 */
 export const canQr = !!PROJECT || !!SAFE_KEY;
@@ -39,7 +39,8 @@ export function QrLogin({ done, fresh }: { done?: () => void; fresh?: boolean })
   const again = () => { setMsg(''); setCode(''); setGot(null); setRound(round + 1); };
   /** 휴대폰이 건넨 것을 받았다 */
   const receive = useCallback(async (b: Bundle) => {
-    if (fresh && !isNative && !webLock()) { setGot(b); return setState('lock'); }
+    // 고른 폴더만 여는 것이면 이 브라우저에 아무것도 적지 않으니 잠글 것도 없다
+    if (fresh && !b.room && !isNative && !webLock()) { setGot(b); return setState('lock'); }
     await enter(b);
     end.current?.();
   }, [fresh]);
@@ -129,7 +130,7 @@ export function QrLogin({ done, fresh }: { done?: () => void; fresh?: boolean })
     <div className="qr-login">
       <ol>
         <li>휴대폰의 <b>기본 카메라</b>로 이 그림을 찍고, 나온 주소를 눌러 <b>Journal</b>로 엽니다.</li>
-        <li>휴대폰에 나온 숫자가 아래 숫자와 같으면 <b>허용</b>을 누르고 지문을 댑니다.</li>
+        <li>휴대폰에 나온 숫자가 아래 숫자와 같으면 {way !== 'dropbox' && '열 폴더를 고르고 '}<b>허용</b>을 누른 다음 지문을 댑니다.</li>
         {way === 'code' && <li>휴대폰에서 드롭박스가 보여 주는 코드를 여기에 적습니다.</li>}
       </ol>
       <div className="qr-pair" aria-busy={!w || state === 'open'}>

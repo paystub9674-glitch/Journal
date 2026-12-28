@@ -175,8 +175,8 @@ describe('암호화한 폴더', () => {
   it('경로를 받는 드롭박스 호출을 하나도 빠뜨리지 않고 바꾼다', async () => {
     const { Dropbox } = await import('../src/core/dropbox');
     const own = Object.getOwnPropertyNames(SafeBox.prototype);
-    // upload는 put을 부르고, revoke는 경로가 없다. 나머지는 드롭박스에 바로 묻는 안쪽 함수다
-    expect(Object.getOwnPropertyNames(Dropbox.prototype).filter((m) => !own.includes(m)).sort()).toEqual(['access', 'pages', 'revoke', 'rpc', 'send', 'upload']);
+    // upload는 put을 부르고, revoke와 짧은 연결을 빌려주고 이어 받는 일(lend, renew, ends)은 경로가 없다. 나머지는 드롭박스에 바로 묻는 안쪽 함수다
+    expect(Object.getOwnPropertyNames(Dropbox.prototype).filter((m) => !own.includes(m)).sort()).toEqual(['access', 'ends', 'lend', 'pages', 'renew', 'revoke', 'rpc', 'send', 'upload']);
     const box = new SafeBox(auth, raw, place());
     const e = await box.put('/journal/files/a.png', '그림', { mode: 'add' });
     expect(await box.meta('/journal/files/a.png')).toMatchObject({ path_lower: '/journal/files/a.png', size: 6 });

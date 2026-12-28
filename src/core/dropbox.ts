@@ -6,9 +6,14 @@ const CONTENT = import.meta.env?.VITE_DBX_CONTENT ?? 'https://content.dropboxapi
 
 export interface Auth {
   appKey: string;
+  /** 빈 글이면 pass로만 쓴다 */
   refreshToken: string;
   account: string;
+  /** 고른 폴더만 연 화면(room/)에는 몇 시간 뒤에 끝나는 연결만 건넨다. 새것을 건네받아야 이어진다 */
+  pass?: Pass;
 }
+/** 드롭박스가 내어 주는 짧은 연결 */
+export interface Pass { token: string; until: number }
 
 export interface Entry {
   '.tag': 'file' | 'folder' | 'deleted';
@@ -131,10 +136,28 @@ export class Dropbox {
   private expires = 0;
   private refreshing: Promise<string> | null = null;
 
-  constructor(readonly auth: Auth) {}
+  constructor(readonly auth: Auth) {
+    if (auth.pass) this.renew(auth.pass);
+  }
+
+  /** 건네받은 짧은 연결을 쓴다. 더 일찍 끝나는 것이면 지금 것을 계속 쓴다 */
+  renew(p: Pass) {
+    if (!this.token || p.until > this.expires) [this.token, this.expires] = [p.token, p.until];
+  }
+  /** 짧은 연결로만 쓰고 있으면 그것이 끝나는 때 */
+  get ends(): number | null {
+    return this.auth.refreshToken ? null : this.token ? this.expires : 0;
+  }
+  /** 다른 기기에 건넬 짧은 연결을 새로 받는다 */
+  async lend(): Promise<Pass> {
+    this.token = null;
+    const token = await this.access();
+    return { token, until: this.expires };
+  }
 
   private async access(): Promise<string> {
     if (this.token && Date.now() < this.expires) return this.token;
+    if (!this.auth.refreshToken) throw new AuthLostError('드롭박스 연결 시간이 끝났습니다');
     return (this.refreshing ??= (async () => {
       try {
         const { r, j } = await again(async () => {

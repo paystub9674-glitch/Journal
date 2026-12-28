@@ -1,3 +1,4 @@
+import { inMemory } from './db';
 import { isNative } from './native';
 
 /*
@@ -30,7 +31,8 @@ export function readAddress(): string | null {
 }
 /** 열어 둔 메모의 주소를 주소창에 보인다. 방문 기록에는 쌓지 않는다. */
 export function showAddress(id: string | null) {
-  if (!web) return;
+  // 고른 폴더만 연 화면에서는 무엇을 열었는지 브라우저의 방문 기록에 남기지 않는다
+  if (!web || inMemory()) return;
   const to = id ? addressOf(id) : here();
   if (location.href !== to && (id || location.hash.startsWith('#m/'))) history.replaceState(history.state, '', to);
 }

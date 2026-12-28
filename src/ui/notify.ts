@@ -1,3 +1,4 @@
+import { inMemory } from '../core/db';
 import type { Note } from '../core/model';
 import { isNative, Native } from '../core/native';
 import { toast } from '../core/store';
@@ -10,14 +11,15 @@ export async function ensureNotifications() {
       toast('알림이 꺼져 있습니다. Setting에서 켤 수 있습니다');
     return;
   }
-  if (!('Notification' in window)) return;
+  // 고른 폴더만 연 화면은 화면 안에서만 알린다. 윈도우의 알림 센터에는 메모의 제목과 글이 남는다
+  if (!('Notification' in window) || inMemory()) return;
   if (Notification.permission === 'default') await Notification.requestPermission();
   if (Notification.permission === 'denied') toast('브라우저 알림이 꺼져 있어 이 PC에서는 화면 안에서만 알려 드립니다');
 }
 
 /** 브라우저 알림창. 누르면 그 메모를 연다. */
 function popup(n: Note, title: string, body: string, open: (id: string) => void) {
-  if (isNative || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (isNative || inMemory() || !('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     const x = new Notification(title, { body, tag: n.id, icon: './icon-192.png' });
     x.onclick = () => {

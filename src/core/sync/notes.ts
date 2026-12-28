@@ -6,6 +6,7 @@ import { log } from '../log';
 import { sameNote, mergeNote } from '../merge';
 import { uid, webFiles, type Note } from '../model';
 import { mustRedo, noteChanged } from '../pack';
+import { takeAgain } from '../room/info';
 import { settle } from '../reminders';
 import { SealError, SafeBox } from '../safe';
 import { isThin, fill } from '../thin';
@@ -22,11 +23,14 @@ export const take = (dbx: Dropbox, path: string): Promise<{ blob: Blob; rev: str
     throw e;
   });
 
-/** 밀려난 글을 따로 남긴다 */
-export async function leaveCopy(l: Note, web: Note['web']): Promise<void> {
+/**
+ * 밀려난 글을 따로 남긴다
+ * @param id 여러 기기가 같은 사본을 만들 수 있으면 언제나 같은 이름을 준다
+ */
+export async function leaveCopy(l: Note, web: Note['web'], id: string = uid(), why = '두 기기에서 같은 메모를 함께 고쳐 밀려난 글을 따로 남겼습니다'): Promise<void> {
   const copy: Note = {
     ...l,
-    id: uid(),
+    id,
     title: `${l.title || '제목 없음'} (겹친 수정본)`,
     reminder: null,
     snoozeAt: null,
@@ -39,18 +43,49 @@ export async function leaveCopy(l: Note, web: Note['web']): Promise<void> {
     web,
     updatedAt: Date.now()
   };
-  await updateRec(copy.id, () => ({ id: copy.id, note: copy, base: null, rev: null, dirty: true }));
-  await log('copy', [copy], '두 기기에서 같은 메모를 함께 고쳐 밀려난 글을 따로 남겼습니다');
+  let made = false;
+  await updateRec(id, (r) => ((made = !r), r ?? { id, note: copy, base: null, rev: null, dirty: true }));
+  if (made) await log('copy', [copy], why);
 }
 
-/** 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다. */
-async function absorb(id: string, remote: Note, rev: string): Promise<void> {
+/**
+ * 올렸다는 답을 받지 못한 글이 드롭박스에 닿았는지 지난 판에서 찾는다. 닿았으면 지금 있는 글은 그 위에 이어 쓴 것이라 겹친 글이 아니다.
+ * @returns 닿은 글을 줄인 값. 닿지 않았거나 알 수 없으면 null
+ */
+async function landed(dbx: Dropbox, id: string, remote: Note, rev: string): Promise<string | null> {
+  const r = await getRec(id);
+  if (!r?.dirty || r.rev === rev || (!r.rev && r.was)) return null;
+  const mine = mark(r.note);
+  if (!r.sent?.includes(mine) || mark(remote) === mine || (r.base && mark(r.base) === mine)) return null;
+  try {
+    const { entries } = await dbx.revisions(notePath(id), 100);
+    const from = entries.findIndex((e) => e.rev === r.rev);
+    // 이 기기가 고치기 시작한 판의 바로 다음부터 본다
+    for (const e of (from < 0 ? entries : entries.slice(0, from)).filter((x) => x.rev !== rev).reverse().slice(0, 12)) {
+      const n = await parseNote((await dbx.download(`rev:${e.rev}`)).blob);
+      if (mark(n) === mine) return mine;
+    }
+  } catch (e) {
+    if (!onlyThis(e)) throw e;
+  }
+  return null;
+}
+
+/**
+ * 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다.
+ * @param sent 이미 드롭박스에 닿은 것을 확인한 글(landed)
+ */
+async function absorb(id: string, remote: Note, rev: string, sent: string | null): Promise<void> {
   let loser: Note | null = null;
   let spare: string[] = [];
   let web: Note['web'];
   const g = (await loadGone()).gone[id];
   /** 지운 기기가 보고 지운 글이고, 그 뒤로 고치지 않았다 */
   const erased = (n: Note) => !!g?.h.includes(mark(n)) && n.editedAt <= g.e;
+  // 방에서 가져온 그대로인 글은 아직 방에 있다. 여기서 겨루지 않고, 받은 것 위에 방의 것을 다시 합친다. 도중에 꺼져도 잊지 않게 먼저 적는다
+  const had = await getRec(id);
+  const lent = had?.lent && had.rev !== rev && had.lent.m !== mark(remote) ? had.lent : null;
+  if (lent) await takeAgain(lent.room, id);
   await updateRec(id, (r) => {
     loser = null;
     spare = [];
@@ -64,7 +99,7 @@ async function absorb(id: string, remote: Note, rev: string): Promise<void> {
     if (!r.dirty) return { id, note: remote, base: remote, rev, dirty: false };
     // 연결을 끊었다가 다시 이은 기기는 끊기 전의 내용을 기준으로 삼는다. 그보다 옛것이 있는 다른 계정이면 기준이 될 수 없다.
     const base = r.base ?? (r.was && remote.updatedAt >= r.was.updatedAt ? r.was : null);
-    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)), erased(r.note) && !erased(remote));
+    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)), (erased(r.note) && !erased(remote)) || [sent, lent?.m].includes(mark(r.note)));
     loser = m.loser;
     web = m.note.web;
     // 두 기기가 같은 웹페이지를 저장했으면 하나만 남긴다
@@ -116,7 +151,7 @@ export async function fetchNote(dbx: Dropbox, id: string, gone?: GoneMap): Promi
     const g = (gone ?? (await loadGone()).gone)[id];
     const back = isDead(g) && (isRisen(n, g) || (await getRec(id).then((r) => !!r?.dirty && !!(r.base ?? r.was) && wrote(r.note, (r.base ?? r.was)!))));
     if (back) await revive([id]);
-    await absorb(id, n, d.rev);
+    await absorb(id, n, d.rev, await landed(dbx, id, n, d.rev));
     // 지운 메모를 7.3까지의 앱이 다시 올렸다. 다른 목록에 끼어들지 않게 Deleted에 둔다.
     if (isDead(g) && !back) {
       const now = Date.now();

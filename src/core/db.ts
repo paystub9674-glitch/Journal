@@ -1,5 +1,6 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { open, openAll, openBlob, shut, shutBlob, shutting, turn } from './atrest';
+import { memoryBase } from './memdb';
 import type { Attachment, Note, Sealed } from './model';
 
 export interface Rec {
@@ -13,6 +14,8 @@ export interface Rec {
   was?: Note | null;
   /** 올리기 시작했지만 잘 올라갔는지 답을 받지 못한 글을 줄인 값들(gone.ts의 mark) */
   sent?: string[];
+  /** 고른 폴더만 연 방(room/info.ts)에서 가져온 그대로라 이 기기에서 쓴 것이 아닌 글을 줄인 값과, 그 방 */
+  lent?: { m: string; room: string };
 }
 
 export interface FileRec {
@@ -102,6 +105,9 @@ export class StoreError extends Error {
 let dbp: Promise<Base> | null = null;
 /** 지금 열려 있는 연결 */
 let live: Base | null = null;
+/** 이 창의 메모리에만 두고 있다 */
+let ram = false;
+export const inMemory = () => ram;
 /** 연결이 끊기거나 열지 못했으면 다음에 부를 때 새로 연다 */
 export function db(): Promise<Base> {
   if (dbp) return dbp;
@@ -503,5 +509,20 @@ export async function wipe() {
   await dbp?.then((d) => d.close(), () => {});
   dbp = live = null;
   held = null;
+  if (ram) return newMemory();
   await deleteDB('journal');
+}
+function newMemory() {
+  live = memoryBase() as unknown as Base;
+  dbp = Promise.resolve(live);
+}
+/** 이 브라우저에 있던 것을 지우고, 이제부터 이 창의 메모리에만 둔다. 창을 닫거나 새로 고칠 때까지 되돌릴 수 없다. */
+export async function goMemory() {
+  await wipe();
+  if (ram) return;
+  ram = true;
+  // 지우는 사이 다른 일이 저장소를 새로 열었을 수 있다
+  await dbp?.then((d) => d.close(), () => {});
+  held = null;
+  newMemory();
 }

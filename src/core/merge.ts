@@ -99,7 +99,7 @@ function mergeSet(base: string[] = [], local: string[] = [], remote: string[] = 
 /**
  * base(마지막으로 동기화된 상태)를 기준으로 양쪽의 변경을 합친다
  * @param own remote의 글은 이 기기가 전에 올린 것이다. 올렸다는 답을 받지 못했을 뿐이므로 다른 기기가 고친 글로 보지 않는다.
- * @param erased local의 글은 다른 기기가 보고 지운 글이다. 그 뒤에 살아난 remote의 글과 겨루지 않는다.
+ * @param erased local의 글은 다른 기기가 이미 보고 지웠거나 그 위에 이어 쓴 글이다. 그 뒤에 생긴 remote의 글과 겨루지 않는다.
  */
 export function mergeNote(base: Note | null, local: Note, remote: Note, own = false, erased = false): MergeResult {
   const localNewer = local.updatedAt > remote.updatedAt;

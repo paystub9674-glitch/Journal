@@ -78,12 +78,12 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const { meta, settings } = s;
   const notes = s.shown;
   /** 암호화한 메모만 연결했다. Drive, 업무위키, Claude용 사본이 없다 */
-  const { lite } = s.safe;
+  const { lite, room } = s.safe;
   const { phone, lying, rail, tablet, zoom } = useDevice();
   const frame = useRef<HTMLDivElement>(null);
   const trouble = useSyncTrouble();
   const wide = useMedia('(min-width: 900px)');
-  const [section, setSection] = useState<Section>({ k: 'inbox' });
+  const [section, setSection] = useState<Section>(() => (room?.folders[0] ? { k: 'folder', id: room.folders[0] } : { k: 'inbox' }));
   const [q, setQ] = useState('');
   /** 찾기에서 고른 조건 */
   const [filters, setFilters] = useState<Filter[]>([]);
@@ -250,6 +250,8 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     setGoHandler((to) => void widgetRef.current(to));
     setFiredHandler((f) => announceFired(f, openNote));
     setAlertHandler((f) => announceAlerts(f, openNote));
+    // 시간이 끝나 메모를 가린 화면에 울린 메모의 제목이 뜨지 않게 한다
+    return () => { setFiredHandler(() => {}); setAlertHandler(() => {}); };
   }, [openNote]);
 
   useEffect(() => { if (s.ready) warmUp(); }, [s.ready]);
@@ -261,6 +263,13 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       searching && '찾는 중', picked.size && `${picked.size}개 고름`, showSettings && '설정', document.querySelector('.sheet') && '필기장이나 뷰어'
     ].filter(Boolean).join(', ');
   });
+  // QR을 다시 찍어 다른 폴더를 열었으면 그 폴더로 간다
+  const first = room?.folders[0];
+  const roomAt = useRef(room?.id);
+  useEffect(() => {
+    if (first && roomAt.current !== room.id) { setSection({ k: 'folder', id: first }); setPanes([null]); }
+    roomAt.current = room?.id;
+  }, [room?.id, first]);
   // 클로드 연결을 끊으면 없어지는 화면에 머물지 않는다
   useEffect(() => { if (lite) setSection((x) => (['drive', 'wiki', 'suggest'].includes(x.k) ? { k: 'inbox' } : x)); }, [lite]);
 
@@ -814,14 +823,14 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     <button type="button" className="btn new-note" onClick={() => void create('text')} aria-label="새 메모" title={`새 메모 (${isNative || matchMedia('(display-mode: standalone)').matches ? 'Ctrl+N' : 'Alt+N'})`}><Plus size={18} />{!rail && <span className="wide">새 메모</span>}</button>
   );
   /** 폴더를 열어 두었을 때 그 안에 폴더를 더한다 */
-  const newFolder = section.k === 'folder' && !searching && !dual && (
+  const newFolder = section.k === 'folder' && !room && !searching && !dual && (
     <PopButton label="새 폴더" t="/새 폴더" icon={<FolderPlus size={19} />}>{(close) => <NewFolder done={(name) => { close(); if (name) void addFolder(name, section.id); }} />}</PopButton>
   );
   /** 휴대폰에서는 보기 방식, 정렬, 폴더 추가를 한 단추에 모아 제목을 가운데에 놓을 자리를 만든다 */
   const phoneMenu = small && topTitle && (
     <PopButton label="보기와 정렬" icon={<EllipsisVertical size={20} />}>
       {(close) => <PhoneMenu view={chosenView} setView={(v) => { close(); setView(v); }} sort={sortMenu ? sorted : null} setSort={(k) => { close(); void setSort(sectionKey(section), k); }}
-        add={section.k === 'folder' && !searching ? (name) => { close(); if (name) void addFolder(name, section.id); } : undefined} />}
+        add={section.k === 'folder' && !room && !searching ? (name) => { close(); if (name) void addFolder(name, section.id); } : undefined} />}
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (

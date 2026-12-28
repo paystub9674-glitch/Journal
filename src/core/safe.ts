@@ -46,6 +46,12 @@ export class SealError extends Error {
 }
 /** 암호화한 폴더가 있던 자리에 없다. 메모가 지워진 것으로 보면 안 된다 */
 export class SafeLostError extends Error {}
+/** 고른 폴더만 연 방을 휴대폰에서 닫았다 */
+export class RoomLostError extends AuthLostError {
+  constructor() {
+    super('휴대폰에서 이 연결을 닫았습니다. QR을 다시 찍어 주세요');
+  }
+}
 /** 다른 기기에서 암호화를 끄고 원래 자리로 돌려놓았다(back.ts). 이 기기도 원래 자리로 돌아간다 */
 export class OffError extends Error {
   constructor(readonly where: Where) {
@@ -114,6 +120,10 @@ export interface Place {
   vault: string;
   /** 다른 기기가 찾아올 수 있게 적어 둔 것. 없어지면 다시 적는다 */
   where?: Where;
+  /** 고른 폴더만 든 방(room/info.ts)이면 그 이름 */
+  room?: string;
+  /** 이미 지운 방이다. 늦게 올라온 것이 있으면 열쇠 파일 없이 폴더만 다시 생겨 있다 */
+  loose?: boolean;
 }
 interface Cursors { s: string | null; p: string | null }
 
@@ -189,10 +199,11 @@ export class SafeBox extends Dropbox {
         const mine = r.entries.filter((e) => e.path_lower.startsWith(`${low(this.base)}/`));
         const v = mine.findLast((e) => e.path_lower === low(this.base) + VAULT);
         if (v?.['.tag'] === 'file') await this.check(v.path_lower);
-        else if (v || !cursor) throw new DbxError(409, 'path/not_found/');
+        else if (!this.place.loose && (v || !cursor)) throw new DbxError(409, 'path/not_found/');
         return { entries: mine.filter((e) => e !== v && e.path_lower !== low(this.base) + VAULT).map((e) => this.back(e)), cursor: r.cursor };
       } catch (e) {
         if (!(e instanceof DbxError && e.notFound)) throw e;
+        if (this.place.room) throw new RoomLostError();
         await this.stillOn();
         // 암호화한 폴더만 보는 기기는 끈 것인지 지운 것인지 알 수 없다. 열쇠 파일을 다시 올리면 끈 폴더가 되살아나므로 로그인부터 다시 하게 한다
         if (this.place.only) throw new AuthLostError('암호화한 폴더가 비어 있습니다. 다른 기기에서 암호화를 껐으면 드롭박스로 다시 로그인해 주세요. 이 기기의 메모는 그대로 있습니다');

@@ -1,6 +1,6 @@
 /* 앱을 열 때 한 번 하는 일 */
 import { file as fileAlert, type Alert } from '../alerts';
-import { kvGet, editRecs, allRecs, kvSet } from '../db';
+import { kvGet, editRecs, allRecs, inMemory, kvSet } from '../db';
 import { whenTorn } from '../atrest';
 import { allDrafts, dropDraft } from '../draft';
 import type { Auth } from '../dropbox';
@@ -13,7 +13,7 @@ import { isNative, nativeAuth, Native } from '../native';
 import { loadMeta, editMeta, loadBad, markSent } from '../sync';
 import { saveNote, fixMeta, fixVault, fixSettings } from '../shape';
 import { DEFAULTS, set, setSettings, state, toast, type Settings } from './state';
-import { findNote, loadFeeds, loadWiki, mutate, reload, rescue, wake } from './disk';
+import { findNote, loadFeeds, loadWiki, mutate, reload, rescue, unsent, wake } from './disk';
 import { remember, sweepVersions } from './history';
 import { addNote, emptyOldTrash, setContent } from './notes';
 import { settleAll } from './bells';
@@ -154,7 +154,13 @@ async function begin() {
   // 창을 닫으면 pagehide 다음에 visibilitychange가 온다. 편집기가 마지막 글자를 넘긴 뒤에 보내도록 두 번 살핀다.
   let leaving = false;
   window.addEventListener('pagehide', () => { leaving = true; rescue(); });
-  window.addEventListener('pageshow', () => (leaving = false));
+  window.addEventListener('pageshow', (e) => {
+    leaving = false;
+    // 고른 폴더만 연 화면을 떠났다가 뒤로 가기로 돌아왔다. 창을 닫은 것과 같게 로그아웃된 화면으로 연다
+    if (e.persisted && inMemory()) location.reload();
+  });
+  // 메모리에만 있는 글은 창을 닫으면 되찾을 수 없다
+  window.addEventListener('beforeunload', (e) => { if (inMemory() && unsent.size) e.preventDefault(); });
   const visible = () => document.visibilityState === 'visible';
   document.addEventListener('visibilitychange', () => {
     if (leaving) return rescue();

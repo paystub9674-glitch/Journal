@@ -4,7 +4,8 @@ import { Dropbox, AuthLostError } from '../dropbox';
 import { quietly, tell, report } from '../errors';
 import { loadSafe } from '../keys';
 import type { Note } from '../model';
-import { SafeBox, OffError } from '../safe';
+import { setCarry } from '../room/bridge';
+import { SafeBox, OffError, RoomLostError } from '../safe';
 import { isOffline } from '../net';
 import { isNative, nativeAuth } from '../native';
 import { loadMeta, syncOnce, loadBad, MovedError, MovingError, type Follow } from '../sync';
@@ -70,6 +71,7 @@ const firstLook: Follow = {
     set({ first: null });
   }
 };
+setCarry((carry) => set({ carry }));
 /** 휴대폰의 뒤쪽 동기화가 열쇠를 기다리고 있었으면 이제 기다리지 않아도 된다고 한 번 알린다 */
 let freed: Dropbox | null = null;
 
@@ -99,8 +101,8 @@ export async function runSync() {
     set({ sync: { status: 'idle', at: Date.now(), message: '' }, bad: Object.values(await loadBad()) });
     if (alerted.length) onAlerted(alerted.map(findNote).filter((n) => !!n));
     // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
-    await emptyOldTrash();
-    await sweepVersions();
+    // 고른 폴더만 연 화면에서는 치울 일이 없다. 원래 메모가 있는 기기가 한다
+    if (!state.safe.room) { await emptyOldTrash(); await sweepVersions(); }
     await dropUnused().catch(quietly('안 쓰는 파일 비우기'));
     // 암호화하지 않은 드롭박스다. 나중에 암호화하더라도 이 기기는 연결한 그대로 둔다
     if (state.safe.guest) await setGuest(false);
@@ -133,6 +135,6 @@ export async function runSync() {
     } catch (x) {
       report(x, '동기화가 멈춘 뒤 메모 다시 읽기');
     }
-    set({ sync: { ...state.sync, status, message }, first: null });
+    set({ sync: { ...state.sync, status, message, ...(e instanceof RoomLostError && { shut: true }) }, first: null });
   }
 }

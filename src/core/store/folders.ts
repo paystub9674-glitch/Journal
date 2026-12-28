@@ -1,12 +1,15 @@
 /* 폴더와 태그, 정렬 */
 import { NOTES, uid, barePath, folderPath, TODO, folderOrder, type Meta, type SortKey } from '../model';
 import { editMeta } from '../sync';
-import { set, shape, state, toast } from './state';
+import { insideOf } from '../room/bridge';
+import { NOT_IN_ROOM, notInRoom, set, shape, state, toast } from './state';
 import { announce, mutate, writing } from './disk';
 import { patchNotes } from './notes';
 import { syncSoon } from './session';
 
 /* ---------- 폴더와 태그 ---------- */
+/** 고른 폴더만 연 화면이면 메모를 둘 수 있는 폴더. 고른 것과 그 안의 것이다 */
+export const openFolders = (): Set<string> | null => (state.safe.room ? insideOf(state.meta.folders, state.safe.room.folders) : null);
 export async function changeMeta(fn: (m: Meta) => Meta) {
   await writing(async () => {
     const r = await editMeta(fn);
@@ -21,6 +24,7 @@ export const setSort = (place: string, by: SortKey) =>
   changeMeta((m) => ({ ...m, sorts: [...(m.sorts ?? []).filter((x) => x.id !== place), { id: place, by, updatedAt: Date.now() }] }));
 
 export async function addFolder(name: string, parentId: string | null): Promise<string> {
+  if (state.safe.room) throw new Error(NOT_IN_ROOM);
   parentId ??= NOTES;
   const id = uid();
   await changeMeta((m) => ({ ...m, folders: [...m.folders, { id, name: name.trim(), parentId, updatedAt: Date.now() }] }));
@@ -43,7 +47,7 @@ export async function ensureFolder(path: string): Promise<string> {
 export const labelFolder = (name: string): Promise<string> => ensureFolder(name.replaceAll('/', '·'));
 const editFolder = (id: string, p: Partial<Meta['folders'][number]>) =>
   changeMeta((m) => ({ ...m, folders: m.folders.map((f) => (f.id === id ? { ...f, ...p, updatedAt: Date.now() } : f)) }));
-export const renameFolder = (id: string, name: string) => editFolder(id, { name: name.trim() });
+export const renameFolder = async (id: string, name: string) => notInRoom() || editFolder(id, { name: name.trim() });
 
 /** 자기 자신이나 하위 폴더 안으로는 옮길 수 없다 */
 export function canNest(folders: Meta['folders'], id: string, into: string | null): boolean {
@@ -56,13 +60,13 @@ export function canNest(folders: Meta['folders'], id: string, into: string | nul
   return true;
 }
 export async function nestFolder(id: string, parentId: string) {
-  if (canNest(state.meta.folders, id, parentId)) await editFolder(id, { parentId });
+  if (canNest(state.meta.folders, id, parentId) && !notInRoom()) await editFolder(id, { parentId });
 }
 /** 폴더를 anchor 폴더의 바로 위나 아래로 옮긴다. 다른 폴더 안에 있었으면 그 자리로 꺼내 온다. */
 export async function orderFolder(id: string, anchor: string, after: boolean) {
   const all = state.meta.folders;
   const parentId = all.find((f) => f.id === anchor)?.parentId;
-  if (id === anchor || !parentId || !canNest(all, id, parentId)) return;
+  if (id === anchor || !parentId || !canNest(all, id, parentId) || notInRoom()) return;
   const row = all.filter((f) => !f.deleted && f.parentId === parentId && f.id !== id).sort(folderOrder);
   const at = row.findIndex((f) => f.id === anchor) + (after ? 1 : 0);
   const [up, down] = [row[at - 1]?.rank, row[at]?.rank];
@@ -75,6 +79,7 @@ export async function orderFolder(id: string, anchor: string, after: boolean) {
 }
 /** 폴더를 지워도 메모는 지우지 않는다. 안의 메모와 하위 폴더는 한 단계 위로 올라간다. */
 export async function removeFolder(id: string) {
+  if (notInRoom()) return;
   const parent = state.meta.folders.find((f) => f.id === id)?.parentId ?? NOTES;
   await patchNotes(state.notes.filter((n) => n.folderId === id).map((n) => n.id), { folderId: parent });
   await changeMeta((m) => ({
@@ -91,13 +96,15 @@ export async function addTag(name: string): Promise<string> {
   const clean = name.trim().replace(/^#/, '');
   const have = state.meta.tags.find((t) => !t.deleted && t.name.toLowerCase() === clean.toLowerCase());
   if (have) return have.id;
+  if (state.safe.room) throw new Error(NOT_IN_ROOM);
   const id = uid();
   await changeMeta((m) => ({ ...m, tags: [...m.tags, { id, name: clean, updatedAt: Date.now() }] }));
   return id;
 }
-export const renameTag = (id: string, name: string) =>
+export const renameTag = async (id: string, name: string) => notInRoom() ||
   changeMeta((m) => ({ ...m, tags: m.tags.map((t) => (t.id === id ? { ...t, name: name.trim(), updatedAt: Date.now() } : t)) }));
 export async function removeTag(id: string) {
+  if (notInRoom()) return;
   await Promise.all(
     state.notes.filter((n) => n.tags.includes(id)).map((n) => mutate(n.id, (x) => ({ ...x, tags: x.tags.filter((t) => t !== id) })))
   );

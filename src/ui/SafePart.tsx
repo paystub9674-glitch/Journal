@@ -3,12 +3,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { beginAuth, finishAuth, type Auth } from '../core/dropbox';
 import { newSpare, readSpare } from '../core/keys';
 import type { Log } from '../core/log';
+import { josa } from '../core/josa';
 import { lacks, SAFE_KEY } from '../core/login';
 import { isRoot } from '../core/model';
 import { isNative, Native } from '../core/native';
-import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, setSettings, startSafe, startUndo, stopSafe, stopUndo, syncNow, toast, useStore } from '../core/store';
+import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, setSettings, shutRoom, startSafe, startUndo, stopSafe, stopUndo, syncNow, toast, useStore } from '../core/store';
 import { SafeAppHelp, say } from './DropboxLogin';
+import { Sending } from './LetIn';
 import { flatFolders } from './menus';
+import { hourOf } from './Room';
 import { SafeOpen } from './SafeAsk';
 import { isOffline } from '../core/net';
 import { readJson, withTexts } from '../core/shape';
@@ -348,6 +351,34 @@ function SafeOn() {
 }
 
 /** QR로 로그인시키는 방법과 로그인한 기기를 끊는 일 */
+/** 지금 고른 폴더로 열어 준 화면 */
+function LentPart() {
+  const lent = useStore((s) => s.safe.lent);
+  const folders = useStore((s) => s.meta.folders);
+  const [busy, setBusy] = useState(false);
+  if (!lent) return null;
+  const names = lent.folders.map((id) => folders.find((f) => f.id === id && !f.deleted)?.name).filter(Boolean).join(', ');
+  const shut = async () => {
+    if (!window.confirm('열어 준 화면을 로그아웃시킬까요? 거기서 고쳐 드롭박스에 올린 것은 원래 메모에 넣습니다.')) return;
+    setBusy(true);
+    try {
+      await shutRoom();
+      toast('로그아웃시켰습니다. 그 화면은 다음에 동기화할 때 끊깁니다');
+    } catch (e) {
+      toast(say(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="lent">
+      <p><Check size={16} className="inline-ok" /> <b>{names || '고른 폴더'}</b>{josa(names || '고른 폴더', '을')} 열어 주었습니다. {hourOf(lent.until)}까지 쓸 수 있습니다.</p>
+      <Sending />
+      <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void shut()}>{busy ? '끊는 중…' : '지금 로그아웃시키기'}</button></div>
+    </div>
+  );
+}
+
 function QrPart() {
   const [link, setLink] = useState<{ on: boolean; can: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -372,7 +403,12 @@ function QrPart() {
   return (
     <section>
       <h3>다른 기기에서 로그인하기</h3>
-      <p>다른 PC에서 Journal의 웹 주소를 열면 QR과 두 자리 숫자가 나옵니다. {isNative ? '이 휴대폰' : 'Journal이 설치된 휴대폰'}의 기본 카메라로 찍고 지문을 대면 그 PC가 열립니다. 그 PC에는 암호화한 메모만 보이고, 드롭박스의 다른 파일과 업무위키는 보이지 않습니다.</p>
+      <p>다른 PC에서 Journal의 웹 주소를 열면 QR과 두 자리 숫자가 나옵니다. {isNative ? '이 휴대폰' : 'Journal이 설치된 휴대폰'}의 기본 카메라로 찍고, 무엇을 열지 고른 다음 지문을 대면 그 PC가 열립니다.</p>
+      <ul className="plain-list">
+        <li><b>고른 폴더만</b>: 고른 폴더의 메모만 보이고 나머지는 제목도 볼 수 없습니다. 그 PC에 저장하지 않고, 창을 닫거나 8시간이 지나면 로그아웃됩니다. 거기서 고친 글은 휴대폰에서 Journal을 열 때 원래 메모에 들어갑니다.</li>
+        <li><b>모든 메모</b>: 나만 쓰는 PC에서 고릅니다. 암호화한 메모가 모두 보이고 로그아웃할 때까지 그대로 있습니다. 드롭박스의 다른 파일과 업무위키는 보이지 않습니다.</li>
+      </ul>
+      <LentPart />
       {link?.can && (
         <>
           <p>{link.on ? <><Check size={16} className="inline-ok" /> 카메라로 찍은 QR을 Journal로 바로 엽니다.</> : <>카메라로 찍은 QR은 브라우저에서 한 번 열린 다음 <b>Journal로 열기</b>를 눌러야 합니다. 바로 열리게 하려면 아래를 눌러 <b>링크 추가</b>에서 <b>paystub9674-glitch.github.io</b>를 켜세요.</>}</p>

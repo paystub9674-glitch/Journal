@@ -1,10 +1,11 @@
 /* 이 기기의 저장소와 화면 상태를 맞춘다. 고친 것은 모두 mutate를 거쳐 저장소와 화면에 함께 적힌다 */
-import { allWiki, kvGet, allFeeds, allRecs, getRec, updateRec, type FeedRec } from '../db';
+import { allWiki, kvGet, allFeeds, allRecs, getRec, inMemory, updateRec, type FeedRec, type Rec } from '../db';
 import { pool } from '../dropbox';
 import { unbury, dropLost, mark } from '../gone';
 import { log } from '../log';
 import { isBlank, type Meta, type Note } from '../model';
 import { isNative } from '../native';
+import { withPast } from '../room/stamp';
 import { loadMeta, notePath, markSent, fetchNote } from '../sync';
 import { isThin } from '../thin';
 import { set, shape, state, type State } from './state';
@@ -19,8 +20,8 @@ export const channel = typeof BroadcastChannel === 'undefined' ? null : new Broa
 /** 암호를 묻는 화면에서는 아직 시작하지 않았다. 이때 다른 탭의 소식에 저장소를 읽으면 열쇠가 없어 화면이 새로 열리고, 치던 암호가 지워진다. */
 let begun = false;
 export const wake = () => (begun = true);
-channel?.addEventListener('message', (e) => void (!begun ? 0 : e.data === 'safe' ? resafe() : e.data === 'wiki' ? loadWiki() : e.data === 'feeds' ? loadFeeds() : reload()));
-export const announce = () => channel?.postMessage(1);
+channel?.addEventListener('message', (e) => void (!begun || inMemory() ? 0 : e.data === 'safe' ? resafe() : e.data === 'wiki' ? loadWiki() : e.data === 'feeds' ? loadFeeds() : reload()));
+export const announce = () => inMemory() || channel?.postMessage(1);
 
 export async function loadWiki() {
   const [files, found] = await Promise.all([allWiki(), kvGet<boolean | null>('wikiFound')]);
@@ -61,7 +62,7 @@ export async function reload() {
     const v = version;
     const [recs, meta] = await Promise.all([allRecs(), loadMeta()]);
     if (v === version && !writes) {
-      for (const r of recs) revs.set(r.id, r.rev);
+      for (const r of recs) { revs.set(r.id, r.rev); bases.set(r.id, r.base); }
       // 바뀐 것이 없으면 있던 것을 그대로 두어 화면을 다시 그리지 않게 한다
       const notes = recs.map((r) => r.note);
       const text = JSON.stringify(meta.meta);
@@ -78,6 +79,8 @@ export async function reload() {
 /* ---------- 창을 닫을 때 ---------- */
 /** 드롭박스에 있는 메모의 판 */
 export const revs = new Map<string, string | null>();
+/** 거기 있는 글. 고른 폴더만 연 화면에서 창을 닫을 때 쓴다 */
+const bases = new Map<string, Rec['base']>();
 /** 아직 드롭박스에 올리지 못한 메모 */
 export const unsent = new Set<string>();
 /** 창을 닫으면서 보내, 올라갔는지 모르는 메모 */
@@ -88,7 +91,7 @@ export function rescue() {
   let room = 60_000;
   for (const id of [...unsent].slice(0, 5)) {
     const n = findNote(id);
-    const body = n && !isThin(n) && JSON.stringify(n);
+    const body = n && !isThin(n) && JSON.stringify(inMemory() ? withPast(n, bases.get(id) ?? null) : n);
     // 브라우저가 이렇게 보내 주는 양은 모두 합쳐 64KB까지다
     if (!body || (room -= new Blob([body]).size) < 0) continue;
     const rev = revs.get(id);
@@ -109,7 +112,7 @@ async function refresh(id: string) {
     const v = version;
     const rec = await getRec(id);
     if (v === version && !writes) {
-      if (rec) revs.set(id, rec.rev);
+      if (rec) { revs.set(id, rec.rev); bases.set(id, rec.base); }
       return set({ notes: state.notes.flatMap((n) => (n.id !== id ? [n] : rec ? [rec.note] : [])) });
     }
     await new Promise((r) => setTimeout(r, 15));

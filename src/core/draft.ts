@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { isShutText, open, openText, shut, shutText } from './atrest';
-import { db, kvAll, kvDrop, lose, run } from './db';
+import { db, inMemory, kvAll, kvDrop, kvSet, lose, run } from './db';
 import { fixDoc, isObj, readJson } from './shape';
 
 /*
@@ -54,6 +54,7 @@ void Promise.resolve().then(db).then((d) => (base = d), () => {});
  * 쓰기와 마치기를 한 번에 보낸다. 답을 기다리지 않으므로, 이 함수가 끝난 뒤에는 화면이 바로 꺼져도 적힌다.
  */
 export async function putNow(key: string, value: unknown): Promise<void> {
+  if (inMemory()) return kvSet(key, value);
   for (let i = 0; i < 2; i++) {
     const d = base ?? await db();
     base = d;
@@ -77,6 +78,7 @@ export async function putNow(key: string, value: unknown): Promise<void> {
 const QUICK_MAX = 300_000;
 const quick = {
   put({ json, ...d }: Written) {
+    if (inMemory()) return;
     try {
       const s = shutText(json === undefined ? JSON.stringify(d) : `${JSON.stringify(d).slice(0, -1)},"content":${json}}`);
       if (s.length < QUICK_MAX) localStorage.setItem(KEY + d.id, s);
@@ -86,6 +88,7 @@ const quick = {
     }
   },
   all(): Draft[] {
+    if (inMemory()) return [];
     try {
       return Object.keys(localStorage).filter((k) => k.startsWith(KEY)).flatMap((k) => quick.read(k) ?? []);
     } catch {

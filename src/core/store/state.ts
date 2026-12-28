@@ -6,6 +6,8 @@ import { NO_FOLDERS, darkFolders, visible, type Hide } from '../hide';
 import type { Where } from '../keys';
 import { folderTree, emptyMeta, type SortKey, type Note, type Meta } from '../model';
 import type { Step } from '../move';
+import type { Carry } from '../room/bridge';
+import type { Given, Room } from '../room/info';
 import type { Bad } from '../sync';
 
 export type ViewMode = 'cards' | 'list' | 'split';
@@ -61,6 +63,8 @@ export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost' | 'locked' | 'wait';
   at: number | null;
   message: string;
+  /** 고른 폴더만 연 화면을 휴대폰에서 닫았다. 다시 로그인할 때까지 그대로다 */
+  shut?: boolean;
 }
 
 export interface SafeState {
@@ -84,6 +88,10 @@ export interface SafeState {
   undo: 'mine' | 'other' | null;
   /** 암호화를 껐지만 암호화했던 폴더를 아직 다 비우지 못했다. 동기화할 때마다 이어서 비운다 */
   rest: boolean;
+  /** 고른 폴더만 연 화면이다. 이 창의 메모리에만 두고, 창을 닫으면 로그아웃된다 */
+  room: Given | null;
+  /** 이 기기가 고른 폴더로 열어 준 방 */
+  lent: Pick<Room, 'until' | 'folders' | 'files'> | null;
 }
 
 export interface State {
@@ -100,6 +108,8 @@ export interface State {
   dark: ReadonlySet<string>;
   /** 처음 연결해 메모를 받는 중이면 받은 수와 받을 수. 받을 수를 아직 모르면 all은 0 */
   first: { done: number; all: number } | null;
+  /** 고른 폴더를 다른 화면에 건네는 중이면 어디까지 했는지 */
+  carry: Carry | null;
   meta: Meta;
   settings: Settings;
   auth: Auth | null;
@@ -121,7 +131,7 @@ export const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.t
 
 /** 암호화한 메모만 연결한 기기에서 처음에 숨기는 것 */
 export const LITE_HIDE: Hide = { diary: true, folders: [] };
-export const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, next: false, step: null, root: '', left: false, undo: null, rest: false };
+export const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, next: false, step: null, root: '', left: false, undo: null, rest: false, room: null, lent: null };
 export let state: State = {
   safe: noSafe,
   ready: false,
@@ -131,6 +141,7 @@ export let state: State = {
   hide: null,
   dark: NO_FOLDERS,
   first: null,
+  carry: null,
   meta: shape(emptyMeta()),
   settings: DEFAULTS,
   auth: null,
@@ -160,6 +171,16 @@ export function useStore<T>(sel: (s: State) => T): T {
     () => sel(state)
   );
 }
+
+/**
+ * 고른 폴더만 연 화면에서 할 수 없는 일의 앞에 둔다. 단추는 화면에서 감추지만 단축키나 끌어 놓기로도 오기 때문이다.
+ * @returns 할 수 없으면 알리고 true
+ */
+export function notInRoom(): boolean {
+  if (state.safe.room) toast(NOT_IN_ROOM);
+  return !!state.safe.room;
+}
+export const NOT_IN_ROOM = '고른 폴더만 연 화면에서는 할 수 없습니다. 휴대폰에서 해 주세요';
 
 /** 화면에 보일 메모 */
 export const useNotes = () => useStore((s) => s.shown);

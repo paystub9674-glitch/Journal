@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeVault, newSpare } from '../src/core/keys';
-import { readAsk, sealFor, wait, type Bundle, type Way } from '../src/core/pair';
+import { readAsk, sealFor, wait, type Bundle, type Way, type Whole } from '../src/core/pair';
 import { startMock } from './mock-dropbox.mjs';
 
 /* 휴대폰으로 QR을 찍어 로그인하는 일과, 그 기기에 클로드를 연결하고 끊는 일 */
@@ -171,13 +171,14 @@ describe('QR로 로그인', () => {
   }, 60_000);
 
   it('다른 드롭박스를 쓰는 휴대폰으로 찍으면 섞지 않는다', async () => {
+    const other = async () => ({ ...((await bundle()) as Whole), app });
     const ph = await phone();
     const pc = await device();
-    await expect(pc.store.enter({ ...(await bundle()), app })).rejects.toThrow(/다른 드롭박스/);
+    await expect(pc.store.enter(await other())).rejects.toThrow(/다른 드롭박스/);
     expect(pc.s().auth).toBeNull();
     await scan(ph, pc);
-    await expect(pc.store.enter({ ...(await bundle()), app })).rejects.toThrow(/다른 드롭박스/);
-    await expect(ph.store.enter({ ...(await bundle()), app })).rejects.toThrow(/이미 로그인/);
+    await expect(pc.store.enter(await other())).rejects.toThrow(/다른 드롭박스/);
+    await expect(ph.store.enter(await other())).rejects.toThrow(/이미 로그인/);
     expect(pc.all()).toEqual(['오늘', '회의']);
   }, 60_000);
 });

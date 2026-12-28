@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import type { Stamp } from './room/stamp';
 
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
@@ -255,6 +256,10 @@ export interface Note {
   asked?: Asked[];
   /** 다른 앱의 알림을 적은 메모 */
   heard?: { app: string; at: number };
+  /** 고른 폴더만 연 화면에 건넨 메모에 붙는 표. 원래 메모에는 없다 */
+  room?: Stamp;
+  /** 고른 폴더만 연 화면에서 만든 메모면 그 방(room/info.ts) */
+  born?: string;
   createdAt: number;
   editedAt: number;
   updatedAt: number;

@@ -133,6 +133,8 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
   const hide = useStore((s) => s.hide);
   const lite = useStore((s) => s.safe.lite);
   const auth = useStore((s) => !!s.auth);
+  /** 고른 폴더만 연 화면에서는 폴더와 태그를 고치지 않는다 */
+  const room = useStore((s) => !!s.safe.room);
   const folders = useMemo(() => flatFolders(meta.folders).filter(({ f }) => !dark.has(f.id)), [meta.folders, dark]);
   const count = useMemo(() => {
     const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0, favourite: 0 };
@@ -155,6 +157,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
 
   /** 숫자가 있던 자리에 커서를 올리면 그 숫자가 설정 단추로 바뀐다. 터미널 화면은 이름 옆에 숫자를, 그 옆에 단추를 적는다. */
   const more = (n: number | undefined) => (term ? <MoreVertical size={16} /> : <>{!!n && <span className="count">{n}</span>}<MoreVertical size={16} /></>);
+  const tally = (n: number | undefined) => !term && !!n && <span className="count">{n}</span>;
   const moreClass = (n: number | undefined) => `icon small more${n && !term ? ' has' : ''}`;
   /** 이름이 보이지 않을 때 커서를 올리면 알려 준다 */
   const tip = (name: string) => (icons ? name : undefined);
@@ -210,7 +213,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
           </div>
-          {on && !kids && <p className="side-empty" title={`${f.name}를 누르면 폴더를 추가할 수 있습니다`}>폴더가 없습니다</p>}
+          {on && !kids && <p className="side-empty" title={room ? undefined : `${f.name}를 누르면 폴더를 추가할 수 있습니다`}>폴더가 없습니다</p>}
         </div>
       );
     else if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
@@ -224,7 +227,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
             <button type="button" className="side-link" title={tip(f.name)} data-drag-ok
               onClick={() => !clickSuppressed() && go({ k: 'folder', id: f.id })}
               onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => pressStart(e, {
+              onPointerDown={(e) => !room && pressStart(e, {
                 kind: 'folder', ids: () => [f.id], label: () => f.name,
                 accepts: (t) => {
                   const all = getState().meta.folders;
@@ -240,7 +243,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
               <span className="grow">{f.name}</span>
               {term && !!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
-            <PopButton label={`${f.name} 폴더 메뉴`} t=".." className={moreClass(count[f.id])} icon={more(count[f.id])}>
+            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} t=".." className={moreClass(count[f.id])} icon={more(count[f.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
@@ -251,7 +254,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
                   <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`'${f.name}' 폴더를 지울까요? 안에 있는 메모와 하위 폴더는 지워지지 않고 한 단계 위로 올라갑니다.`, () => { void removeFolder(f.id); if (section.k === 'folder' && section.id === f.id) go({ k: 'inbox' }); }); }}>폴더 지우기</button>
                 </div>
               )}
-            </PopButton>
+            </PopButton>}
           </div>
         </div>
       );
@@ -270,7 +273,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
 
       {tree}
 
-      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} data-t="+" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {(!room || tags.length > 0) && group('tags', 'Tag', tags.length, !room && <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} data-t="+" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
       {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
@@ -281,14 +284,14 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
               <span className="grow">{t.name}</span>
               {term && !!count[t.id] && <span className="count">{count[t.id]}</span>}
             </button>
-            <PopButton label={`${t.name} 태그 메뉴`} t=".." className={moreClass(count[t.id])} icon={more(count[t.id])}>
+            {room ? tally(count[t.id]) : <PopButton label={`${t.name} 태그 메뉴`} t=".." className={moreClass(count[t.id])} icon={more(count[t.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(t.id); }}>이름 바꾸기</button>
                   <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`#${t.name} 태그를 지울까요? 메모는 지워지지 않습니다.`, () => { void removeTag(t.id); if (section.k === 'tag' && section.id === t.id) go({ k: 'inbox' }); }); }}>태그 지우기</button>
                 </div>
               )}
-            </PopButton>
+            </PopButton>}
           </div>
         )
       )}
@@ -311,7 +314,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
       <SyncItem openSettings={openSettings} />
       {webLock() && <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('잠그기')} onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
       <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('Setting')} onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span></button></div>
-      {auth && <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('클로드 연결')} onClick={openClaude}><Plug size={19} /><span className="grow">클로드 연결</span>{!lite && <span className="count">켜짐</span>}</button></div>}
+      {auth && !room && <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('클로드 연결')} onClick={openClaude}><Plug size={19} /><span className="grow">클로드 연결</span>{!lite && <span className="count">켜짐</span>}</button></div>}
     </nav>
   );
 }

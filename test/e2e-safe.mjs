@@ -83,9 +83,15 @@ async function scan(p, url) {
   await M.evaluate((pair) => { window.phone.next = { actions: [], openId: null, query: null, go: null, pair }; window.wakes.forEach((f) => f()); }, url.split('#in=')[1] ?? url);
   const d = M.getByRole('dialog', { name: '로그인 허용' });
   await d.waitFor();
+  await d.getByText('확인하는 중…').waitFor({ state: 'detached' });
   return d;
 }
-const yes = (d) => d.getByRole('button', { name: '같습니다. 허용' }).click();
+/** 모든 메모를 여는 것으로 허용한다. 고른 폴더만 여는 것은 e2e-room이 본다 */
+const yes = async (d) => {
+  const all = d.getByRole('button', { name: '모든 메모' });
+  if (await all.count()) await all.click();
+  await d.getByRole('button', { name: '같습니다. 모두 허용' }).click();
+};
 /** 드롭박스 화면에 다녀오는 로그인 */
 async function dropboxLogin(p, scope = p) {
   await allow(mock, p.context());
@@ -524,11 +530,13 @@ if (RELAY) {
     await a.getByRole('button', { name: '아니요' }).click();
     ok('아니요를 누르면 아무것도 건네지 않는다', mock.relay.size === 0);
     await X.clock.runFor(125_000);
+    ok('휴대폰에서 폴더를 고르는 동안은 살아 있다', await X.locator('svg.qr').count() === 1);
+    await X.clock.runFor(120_000);
     await X.getByText('시간이 지났습니다').waitFor();
     await x.shot('safe-21-late');
     await X.getByRole('button', { name: '새 QR 보이기' }).click();
     await X.locator('svg.qr').waitFor();
-    ok('2분이 지나면 치우고 새 QR을 만든다', await read(X) !== old);
+    ok('4분이 지나면 치우고 새 QR을 만든다', await read(X) !== old);
     await X.getByRole('button', { name: '로그인하지 않고 이 기기에서만 쓰기' }).click();
     await X.getByRole('button', { name: '새 메모' }).first().waitFor();
     ok('로그인하지 않고도 쓸 수 있다', true);

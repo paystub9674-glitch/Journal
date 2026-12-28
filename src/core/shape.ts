@@ -6,6 +6,7 @@ import type { GoneMap } from './gone';
 import type { VaultFile, Where } from './keys';
 import type { Log } from './log';
 import type { Bundle } from './pair';
+import type { Rooms } from './room/info';
 import type { Meta, Note, Vault } from './model';
 import type { SymSave } from './symbols';
 import type { InkDoc } from '../sheet/ink';
@@ -177,7 +178,8 @@ const NOTE: Record<string, Fix> = {
   diary: some(opt(isDay)),
   ledger: some(shape({ date: opt(isDay), time: some(opt(isClock)), kind: one('out', 'in', 'cancel'), amount: (v) => (isNum(v) ? v : isText(v) && /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replaceAll(',', '')) : undefined), cur: optText, shop: text, read: optText, item: optText, category: optText, method: optText, transfer: flag }, ['date', 'kind', 'amount'])),
   asked: some(list(shape({ id: opt(isText), at: time, what: text, why: optText, undo: opt(isObj), want: (v) => (v === undefined ? v : shape({ title: optText, body: optText, append: flag, trash: flag })(v)) }, ['id']))),
-  heard: some(shape({ app: opt(isText), at: time }, ['app']))
+  heard: some(shape({ app: opt(isText), at: time }, ['app'])),
+  room: some(shape({ h: some(table(opt(isText))), rev: optText, s: optText, of: optText, past: some(texts) })), born: optText
 };
 const noteOf = shape(NOTE, ['tags', 'attachments']);
 /** 때가 없던 옛 메모는 아는 것으로 채운다 */
@@ -302,8 +304,18 @@ export function fixVaultFile(v: unknown): VaultFile | null {
   if (!isObj(v) || !isText(v.id) || !v.id || !vault(v.spare)) return null;
   return shape({ undo: (u) => (isObj(u) && isText(u.by) && isTime(u.at) ? u : undefined) })(v) as VaultFile;
 }
-/** QR로 건네받은 로그인 정보 */
-export const fixBundle = (v: unknown): Bundle | null => (isObj(v) && v.v === 1 && isText(v.raw) && fixVaultFile(v.vault) && (v.app === undefined || (isObj(v.app) && [v.app.appKey, v.app.refreshToken].every(isText))) ? (v as unknown as Bundle) : null);
+/** QR로 건네받은 로그인 정보. 모두 열거나(vault) 고른 폴더만 연다(room) */
+export const fixBundle = (v: unknown): Bundle | null => {
+  if (!isObj(v) || v.v !== 1 || !isText(v.raw)) return null;
+  const app = isObj(v.app) && isText(v.app.appKey) ? v.app : null;
+  const ok = v.room === undefined ? fixVaultFile(v.vault) && (v.app === undefined || (app && isText(app.refreshToken))) : app && fixPass(app.pass) && given(v.room);
+  return ok ? (v as unknown as Bundle) : null;
+};
+const given = (v: unknown) => isObj(v) && isId(v.id) && isText(v.vault) && isTime(v.until) && Array.isArray(v.folders) && v.folders.every(isText) && typeof v.files === 'boolean';
+export const fixPass = (v: unknown) => (isObj(v) && isText(v.token) && !!v.token && isTime(v.until) ? { token: v.token, until: v.until, at: isTime(v.at) ? v.at : 0 } : null);
+const room = (v: unknown) => (isObj(v) && isId(v.id) && isText(v.raw) && fixVaultFile(v.vault) && Array.isArray(v.folders) && v.folders.every(isText) && typeof v.files === 'boolean' && isTime(v.at) && isTime(v.until) && (v.was === undefined || (Array.isArray(v.was) && v.was.every(isText))) ? v : undefined);
+/** 고른 폴더만 여는 방의 목록 */
+export const fixRooms = (v: unknown): Rooms | null => (isObj(v) ? ({ v: 1, now: room(v.now) ?? null, old: list(room)(v.old) ?? [] } as Rooms) : null);
 
 /** 휴대폰의 캘린더를 고치라는 지시 */
 export const fixEdit = (v: unknown) =>

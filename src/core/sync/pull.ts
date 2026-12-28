@@ -7,7 +7,8 @@ import { loadGone, loadGraves, isDead } from '../gone';
 import { pullVersions, HISTORY } from '../history';
 import { noteFiles, type Note } from '../model';
 import { takePacks, seePacks, noteChanged } from '../pack';
-import { WHERE, SafeBox, isFence, readWhere, unfence } from '../safe';
+import { PASS, isRoom, readPass, seeRooms } from '../room/info';
+import { RoomLostError, WHERE, SafeBox, isFence, readWhere, unfence } from '../safe';
 import { isUnread } from '../thin';
 import { FILES, FOLDER, GONE, META, ROOT, feedIdOf, feedPath, filePath, noteIdOf, notePath } from './paths';
 import { freshMeta, loadMeta } from './meta';
@@ -71,6 +72,13 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
     await first?.notes;
     throw e;
   }
+  if (isRoom(dbx)) {
+    const e = latest.get(PASS);
+    if (e ? e['.tag'] !== 'file' : !cursor) throw new RoomLostError();
+    // 이어 쓸 연결이 새로 와 있으면 바꾼다
+    const p = e && (await readPass(dbx));
+    if (p) dbx.renew(p);
+  } else if (dbx instanceof SafeBox && !dbx.place.only) await seeRooms(dbx, latest, !cursor);
   // 메모보다 삭제 기록을 먼저 본다
   const tomb = latest.get(GONE);
   if (tomb ? tomb.rev !== (await loadGone()).rev || tomb['.tag'] === 'deleted' : !cursor && !!(await loadGone()).rev) await freshGone(dbx);
@@ -160,7 +168,8 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
   for (const r of await allRecs()) if (!r.rev && isDead(gone[r.id]) && (await vanished(dbx, r.id))) changed++;
   // 완전히 지운 메모의 첨부를 치우는 사이 다른 기기가 그 메모를 되살렸으면, 첨부도 되돌린다
   const dead = [...latest.values()].flatMap((e) => (e['.tag'] === 'deleted' && e.path_lower.startsWith(FILES) && !e.path_lower.slice(FILES.length).includes('/') ? [e.path_lower.slice(FILES.length)] : []));
-  if (dead.length || (!cursor && !fresh)) {
+  // 고른 폴더만 연 화면에는 아직 오지 않은 첨부가 있을 수 있으므로, 없어졌다고 알려 온 것만 본다
+  if (isRoom(dbx) ? cursor && dead.length : dead.length || (!cursor && !fresh)) {
     const used = new Set((await allRecs()).flatMap((r) => noteFiles(r.note)));
     await needFiles(dbx, cursor ? dead.filter((f) => used.has(f)) : [...used].filter((f) => !latest.has(filePath(f))));
   }

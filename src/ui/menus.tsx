@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight, FolderPlus, Inbox, Plus, Sparkles, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note } from '../core/model';
+import { insideOf } from '../core/room/bridge';
 import { formatWhen, makeReminder, nextDue, repeatLabel } from '../core/reminders';
 import {
   acknowledge, addFolder, addKeywords, addTag, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
@@ -88,7 +89,10 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
   /** 새 폴더를 만들 자리 */
   const [into, setInto] = useState(NOTES);
   const dark = useStore((s) => s.dark);
-  const flat = flatFolders(folders).filter(({ f }) => !dark.has(f.id));
+  const room = useStore((s) => s.safe.room);
+  /** 고른 폴더만 연 화면에서는 그 밖으로 옮기거나 폴더를 만들 수 없다 */
+  const within = useMemo(() => room && insideOf(folders, room.folders), [room, folders]);
+  const flat = flatFolders(folders).filter(({ f }) => !dark.has(f.id) && (!within || within.has(f.id)));
   // 지금 폴더까지 가는 길만 펼쳐 둔다
   const [open, setOpen] = useState(() => {
     const out = new Set<string>([TODO, NOTES]);
@@ -109,11 +113,11 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
     <div className="menu folder-menu">
       {flat.length > 8 && <div className="field-row"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" /></div>}
       <div className="menu-scroll">
-        <button type="button" className="menu-item" onClick={() => onPick(null)}>
+        {!room && <button type="button" className="menu-item" onClick={() => onPick(null)}>
           <Inbox size={17} />
           <span className="grow">Inbox (폴더 없음)</span>
           {value === null && <Check size={16} />}
-        </button>
+        </button>}
         {shown.map(({ f, depth }) => {
           const kids = !needle && flat.some((x) => x.f.parentId === f.id);
           return (
@@ -126,16 +130,16 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
                 <span className="grow">{needle ? folderPath(folders, f.id).replaceAll('/', ' / ') : f.name}</span>
                 {value === f.id && <Check size={16} />}
               </button>
-              <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더" data-t="+폴더"><FolderPlus size={16} /></button>
+              {!room && <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더" data-t="+폴더"><FolderPlus size={16} /></button>}
             </div>
           );
         })}
       </div>
-      <hr />
-      <form className="field-row" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      {!room && <hr />}
+      {!room && <form className="field-row" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input ref={box} value={name} onChange={(e) => setName(e.target.value)} placeholder={`‘${folders.find((f) => f.id === into)?.name}’ 안에 새 폴더`} aria-label="새 폴더 이름" />
         <button type="submit" className="icon" disabled={!name.trim()} aria-label="폴더 만들기"><FolderPlus size={18} /></button>
-      </form>
+      </form>}
     </div>
   );
 }
@@ -172,19 +176,21 @@ export function Keywords({ note }: { note: Note }) {
 
 export function TagMenu({ notes }: { notes: Note[] }) {
   const tags = useStore((s) => s.meta.tags);
+  /** 고른 폴더만 연 화면에서는 있는 태그만 붙인다 */
+  const room = useStore((s) => !!s.safe.room);
   const [q, setQ] = useState('');
   const live = tags.filter((t) => !t.deleted && t.name.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const exact = live.some((t) => t.name.toLowerCase() === q.trim().toLowerCase());
   const ids = notes.map((n) => n.id);
   const create = async () => {
-    if (!q.trim()) return;
+    if (!q.trim() || (room && !exact)) return;
     await tagNotes(ids, await addTag(q), true, true);
     setQ('');
   };
   return (
     <div className="menu">
       <form className="field-row" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="태그 찾기 또는 만들기" aria-label="태그 이름" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={room ? '태그 찾기' : '태그 찾기 또는 만들기'} aria-label="태그 이름" />
       </form>
       <div className="menu-scroll">
         {live.map((t) => {
@@ -196,10 +202,10 @@ export function TagMenu({ notes }: { notes: Note[] }) {
             </button>
           );
         })}
-        {q.trim() && !exact && (
+        {q.trim() && !exact && !room && (
           <button type="button" className="menu-item" onClick={() => void create()}><Plus size={16} /> ‘{q.trim()}’ 만들기</button>
         )}
-        {!q && !live.length && <p className="dim pad">아직 태그가 없습니다. 이름을 입력해 만드세요.</p>}
+        {!q && !live.length && <p className="dim pad">{room ? '이 폴더의 메모에 붙인 태그가 없습니다. 새 태그는 휴대폰에서 만들 수 있습니다.' : '아직 태그가 없습니다. 이름을 입력해 만드세요.'}</p>}
       </div>
     </div>
   );

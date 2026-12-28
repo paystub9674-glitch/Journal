@@ -64,7 +64,9 @@ public class SafeTest {
     /** cursor마다 돌려줄 목록 */
     private final Map<String, JSONArray> pages = new HashMap<>();
     private final List<String> asked = new ArrayList<>();
-    private boolean fence;
+    private boolean fence, lost;
+    /** 다른 화면에 건넬 짧은 연결을 받은 횟수 */
+    private int lent;
 
     @Before
     public void start() throws Exception {
@@ -95,7 +97,12 @@ public class SafeTest {
     private synchronized MockResponse reply(RecordedRequest x) throws Exception {
         String url = x.getPath();
         byte[] body = x.getBody().readByteArray();
-        if (url.endsWith("token")) return new MockResponse().setBody("{\"access_token\":\"A\"}");
+        if (url.endsWith("token")) {
+            boolean app = new String(body, StandardCharsets.UTF_8).contains("refresh_token=lent&client_id=app");
+            if (app) lent++;
+            if (app && lost) return new MockResponse().setResponseCode(400).setBody("{\"error\":\"invalid_grant\"}");
+            return new MockResponse().setBody(app ? "{\"access_token\":\"lent-token-" + lent + "\",\"expires_in\":14400}" : "{\"access_token\":\"A\"}");
+        }
         MockResponse none = new MockResponse().setResponseCode(409).setBody("{\"error_summary\":\"path/not_found/\"}");
         if (url.endsWith("continue")) {
             JSONArray e = pages.get(new JSONObject(new String(body, StandardCharsets.UTF_8)).getString("cursor"));
@@ -109,7 +116,7 @@ public class SafeTest {
         if (url.endsWith("get_metadata")) return had == null ? none : new MockResponse().setBody("{}");
         if (url.endsWith("download")) return had == null ? none : new MockResponse().setHeader("Dropbox-API-Result", "{\"rev\":\"1\"}").setBody(new Buffer().write(had));
         if (fence && at.startsWith("/journal/")) return new MockResponse().setResponseCode(409).setBody("{\"error_summary\":\"path/conflict/file_ancestor/..\"}");
-        if (had != null && !Arrays.equals(had, body)) return new MockResponse().setResponseCode(409).setBody("{\"error_summary\":\"path/conflict/file/..\"}");
+        if (had != null && !Arrays.equals(had, body) && !arg.contains("overwrite")) return new MockResponse().setResponseCode(409).setBody("{\"error_summary\":\"path/conflict/file/..\"}");
         files.put(at, body);
         return new MockResponse().setBody("{\"rev\":\"1\"}");
     }
@@ -336,6 +343,82 @@ public class SafeTest {
         SyncWorker.pull(c);
         assertTrue(has("a"));
         assertEquals("C", prefs().getString("cursor", null));
+    }
+
+    /* ---------- 고른 폴더만 연 방 ---------- */
+    private static final long HOUR = 3_600_000;
+    private final Safe room = new Safe(HERE + "/rooms/r1", utf("방의 열쇠는 원래 열쇠와 다르다"));
+
+    private void lend(long until, long at, long ends) throws Exception {
+        link(true);
+        prefs().edit().putString("cursor", "{\"s\":\"S\",\"p\":\"P\"}").commit();
+        pages.put("S", new JSONArray());
+        pages.put("P", new JSONArray());
+        JSONObject now = new JSONObject().put("id", "r1").put("raw", Base64.encodeToString(utf("방의 열쇠는 원래 열쇠와 다르다"), Base64.NO_WRAP)).put("until", until);
+        files.put(HERE + "/room.json", safe.wrap("room.json", utf(new JSONObject().put("v", 1).put("now", now).put("old", new JSONArray()).toString())));
+        files.put(HERE + "/link.json", safe.wrap("link.json", utf("{\"appKey\":\"app\",\"refreshToken\":\"lent\",\"account\":\"\"}")));
+        files.put(HERE + "/rooms/r1/pass.json", room.wrap("pass.json", utf(new JSONObject().put("token", "old").put("until", ends).put("at", at).toString())));
+    }
+
+    private JSONObject pass() throws Exception {
+        return new JSONObject(new String(room.open("pass.json", files.get(HERE + "/rooms/r1/pass.json")), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void 앱이_닫혀_있어도_고른_폴더만_연_화면의_연결을_이어_준다() throws Exception {
+        long now = System.currentTimeMillis();
+        lend(now + 6 * HOUR, now - 2 * HOUR, now + 2 * HOUR);
+        SyncWorker.pull(c);
+        JSONObject p = pass();
+        assertEquals("lent-token-1", p.getString("token"));
+        assertTrue(p.getLong("at") >= now);
+        assertEquals(14_100_000, p.getLong("until") - p.getLong("at"));
+        // 넣은 지 얼마 되지 않았으면 그대로 둔다
+        prefs().edit().putString("cursor", "{\"s\":\"S\",\"p\":\"P\"}").commit();
+        SyncWorker.pull(c);
+        assertEquals(1, lent);
+        // 원래 열쇠로는 풀리지 않고, 연결은 감싸지 않은 채로 올라가지 않는다
+        assertThrows(Safe.Broken.class, () -> safe.open("pass.json", files.get(HERE + "/rooms/r1/pass.json")));
+        for (byte[] b : files.values()) assertFalse(new String(b, StandardCharsets.ISO_8859_1).contains("lent-token-1"));
+    }
+
+    @Test
+    public void 끝난_방이나_닫은_방에는_연결을_넣지_않는다() throws Exception {
+        long now = System.currentTimeMillis();
+        lend(now - 1, now - 7 * HOUR, now - 3 * HOUR);
+        SyncWorker.pull(c);
+        // 지금 있는 연결로 끝까지 쓸 수 있다
+        lend(now + HOUR, now - 2 * HOUR, now + 2 * HOUR);
+        SyncWorker.pull(c);
+        // 휴대폰에서 끊은 방은 지금 쓰는 방이 아니다
+        lend(now + 6 * HOUR, now - 2 * HOUR, now + 2 * HOUR);
+        files.put(HERE + "/room.json", safe.wrap("room.json", utf("{\"v\":1,\"now\":null,\"old\":[]}")));
+        SyncWorker.pull(c);
+        // 방을 치우는 중이면 새로 만들지 않는다
+        lend(now + 6 * HOUR, now - 2 * HOUR, now + 2 * HOUR);
+        files.remove(HERE + "/rooms/r1/pass.json");
+        SyncWorker.pull(c);
+        assertNull(files.get(HERE + "/rooms/r1/pass.json"));
+        assertEquals(0, lent);
+    }
+
+    @Test
+    public void 연결을_이어_주지_못해도_알림은_받는다() throws Exception {
+        long now = System.currentTimeMillis();
+        lend(now + 6 * HOUR, now - 2 * HOUR, now + 2 * HOUR);
+        lost = true;
+        files.put(HERE + "/notes/a.json", safe.wrap("notes", utf(remind("a", "회의", now + HOUR).toString())));
+        // 방을 치우면서 지운 열쇠 파일을 암호화한 폴더의 열쇠 파일로 여기지 않는다
+        pages.put("S", new JSONArray().put(entry("file", HERE + "/notes/a.json")).put(entry("deleted", HERE + "/rooms/r0/vault.json")).put(entry("deleted", HERE + "/rooms/r0/notes/a.json")));
+        SyncWorker.pull(c);
+        assertEquals("old", pass().getString("token"));
+        assertTrue(has("a"));
+        files.put(HERE + "/notes/b.json", safe.wrap("notes", utf(remind("b", "점검", now + HOUR).toString())));
+        files.put(HERE + "/room.json", utf("깨진 파일"));
+        prefs().edit().putString("cursor", "{\"s\":\"S\",\"p\":\"P\"}").commit();
+        pages.put("S", new JSONArray().put(entry("file", HERE + "/notes/b.json")));
+        SyncWorker.pull(c);
+        assertTrue(has("b"));
     }
 
     /* ---------- 올리기 ---------- */

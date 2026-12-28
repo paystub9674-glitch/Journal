@@ -1,4 +1,5 @@
 import type { Attachment } from '../core/model';
+import { inMemory } from '../core/db';
 import { readAttachment } from '../core/store';
 import { isNative, Saver } from '../core/native';
 import { bigPages } from '../sheet/derive';
@@ -56,7 +57,7 @@ export async function printNote(o: Paper) {
   box.id = 'print-note';
   const was = document.title;
   // 저장할 때 파일 이름이 된다
-  const name = o.title.replace(/[\\/:*?"<>|\n]/g, ' ').trim().slice(0, 80) || '메모';
+  const name = inMemory() ? '메모' : o.title.replace(/[\\/:*?"<>|\n]/g, ' ').trim().slice(0, 80) || '메모';
   document.body.append(box);
   document.documentElement.classList.add('printing');
   document.title = name;

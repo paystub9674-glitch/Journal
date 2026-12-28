@@ -166,6 +166,32 @@ describe('쓴 글이 없어지지 않는다', () => {
     await pc.run(); await phone.run();
     expect((await phone.all()).map((x) => x.text)).toEqual(['가나']);
   });
+  it('올렸다는 답을 받지 못한 글 위에 다른 기기가 이어 썼으면 사본이 생기지 않는다', async () => {
+    const { pc, phone, n } = await pair();
+    const m = newNote({ title: '새 메모', content: text('새'), text: '새' });
+    await phone.add(m);
+    await phone.edit(n.id, { content: text('휴대폰'), text: '휴대폰', editedAt: Date.now() });
+    mock.state.cut = (url: string) => (url.includes('/upload') ? 'after' : null);
+    for (let i = 0; i < 2; i++) await phone.run().catch(() => {});
+    mock.state.cut = undefined;
+    for (const add of [' PC', ' PC에서 한 번 더']) {
+      await pc.run();
+      for (const id of [m.id, n.id]) { const t = `${(await pc.note(id))!.text}${add}`; await pc.edit(id, { content: text(t), text: t, editedAt: Date.now() }); }
+      await pc.run();
+    }
+    await phone.run(); await pc.run();
+    for (const d of [phone, pc]) expect((await d.all()).map((x) => x.text).sort()).toEqual(['새 PC PC에서 한 번 더', '휴대폰 PC PC에서 한 번 더']);
+  });
+  it('드롭박스에 닿지 못한 글과 다른 기기의 글이 겹치면 둘 다 남긴다', async () => {
+    const { pc, phone, n } = await pair();
+    await phone.edit(n.id, { content: text('휴대폰'), text: '휴대폰', editedAt: Date.now() });
+    mock.state.cut = (url: string) => (url.includes('/upload') ? 'before' : null);
+    await phone.run().catch(() => {});
+    mock.state.cut = undefined;
+    await pc.edit(n.id, { content: text('PC'), text: 'PC', editedAt: Date.now() + 5 });
+    await pc.run(); await phone.run(); await pc.run();
+    for (const d of [phone, pc]) expect((await d.all()).map((x) => x.text).sort()).toEqual(['PC', '휴대폰']);
+  });
   it('올렸다는 답을 받지 못한 채 이어 쓴 글은, 비슷한 때 다른 기기가 고치고 지웠어도 남는다', async () => {
     const [pc, phone] = [await device(), await device()];
     await pc.run(); await phone.run();

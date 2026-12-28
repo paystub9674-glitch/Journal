@@ -1,6 +1,6 @@
 /* 설정 창의 틀과 탭 */
 import { Palette, Cloud, NotebookPen, CalendarDays, Bell, LockKeyhole, FileSearch, Archive, MessageCircleQuestion, Smartphone, Keyboard, ArrowLeft, X, type LucideIcon } from 'lucide-react';
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { isNative } from '../../core/native';
 import { useStore, setSettings, type Theme } from '../../core/store';
 import { BackupPart } from '../BackupPart';
@@ -49,9 +49,12 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
   const { phone } = useDevice();
   /** 암호화한 메모만 연결한 기기에는 메모 전체를 다루는 것과 Claude에 관한 것이 없다 */
   const lite = useStore((s) => s.safe.lite);
-  const tabs = lite ? TABS.filter(([k]) => !['find', 'backup', 'claude'].includes(k)) : TABS;
-  const [tab, setTab] = useState<Tab | null>(part ?? (off ? 'sync' : null));
-  useEffect(() => { if (part) setTab(part); }, [part]);
+  const room = useStore((s) => !!s.safe.room);
+  const tabs = room ? TABS.filter(([k]) => ['look', 'sync', 'keys'].includes(k)) : lite ? TABS.filter(([k]) => !['find', 'backup', 'claude'].includes(k)) : TABS;
+  /** 고른 폴더만 연 화면에 없는 탭은 동기화로 연다 */
+  const allow = useCallback((k: Tab): Tab => (room && !['look', 'sync', 'keys'].includes(k) ? 'sync' : k), [room]);
+  const [tab, setTab] = useState<Tab | null>((part && allow(part)) ?? (off ? 'sync' : null));
+  useEffect(() => { if (part) setTab(allow(part)); }, [part, allow]);
   const at = tab ?? (phone ? null : 'look');
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => { scroll.current?.scrollTo(0, 0); }, [at]);
@@ -101,7 +104,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
                   <VersionPart />
                 </>
               )}
-              {at === 'sync' && <><DropboxPart /><BadPart /><DevicePart /></>}
+              {at === 'sync' && <><DropboxPart /><BadPart />{!room && <DevicePart />}</>}
               {at === 'notes' && <><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
               {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!lite && <AlertPart />}</>}

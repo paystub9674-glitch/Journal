@@ -23,7 +23,8 @@ export function TidySettings() {
   const [saved, setSaved] = useState(true);
   const [last, setLast] = useState<{ done: number; error: string } | null>(null);
   useEffect(() => {
-    void loadRoutine().then(setR);
+    // 불러오는 사이에 적기 시작한 것을 지우지 않는다
+    void loadRoutine().then((x) => setR((was) => (was.url || was.token ? was : x)));
     if (isNative) void Native.tidyState().then(setLast);
   }, []);
 
@@ -40,7 +41,7 @@ export function TidySettings() {
     if (days.length) void change({ days });
     else toast('요일을 하나는 골라야 합니다');
   };
-  const edit = (p: Partial<Routine>) => { setR({ ...r, ...p }); setSaved(false); };
+  const edit = (p: Partial<Routine>) => { setR((was) => ({ ...was, ...p })); setSaved(false); };
   const save = async () => {
     const next = { url: r.url.trim(), token: r.token.trim() };
     await storeRoutine(next);

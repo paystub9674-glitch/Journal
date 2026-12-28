@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -89,6 +90,7 @@ public class SyncWorker extends Worker {
         Box box = box(p);
         // 암호를 막 넣어 앱 화면이 새 자리의 목록을 아직 다 받지 못했다
         if (box == null || start.startsWith("{") != (box.safe != null)) return;
+        Rooms.keep(c, box);
 
         List<JSONObject> changed = new ArrayList<>();
         String cursor = box.safe == null ? follow(box, start, changed) : both(box, new JSONObject(start), changed);
@@ -200,16 +202,18 @@ public class SyncWorker extends Worker {
         String p = at.isNull("p") ? null : follow(box, at.getString("p"), plain);
         if (s == null || (p == null && !at.isNull("p"))) return null;
         for (JSONObject e : plain) if (Safe.kind(e.optString("path_lower")) == null) out.add(e);
+        // 고른 폴더만 연 방(rooms/…)에도 같은 이름의 열쇠 파일이 있으므로 이름만 보지 않는다
+        String vault = (box.safe.root + Safe.VAULT).toLowerCase(Locale.ROOT);
         // 없어진 것이 있거나 열쇠 파일이 바뀌었으면, 다른 기기가 암호화를 끄고 비우는 중인지 본다. 메모를 지운 것으로 보지 않고 앱 화면에 맡긴다
         boolean look = false;
-        for (JSONObject e : sealed) look |= e.getString(".tag").equals("deleted") || e.optString("path_lower").endsWith(Safe.VAULT);
+        for (JSONObject e : sealed) look |= e.getString(".tag").equals("deleted") || e.optString("path_lower").equals(vault);
         if (look && undone(box)) return "";
         for (JSONObject e : sealed) {
             String low = e.optString("path_lower"), path = box.safe.back(low);
             boolean gone = e.getString(".tag").equals("deleted");
             // 폴더째 지우거나 이름을 바꾼 것이다. 메모를 지운 것으로 보지 않고 앱 화면에 맡긴다
-            if (gone && (box.safe.above(low) || low.endsWith(Safe.VAULT))) return "";
-            if (path != null && !low.endsWith(Safe.VAULT)) out.add(e.put("path_lower", path));
+            if (gone && (box.safe.above(low) || low.equals(vault))) return "";
+            if (path != null && !low.equals(vault)) out.add(e.put("path_lower", path));
         }
         return new JSONObject().put("s", s).put("p", p == null ? JSONObject.NULL : p).toString();
     }
@@ -295,20 +299,19 @@ public class SyncWorker extends Worker {
     }
 
     static Box box(SharedPreferences p) throws IOException, JSONException {
-        String t = token(p);
-        return t == null ? null : new Box(t, Safe.of(p));
-    }
-
-    /** 드롭박스에 쓸 짧은 토큰. 연결하지 않았거나 연결이 끊겼으면 null */
-    private static String token(SharedPreferences p) throws IOException, JSONException {
         String key = p.getString("appKey", null);
         String refresh = p.getString("refreshToken", null);
-        if (key == null || refresh == null) return null;
+        JSONObject t = key == null || refresh == null ? null : token(key, refresh);
+        return t == null ? null : new Box(t.getString("access_token"), Safe.of(p));
+    }
+
+    /** 드롭박스에 쓸 짧은 토큰(access_token, expires_in). 연결이 끊겼으면 null */
+    static JSONObject token(String key, String refresh) throws IOException, JSONException {
         Reply t = post(api + "/oauth2/token", null, "application/x-www-form-urlencoded", null,
             "grant_type=refresh_token&refresh_token=" + enc(refresh) + "&client_id=" + enc(key));
         if (t.code == 400 || t.code == 401) return null;
         t.check();
-        return new JSONObject(t.body).getString("access_token");
+        return new JSONObject(t.body);
     }
 
     static Reply download(Box box, String path) throws IOException, JSONException {

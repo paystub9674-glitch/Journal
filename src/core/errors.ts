@@ -1,5 +1,5 @@
 import type { Alert } from './alerts';
-import { kvGet, kvSet, kvUpdate } from './db';
+import { inMemory, kvGet, kvSet, kvUpdate } from './db';
 import { deviceId } from './hand';
 import type { NativeFault } from './native';
 import { isOffline } from './net';
@@ -270,7 +270,7 @@ export function startFiling(o: { file: (a: Alert, first: boolean) => Promise<unk
 
 const spare = {
   read(): Faults { try { const v: unknown = JSON.parse(localStorage.getItem(SPARE) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? (v as Faults) : {}; } catch { return {}; } },
-  write(l: Faults) { try { if (Object.keys(l).length) localStorage.setItem(SPARE, JSON.stringify(l)); else localStorage.removeItem(SPARE); } catch { /* 이것도 못 쓰면 화면의 '오류 내용 복사'가 남는다 */ } }
+  write(l: Faults) { try { if (Object.keys(l).length && !inMemory()) localStorage.setItem(SPARE, JSON.stringify(l)); else localStorage.removeItem(SPARE); } catch { /* 이것도 못 쓰면 화면의 '오류 내용 복사'가 남는다 */ } }
 };
 /** 오래된 것과 넘치는 것을 버린다. 아직 메모에 적지 않은 것을 먼저 남긴다. */
 export function sweep(all: Faults, at = Date.now()): Faults {

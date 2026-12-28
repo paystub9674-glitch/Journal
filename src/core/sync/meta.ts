@@ -3,6 +3,7 @@ import { kvGet, kvUpdate } from '../db';
 import { Dropbox, DbxError } from '../dropbox';
 import { mergeMeta, sameMeta } from '../merge';
 import { emptyMeta, type Meta } from '../model';
+import { isRoom } from '../room/info';
 import { fixMeta } from '../shape';
 import { META } from './paths';
 import { parse } from './bad';
@@ -31,6 +32,8 @@ async function absorbMeta(remote: Meta, rev: string) {
 export async function freshMeta(dbx: Dropbox) {
   const d = await take(dbx, META);
   const m = fixMeta(await parse(d.blob).catch(() => null));
+  // 고른 폴더만 연 화면은 받은 목록만 보인다. 합치면 고른 폴더에서 빠진 폴더의 이름이 남는다
+  if (isRoom(dbx)) return void (m && (await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ meta: { ...m, sorts: mergeMeta(r.meta, m).sorts }, rev: d.rev, dirty: false }))));
   if (m) return absorbMeta(m, d.rev);
   await kvUpdate<MetaRec>('meta', noMeta(), (r) => ({ ...r, rev: d.rev, dirty: true }));
 }

@@ -2,11 +2,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { Broken } from '../Broken';
 import { readIn } from '../../core/address';
+import { inMemory } from '../../core/db';
 import { SOLO } from '../../core/lock';
 import { isNative } from '../../core/native';
 import { useStore, setPairHandler } from '../../core/store';
 import { setBars } from '../bars';
 import { LetIn } from '../LetIn';
+import { RoomLine, RoomOver, useOver } from '../Room';
 import { OpenApp, SignIn } from '../SignIn';
 import { Journal } from './Journal';
 import { Toasts } from './Toasts';
@@ -37,7 +39,7 @@ export function App() {
       const look = theme !== 'system' ? theme : dark.matches ? 'dark' : 'light';
       document.documentElement.dataset.theme = look;
       // 잠금 화면은 설정을 읽기 전에 나오므로 따로 적어 둔다
-      if (!isNative) localStorage.setItem('look', look);
+      if (!isNative && !inMemory()) localStorage.setItem('look', look);
       setBars(look);
     };
     f();
@@ -47,10 +49,13 @@ export function App() {
   // 한 번 Journal을 보인 뒤에는, 마지막 메모를 지우거나 설정에서 로그인해도 로그인 화면으로 돌아가지 않는다
   const inside = useRef(false);
   if (solo || used || (auth && !half)) inside.current = true;
+  /** 고른 폴더만 연 화면의 시간이 끝났다 */
+  const over = useOver();
   // 앱을 알림이나 위젯에서 열었을 때 그 일을 놓치지 않게 휴대폰에서는 먼저 Journal을 그린다
   const page = broken ? <Broken {...broken} />
+    : over ? <RoomOver />
     : ask ? <OpenApp ask={ask} close={() => setAsk(null)} />
     : inside.current || (isNative && !ready) ? <Journal asker={asker} answered={() => setAsker(null)} />
     : ready && <SignIn solo={() => setSolo(true)} />;
-  return <>{page}{asker && ready && !inside.current && <LetIn text={asker} close={() => setAsker(null)} />}<Toasts /></>;
+  return <>{page}{asker && ready && !inside.current && <LetIn text={asker} close={() => setAsker(null)} />}{!over && <RoomLine />}<Toasts key={over ? 'over' : 'in'} /></>;
 }

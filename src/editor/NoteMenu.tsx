@@ -42,6 +42,8 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
   const lite = useStore((s) => s.safe.lite);
+  /** 고른 폴더만 연 화면에서는 잠그거나 일정에 잇지 않는다 */
+  const room = useStore((s) => !!s.safe.room);
   const [page, setPage] = useState<Page | null>(null);
   // 메뉴를 연 때의 글로 한 번만 센다
   const [letters] = useState(() => {
@@ -84,7 +86,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {open && item(<Palette size={18} />, '메모 색상', () => setPage('color'), note.color === 'default' ? '' : COLORS.find((c) => c.id === note.color)?.name, true)}
       {!inDiary(note) && item(<Folder size={18} />, '폴더', () => setPage('folder'), path.split('/').at(-1) || 'Inbox', true)}
       {item(<Tag size={18} />, '태그', () => setPage('tag'), tags.map((t) => t.name).join(', '), true)}
-      {!note.ledger && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
+      {!note.ledger && !room && item(note.locked ? <LockOpen size={18} /> : <Lock size={18} />, note.locked ? '메모 잠금 풀기' : '메모 잠금', () => (unlocked ? void lock() : setPage('lock')))}
       {!lite && !note.locked && item(note.unseen ? <Eye size={18} /> : <EyeOff size={18} />, note.unseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기', () => { close(); void setUnseen([note.id], !note.unseen); })}
       {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
       {open && item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); open.print(); })}
@@ -92,7 +94,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {!open && item(<Star size={18} />, note.fav ? 'Favourite 해제' : 'Favourite', () => { close(); void setFav([note.id], !note.fav); })}
       {!open && item(<BookOpenText size={18} />, note.readOnly ? '읽기 모드 끄기' : '읽기 모드', () => { close(); void setReadOnly(note.id, !note.readOnly); })}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
-      {(note.events?.length || meta.feeds.some((f) => !f.deleted)) && item(<CalendarDays size={18} />, '일정 잇기', () => setPage('event'), note.events?.length ? `${note.events.length}개` : '', true)}
+      {!room && (note.events?.length || meta.feeds.some((f) => !f.deleted)) && item(<CalendarDays size={18} />, '일정 잇기', () => setPage('event'), note.events?.length ? `${note.events.length}개` : '', true)}
       {letters && <p className="menu-item said"><Sigma size={18} /><span className="grow">{letters.picked ? '고른 글자 수' : '글자 수'}</span><span className="dim">{letters.said}</span></p>}
       {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {open && item(<History size={18} />, '이전 버전', () => { close(); open.past(); })}

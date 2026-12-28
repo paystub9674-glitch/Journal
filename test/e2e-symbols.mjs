@@ -432,7 +432,9 @@ await step('도면의 블록 가져오기', async () => {
 await step('서랍 정리', async () => {
   const recent = drawer.locator('section').first();
   const lately = () => recent.locator('.sym-name').allInnerTexts();
-  const first = (await lately())[0];
+  // 서랍이 아직 그려지지 않았으면 이름이 빈 글자로 읽힌다
+  let first = '';
+  for (let i = 0; i < 60 && !first; i++) { first = (await lately())[0] ?? ''; if (!first) await wait(50); }
   const f = await recent.locator('.sym-tile').first().boundingBox();
   await touch('touchStart', [[f.x + f.width / 2, f.y + f.height / 2]]);
   // 기계가 바쁘면 0.4초가 늦게 갈 수 있어, 빠질 때까지 누르고 있는다

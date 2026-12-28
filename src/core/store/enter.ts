@@ -6,13 +6,16 @@ import { shelter, forget } from '../lock';
 import { vaultIn, takeHand, readLink, writeLink, cutLink } from '../move';
 import { sealFor, type Bundle, type Ask } from '../pair';
 import { leave, look, drop } from '../relay';
+import { closeRoom } from '../room/bridge';
+import { makeRoom } from '../room/make';
 import { SafeBox } from '../safe';
 import { isNative, nativeAuth } from '../native';
 import { moveIn, forgetRemote } from '../sync';
 import { set, state, toast } from './state';
-import { channel, loadWiki, reload } from './disk';
+import { channel, loadWiki, reload, unsent } from './disk';
 import { clearNative } from './phone';
 import { dbx, inTurn, running, setBox, setUnfinished, soon, syncNow } from './session';
+import { enterRoom, unsentNow } from './room';
 import { boxFor, claude, setGuest, showSafe, unlock, widen } from './safe';
 
 /* ---------- QR로 로그인하기 ---------- */
@@ -20,9 +23,15 @@ import { boxFor, claude, setGuest, showSafe, unlock, widen } from './safe';
  * 로그인한 기기에서 건네받은 것으로 이 기기를 연다
  * @param password 이 브라우저를 열 때마다 물을 암호
  */
-export function enter({ raw, vault, app }: Bundle, password?: string): Promise<void> {
+export function enter(b: Bundle, password?: string): Promise<void> {
   return inTurn(async () => {
     const { auth, safe } = state;
+    if (b.room) {
+      if (auth && safe.need) throw new Error('드롭박스에 이미 로그인한 화면입니다. 고른 폴더만 열려면 먼저 로그인을 취소하고 새 QR을 찍어 주세요');
+      return enterRoom(b);
+    }
+    if (safe.room) throw new Error('고른 폴더만 연 화면입니다. 휴대폰에서도 ‘고른 폴더만’으로 허용해 주세요');
+    const { raw, vault, app } = b;
     const other = new Error('QR을 찍은 휴대폰이 다른 드롭박스를 쓰고 있습니다. 같은 계정을 쓰는 휴대폰으로 찍어 주세요');
     if (auth && safe.need) {
       if (safe.need.id !== vault.id) throw other;
@@ -44,14 +53,19 @@ export const handedToMe = async (id: string) => {
 };
 /**
  * QR을 띄운 기기에 로그인에 필요한 것을 건넨다. 클로드를 연결한 휴대폰에서 지문을 확인한 다음에 부른다.
+ * @param only 고른 폴더. 주면 그 폴더만 여는 열쇠와 몇 시간짜리 연결을 건넨다. 메모는 건넨 다음 동기화하면서 보낸다(room/bridge.ts)
  * @returns 건넬 연결이 없으면 null. 드롭박스에서 허용하고(relink) 다시 부른다
  */
-export function letIn(ask: Ask): Promise<Bundle | null> {
+export function letIn(ask: Ask, only?: { folders: string[]; files: boolean }): Promise<Bundle | null> {
   return inTurn(async () => {
     const { box, s } = await claude();
     const app = await readLink(box, s.vault.id);
     if (!app) return null;
-    const b: Bundle = { v: 1, raw: s.raw, vault: s.vault, app };
+    const b: Bundle = only ? await makeRoom(box, app, only.folders, only.files) : { v: 1, raw: s.raw, vault: s.vault, app };
+    if (only) {
+      await kvSet('roomPick', only);
+      await showSafe();
+    }
     const sealed = await sealFor(ask, b);
     if (ask.way !== 'relay') await box.hand(ask.id, sealed);
     else if (!(await leave(ask.id, sealed))) throw new Error('이미 한 번 답한 QR입니다. 새 QR을 띄워 다시 찍어 주세요');
@@ -72,7 +86,14 @@ export function relink(app: Auth) {
 }
 /** 암호화한 메모만 연결한 기기를 모두 로그아웃시킨다. 거기 이미 받아 둔 것은 지우지 못한다. */
 export function logoutAll() {
-  return inTurn(async () => cutLink((await claude()).box));
+  return inTurn(async () => {
+    const { box } = await claude();
+    // 고른 폴더만 연 화면도 함께 닫는다. 거기서 고친 것은 다음에 동기화할 때 마저 가져온다
+    await closeRoom(box);
+    await cutLink(box);
+    await showSafe();
+    void syncNow();
+  });
 }
 /** 이 기기에서 로그아웃하고 여기 둔 것을 모두 지운다. @returns 올리지 못한 메모나 파일이 있으면 지우지 않고 그 수를 돌려준다 */
 export function logout(force = false): Promise<number> {
@@ -80,12 +101,14 @@ export function logout(force = false): Promise<number> {
     clearTimeout(soon);
     if (!force) {
       await syncNow(true);
-      const left = (await allRecs()).filter((r) => r.dirty).length;
+      const left = state.safe.room ? await unsentNow() : (await allRecs()).filter((r) => r.dirty).length;
       if (left) return left;
     }
     const old = dbx;
     setBox(null);
     await running;
+    // 버리기로 한 글을 창을 닫으면서 올리거나 다시 묻지 않는다
+    unsent.clear();
     // 암호화한 메모만 보는 연결은 로그인한 기기들이 함께 쓰므로 끊지 않는다
     if (!state.safe.lite) await Promise.race([old?.revoke().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
     if (isNative) await clearNative();

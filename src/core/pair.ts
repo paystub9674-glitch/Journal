@@ -1,5 +1,6 @@
-import type { Auth } from './dropbox';
+import type { Auth, Pass } from './dropbox';
 import type { VaultFile } from './keys';
+import type { Given } from './room/info';
 import { fixBundle, readJson } from './shape';
 import { fromB64, toB64 } from './vault';
 
@@ -13,14 +14,24 @@ import { fromB64, toB64 } from './vault';
  *                              <공개 열쇠>.<challenge> 전달함을 쓸 수 없다. 드롭박스가 보여 주는 코드를 옮겨 적은 다음 드롭박스로 받는다
  */
 export type Way = 'relay' | 'dropbox' | 'code';
-/** 휴대폰이 건네는 것 */
-export interface Bundle {
+/** 휴대폰이 건네는 것. 모든 메모를 여는 것과, 고른 폴더만 여는 것(room/info.ts)이 있다 */
+export type Bundle = Whole | Part;
+export interface Whole {
   v: 1;
   /** 메모를 푸는 열쇠 */
   raw: string;
   vault: VaultFile;
   /** 암호화한 폴더만 보는 드롭박스 연결 */
   app?: Auth;
+  room?: undefined;
+}
+export interface Part {
+  v: 1;
+  /** 그 방만 여는 열쇠. 다른 메모는 이것으로 풀리지 않는다 */
+  raw: string;
+  room: Given;
+  /** 몇 시간 뒤에 끝나는 드롭박스 연결 */
+  app: Auth & { pass: Pass };
 }
 /** QR에 적힌 것 */
 export interface Ask {

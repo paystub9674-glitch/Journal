@@ -9,6 +9,8 @@ import { boxOf, loadNext, readLink, adopt, readMoved, prepare, moveAll, giveUp, 
 import { readWhere, VAULT, SafeBox } from '../safe';
 import { sealedLeft, undoing, comeBack, undoAll, keepSealed } from '../back';
 import { isNative, nativeAuth } from '../native';
+import { closeRoom } from '../room/bridge';
+import { loadRooms, type Given } from '../room/info';
 import { noSafe, set, state, type SafeState } from './state';
 import { channel, loadWiki, reload } from './disk';
 import { dbx, inTurn, running, setBox, setUnfinished, soon, syncNow } from './session';
@@ -18,6 +20,7 @@ export async function boxFor(auth: Auth): Promise<Dropbox> {
   const s = await loadSafe();
   if (!s) return new Dropbox(auth);
   const box = boxOf(auth, s);
+  box.place.room = (await kvGet<Given>('room'))?.id;
   const change = async (x: Partial<Safe>) => {
     const now = await loadSafe();
     if (now) await saveSafe({ ...now, ...x });
@@ -33,7 +36,12 @@ export async function boxFor(auth: Auth): Promise<Dropbox> {
 }
 export async function showSafe(p: Partial<SafeState> = {}) {
   const s = await loadSafe();
-  set({ safe: { ...noSafe, on: !!s, lite: !!s?.lite, guest: !!(await kvGet('guest')), root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), undo: await seesUndo(s), rest: await sealedLeft(), ...p } });
+  set({ safe: { ...noSafe, room: (await kvGet<Given>('room')) ?? null, lent: await lentNow(s), on: !!s, lite: !!s?.lite, guest: !!(await kvGet('guest')), root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), undo: await seesUndo(s), rest: await sealedLeft(), ...p } });
+}
+/** 열어 준 방. 시간이 지났으면 없는 것으로 본다 */
+async function lentNow(s: Safe | null): Promise<SafeState['lent']> {
+  const r = s && !s.lite ? (await loadRooms()).now : null;
+  return r && r.until > Date.now() ? { until: r.until, folders: r.folders, files: r.files } : null;
 }
 /** 암호화를 끄다가 만 기기가 있는지 */
 const seesUndo = async (s: Safe | null): Promise<SafeState['undo']> => (!s?.vault.undo || s.lite ? null : (await undoing(s)) ? 'mine' : 'other');
@@ -41,8 +49,8 @@ const seesLeft = async (s: Safe | null) => !!s && !s.lite && !!(await kvGet('pla
 /** 동기화하면서 원래 파일을 다 지웠는지 화면에 알린다 */
 export async function showLeft() {
   const s = await loadSafe();
-  const [left, undo, rest] = [await seesLeft(s), await seesUndo(s), await sealedLeft()];
-  if (left !== state.safe.left || undo !== state.safe.undo || rest !== state.safe.rest) set({ safe: { ...state.safe, left, undo, rest } });
+  const [left, undo, rest, lent] = [await seesLeft(s), await seesUndo(s), await sealedLeft(), await lentNow(s)];
+  if (left !== state.safe.left || undo !== state.safe.undo || rest !== state.safe.rest || lent?.until !== state.safe.lent?.until) set({ safe: { ...state.safe, left, undo, rest, lent } });
 }
 /** 암호화를 끈 뒤 원래 자리로 동기화를 잇는다 */
 export async function backHome(where: Where | null) {
@@ -227,8 +235,10 @@ export function startUndo(on?: (s: Step) => void) {
   return inTurn(async () => {
     const step = (s: Step) => { on?.(s); set({ safe: { ...state.safe, step: s } }); };
     try {
-      await claude();
+      const { box: sealed } = await claude();
       step({ what: '이 기기의 글을 모두 올리는 중', done: 0, all: 0 });
+      // 고른 폴더만 연 화면에서 고친 것을 마저 가져온 다음 닫는다
+      if ((await loadRooms()).now) await closeRoom(sealed);
       await syncNow(true);
       // 그 사이 다른 기기에서 껐다
       if (!(await loadSafe())) return;

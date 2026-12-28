@@ -22,6 +22,7 @@ export { clearAsked, acceptAsked, undoAsked, askedList } from './store/asked';
 export { lockNow, touchVault, setupVault, unlockVault, keepFinger, openFinger, changeVaultPassword, readSecret, duplicate, setLocked } from './store/vault';
 export { syncNow, online, outside, safeRoot } from './store/session';
 export { openSafe, leaveClaude, prepareSafe, startSafe, stopSafe, startUndo, stopUndo, renewSafe, safeDevices } from './store/safe';
+export { lastPick, shutRoom, unsentNow } from './store/room';
 export { enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, logout, connect, disconnect } from './store/enter';
 export { setAlertHandler, testAlert, setSyncedHandler } from './store/sync';
 export { saveBackup, applyBackup } from './store/backup';

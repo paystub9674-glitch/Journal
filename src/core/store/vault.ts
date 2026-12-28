@@ -8,7 +8,7 @@ import { nameOf } from '../calendar';
 import { Lock } from '../native';
 import { queueDelete } from '../sync';
 import { createVault, openVault, rawKey, keyFrom, unseal, changePassword, seal, sealBlob, type SecretBody } from '../vault';
-import { set, state } from './state';
+import { NOT_IN_ROOM, set, state } from './state';
 import { complete, findNote, mutate } from './disk';
 import { keeping } from './history';
 import { addNote, releaseFiles } from './notes';
@@ -38,6 +38,7 @@ export function touchVault() {
 }
 
 export async function setupVault(password: string) {
+  if (state.safe.room) throw new Error(NOT_IN_ROOM);
   // 다른 기기에서 이미 만든 비밀번호가 있으면 그것을 써야 하므로 먼저 확인한다
   if (state.auth) {
     await syncNow();

@@ -1,5 +1,5 @@
 import { stopShutting, setKey, whenLocked } from './atrest';
-import { dropLock, readLock, turnAll, wipe, writeLock } from './db';
+import { dropLock, inMemory, readLock, turnAll, wipe, writeLock } from './db';
 import { turnQuick, wipeQuick } from './draft';
 import type { Vault } from './model';
 import { changePassword, fromB64, makeKey, toB64, unwrap, wrap } from './vault';
@@ -182,6 +182,8 @@ export function watch() {
   document.addEventListener('visibilitychange', look);
 }
 tabs?.addEventListener('message', (e) => {
+  // 고른 폴더만 연 창은 이 브라우저에 저장한 것이 없어 다른 탭과 상관이 없다. 새로 열면 로그아웃되고 올리지 못한 글을 잃는다
+  if (inMemory()) return;
   if (e.data === 'reopen') reopen();
   else if (e.data === 'lock') lockWeb(false);
   else if (e.data === 'used') used = Date.now();

@@ -9,6 +9,7 @@ const VIEWS: [CalView, string][] = [['year', '연간 보기'], ['month', '월간
 /** 캘린더를 보고 있을 때만 왼쪽 메뉴의 Calendar 아래에 펼쳐지는 것 */
 export function CalMenu({ done, edit, openSettings }: { /** 보기를 골랐다. 휴대폰에서는 메뉴를 닫는다. */ done: () => void; /** 프리셋을 고치는 창을 연다 */ edit: () => void; openSettings: () => void }) {
   const view = useStore((s) => s.settings.calView);
+  const room = useStore((s) => !!s.safe.room);
   const calOff = useStore((s) => s.settings.calOff);
   const off = useStore((s) => s.settings.presetOff);
   const meta = useStore((s) => s.meta);
@@ -31,8 +32,8 @@ export function CalMenu({ done, edit, openSettings }: { /** 보기를 골랐다.
         </label>
       ))}
       {link ? <button type="button" className="cal-view" onClick={() => void connectPhone().then((ok) => ok && setLink(false))}><CalendarPlus size={16} /><span className="grow">휴대폰 캘린더 연결</span></button>
-        : !liveFeeds(meta.feeds).length && <button type="button" className="cal-view" onClick={openSettings}><CalendarPlus size={16} /><span className="grow">캘린더 추가</span></button>}
-      <button type="button" className="cal-view" onClick={edit} title="캘린더를 프리셋에 넣고 빼기"><SlidersHorizontal size={16} /><span className="grow">Edit</span>{left > 0 && <span className="count" title={`어느 프리셋에도 넣지 않은 캘린더 ${left}개`}>{left}</span>}</button>
+        : !room && !liveFeeds(meta.feeds).length && <button type="button" className="cal-view" onClick={openSettings}><CalendarPlus size={16} /><span className="grow">캘린더 추가</span></button>}
+      {!room && <button type="button" className="cal-view" onClick={edit} title="캘린더를 프리셋에 넣고 빼기"><SlidersHorizontal size={16} /><span className="grow">Edit</span>{left > 0 && <span className="count" title={`어느 프리셋에도 넣지 않은 캘린더 ${left}개`}>{left}</span>}</button>}
     </div>
   );
 }
