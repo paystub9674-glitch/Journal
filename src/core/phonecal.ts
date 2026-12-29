@@ -1,6 +1,7 @@
 import type { FeedEvent } from './ics';
 import type { Feed, Meta, Preset } from './model';
 
+const HOLIDAY = /#holiday@|%23holiday%40/i;
 /** 캘린더에서 켜고 끄는 것 가운데 Journal의 것 */
 export const BELLS = 'bells';
 export const OWN = 'own';
@@ -21,6 +22,14 @@ export function liveFeeds(feeds: Feed[]): Feed[] {
   return feeds.filter((f) => !f.deleted && (f.phone || !mine.has(googleId(f.url) ?? ' ')));
 }
 export const canEdit = (f: Feed) => !!f.phone?.edit;
+/** 1차 로그인한 화면에 보낼 캘린더의 목록. 계정과 비공개 주소는 빼고, 이메일로 된 이름은 바꿔 적는다 */
+export function plainFeeds(feeds: Feed[]): Feed[] {
+  let n = 0;
+  return liveFeeds(feeds).map(({ id, name, url, color, updatedAt, phone }) => ({
+    id, name: /[^@\s]@[^@\s]/.test(name) ? `내 캘린더${++n > 1 ? ` ${n}` : ''}` : name, url: '', color, updatedAt,
+    phone: { owner: HOLIDAY.test(phone?.owner ?? url) ? '#holiday@' : '', edit: !!phone?.edit }
+  }));
+}
 
 /* ---------- 프리셋 ---------- */
 type Off = { calOff: string[]; presetOff: string[] };
@@ -63,6 +72,5 @@ export function alarmText(min: number, allDay: boolean): string {
   return min % 10080 === 0 ? `${min / 10080}주 전` : min % 1440 === 0 ? `${min / 1440}일 전` : min % 60 === 0 ? `${min / 60}시간 전` : min > 60 ? `${Math.floor(min / 60)}시간 ${min % 60}분 전` : `${min}분 전`;
 }
 
-const HOLIDAY = /#holiday@|%23holiday%40/i;
 /** 쉬는 날인지. 구글의 공휴일 캘린더에는 어버이날처럼 쉬지 않는 기념일도 있고, 메모에 어느 쪽인지 적혀 있다. */
 export const isHoliday = (e: FeedEvent) => HOLIDAY.test(e.feed.phone?.owner ?? e.feed.url) && !/기념일|observance/i.test(e.note ?? '');

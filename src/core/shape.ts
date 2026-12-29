@@ -306,18 +306,21 @@ export function fixVaultFile(v: unknown): VaultFile | null {
   if (!isObj(v) || !isText(v.id) || !v.id || !vault(v.spare)) return null;
   return shape({ undo: (u) => (isObj(u) && isText(u.by) && isTime(u.at) ? u : undefined) })(v) as VaultFile;
 }
-/** QR로 건네받은 로그인 정보. 모두 열거나(vault) 고른 폴더만 연다(room) */
+/** QR로 건네받은 로그인 정보. 드롭박스에 이미 연결한 기기에는 열쇠(vault)를, 아니면 방(room)을 건넨다 */
 export const fixBundle = (v: unknown): Bundle | null => {
-  if (!isObj(v) || v.v !== 1 || !isText(v.raw)) return null;
+  if (!isObj(v) || !isText(v.raw)) return null;
   const app = isObj(v.app) && isText(v.app.appKey) ? v.app : null;
-  const ok = v.room === undefined ? fixVaultFile(v.vault) && (v.app === undefined || (app && isText(app.refreshToken))) : app && fixPass(app.pass) && given(v.room);
+  const ok = v.room === undefined ? v.v === 1 && fixVaultFile(v.vault) : v.v === 2 && app && fixPass(app.pass) && given(v.room);
   return ok ? (v as unknown as Bundle) : null;
 };
-const given = (v: unknown) => isObj(v) && isId(v.id) && isText(v.vault) && isTime(v.until) && Array.isArray(v.folders) && v.folders.every(isText) && typeof v.files === 'boolean';
+const given = (v: unknown) => isObj(v) && isId(v.id) && isText(v.vault) && isTime(v.until);
+/** 1차 로그인한 화면에서 드롭박스에 로그인했을 때 쓸, 방의 열쇠로 감싼 원래 열쇠(room/second.ts) */
+export const fixSecond = (v: unknown) => (isObj(v) && v.v === 1 && isId(v.room) && isTime(v.until) && isText(v.key) ? { v: 1 as const, room: v.room, until: v.until, key: v.key } : null);
 export const fixPass = (v: unknown) => (isObj(v) && isText(v.token) && !!v.token && isTime(v.until) ? { token: v.token, until: v.until, at: isTime(v.at) ? v.at : 0 } : null);
-const room = (v: unknown) => (isObj(v) && isId(v.id) && isText(v.raw) && fixVaultFile(v.vault) && Array.isArray(v.folders) && v.folders.every(isText) && typeof v.files === 'boolean' && isTime(v.at) && isTime(v.until) && (v.was === undefined || (Array.isArray(v.was) && v.was.every(isText))) ? v : undefined);
-/** 고른 폴더만 여는 방의 목록 */
-export const fixRooms = (v: unknown): Rooms | null => (isObj(v) ? ({ v: 1, now: room(v.now) ?? null, old: list(room)(v.old) ?? [] } as Rooms) : null);
+const allTexts = (v: unknown) => Array.isArray(v) && v.every(isText);
+const room = (v: unknown) => (isObj(v) && isId(v.id) && isText(v.raw) && fixVaultFile(v.vault) && isTime(v.at) && isTime(v.until) && (v.was === undefined || allTexts(v.was)) && (v.folders === undefined || allTexts(v.folders)) ? v : undefined);
+/** 1차 로그인에 쓰는 방의 목록 */
+export const fixRooms = (v: unknown): Rooms | null => (isObj(v) ? ({ v: 2, now: room(v.now) ?? null, old: list(room)(v.old) ?? [], ...(isText(v.look) && { look: v.look }) } as Rooms) : null);
 
 /** 휴대폰의 캘린더를 고치라는 지시 */
 export const fixEdit = (v: unknown) =>
@@ -339,7 +342,8 @@ export function fixSettings<T extends object>(v: unknown, first: T): T {
   const kind = (x: unknown) => (Array.isArray(x) ? 'list' : typeof x);
   const out = { ...first, ...v } as Obj;
   for (const [k, x] of Object.entries(first)) if (kind(out[k]) !== kind(x)) out[k] = x;
-  if (out.hide !== undefined && !(isObj(out.hide) && Array.isArray(out.hide.folders))) delete out.hide;
+  // 9.0에서 없앤 설정이다
+  delete out.hide;
   const pair = out.pair as Obj | undefined;
   if (pair !== undefined && !(isObj(pair) && Array.isArray(pair.ids) && pair.ids.length === 2 && pair.ids.every((x) => x === null || isId(x)))) delete out.pair;
   // 없앤 테마(터미널)를 쓰던 기기는 기기 설정을 따른다

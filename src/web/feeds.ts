@@ -22,7 +22,8 @@ export async function refreshFeeds(force = false): Promise<void> {
   busy = true;
   try {
     for (const f of liveFeeds(getState().meta.feeds)) {
-      if (f.phone) continue;
+      // 1차 로그인한 화면에는 주소가 오지 않는다. 일정은 다른 기기가 읽어 보낸다
+      if (f.phone || !f.url) continue;
       if (!force && Date.now() - (getState().feeds[f.id]?.at ?? 0) < EVERY) continue;
       await one(f);
     }

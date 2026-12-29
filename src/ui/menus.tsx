@@ -1,7 +1,6 @@
 import { Check, ChevronDown, ChevronRight, FolderPlus, Inbox, Plus, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, type Folder, type Note } from '../core/model';
-import { insideOf } from '../core/room/bridge';
+import { allowed, COLORS, folderOrder, folderPath, insideOf, isRoot, NOTES, TODO, type ColorId, type Folder, type Note } from '../core/model';
 import { formatWhen, makeReminder, nextDue, repeatLabel } from '../core/reminders';
 import {
   acknowledge, addFolder, addKeywords, addTag, canNest, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
@@ -84,16 +83,16 @@ export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
 /** 폴더를 계층으로 보여 주고 고르게 한다. 폴더 안에 새 폴더도 만들 수 있다. */
 /** @param folder 옮기려는 폴더들. 있으면 메모가 아니라 폴더를 넣을 자리를 고른다 */
 export function FolderMenu({ value, folder, onPick }: { value: string | null; folder?: string[]; onPick: (id: string | null) => void }) {
-  const folders = useStore((s) => s.meta.folders);
+  const meta = useStore((s) => s.meta);
+  const { folders } = meta;
   const [name, setName] = useState('');
   const [q, setQ] = useState('');
   /** 새 폴더를 만들 자리 */
   const [into, setInto] = useState(NOTES);
-  const dark = useStore((s) => s.dark);
-  const room = useStore((s) => s.safe.room);
-  /** 고른 폴더만 연 화면에서는 그 밖으로 옮기거나 폴더를 만들 수 없다 */
-  const within = useMemo(() => room && insideOf(folders, room.folders), [room, folders]);
-  const flat = flatFolders(folders).filter(({ f }) => !dark.has(f.id) && (!within || within.has(f.id)) && !folder?.some((id) => !canNest(folders, id, f.id)));
+  const room = useStore((s) => !!s.safe.room);
+  /** 1차 로그인한 화면에서는 허가한 폴더와 Inbox 사이에서만 옮기고, 폴더를 만들지 않는다 */
+  const within = useMemo(() => (room ? insideOf(meta.folders, allowed(meta)) : null), [room, meta]);
+  const flat = flatFolders(folders).filter(({ f }) => (!within || within.has(f.id)) && !folder?.some((id) => !canNest(folders, id, f.id)));
   // 지금 폴더까지 가는 길만 펼쳐 둔다
   const [open, setOpen] = useState(() => {
     const out = new Set<string>([TODO, NOTES]);
@@ -114,7 +113,7 @@ export function FolderMenu({ value, folder, onPick }: { value: string | null; fo
     <div className="menu folder-menu">
       {flat.length > 8 && <div className="field-row"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" /></div>}
       <div className="menu-scroll">
-        {!room && !folder && <button type="button" className="menu-item" onClick={() => onPick(null)}>
+        {!folder && <button type="button" className="menu-item" onClick={() => onPick(null)}>
           <Inbox size={17} />
           <span className="grow">Inbox (폴더 없음)</span>
           {value === null && <Check size={16} />}
@@ -156,8 +155,8 @@ export function Keywords({ note }: { note: Note }) {
   const auto = (note.autoKeywords ?? []).filter((w) => !mine.includes(w));
   const fixed = note.trashed || note.readOnly;
   const chip = (w: string, auto: boolean) => (
-    <span className={`chip word${auto ? ' auto' : ''}`} key={w} title={auto ? 'Claude가 붙인 키워드' : undefined}>
-      {auto && <Sparkles size={12} aria-label="Claude가 붙임" />}{w}
+    <span className={`chip word${auto ? ' auto' : ''}`} key={w} title={auto ? '저절로 붙은 키워드' : undefined}>
+      {auto && <Sparkles size={12} aria-label="저절로 붙음" />}{w}
       {!fixed && <button type="button" onClick={() => void removeKeyword(note.id, w)} aria-label={`키워드 ${w} 빼기`}><X size={13} /></button>}
     </span>
   );
@@ -177,7 +176,7 @@ export function Keywords({ note }: { note: Note }) {
 
 export function TagMenu({ notes }: { notes: Note[] }) {
   const tags = useStore((s) => s.meta.tags);
-  /** 고른 폴더만 연 화면에서는 있는 태그만 붙인다 */
+  /** 1차 로그인한 화면에서는 있는 태그만 붙인다 */
   const room = useStore((s) => !!s.safe.room);
   const [q, setQ] = useState('');
   const live = tags.filter((t) => !t.deleted && t.name.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
@@ -206,7 +205,7 @@ export function TagMenu({ notes }: { notes: Note[] }) {
         {q.trim() && !exact && !room && (
           <button type="button" className="menu-item" onClick={() => void create()}><Plus size={16} /> ‘{q.trim()}’ 만들기</button>
         )}
-        {!q && !live.length && <p className="dim pad">{room ? '이 폴더의 메모에 붙인 태그가 없습니다. 새 태그는 휴대폰에서 만들 수 있습니다.' : '아직 태그가 없습니다. 이름을 입력해 만드세요.'}</p>}
+        {!q && !live.length && <p className="dim pad">{room ? '태그가 없습니다' : '아직 태그가 없습니다. 이름을 입력해 만드세요.'}</p>}
       </div>
     </div>
   );

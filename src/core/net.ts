@@ -33,7 +33,7 @@ export const isOffline = (e: unknown): boolean =>
 export class BlockedError extends Error {
   override name = 'BlockedError';
   constructor(host: string, readonly status = 0) {
-    super(`${host}에 연결하지 못했습니다. 회사 네트워크나 보안 프로그램이 막고 있거나, 로그인해야 쓸 수 있는 와이파이인 것 같습니다`);
+    super(`${host}에 연결하지 못했습니다. 네트워크나 보안 프로그램이 막고 있거나, 로그인해야 쓸 수 있는 와이파이인 것 같습니다`);
   }
 }
 

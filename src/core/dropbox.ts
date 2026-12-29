@@ -9,7 +9,7 @@ export interface Auth {
   /** 빈 글이면 pass로만 쓴다 */
   refreshToken: string;
   account: string;
-  /** 고른 폴더만 연 화면(room/)에는 몇 시간 뒤에 끝나는 연결만 건넨다. 새것을 건네받아야 이어진다 */
+  /** 1차 로그인한 화면(room/)에는 몇 시간 뒤에 끝나는 연결만 건넨다. 새것을 건네받아야 이어진다 */
   pass?: Pass;
 }
 /** 드롭박스가 내어 주는 짧은 연결 */
@@ -86,9 +86,9 @@ export const allowUrl = (appKey: string, challenge: string, more: Record<string,
   `https://www.dropbox.com/oauth2/authorize?${new URLSearchParams({ client_id: appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', token_access_type: 'offline', ...more })}`;
 /** @param back 로그인한 뒤 돌아올 주소. 없으면 드롭박스 화면에 코드가 나온다. */
 /** @param scope 정하면 앱이 가진 권한 가운데 이것만 받는다 */
-export async function beginAuth(appKey: string, back?: string, scope?: string): Promise<{ url: string; verifier: string; state: string }> {
+export async function beginAuth(appKey: string, back?: string, scope?: string, mark = ''): Promise<{ url: string; verifier: string; state: string }> {
   const { verifier, challenge } = await newProof();
-  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  const state = mark + b64url(crypto.getRandomValues(new Uint8Array(24)));
   return { url: allowUrl(appKey, challenge, { ...(scope && { scope }), ...(back && { redirect_uri: back, state }) }), verifier, state };
 }
 

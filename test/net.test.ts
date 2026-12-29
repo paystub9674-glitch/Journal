@@ -156,7 +156,7 @@ describe('회사 네트워크가 막을 때', () => {
     for (const run of [() => box().children('/a'), () => box().meta('/a'), () => box().upload('/a', 'x', 'add'), () => box().uploadMany([{ path: '/a', body: 'x', mode: 'add' }])]) {
       const e = await fail(run());
       expect(e).toBeInstanceOf(net.BlockedError);
-      expect(e.message).toContain('회사 네트워크');
+      expect(e.message).toContain('막고 있거나');
       expect(net.isOffline(e)).toBe(false);
     }
   });

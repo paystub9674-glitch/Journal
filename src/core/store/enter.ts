@@ -1,7 +1,8 @@
 /* 드롭박스에 잇기, 끊기, QR로 로그인하기 */
-import { allRecs, kvSetAll, kvSet, clearDrive, markFilesPending } from '../db';
+import { allRecs, kvSet, clearDrive, markFilesPending } from '../db';
+import { allDrafts } from '../draft';
 import { Dropbox, AuthLostError, type Auth } from '../dropbox';
-import { loadSafe, saveSafe, type Safe } from '../keys';
+import { loadSafe, saveSafe } from '../keys';
 import { shelter, forget } from '../lock';
 import { vaultIn, takeHand, readLink, writeLink, cutLink } from '../move';
 import { sealFor, type Bundle, type Ask } from '../pair';
@@ -15,35 +16,18 @@ import { set, state, toast } from './state';
 import { channel, loadWiki, reload, unsent } from './disk';
 import { clearNative } from './phone';
 import { dbx, inTurn, running, setBox, setUnfinished, soon, syncNow } from './session';
-import { enterRoom, unsentNow } from './room';
+import { climb, enterRoom, unsentNow } from './room';
 import { boxFor, claude, setGuest, showSafe, unlock, widen } from './safe';
 
 /* ---------- QR로 로그인하기 ---------- */
-/**
- * 로그인한 기기에서 건네받은 것으로 이 기기를 연다
- * @param password 이 브라우저를 열 때마다 물을 암호
- */
-export function enter(b: Bundle, password?: string): Promise<void> {
+/** QR을 찍은 기기에서 건네받은 것으로 연다. 언제나 1차 로그인이고, 드롭박스에 이미 연결했지만 열쇠가 없던 기기만 열쇠를 받는다 */
+export function enter(b: Bundle): Promise<void> {
   return inTurn(async () => {
     const { auth, safe } = state;
-    if (b.room) {
-      if (auth && safe.need) throw new Error('드롭박스에 이미 로그인한 화면입니다. 고른 폴더만 열려면 먼저 로그인을 취소하고 새 QR을 찍어 주세요');
-      return enterRoom(b);
-    }
-    if (safe.room) throw new Error('고른 폴더만 연 화면입니다. 휴대폰에서도 ‘고른 폴더만’으로 허용해 주세요');
-    const { raw, vault, app } = b;
-    const other = new Error('QR을 찍은 휴대폰이 다른 드롭박스를 쓰고 있습니다. 같은 계정을 쓰는 휴대폰으로 찍어 주세요');
-    if (auth && safe.need) {
-      if (safe.need.id !== vault.id) throw other;
-      return unlock(raw, vault);
-    }
-    if (!app || (auth && !safe.lite)) throw new Error('이미 로그인한 기기입니다');
-    const now = await vaultIn(app);
-    // 로그인이 풀렸던 기기다. 다른 드롭박스의 메모와 섞이면 안 된다
-    const had = await loadSafe();
-    if (now.id !== vault.id || (had && had.vault.id !== now.id)) throw other;
-    if (!isNative) await shelter(password);
-    await link(app, { raw, root: '', vault: now, lite: true });
+    if (b.room) return enterRoom(b);
+    if (!auth || !safe.need) throw new Error('이미 로그인한 기기입니다');
+    if (safe.need.id !== b.vault.id) throw new Error('QR을 찍은 휴대폰이 다른 드롭박스를 쓰고 있습니다. 같은 계정을 쓰는 휴대폰으로 찍어 주세요');
+    return unlock(b.raw, b.vault);
   });
 }
 /** 이미 드롭박스에 연결한 기기가, 건네받을 것이 드롭박스에 와 있는지 본다 */
@@ -52,18 +36,18 @@ export const handedToMe = async (id: string) => {
   return auth && safe.need ? takeHand(new Dropbox(auth), safe.need.root, id) : null;
 };
 /**
- * QR을 띄운 기기에 로그인에 필요한 것을 건넨다. 클로드를 연결한 휴대폰에서 지문을 확인한 다음에 부른다.
- * @param only 고른 폴더. 주면 그 폴더만 여는 열쇠와 몇 시간짜리 연결을 건넨다. 메모는 건넨 다음 동기화하면서 보낸다(room/bridge.ts)
+ * QR을 띄운 기기에 로그인에 필요한 것을 건넨다. 2차 로그인한 휴대폰에서 지문을 확인한 다음에 부른다.
+ * 볼 수 있는 자리만 여는 열쇠와 몇 시간짜리 연결을 건네고, 메모는 건넨 다음 동기화하면서 보낸다(room/bridge.ts).
  * @returns 건넬 연결이 없으면 null. 드롭박스에서 허용하고(relink) 다시 부른다
  */
-export function letIn(ask: Ask, only?: { folders: string[]; files: boolean }): Promise<Bundle | null> {
+export function letIn(ask: Ask): Promise<Bundle | null> {
   return inTurn(async () => {
     const { box, s } = await claude();
-    const app = await readLink(box, s.vault.id);
-    if (!app) return null;
-    const b: Bundle = only ? await makeRoom(box, app, only.folders, only.files) : { v: 1, raw: s.raw, vault: s.vault, app };
-    if (only) {
-      await kvSet('roomPick', only);
+    let b: Bundle = { v: 1, raw: s.raw, vault: s.vault };
+    if (ask.way !== 'dropbox') {
+      const app = await readLink(box, s.vault.id);
+      if (!app) return null;
+      b = await makeRoom(box, app);
       await showSafe();
     }
     const sealed = await sealFor(ask, b);
@@ -84,11 +68,11 @@ export function relink(app: Auth) {
     await writeLink(app, box);
   });
 }
-/** 암호화한 메모만 연결한 기기를 모두 로그아웃시킨다. 거기 이미 받아 둔 것은 지우지 못한다. */
+/** 1차 로그인한 화면과, 8.7까지 QR로 모든 메모를 열어 둔 기기를 모두 끊는다. 거기 이미 받아 둔 것은 지우지 못한다. */
 export function logoutAll() {
   return inTurn(async () => {
     const { box } = await claude();
-    // 고른 폴더만 연 화면도 함께 닫는다. 거기서 고친 것은 다음에 동기화할 때 마저 가져온다
+    // 1차 로그인한 화면에서 고친 것은 다음에 동기화할 때 마저 가져온다
     await closeRoom(box);
     await cutLink(box);
     await showSafe();
@@ -117,14 +101,29 @@ export function logout(force = false): Promise<number> {
   });
 }
 
-/** @param fresh 이 기기를 새로 쓰려고 로그인했다. 암호화한 드롭박스면 암호화한 메모만 연결한다 */
+/**
+ * 8.7까지는 QR로도 모든 메모를 열 수 있었다. 그렇게 열어 둔 기기는 쓰던 것을 모두 올린 다음 로그아웃해 다시 로그인하게 한다.
+ * 올리지 못한 것이 있으면 그대로 두고 다음에 동기화한 뒤에 다시 본다.
+ */
+export async function outgrow(): Promise<void> {
+  const { lite, room } = state.safe;
+  if (!lite || room || state.sync.status !== 'idle' || unsent.size || (await allDrafts()).length || (await unsentNow())) return;
+  sessionStorage.setItem(AGAIN, '1');
+  if (await logout()) sessionStorage.removeItem(AGAIN);
+}
+/** 로그인 화면에 한 번 보일 안내가 있다 */
+export const AGAIN = 'journal-again';
+
+/** 드롭박스에 로그인했다. 1차 로그인한 화면이면 2차 로그인이다. @param fresh 이 기기를 새로 쓰려고 로그인했다 */
 export const connect = (auth: Auth, fresh = false) => inTurn(async () => {
+  if (state.safe.room) return climb(auth);
   if (state.safe.lite) return widen(auth);
   await setGuest(fresh);
   await link(auth);
 });
-async function link(auth: Auth, safe?: Safe) {
-  await kvSetAll({ auth, ...(safe && { safe, cursor: null }) });
+async function link(auth: Auth) {
+  if (!isNative && state.safe.guest) await shelter();
+  await kvSet('auth', auth);
   await moveIn(auth.account);
   // 새로 연결한 계정에 옛 이름의 폴더가 있는지 다시 살핀다
   await kvSet('root', null);

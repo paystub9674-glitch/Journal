@@ -1,5 +1,5 @@
 /* 휴대폰의 캘린더에 옮길 고친 일정 */
-import { kvGet, kvUpdate } from '../db';
+import { editFeed, getFeed, kvGet, kvUpdate } from '../db';
 import { Dropbox, DbxError, type Entry } from '../dropbox';
 import { editIcs, type EventEdit } from '../ics';
 import { readJson, fixEdit } from '../shape';
@@ -32,6 +32,15 @@ export async function pushEdits(dbx: Dropbox) {
     await dbx.upload(`${EDITS}${w.edit.id}.json`, JSON.stringify(w.edit), 'overwrite');
     await editWaiting((l) => l.map((x) => (x.edit.id === w.edit.id ? { ...x, sent: true } : x)));
   }
+}
+/** 1차 로그인한 화면에서 고친 일정을 이 기기가 맡는다. 휴대폰이면 캘린더에 바로 쓰고, 아니면 이 기기에서 고친 것처럼 휴대폰에 맡긴다 */
+export async function landEdit(e: EventEdit): Promise<void> {
+  if (phone && (await phone.has(e.feed))) return phone.apply(e);
+  const got = await editIcs((await getFeed(e.feed))?.text ?? '', e).catch(() => null);
+  // 그 사이에 지워졌거나 바뀐 일정이다
+  if (!got) return;
+  await editWaiting((l) => (l.some((w) => w.edit.id === e.id) ? l : [...l, { edit: got.edit, sent: false }]));
+  await editFeed(e.feed, (r) => ({ ...r, text: got.text }));
 }
 /** 휴대폰에서만 있다. has: 그 캘린더가 이 기기에 있는지, apply: 이 기기의 캘린더에 옮긴다 */
 let phone: { has: (feed: string) => Promise<boolean>; apply: (e: EventEdit) => Promise<void> } | null = null;

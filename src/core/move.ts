@@ -36,8 +36,8 @@ export async function readAt<T>(dbx: Dropbox, path: string, fix: (v: unknown) =>
 export const gone = <T>(p: Promise<T>) => p.catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
 /** 옮길 것 */
 export const secret = (e: Entry) => e['.tag'] === 'file' && !!kindOf(e.path_lower) && !isFence(e.path_lower);
-/** 글 묶음에는 옛 자리의 판 번호가 적혀 있어 옮기지 않고 새로 만든다. 고른 폴더만 여는 방은 암호화한 곳에만 있다 */
-export const worth = (e: Entry) => secret(e) && !/^\/journal\/(pack\/|index\.json|rooms\/|room\.json)/.test(e.path_lower);
+/** 글 묶음에는 옛 자리의 판 번호가 적혀 있어 옮기지 않고 새로 만든다. 1차 로그인에 쓰는 방은 암호화한 곳에만 있다 */
+export const worth = (e: Entry) => secret(e) && !/^\/journal\/(pack\/|index\.json|rooms\/|room2?\.json)/.test(e.path_lower);
 
 export const boxOf = (auth: Auth, s: Safe) =>
   new SafeBox(auth, fromB64(s.raw), { root: s.root, only: !!s.lite, id: s.vault.id, vault: JSON.stringify(s.vault), where: s.where });

@@ -31,7 +31,7 @@ export function CalMenu({ done, edit, openSettings }: { /** 보기를 골랐다.
           <span className="grow">{p.name}</span>
         </label>
       ))}
-      {link ? <button type="button" className="cal-view" onClick={() => void connectPhone().then((ok) => ok && setLink(false))}><CalendarPlus size={16} /><span className="grow">휴대폰 캘린더 연결</span></button>
+      {link && !room ? <button type="button" className="cal-view" onClick={() => void connectPhone().then((ok) => ok && setLink(false))}><CalendarPlus size={16} /><span className="grow">휴대폰 캘린더 연결</span></button>
         : !room && !liveFeeds(meta.feeds).length && <button type="button" className="cal-view" onClick={openSettings}><CalendarPlus size={16} /><span className="grow">캘린더 추가</span></button>}
       {!room && <button type="button" className="cal-view" onClick={edit} title="캘린더를 프리셋에 넣고 빼기"><SlidersHorizontal size={16} /><span className="grow">Edit</span>{left > 0 && <span className="count" title={`어느 프리셋에도 넣지 않은 캘린더 ${left}개`}>{left}</span>}</button>}
     </div>

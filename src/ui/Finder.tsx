@@ -17,7 +17,7 @@ export function filterName(f: Filter, meta: Meta): string {
 }
 
 /** 검색창을 누르고 아직 아무것도 적지 않았을 때 나오는 창. 고른 조건에 모두 맞는 메모를 보여 준다. */
-export function Finder({ meta, filters, pick, ask }: { meta: Meta; filters: Filter[]; pick: (f: Filter) => void; /** 클로드를 연결하지 않았으면 없다 */ ask?: () => void }) {
+export function Finder({ meta, filters, pick, ask }: { meta: Meta; filters: Filter[]; pick: (f: Filter) => void; /** 1차 로그인한 화면에는 없다 */ ask?: () => void }) {
   const on = (f: Filter) => filters.some((x) => sameFilter(x, f));
   const folders = flatFolders(meta.folders);
   const tags = meta.tags.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ko'));

@@ -46,10 +46,10 @@ export class SealError extends Error {
 }
 /** 암호화한 폴더가 있던 자리에 없다. 메모가 지워진 것으로 보면 안 된다 */
 export class SafeLostError extends Error {}
-/** 고른 폴더만 연 방을 휴대폰에서 닫았다 */
+/** 1차 로그인에 쓰던 방을 닫았다 */
 export class RoomLostError extends AuthLostError {
   constructor() {
-    super('휴대폰에서 이 연결을 닫았습니다. QR을 다시 찍어 주세요');
+    super('연결이 끝났습니다. QR을 다시 찍어 주세요');
   }
 }
 /** 다른 기기에서 암호화를 끄고 원래 자리로 돌려놓았다(back.ts). 이 기기도 원래 자리로 돌아간다 */
@@ -120,7 +120,7 @@ export interface Place {
   vault: string;
   /** 다른 기기가 찾아올 수 있게 적어 둔 것. 없어지면 다시 적는다 */
   where?: Where;
-  /** 고른 폴더만 든 방(room/info.ts)이면 그 이름 */
+  /** 1차 로그인에 쓰는 방(room/info.ts)이면 그 이름 */
   room?: string;
   /** 이미 지운 방이다. 늦게 올라온 것이 있으면 열쇠 파일 없이 폴더만 다시 생겨 있다 */
   loose?: boolean;

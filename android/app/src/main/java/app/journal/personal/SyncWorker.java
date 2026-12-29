@@ -202,7 +202,7 @@ public class SyncWorker extends Worker {
         String p = at.isNull("p") ? null : follow(box, at.getString("p"), plain);
         if (s == null || (p == null && !at.isNull("p"))) return null;
         for (JSONObject e : plain) if (Safe.kind(e.optString("path_lower")) == null) out.add(e);
-        // 고른 폴더만 연 방(rooms/…)에도 같은 이름의 열쇠 파일이 있으므로 이름만 보지 않는다
+        // 1차 로그인에 쓰는 방(rooms/…)에도 같은 이름의 열쇠 파일이 있으므로 이름만 보지 않는다
         String vault = (box.safe.root + Safe.VAULT).toLowerCase(Locale.ROOT);
         // 없어진 것이 있거나 열쇠 파일이 바뀌었으면, 다른 기기가 암호화를 끄고 비우는 중인지 본다. 메모를 지운 것으로 보지 않고 앱 화면에 맡긴다
         boolean look = false;

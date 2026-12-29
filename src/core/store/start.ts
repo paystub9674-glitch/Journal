@@ -84,10 +84,12 @@ export async function init(): Promise<boolean> {
 /** 오류 기록에 적을 지금의 모습. 메모의 제목이나 글을 넣지 않는다 */
 const facts = (): string[] => [
   `메모: ${state.notes.length}개, 폴더 ${state.meta.folders.filter((f) => !f.deleted).length}개`,
-  `동기화: ${state.auth ? state.sync.status : '연결 안 함'}${state.sync.at ? `, 마지막 ${Math.round((Date.now() - state.sync.at) / 1000)}초 전` : ''}, 암호화 ${state.safe.on ? (state.safe.lite ? '켬(암호화한 메모만)' : '켬') : '끔'}, 잠금 ${state.unlocked ? '풀림' : '잠김'}`
+  `동기화: ${state.auth ? state.sync.status : '연결 안 함'}${state.sync.at ? `, 마지막 ${Math.round((Date.now() - state.sync.at) / 1000)}초 전` : ''}, 암호화 ${state.safe.on ? (state.safe.room ? '1차 로그인' : '켬') : '끔'}, 잠금 ${state.unlocked ? '풀림' : '잠김'}`
 ];
 /** 오류를 Inbox의 고정한 메모에 적는다 */
 const fileFault = async (a: Alert, first: boolean) => {
+  // 1차 로그인한 화면에는 보이는 메모만 둔다
+  if (inMemory()) return;
   await fileAlert(a, new Set(state.meta.folders.filter((f) => !f.deleted).map((f) => f.id)));
   await reload();
   syncSoon();
@@ -156,7 +158,7 @@ async function begin() {
   window.addEventListener('pagehide', () => { leaving = true; rescue(); });
   window.addEventListener('pageshow', (e) => {
     leaving = false;
-    // 고른 폴더만 연 화면을 떠났다가 뒤로 가기로 돌아왔다. 창을 닫은 것과 같게 로그아웃된 화면으로 연다
+    // 1차 로그인한 화면을 떠났다가 뒤로 가기로 돌아왔다. 창을 닫은 것과 같게 로그아웃된 화면으로 연다
     if (e.persisted && inMemory()) location.reload();
   });
   // 메모리에만 있는 글은 창을 닫으면 되찾을 수 없다

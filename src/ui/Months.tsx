@@ -112,7 +112,7 @@ export interface MonthsProps {
   grab: (e: React.PointerEvent, x: CalItem) => void;
   openNote: (id: string) => void;
   pick: (day: string) => void;
-  remind: (day: string) => void;
+  remind?: (day: string) => void;
   view: (e: FeedEvent) => void;
   write?: (day: string) => void;
 }
@@ -326,7 +326,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
           <div key={d} data-day={d} data-drop={`day:${d}`} className={cls.filter(Boolean).join(' ')} style={t?.style}
             title={act.current!.phone || busy ? undefined : '누르면 그날의 일정을 봅니다. 길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
             onClick={(e) => { if (busy) { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') act.current!.mark([d], !act.current!.busy?.days.includes(d)); } else if (!clickSuppressed()) act.current!.pick(d); }}
-            onPointerDown={(e) => { if (!busy && !(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); act.current!.remind(d); }); }}>
+            onPointerDown={(e) => { if (!busy && !(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); (act.current!.remind ?? act.current!.write)?.(d); }); }}>
             <button type="button" className="cal-num" data-drag-ok tabIndex={-1} aria-label={`${dayTitle(d)}, ${bars.length + list.length}건${busy[i] === 'x' ? ', 미팅 불가' : ''}`} aria-pressed={busy ? busy[i] === 'x' : d === day}><span>{n === 1 ? `${Number(d.slice(5, 7))}/1` : n}</span></button>
             {spread(list, rows, fits).map((b) => chip(b, false))}
           </div>

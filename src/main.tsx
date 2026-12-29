@@ -3,7 +3,7 @@ import { inMemory } from './core/db';
 import { followErrors, quietly, report, tell } from './core/errors';
 import { isNative } from './core/native';
 import { loadLock, onHide, watch } from './core/lock';
-import { finishLogin, takeReply } from './core/login';
+import { finishLogin, takePop, takeReply } from './core/login';
 import { followTidy } from './core/routine';
 import { followSteps } from './core/trail';
 import { addAutoKeywords, connect, getState, init, setSyncedHandler, toast } from './core/store';
@@ -23,8 +23,8 @@ import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';
 import { listenExtension } from './web/grab';
 
-/** 구글 로그인을 마치고 돌아온 작은 창. 답만 넘기고 아무것도 시작하지 않는다. */
-const passing = takeGoogle();
+/** 구글이나 드롭박스 로그인을 마치고 돌아온 작은 창. 답만 넘기고 아무것도 시작하지 않는다. */
+const passing = takeGoogle() || takePop();
 const reply = takeReply();
 followErrors();
 followSteps();
@@ -55,9 +55,8 @@ async function endLogin(q: URLSearchParams) {
   try {
     const got = await finishLogin(q);
     if (!got) return toast('로그인을 취소했습니다');
-    const lite = getState().safe.lite;
     await connect(got.auth, got.guest);
-    if (!getState().safe.need) toast(lite ? '클로드를 연결했습니다' : '드롭박스에 연결했습니다');
+    if (!getState().safe.need) toast('로그인했습니다');
   } catch (e) {
     toast(tell(e, '드롭박스 로그인', '인터넷 연결을 확인하고 다시 로그인해 주세요'));
   }
@@ -102,8 +101,8 @@ try {
 // 이 이벤트는 파일을 받은 뒤 그 안에서 난 오류에도 온다. 그런 오류는 부른 쪽이 알린다.
 window.addEventListener('vite:preloadError', (e) => {
   if (!/dynamically imported module|importing a module script|preload css/i.test(String((e as Event & { payload?: Error }).payload?.message))) return;
-  // 고른 폴더만 연 화면은 새로 고치면 로그아웃된다
-  if (inMemory()) return void toast('새 버전이 나와 이 기능을 열 수 없습니다. 로그아웃한 다음 QR을 다시 찍어 주세요');
+  // 1차 로그인한 화면은 새로 고치면 로그아웃된다
+  if (inMemory()) return void toast('새 버전이 나와 이 기능을 열 수 없습니다. 로그아웃한 다음 다시 로그인해 주세요');
   if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('renewed') ?? 0) < 60_000) return;
   sessionStorage.setItem('renewed', String(Date.now()));
   location.reload();

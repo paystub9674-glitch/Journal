@@ -79,7 +79,7 @@ export async function reload() {
 /* ---------- 창을 닫을 때 ---------- */
 /** 드롭박스에 있는 메모의 판 */
 export const revs = new Map<string, string | null>();
-/** 거기 있는 글. 고른 폴더만 연 화면에서 창을 닫을 때 쓴다 */
+/** 거기 있는 글. 1차 로그인한 화면에서 창을 닫을 때 쓴다 */
 const bases = new Map<string, Rec['base']>();
 /** 아직 드롭박스에 올리지 못한 메모 */
 export const unsent = new Set<string>();

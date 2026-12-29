@@ -12,7 +12,7 @@ import { nextDue } from '../reminders';
 import { letGo, filePath, queueDelete } from '../sync';
 import { seal, unseal } from '../vault';
 import { urlsOf } from '../urls';
-import { notInRoom, set, state, toast } from './state';
+import { NOT_IN_ROOM, notInRoom, set, state, toast } from './state';
 import { announce, findNote, mutate, parted, reload, unsent, writing } from './disk';
 import { dropSame, keeping, remember } from './history';
 import { belled } from './bells';
@@ -22,12 +22,10 @@ import { labelFolder, openFolders } from './folders';
 import { key } from './vault';
 import { dbx, syncSoon, unfinished } from './session';
 
-/** 고른 폴더만 연 화면에서는 어디서 만들든 고른 폴더에 둔다 */
+/** 1차 로그인한 화면에서는 볼 수 없는 폴더에 만들지 않고 Inbox에 둔다 */
 function housed(n: Note): Note {
   const all = openFolders();
-  if (!all || all.has(n.folderId ?? '')) return n;
-  const folderId = state.safe.room!.folders.find((f) => all.has(f));
-  return folderId ? { ...n, folderId } : n;
+  return !all || !n.folderId || all.has(n.folderId) ? n : { ...n, folderId: null, archived: false, archivedAt: null };
 }
 /** 폴더에 바로 만드는 메모도 보관한 것으로 둔다 */
 const placed = (raw: Note, n = housed(raw)): Note => (liveFolder(n.folderId) && !n.pinned && !n.archived && !n.surfaced && !n.trashed ? { ...n, archived: true, archivedAt: Date.now() } : n);
@@ -167,7 +165,7 @@ export const placeIn = (to: string | null): Partial<Note> =>
 /** 폴더로 옮긴다. 폴더에 넣으면 보관한 것이 되고, null이면 폴더에서 빼서 Inbox에 둔다. */
 export const moveToFolder = (list: string[], folderId: string | null): Promise<void> => {
   const all = openFolders();
-  if (all && !all.has(folderId ?? '')) return Promise.resolve(void toast('고른 폴더 밖으로는 옮길 수 없습니다. 휴대폰에서 옮겨 주세요'));
+  if (all && folderId && !all.has(folderId)) return Promise.resolve(void toast(NOT_IN_ROOM));
   const ids = notDiary(list);
   return ids.length ? relocate(
     ids,
@@ -186,8 +184,6 @@ export const awayFolder = (n: Note) => (!n.archived && (n.surfaced || n.pinned) 
  * @param archive Archive에 직접 끌어다 놓았을 때. 폴더에서 빼서 보관한다.
  */
 export const putAway = (list: string[], archive: boolean | void = false, quiet = false): Promise<void> => {
-  // 고른 폴더만 연 화면에는 폴더 밖의 Archive가 없다
-  if (state.safe.room) archive = false;
   // 고정했거나 알림이 울려 Inbox에 나온 일기는 Diary로 돌려놓는다
   const out = list.filter((id) => { const n = findNote(id); return n && inDiary(n) && (n.pinned || n.firedAt); });
   const ids = out.length ? list.filter((id) => out.includes(id) || !inDiary(findNote(id)!)) : notDiary(list);
@@ -266,14 +262,14 @@ export const deleteForever = async (ids: string[], why?: string) => {
   syncSoon();
 };
 
-/** 고른 폴더만 연 화면에서는, 이미 올린 메모를 완전히 지우지 않고 Deleted에 둔다. @returns 여기서만 있던 메모 */
+/** 1차 로그인한 화면에서는, 이미 올린 메모를 완전히 지우지 않고 Deleted에 둔다. @returns 여기서만 있던 메모 */
 async function keepShared(ids: string[]): Promise<string[]> {
   const recs = await Promise.all(ids.map(getRec));
   const up = recs.flatMap((r) => (r && (r.rev || r.sent?.length) ? [r.note] : []));
   const live = up.filter((n) => !n.trashed).map((n) => n.id);
   await binned(live, true);
   await patchNotes(live, { trashed: true, trashedAt: Date.now(), firedAt: null });
-  if (up.some((n) => n.trashed && !isBlank(n))) toast('완전히 지우는 일은 휴대폰에서 할 수 있습니다. 메모는 Deleted에 그대로 있습니다');
+  if (up.some((n) => n.trashed && !isBlank(n))) toast('완전히 지우지는 않았습니다. 메모는 Deleted에 그대로 있습니다');
   return ids.filter((id) => !up.some((n) => n.id === id));
 }
 

@@ -1,5 +1,4 @@
 /* 리마인더 */
-import { isHidden } from '../hide';
 import type { Reminder, Repeat, Rule, Note } from '../model';
 import { onceAt, longWhen, fromTodos } from '../bells';
 import { nameOf } from '../calendar';
@@ -71,6 +70,6 @@ export async function settleAll() {
   const due = ringable().filter((n) => settle(n, now));
   for (const n of due) await mutate(n.id, (x) => settle(x, now) ?? x, false);
   armTimer();
-  const loud = due.map((n) => findNote(n.id)).filter((n) => !!n && !isHidden(n, state.hide, state.dark)) as Note[];
+  const loud = due.map((n) => findNote(n.id)).filter((n) => !!n);
   if (loud.length) onFired(loud);
 }

@@ -71,7 +71,7 @@ export async function link(mock, page, wait = true) {
   const login = page.getByRole('button', { name: 'Dropbox로 로그인' }).first();
   if (LIVE && await login.count()) {
     await allow(mock, page.context());
-    if (!await login.isVisible()) await page.getByText('휴대폰이 없을 때').click();
+    if (!await login.isVisible()) await page.getByText('다른 방법').click();
     await login.click();
     await page.waitForURL((u) => u.href.split('#')[0] === LIVE);
     // 메모가 수백 개면 처음 받는 데 몇 초 걸린다
@@ -84,7 +84,7 @@ export async function link(mock, page, wait = true) {
   await page.getByRole('button', { name: '코드 받기' }).click();
   await page.getByLabel('드롭박스 코드').fill('good-code');
   await page.getByRole('button', { name: '연결', exact: true }).click();
-  await page.getByText('연결됨').waitFor();
+  await page.getByText(/^\s*연결됨/).waitFor();
   const url = await page.evaluate(() => window.__auth);
   await page.getByRole('button', { name: '닫기' }).click();
   return new URL(url);

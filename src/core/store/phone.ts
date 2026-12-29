@@ -1,9 +1,8 @@
 /* 휴대폰에만 있는 것: 알림, 위젯, 삼성 Finder, 공유로 받기 */
 import { Capacitor } from '@capacitor/core';
-import { allRecs, kvGet, putFile } from '../db';
+import { allRecs, inMemory, kvGet, putFile } from '../db';
 import { dayKey, addDays } from '../dates';
 import { report, quietly, receive, flush } from '../errors';
-import { visible } from '../hide';
 import { feedEvents, type FeedEvent } from '../ics';
 import { shownBy, liveFeeds } from '../phonecal';
 import { isNative, Native, nativeItems, nativeAlerts, indexItems, nativeLearned, widgetData, nativeAuth, Lock, type Go } from '../native';
@@ -15,7 +14,8 @@ import { syncNow, syncSoon } from './session';
 
 let nativeTimer: ReturnType<typeof setTimeout> | undefined;
 export function pushNativeSoon() {
-  if (!isNative) return;
+  // 1차 로그인한 화면의 것은 휴대폰에 남기지 않는다
+  if (!isNative || inMemory()) return;
   clearTimeout(nativeTimer);
   // 넘기지 못하면 휴대폰의 알림이 옛것으로 남으므로 실패를 적어 둔다
   nativeTimer = setTimeout(() => void pushNative().catch((e) => report(e, '휴대폰에 알림 넘기기')), 200);
@@ -26,10 +26,10 @@ export function pushNativeSoon() {
 }
 async function pushNative() {
   const [recs, cursor] = await Promise.all([allRecs(), kvGet<string | null>('cursor')]);
-  const shown = visible(recs.map((r) => r.note), state.hide, state.dark);
+  const notes = recs.map((r) => r.note);
   await Native.setAll({
-    items: nativeItems(shown),
-    alerts: nativeAlerts(shown),
+    items: nativeItems(notes),
+    alerts: nativeAlerts(notes),
     dirty: recs.filter((r) => r.dirty).map((r) => r.id),
     cursor: cursor ?? null
   });

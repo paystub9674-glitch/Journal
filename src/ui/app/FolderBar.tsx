@@ -1,8 +1,7 @@
 /* 폴더를 골랐을 때의 줄과, 폴더를 지울 때 묻는 것 */
 import { useMemo } from 'react';
 import { Combine, FolderInput, MonitorOff, MonitorSmartphone, Trash2, X } from 'lucide-react';
-import { insideOf } from '../../core/room/bridge';
-import { allowed, folderPath } from '../../core/model';
+import { allowed, folderPath, insideOf } from '../../core/model';
 import { allowFolders, keptIn, mergeFolders, nestFolders, removeFolders, useNotes, useStore } from '../../core/store';
 import { FolderMenu } from '../menus';
 import { PopButton } from '../Popover';

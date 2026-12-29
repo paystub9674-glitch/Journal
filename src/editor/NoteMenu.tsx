@@ -45,7 +45,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
   const unlocked = useStore((s) => s.unlocked);
   const meta = useStore((s) => s.meta);
   const lite = useStore((s) => s.safe.lite);
-  /** 고른 폴더만 연 화면에서는 잠그거나 일정에 잇지 않는다 */
+  /** 1차 로그인한 화면에서는 잠그거나 일정에 잇지 않는다 */
   const room = useStore((s) => !!s.safe.room);
   const [page, setPage] = useState<Page | null>(null);
   // 메뉴를 연 때의 글로 한 번만 센다

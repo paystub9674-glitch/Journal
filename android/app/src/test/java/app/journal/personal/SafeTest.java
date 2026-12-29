@@ -355,7 +355,7 @@ public class SafeTest {
         pages.put("S", new JSONArray());
         pages.put("P", new JSONArray());
         JSONObject now = new JSONObject().put("id", "r1").put("raw", Base64.encodeToString(utf("방의 열쇠는 원래 열쇠와 다르다"), Base64.NO_WRAP)).put("until", until);
-        files.put(HERE + "/room.json", safe.wrap("room.json", utf(new JSONObject().put("v", 1).put("now", now).put("old", new JSONArray()).toString())));
+        files.put(HERE + "/room2.json", safe.wrap("room2.json", utf(new JSONObject().put("v", 1).put("now", now).put("old", new JSONArray()).toString())));
         files.put(HERE + "/link.json", safe.wrap("link.json", utf("{\"appKey\":\"app\",\"refreshToken\":\"lent\",\"account\":\"\"}")));
         files.put(HERE + "/rooms/r1/pass.json", room.wrap("pass.json", utf(new JSONObject().put("token", "old").put("until", ends).put("at", at).toString())));
     }
@@ -392,7 +392,7 @@ public class SafeTest {
         SyncWorker.pull(c);
         // 휴대폰에서 끊은 방은 지금 쓰는 방이 아니다
         lend(now + 6 * HOUR, now - 2 * HOUR, now + 2 * HOUR);
-        files.put(HERE + "/room.json", safe.wrap("room.json", utf("{\"v\":1,\"now\":null,\"old\":[]}")));
+        files.put(HERE + "/room2.json", safe.wrap("room2.json", utf("{\"v\":1,\"now\":null,\"old\":[]}")));
         SyncWorker.pull(c);
         // 방을 치우는 중이면 새로 만들지 않는다
         lend(now + 6 * HOUR, now - 2 * HOUR, now + 2 * HOUR);
@@ -414,7 +414,7 @@ public class SafeTest {
         assertEquals("old", pass().getString("token"));
         assertTrue(has("a"));
         files.put(HERE + "/notes/b.json", safe.wrap("notes", utf(remind("b", "점검", now + HOUR).toString())));
-        files.put(HERE + "/room.json", utf("깨진 파일"));
+        files.put(HERE + "/room2.json", utf("깨진 파일"));
         prefs().edit().putString("cursor", "{\"s\":\"S\",\"p\":\"P\"}").commit();
         pages.put("S", new JSONArray().put(entry("file", HERE + "/notes/b.json")));
         SyncWorker.pull(c);

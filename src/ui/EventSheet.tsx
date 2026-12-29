@@ -80,7 +80,8 @@ export function EventView({ e, edit, copy, close, page, keys, openNote, write }:
   keys: boolean;
   openNote: (id: string) => void;
   /** 이 일정에 이어진 새 메모를 쓴다 */
-  write: (e: FeedEvent) => void;
+  /** 1차 로그인한 화면에서는 메모를 잇지 않으므로 없다 */
+  write?: (e: FeedEvent) => void;
 }) {
   const can = canEdit(e.feed);
   useEffect(() => {
@@ -96,7 +97,7 @@ export function EventView({ e, edit, copy, close, page, keys, openNote, write }:
   const [ask, setAsk] = useState(false);
   const remove = (scope: 'one' | 'rest' | 'all') => { close(); void changeEvent({ feed: e.feed.id, op: 'del', scope, uid: e.uid, begin: e.begin }); };
   const t = tone({ event: e } as CalItem);
-  const state = e.wait ? '휴대폰이 곧 캘린더에 옮깁니다' : !can && !e.feed.phone ? '휴대폰 앱에서 캘린더를 연결하면 여기에서 고칠 수 있습니다' : !can ? '보기만 할 수 있습니다' : '';
+  const state = e.wait ? '곧 캘린더에 옮깁니다' : !can && !e.feed.phone ? '휴대폰 앱에서 캘린더를 연결하면 여기에서 고칠 수 있습니다' : !can ? '보기만 할 수 있습니다' : '';
   const box = useRef<HTMLElement>(null);
   useKeep(box);
   const body = (
@@ -112,7 +113,7 @@ export function EventView({ e, edit, copy, close, page, keys, openNote, write }:
         {e.where && <Line icon={MapPin}><Linked text={e.where} /></Line>}
         {!!e.alarms?.length && <Line icon={Bell}>{[...e.alarms].sort((x, y) => x - y).map((n) => <p key={n}>{alarmText(n, !e.time)}</p>)}</Line>}
         {e.note && <Line icon={AlignLeft} cls="event-note"><Linked text={e.note} />{e.cut && '…'}</Line>}
-        <Line icon={Link2}><LinkedNotes e={e} openNote={openNote} write={write} /></Line>
+        {write && <Line icon={Link2}><LinkedNotes e={e} openNote={openNote} write={write} /></Line>}
       </div>
       {ask ? (
         <div className="event-bar scope" role="group" aria-label="어디까지 지울지">

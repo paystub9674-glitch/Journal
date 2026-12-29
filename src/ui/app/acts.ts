@@ -10,6 +10,8 @@ export async function saveAll() {
   if (getState().sync.status === 'off') return toast('이 기기에 저장했습니다. 드롭박스를 연결하면 다른 기기와 맞춥니다');
   await syncNow();
   const { status, message } = getState().sync;
+  // 1차 로그인한 화면은 이 기기에 아무것도 저장하지 않는다
+  if (getState().safe.room) return toast(status === 'idle' ? '저장했습니다' : status === 'error' ? `동기화하지 못했습니다: ${message}` : '아직 올리지 못했습니다. 창을 닫지 마세요');
   toast(
     status === 'offline' ? '이 기기에 저장했습니다. 인터넷에 연결되면 동기화합니다'
     : status === 'lost' ? '이 기기에 저장했습니다. 드롭박스를 다시 연결해 주세요'

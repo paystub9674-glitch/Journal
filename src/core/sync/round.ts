@@ -12,6 +12,7 @@ import { keepPacks } from '../pack';
 import { SafeBox } from '../safe';
 import { bridge } from '../room/bridge';
 import { isRoom } from '../room/info';
+import { pushLook } from '../room/look';
 import { withPast } from '../room/stamp';
 import { fill } from '../thin';
 import { syncWiki, exportRecords } from '../wiki';
@@ -52,7 +53,7 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   await pushGraves(dbx);
   await pushGone(dbx);
   await pushDeletes(dbx);
-  if (dbx instanceof SafeBox && !lite) await apart('고른 폴더', () => bridge(dbx));
+  if (dbx instanceof SafeBox && !lite) await apart('1차 로그인', () => bridge(dbx));
   if (tidyUp) await apart('암호화하기 전의 파일', tidyUp);
   let changed = false;
   if (!lite) await apart('업무위키', async () => {
@@ -70,9 +71,11 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   return { wiki: changed, alerted, orders };
 }
 
-/** 고른 폴더만 연 화면은 메모와 파일만 주고받는다. 폴더 목록이나 지우는 일은 원래 열쇠가 있는 기기의 몫이다 */
+/** 1차 로그인한 화면은 메모와 파일, 고친 일정만 주고받는다. 폴더 목록이나 지우는 일은 원래 열쇠가 있는 기기의 몫이다 */
 async function roomRound(dbx: SafeBox, on: Follow) {
   const got = await pull(dbx, on);
+  await apart('일정 올리기', () => pushEdits(dbx));
+  await apart('보기 설정', () => pushLook(dbx));
   await pushFiles(dbx);
   await editRecs((await allRecs()).filter((r) => r.dirty).map((r) => r.id), (r) => { const note = withPast(r.note, r.base ?? r.was ?? null); return note === r.note ? undefined : { ...r, note }; });
   await pushNotes(dbx);

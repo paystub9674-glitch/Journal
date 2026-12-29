@@ -1,12 +1,10 @@
 /* 드롭박스에 두는 메모를 암호화하기 */
-import { kvGet, kvSet, kvSetAll, clearWiki, clearDrive } from '../db';
-import { Dropbox, DbxError, type Auth } from '../dropbox';
-import { quietly } from '../errors';
+import { kvGet, kvSet, kvSetAll } from '../db';
+import { Dropbox, type Auth } from '../dropbox';
 import { loadSafe, saveSafe, parseVault, openWith, respare, type Safe, type Where, type VaultFile } from '../keys';
-import { shelter } from '../lock';
 import { readLogs } from '../log';
-import { boxOf, loadNext, readLink, adopt, readMoved, prepare, moveAll, giveUp, type Step } from '../move';
-import { readWhere, VAULT, SafeBox } from '../safe';
+import { boxOf, loadNext, adopt, readMoved, prepare, moveAll, giveUp, type Step } from '../move';
+import { readWhere, SafeBox } from '../safe';
 import { sealedLeft, undoing, comeBack, undoAll, keepSealed } from '../back';
 import { isNative, nativeAuth } from '../native';
 import { closeRoom } from '../room/bridge';
@@ -14,6 +12,7 @@ import { loadRooms, type Given } from '../room/info';
 import { noSafe, set, state, type SafeState } from './state';
 import { channel, loadWiki, reload } from './disk';
 import { dbx, inTurn, running, setBox, setUnfinished, soon, syncNow } from './session';
+import { vaultFor } from './room';
 
 /** 암호화했으면 감싸고 푸는 연결을, 아니면 그냥 연결을 만든다 */
 export async function boxFor(auth: Auth): Promise<Dropbox> {
@@ -38,10 +37,10 @@ export async function showSafe(p: Partial<SafeState> = {}) {
   const s = await loadSafe();
   set({ safe: { ...noSafe, room: (await kvGet<Given>('room')) ?? null, lent: await lentNow(s), on: !!s, lite: !!s?.lite, guest: !!(await kvGet('guest')), root: s?.root ?? '', next: !!(await loadNext()), left: await seesLeft(s), undo: await seesUndo(s), rest: await sealedLeft(), ...p } });
 }
-/** 열어 준 방. 시간이 지났으면 없는 것으로 본다 */
+/** 1차 로그인에 열어 둔 방. 시간이 지났으면 없는 것으로 본다 */
 async function lentNow(s: Safe | null): Promise<SafeState['lent']> {
   const r = s && !s.lite ? (await loadRooms()).now : null;
-  return r && r.until > Date.now() ? { until: r.until, folders: r.folders, files: r.files } : null;
+  return r && r.until > Date.now() ? { until: r.until } : null;
 }
 /** 암호화를 끄다가 만 기기가 있는지 */
 const seesUndo = async (s: Safe | null): Promise<SafeState['undo']> => (!s?.vault.undo || s.lite ? null : (await undoing(s)) ? 'mine' : 'other');
@@ -107,8 +106,7 @@ export function openSafe(typed: string): Promise<boolean> {
       await syncNow();
       return !state.safe.need;
     }
-    const file = await bare.download(need.file).catch((e) => { if (e instanceof DbxError && e.status === 409) return bare.download(need.root + VAULT); throw e; });
-    const vault = parseVault(await file.blob.text());
+    const vault = await vaultFor(bare, need);
     const raw = await openWith(vault, typed);
     if (raw) await unlock(raw, vault);
     return !!raw;
@@ -119,25 +117,11 @@ export async function unlock(raw: string, vault: VaultFile) {
   const auth = state.auth!;
   const need = state.safe.need!;
   const safe: Safe = { raw, root: need.root, vault, where: need };
-  const app = state.safe.guest ? await readLink(boxOf(auth, safe), vault.id) : null;
-  if (app) return narrow(app, raw, vault);
   await alone(async () => adopt(safe, await readMoved(boxOf(auth, safe))));
   await setGuest(false);
   await started();
 }
-/** 드롭박스 전체를 보던 기기에 암호화한 메모만 남긴다 */
-async function narrow(app: Auth, raw: string, vault: VaultFile) {
-  const old = new Dropbox(state.auth!);
-  if (!isNative) await shelter();
-  // 연결과 열쇠의 자리는 한 쌍이라 함께 바꾼다
-  await alone(() => kvSetAll({ auth: app, safe: { raw, root: '', vault, lite: true } satisfies Safe, cursor: null, home: true, plainLeft: false, wikiCursor: null, wikiFound: null, guest: false }));
-  await Promise.all([clearWiki(), clearDrive(true)]);
-  set({ auth: app });
-  await loadWiki();
-  await started();
-  await old.revoke().catch(quietly('예전 연결 끊기'));
-}
-/** 암호화한 메모만 보던 기기에 클로드를 연결한다. full은 드롭박스 전체를 보는 연결이다. */
+/** 8.7까지 QR로 모든 메모를 열어 둔 기기에서 드롭박스에 로그인했다. 받아 둔 메모를 그대로 두고 전체를 보는 연결로 바꾼다 */
 export async function widen(full: Auth) {
   const s = (await loadSafe())!;
   const box = new Dropbox(full);
@@ -158,21 +142,10 @@ export async function widen(full: Auth) {
   set({ auth: full });
   await started();
 }
-/** 클로드 연결을 끊고 암호화한 메모만 남긴다. @returns 건네받을 연결이 없으면 false. 드롭박스에서 허용하고(relink) 다시 부른다 */
-export function leaveClaude(): Promise<boolean> {
-  return inTurn(async () => {
-    const { box, s } = await claude();
-    await syncNow(true);
-    if (state.sync.status !== 'idle') throw new Error(state.sync.message || '먼저 동기화를 마쳐야 합니다. 인터넷 연결을 확인해 주세요');
-    const app = await readLink(box, s.vault.id);
-    if (app) await narrow(app, s.raw, s.vault);
-    return !!app;
-  });
-}
-/** 클로드를 연결한 기기에서만 하는 일에 쓴다 */
+/** 2차 로그인한 기기에서만 하는 일에 쓴다 */
 export async function claude() {
   const s = await loadSafe();
-  if (!(dbx instanceof SafeBox) || !s || s.lite) throw new Error('클로드를 연결하고 메모를 암호화한 기기에서만 할 수 있습니다');
+  if (!(dbx instanceof SafeBox) || !s || s.lite) throw new Error('드롭박스에 로그인하고 메모를 암호화한 기기에서만 할 수 있습니다');
   return { box: dbx, s };
 }
 
@@ -237,7 +210,7 @@ export function startUndo(on?: (s: Step) => void) {
     try {
       const { box: sealed } = await claude();
       step({ what: '이 기기의 글을 모두 올리는 중', done: 0, all: 0 });
-      // 고른 폴더만 연 화면에서 고친 것을 마저 가져온 다음 닫는다
+      // 1차 로그인한 화면에서 고친 것을 마저 가져온 다음 닫는다
       if ((await loadRooms()).now) await closeRoom(sealed);
       await syncNow(true);
       // 그 사이 다른 기기에서 껐다

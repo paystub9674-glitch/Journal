@@ -25,7 +25,7 @@ async function press() {
   if (built) {
     const b = P.getByRole('button', { name: 'Dropbox로 로그인' }).first();
     await b.waitFor({ state: 'attached' });
-    if (!await b.isVisible()) await P.getByText('휴대폰이 없을 때').click();
+    if (!await b.isVisible()) await P.getByText('다른 방법').click();
     return b.click();
   }
   await P.getByRole('button', { name: '드롭박스 연결' }).first().click();

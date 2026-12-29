@@ -29,7 +29,7 @@ await step('켜기', async () => {
   await connect(P);
   await P.locator('article', { hasText: '비밀 회의' }).waitFor();
   await synced(P);
-  ok('켜기 전에는 저장소에서 글이 보인다', (await raw(P)).includes('아무도 모르는'));
+  ok('잠금을 켜기 전에도 저장소에 글을 그대로 적지 않는다', !(await raw(P)).includes('아무도 모르는'));
   await settings(P);
   await part(P).getByRole('button', { name: '잠금 켜기' }).click();
   await P.getByLabel('새 암호', { exact: true }).fill('짧음');
@@ -140,7 +140,7 @@ await step('바꾸고 끄기', async () => {
   await part(P).getByRole('button', { name: '잠금 켜기' }).waitFor({ timeout: 15000 });
   await P.reload();
   await P.locator('article', { hasText: '비밀 회의' }).waitFor();
-  ok('끄면 암호 없이 열리고 메모가 그대로다', (await raw(P)).includes('아무도 모르는') && !(await raw(P)).includes('$x'));
+  ok('끄면 암호 없이 열리고, 글은 그대로 적히지 않는다', await box(P).count() === 0 && !(await raw(P)).includes('아무도 모르는'));
   // 방금 친 글은 다른 탭에서 쓰는 중일 수 있어 3초 뒤에 되살린다
   ok('다른 탭에서 쓰던 글도 남아 있다', await Q.locator('article', { hasText: '다른 탭의 글' }).waitFor({ timeout: 9000 }).then(() => true, () => false));
   await Q.close();
@@ -158,7 +158,8 @@ await step('암호를 잊었을 때', async () => {
   await P.getByRole('button', { name: '모두 지우고 다시 시작' }).click();
   await P.getByRole('main', { name: '로그인' }).waitFor();
   ok('모두 지우고 로그인 화면으로 돌아간다', await P.locator('article').count() === 0 && await box(P).count() === 0);
-  await P.getByRole('button', { name: '로그인하지 않고 이 기기에서만 쓰기' }).click();
+  await P.evaluate(() => localStorage.setItem('journal-solo', '1'));
+  await P.reload();
   await connect(P);
   await P.locator('article', { hasText: '비밀 회의' }).waitFor({ timeout: 15000 });
   ok('드롭박스에 다시 연결하면 메모가 돌아온다', true);

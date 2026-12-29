@@ -7,11 +7,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 고른 폴더만 연 PC가 몇 시간마다 끊기지 않게, 앱이 닫혀 있어도 새 연결을 넣어 준다.
+ * 1차 로그인한 화면이 몇 시간마다 끊기지 않게, 앱이 닫혀 있어도 새 연결을 넣어 준다.
  * src/core/room/pass.ts의 keepPass와 똑같이 한다. 한쪽을 고치면 다른 쪽도 고친다.
  */
 final class Rooms {
-    private static final String ROOM = "/journal/room.json", LINK = "/journal/link.json", PASS = "/journal/pass.json";
+    private static final String ROOM = "/journal/room2.json", LINK = "/journal/link.json", PASS = "/journal/pass.json";
     /** 이만큼 지나면 새것으로 바꿔 둔다. 드롭박스의 짧은 연결은 네 시간쯤 간다 */
     private static final long EACH = 60 * 60_000L;
 

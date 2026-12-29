@@ -260,9 +260,9 @@ export interface Note {
   asked?: Asked[];
   /** 다른 앱의 알림을 적은 메모 */
   heard?: { app: string; at: number };
-  /** 고른 폴더만 연 화면에 건넨 메모에 붙는 표. 원래 메모에는 없다 */
+  /** 1차 로그인한 화면에 건넨 메모에 붙는 표. 원래 메모에는 없다 */
   room?: Stamp;
-  /** 고른 폴더만 연 화면에서 만든 메모면 그 방(room/info.ts) */
+  /** 1차 로그인한 화면에서 만든 메모면 그 방(room/info.ts) */
   born?: string;
   createdAt: number;
   editedAt: number;
@@ -369,7 +369,7 @@ export const sortOf = (m: Meta, place: string): SortKey => {
 };
 
 /** 1차 로그인한 화면에 보여 줄 폴더. 지운 폴더는 뺀다 */
-export const allowed = (m: Meta) => (m.allow ?? []).filter((a) => a.on && m.folders.some((f) => f.id === a.id && !f.deleted)).map((a) => a.id);
+export const allowed = (m: Pick<Meta, 'allow' | 'folders'>) => (m.allow ?? []).filter((a) => a.on && (isRoot(a.id) || m.folders.some((f) => f.id === a.id && !f.deleted))).map((a) => a.id);
 
 /* 왼쪽 메뉴의 두 묶음. 폴더처럼 쓰지만 이름을 바꾸거나 옮기거나 지울 수 없어 드롭박스에는 적지 않는다. */
 export const TODO = 'todo';
@@ -392,6 +392,17 @@ export function folderTree(folders: Folder[]): Folder[] {
     if (p === id) up.set(id, NOTES);
   }
   return [...ROOTS, ...live.map((f) => (up.get(f.id) === f.parentId ? f : { ...f, parentId: up.get(f.id)! }))];
+}
+
+/** 이 폴더들과 그 안의 폴더 */
+export function insideOf(all: Folder[], ids: string[]): Set<string> {
+  const tree = folderTree(all);
+  const out = new Set(ids.filter((id) => tree.some((f) => f.id === id)));
+  for (let n = -1; n !== out.size; ) {
+    n = out.size;
+    for (const f of tree) if (f.parentId && out.has(f.parentId)) out.add(f.id);
+  }
+  return out;
 }
 
 /** 같은 자리에 있는 폴더의 차례 */
@@ -532,6 +543,13 @@ export const inDiary = (n: Note) => !!n.diary || !!n.ledger;
  */
 export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'archive' | 'trash' | 'diary' =>
   n.trashed ? 'trash' : inDiary(n) ? (n.pinned || n.firedAt ? 'inbox' : 'diary') : n.folderId && folders.has(n.folderId) && (n.archived || (!n.surfaced && !n.pinned)) ? 'folder' : n.archived ? 'archive' : 'inbox';
+/**
+ * 1차 로그인한 화면에서 볼 수 있는 자리에 있는지. 허가한 폴더에 있거나, 폴더에 넣지 않고 Inbox에 둔 것이다.
+ * 고정했거나 알림이 울려 Inbox에 나온 메모도 폴더는 그대로이므로 그 폴더로 가린다.
+ * @param inside 허가한 폴더와 그 안의 폴더 @param live 있는 폴더 전부
+ */
+export const inReach = (n: Note, inside: ReadonlySet<string>, live: ReadonlySet<string>) =>
+  !n.trashed && !n.locked && !inDiary(n) && (n.folderId && live.has(n.folderId) ? inside.has(n.folderId) : !n.archived);
 /** 보관한 때. 폴더에 넣은 것도 보관이다. */
 export const awayAt = (n: Note) => n.archivedAt ?? n.filedAt ?? n.editedAt;
 

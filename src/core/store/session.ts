@@ -2,7 +2,7 @@
 import { kvGet } from '../db';
 import { Dropbox } from '../dropbox';
 import { SafeBox } from '../safe';
-import { state } from './state';
+import { onLook, state } from './state';
 import { runSync } from './sync';
 
 /* ---------- 동기화 ---------- */
@@ -28,6 +28,8 @@ export function syncSoon() {
   clearTimeout(soon);
   soon = setTimeout(() => void syncNow(), 1200);
 }
+
+onLook(syncSoon);
 
 let flushRecords = false;
 export const takeFlush = () => {

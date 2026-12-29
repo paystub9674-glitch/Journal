@@ -1,6 +1,6 @@
 /* 설정 창의 틀과 탭 */
 import { Palette, Cloud, NotebookPen, CalendarDays, Bell, LockKeyhole, FileSearch, Archive, MessageCircleQuestion, Smartphone, Keyboard, ArrowLeft, X, type LucideIcon } from 'lucide-react';
-import { useCallback, useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { isNative } from '../../core/native';
 import { useStore, setSettings, type Theme } from '../../core/store';
 import { BackupPart } from '../BackupPart';
@@ -48,14 +48,11 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
   const off = useStore((s) => s.sync.status === 'off' || s.sync.status === 'lost');
   const bad = useStore((s) => s.bad.length > 0 || s.sync.status === 'error' || s.sync.status === 'lost');
   const { phone } = useDevice();
-  /** 암호화한 메모만 연결한 기기에는 메모 전체를 다루는 것과 Claude에 관한 것이 없다 */
-  const lite = useStore((s) => s.safe.lite);
+  /** 1차 로그인한 화면에서는 단축키 소개만 연다 */
   const room = useStore((s) => !!s.safe.room);
-  const tabs = room ? TABS.filter(([k]) => ['look', 'sync', 'keys'].includes(k)) : lite ? TABS.filter(([k]) => !['find', 'backup', 'claude'].includes(k)) : TABS;
-  /** 고른 폴더만 연 화면에 없는 탭은 동기화로 연다 */
-  const allow = useCallback((k: Tab): Tab => (room && !['look', 'sync', 'keys'].includes(k) ? 'sync' : k), [room]);
-  const [tab, setTab] = useState<Tab | null>((part && allow(part)) ?? (off ? 'sync' : null));
-  useEffect(() => { if (part) setTab(allow(part)); }, [part, allow]);
+  const tabs = room ? TABS.filter(([k]) => k === 'keys') : TABS;
+  const [tab, setTab] = useState<Tab | null>(room ? 'keys' : (part ?? (off ? 'sync' : null)));
+  useEffect(() => { if (part) setTab(part); }, [part]);
   const at = tab ?? (phone ? null : 'look');
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => { scroll.current?.scrollTo(0, 0); }, [at]);
@@ -76,12 +73,12 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
     <Backdrop close={close}>
       <div className="settings tabs" role="dialog" aria-label="Setting" data-at={at ?? undefined}>
         <div className="editor-top">
-          {phone && at && <button type="button" className="icon" onClick={() => setTab(null)} aria-label="설정 목록" title="설정 목록"><ArrowLeft size={20} /></button>}
+          {phone && at && !room && <button type="button" className="icon" onClick={() => setTab(null)} aria-label="설정 목록" title="설정 목록"><ArrowLeft size={20} /></button>}
           <h2 className="grow">{phone && name ? name : 'Setting'}</h2>
           <button type="button" className="icon" onClick={close} aria-label="닫기"><X size={20} /></button>
         </div>
         <div className="settings-body">
-          {(!phone || !at) && (
+          {(!phone || !at) && !room && (
             <div className="settings-tabs" role={phone ? undefined : 'tablist'} aria-orientation={phone ? undefined : 'vertical'} aria-label="설정 갈래" onKeyDown={phone ? undefined : move}>
               {tabs.map(([k, l, Icon, what]) => (
                 <button type="button" key={k} role={phone ? undefined : 'tab'} aria-selected={phone ? undefined : at === k} tabIndex={phone || at === k ? 0 : -1} className={at === k ? 'on' : ''} onClick={() => setTab(k)}>
@@ -105,10 +102,10 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
                   <VersionPart />
                 </>
               )}
-              {at === 'sync' && <><DropboxPart /><BadPart />{!room && <DevicePart />}</>}
+              {at === 'sync' && <><DropboxPart /><BadPart /><DevicePart /></>}
               {at === 'notes' && <><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
-              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!lite && <AlertPart />}</>}
+              {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}<AlertPart /></>}
               {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
               {at === 'find' && <><TrashPart /><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
               {at === 'backup' && <><BackupPart /><GooglePart /><KeepPart /><SamsungPart /></>}

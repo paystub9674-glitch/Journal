@@ -3,7 +3,7 @@
  * 고치는 일은 모두 store/disk.ts의 mutate를 거친다. 저장소에 먼저 적고, 적힌 것을 화면에 보인다.
  */
 export {
-  LITE_HIDE, getState, useStore, useNotes, onToast, toast, undoLast, setSettings, type ViewMode, type CalView, type Theme, type Settings, type SyncState, type SafeState,
+  getState, useStore, useNotes, onToast, toast, undoLast, setSettings, type ViewMode, type CalView, type Theme, type Settings, type SyncState, type SafeState,
   type State, type Toast
 } from './store/state';
 export { bring, complete } from './store/disk';
@@ -21,9 +21,9 @@ export { setWeb, savePage, dropPage, readPage, hideWeb, showWeb, unlinked, dropU
 export { clearAsked, acceptAsked, undoAsked, askedList } from './store/asked';
 export { lockNow, touchVault, setupVault, unlockVault, keepFinger, openFinger, changeVaultPassword, readSecret, duplicate, setLocked } from './store/vault';
 export { syncNow, online, outside, safeRoot } from './store/session';
-export { openSafe, leaveClaude, prepareSafe, startSafe, stopSafe, startUndo, stopUndo, renewSafe, safeDevices } from './store/safe';
-export { lastPick, shutRoom, unsentNow } from './store/room';
-export { enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, logout, connect, disconnect } from './store/enter';
+export { openSafe, prepareSafe, startSafe, stopSafe, startUndo, stopUndo, renewSafe, safeDevices } from './store/safe';
+export { shutRoom, unsentNow } from './store/room';
+export { AGAIN, enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, logout, connect, disconnect } from './store/enter';
 export { setAlertHandler, testAlert, setSyncedHandler } from './store/sync';
 export { saveBackup, applyBackup } from './store/backup';
 export { openWiki, editWiki } from './store/wiki';

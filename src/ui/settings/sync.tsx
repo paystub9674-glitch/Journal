@@ -6,9 +6,7 @@ import { nameOf } from '../../core/calendar';
 import { deviceName } from '../../core/log';
 import { useStore, syncNow, setDeviceName, toast, setSettings, disconnect, connect } from '../../core/store';
 import { DropboxLogin } from '../DropboxLogin';
-import { QrLogin, canQr } from '../QrLogin';
-import { hourOf, RoomQr } from '../Room';
-import { askLogout } from '../SignIn';
+import { askLogout } from '../logout';
 
 /** 읽거나 올리지 못해 건너뛴 파일. 나머지는 계속 동기화한다. */
 export function BadPart() {
@@ -76,27 +74,9 @@ export function ClaudePart() {
 export function DropboxPart() {
   const auth = useStore((s) => s.auth);
   const sync = useStore((s) => s.sync);
-  const { on, lite, room } = useStore((s) => s.safe);
-  const [qr, setQr] = useState(false);
+  const on = useStore((s) => s.safe.on);
   const lost = sync.status === 'lost';
-  const out = <button type="button" className="btn ghost" onClick={() => void askLogout()}>{room ? '로그아웃' : '이 기기에서 로그아웃'}</button>;
-
-  if (room)
-    return (
-      <section>
-        <h3>고른 폴더만 연 화면</h3>
-        {lost ? <p className="warn">연결이 끝났습니다. QR을 다시 찍으면 이어서 씁니다. 여기서 쓴 글은 창을 닫기 전까지 그대로 있습니다.</p>
-          : <p><Check size={16} className="inline-ok" /> 연결됨{sync.at && <span className="dim"> · 마지막 동기화 {new Date(sync.at).toLocaleString('ko-KR')}</span>}</p>}
-        <p>휴대폰에서 고른 폴더의 메모만 열었습니다. 메모를 이 브라우저에 저장하지 않으며, <b>{hourOf(room.until)}</b>까지 쓸 수 있습니다. 창을 닫거나 새로고침하면 바로 로그아웃됩니다.</p>
-        {sync.status === 'error' && <p className="error">{sync.message}</p>}
-        <div className="field-row wrap">
-          {!lost && <button type="button" className="btn" disabled={sync.status === 'busy'} onClick={() => void syncNow()}>{sync.status === 'busy' ? '동기화하는 중…' : '지금 동기화'}</button>}
-          <button type="button" className={lost ? 'btn' : 'btn ghost'} onClick={() => setQr(true)}>QR 다시 찍기</button>
-          {out}
-        </div>
-        {qr && <RoomQr close={() => setQr(false)} />}
-      </section>
-    );
+  const out = <button type="button" className="btn ghost" onClick={() => void askLogout()}>이 기기에서 로그아웃</button>;
 
   if (auth && !lost)
     return (
@@ -106,7 +86,6 @@ export function DropboxPart() {
           <Check size={16} className="inline-ok" /> 연결됨
           {sync.at && <span className="dim"> · 마지막 동기화 {new Date(sync.at).toLocaleString('ko-KR')}</span>}
         </p>
-        {lite && <p className="dim">암호화한 메모만 연결했습니다. 로그아웃하면 이 기기에 받아 둔 것을 모두 지웁니다.</p>}
         {!isNative && <p className="dim">글은 모두 이 브라우저에 두고, 30일 동안 열지 않은 사진과 파일은 이 브라우저에서만 비웁니다. 드롭박스에는 그대로 있어 다시 열면 받아 옵니다.</p>}
         {sync.status === 'error' && <p className="error">{sync.message}</p>}
         <div className="field-row wrap">
@@ -116,23 +95,12 @@ export function DropboxPart() {
       </section>
     );
 
-  // 다른 기기에서 로그아웃시킨 것이다. 드롭박스 전체에 연결하지 않게 QR로만 다시 연다
-  if (lite)
-    return (
-      <section>
-        <h3>드롭박스 동기화</h3>
-        <p className="warn">이 기기는 로그아웃되었습니다. 휴대폰으로 QR을 다시 찍으면 이어서 동기화합니다.</p>
-        <QrLogin done={() => toast('다시 로그인했습니다')} />
-        <div className="field-row">{out}</div>
-      </section>
-    );
-
   return (
     <section>
       <h3>드롭박스 동기화</h3>
       {lost && <p className="warn">연결이 만료되었습니다. 다시 연결하면 이어서 동기화합니다.</p>}
-      {!auth && canQr && <><h4>휴대폰으로 QR 찍기</h4><QrLogin done={() => toast('로그인했습니다')} /><h4>드롭박스에 로그인하기</h4></>}
       <DropboxLogin fresh={!auth} done={async (a) => { await connect(a, !auth); toast('드롭박스에 연결했습니다'); }} />
+      {lost && on && <div className="field-row">{out}</div>}
     </section>
   );
 }

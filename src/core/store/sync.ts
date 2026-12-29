@@ -18,6 +18,7 @@ import { pushNativeSoon } from './phone';
 import { dropUnused } from './files';
 import { followAll } from './asked';
 import { checkFinished, dbx, online, setUnfinished, soon, syncNow, takeFlush } from './session';
+import { outgrow } from './enter';
 import { backHome, setGuest, showLeft, showSafe } from './safe';
 
 /** 내가 만든 프로그램이 보낸 알림을 메모에 적은 뒤에 부른다 */
@@ -101,7 +102,7 @@ export async function runSync() {
     set({ sync: { status: 'idle', at: Date.now(), message: '' }, bad: Object.values(await loadBad()) });
     if (alerted.length) onAlerted(alerted.map(findNote).filter((n) => !!n));
     // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
-    // 고른 폴더만 연 화면에서는 치울 일이 없다. 원래 메모가 있는 기기가 한다
+    // 1차 로그인한 화면에서는 치울 일이 없다. 원래 메모가 있는 기기가 한다
     if (!state.safe.room) { await emptyOldTrash(); await sweepVersions(); }
     await dropUnused().catch(quietly('안 쓰는 파일 비우기'));
     // 암호화하지 않은 드롭박스다. 나중에 암호화하더라도 이 기기는 연결한 그대로 둔다
@@ -113,6 +114,7 @@ export async function runSync() {
       await nativeAuth(state.auth, null, true);
     }
     onSynced();
+    if (state.safe.lite) void outgrow().catch(quietly('예전 방식의 로그인 끝내기'));
   } catch (x) {
     let e = x;
     if (x instanceof OffError && state.auth && dbx === client) {

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { beginAuth, finishAuth, type Auth } from '../core/dropbox';
-import { APP_KEY, backTo, canLogin, login, SAFE_KEY, SCOPES } from '../core/login';
+import { inMemory } from '../core/db';
+import { APP_KEY, backTo, canLogin, login, popLogin, SAFE_KEY, SCOPES, stopLogin } from '../core/login';
 import { useStore } from '../core/store';
 import { tell } from '../core/errors';
 import { readJson, withTexts } from '../core/shape';
@@ -10,6 +11,7 @@ const PENDING = 'journal-auth';
 
 /**
  * 드롭박스에 로그인하는 칸. 웹에서는 드롭박스 화면으로 다녀오고, 휴대폰 앱에서는 나온 코드를 옮겨 적는다.
+ * 1차 로그인한 화면은 다른 주소로 가면 로그아웃되므로 드롭박스를 작은 창에 띄운다.
  * @param fresh 이 기기를 새로 쓰려는 것이다(store/enter.ts의 connect)
  */
 export function DropboxLogin({ fresh, done }: { fresh: boolean; done: (a: Auth) => Promise<void> }) {
@@ -21,11 +23,28 @@ export function DropboxLogin({ fresh, done }: { fresh: boolean; done: (a: Auth) 
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  /** 작은 창에서 로그인하기를 기다리는 중 */
+  const [popped, setPopped] = useState(false);
+  useEffect(() => stopLogin, []);
 
+  const go = async (k: string) => {
+    if (!inMemory()) return login(k, fresh);
+    setMsg('');
+    setPopped(true);
+    try {
+      const a = await popLogin(k);
+      if (a) { setBusy(true); await done(a); }
+    } catch (e) {
+      setMsg(say(e));
+    } finally {
+      setPopped(false);
+      setBusy(false);
+    }
+  };
   const start = async () => {
     const k = appKey.trim();
     const a = await beginAuth(k);
-    localStorage.setItem(PENDING, JSON.stringify({ appKey: k, verifier: a.verifier }));
+    if (!inMemory()) localStorage.setItem(PENDING, JSON.stringify({ appKey: k, verifier: a.verifier }));
     setVerifier(a.verifier);
     window.open(a.url, '_blank');
   };
@@ -75,8 +94,7 @@ export function DropboxLogin({ fresh, done }: { fresh: boolean; done: (a: Auth) 
       )}
       {APP_KEY && canLogin ? (
         <>
-          <div className="field-row"><button type="button" className="btn" onClick={() => void login(APP_KEY, fresh)}>Dropbox로 로그인</button></div>
-          <p className="dim">아이디와 비밀번호, 2단계 인증 번호는 드롭박스 화면에만 적습니다. Journal에는 전해지지 않습니다.</p>
+          <div className="field-row"><button type="button" className="btn" disabled={popped || busy} onClick={() => void go(APP_KEY)}>{busy ? '로그인하는 중…' : popped ? '열린 창에서 로그인해 주세요' : 'Dropbox로 로그인'}</button>{popped && !busy && <button type="button" className="btn ghost" onClick={stopLogin}>그만두기</button>}</div>
           <details open={!!verifier || undefined}>
             <summary>로그인이 되지 않을 때</summary>
             <p>드롭박스 화면에 <b>redirect_uri</b> 오류가 나오면 <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noopener noreferrer">드롭박스 앱 설정</a>의 <b>OAuth 2</b> → <b>Redirect URIs</b>에 <code>{backTo()}</code>를 넣고 <b>Add</b>를 누릅니다. 코드를 받아 연결할 수도 있습니다.</p>
@@ -88,7 +106,7 @@ export function DropboxLogin({ fresh, done }: { fresh: boolean; done: (a: Auth) 
           {!APP_KEY && (
             <div className="field-row">
               <input value={appKey} onChange={(e) => { setAppKey(e.target.value); setVerifier(''); }} placeholder="App key" aria-label="App key" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-              {canLogin && <button type="button" className="btn" disabled={!appKey.trim()} onClick={() => void login(appKey.trim(), fresh)}>Dropbox로 로그인</button>}
+              {canLogin && <button type="button" className="btn" disabled={!appKey.trim()} onClick={() => void go(appKey.trim())}>Dropbox로 로그인</button>}
             </div>
           )}
           {byCode}

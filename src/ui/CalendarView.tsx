@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
 import { addDays, dayKey, sameTime } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
-import type { EventLink } from '../core/model';
+import type { EventLink, Note } from '../core/model';
 import { BELLS, canEdit, OWN, shownBy } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
 import { connectPhone, moveBell, readPhone, setSettings, toast, useNotes, useStore } from '../core/store';
@@ -40,6 +40,7 @@ export function showEvent(l: EventLink) {
   wants.forEach((f) => f());
 }
 
+const NO_NOTES: Note[] = [];
 /**
  * @param bar 화면 맨 위 줄에서 캘린더가 쓸 자리. 없으면 달력 위에 직접 그린다.
  * @param remind 그날 08시에 알림이 울리는 새 메모를 쓴다
@@ -48,14 +49,17 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   phone: boolean;
   bar: HTMLElement | null;
   openNote: (id: string) => void;
-  remind: (date: string) => void;
+  /** 1차 로그인한 화면에는 일정만 보이므로 없다 */
+  remind?: (date: string) => void;
   findNotes: (q: string) => void;
   /** 일정에 이어진 새 메모를 쓴다 */
-  writeFor: (e: FeedEvent) => void;
+  writeFor?: (e: FeedEvent) => void;
   /** 메모가 위에 떠 있어 단축키를 받지 않는다 */
   busy: boolean;
 }) {
-  const notes = useDeferredValue(useNotes());
+  const room = useStore((s) => !!s.safe.room);
+  const all = useDeferredValue(useNotes());
+  const notes = room ? NO_NOTES : all;
   const meta = useStore((s) => s.meta);
   const view = useStore((s) => s.settings.calView) === 'year' ? 'year' : 'month';
   const calOff = useStore((s) => s.settings.calOff);
@@ -224,7 +228,7 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
       <div className="cal-main">
         {bar ? createPortal(head, bar) : <div className="head cal-head">{head}</div>}
         {marking && q === null && <BusyBar days={busyDays} make={() => setMaking(true)} />}
-        {offer && !later && !marking && q === null && (
+        {offer && !room && !later && !marking && q === null && (
           <div className="cal-offer">
             <CalendarRange size={20} />
             <p>휴대폰에 있는 구글·삼성 캘린더의 일정을 여기에서 보고 고칠 수 있습니다</p>

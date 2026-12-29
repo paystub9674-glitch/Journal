@@ -93,7 +93,7 @@ export async function vanished(dbx: Dropbox, id: string, quiet = false): Promise
   }
   const lost = gone as Rec | null;
   if (!lost) return null;
-  // 고른 폴더만 연 화면에서는 다른 폴더로 옮긴 것일 뿐이다. 지웠다고 적어 두면 되돌아왔을 때 버린 메모가 된다
+  // 1차 로그인한 화면에서는 볼 수 없는 자리로 옮긴 것일 뿐이다. 지웠다고 적어 두면 되돌아왔을 때 버린 메모가 된다
   if (!quiet && !isRoom(dbx)) {
     // 7.3까지의 앱이나 드롭박스에서 직접 지운 것도 다시 나타나지 않게 적어 둔다
     if (!g) await putGone(id, [lost.note, ...(lost.base ? [lost.base] : [])], [], !!lost.base?.trashed);

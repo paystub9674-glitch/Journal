@@ -86,7 +86,7 @@ export function UnderPick({ noteId, done, close }: { noteId: string; done: (u: O
           <>
             <p className="dim">CAD에서 뽑은 PDF를 실제 크기로 밑에 깔고, 그 위에 벽을 긋거나 블록을 놓습니다. 축척은 도면에 적힌 치수로 알아냅니다.</p>
             <button type="button" className="btn ghost" onClick={() => void choose()}><Tablet size={18} /> 이 기기의 파일</button>
-            {/* 회사 PC의 연결은 다른 폴더를 볼 수 없다 */}
+            {/* 드롭박스 전체를 보지 못하는 연결이다 */}
             {!safe.lite && <button type="button" className="btn ghost" disabled={!linked} onClick={() => setStep({ k: 'drive' })}><Cloud size={18} /> 드롭박스</button>}
             {attached.length > 0 && (
               <div className="under-list" role="group" aria-label="메모에 붙인 PDF">

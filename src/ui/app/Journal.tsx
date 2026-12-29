@@ -8,7 +8,7 @@ import { editors } from '../../editor/current';
 import { NoteEditor, type StartWith } from '../../editor/NoteEditor';
 import { about } from '../../core/errors';
 import { Fence } from '../Fence';
-import { folderTree, sortOf, inDiary, keepDays, keepText, type EventLink, type Note, type SortKey } from '../../core/model';
+import { allowed, folderTree, insideOf, sortOf, inDiary, keepDays, keepText, type EventLink, type Note, type SortKey } from '../../core/model';
 import { tieOf } from '../../core/ties';
 import type { FeedEvent } from '../../core/ics';
 import { nameOf } from '../../core/calendar';
@@ -52,7 +52,6 @@ import { sectionKey, dropNotes, Sidebar, type Section } from '../Sidebar';
 import { SuggestView } from '../SuggestView';
 import { useSyncTrouble, LoginButton } from '../Sync';
 import { SafeAsk } from '../SafeAsk';
-import { ClaudeLink } from '../ClaudeLink';
 import { LetIn } from '../LetIn';
 import { onlyIcons, widths, SideGrip, SIDE_ICONS, ListGrip, OneGrip, NoteGrip } from '../Grips';
 import { UpdateAsk } from '../UpdatePart';
@@ -63,10 +62,10 @@ import { actOn, insertText, saveAll } from './acts';
 import { useAddress } from './address';
 import { DragGhost, DropPane, PickNote } from './panes';
 import { Empty, FolderRows, NoteList } from './NoteList';
+import { SecondLogin } from '../SecondLogin';
 import { SelectionBar } from './SelectionBar';
 import { FolderBar } from './FolderBar';
 import { useSteps } from './steps';
-import { insideOf } from '../../core/room/bridge';
 import type { FolderPicks } from '../folderPick';
 
 interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boolean }
@@ -78,7 +77,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const s = useStore((x) => x);
   const { meta, settings } = s;
   const notes = s.shown;
-  /** 암호화한 메모만 연결했다. Drive, 업무위키, Claude용 사본이 없다 */
+  /** room은 1차 로그인한 화면이다. Inbox와 캘린더, 허가한 폴더만 있다. lite면 Drive, 업무위키, Claude용 사본이 없다 */
   const { lite, room } = s.safe;
   const { phone, lying, rail, tablet, zoom } = useDevice();
   const frame = useRef<HTMLDivElement>(null);
@@ -133,7 +132,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const settingBack = useRef<(() => boolean) | null>(null);
   /** 캘린더 프리셋을 고치는 창 */
   const [presets, setPresets] = useState(false);
-  /** 클로드 연결 창 */
+  /** 2차 로그인 창 */
   const [linking, setLinking] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
 
@@ -284,27 +283,27 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       searching && '찾는 중', picked.size && `${picked.size}개 고름`, showSettings && '설정', document.querySelector('.sheet') && '필기장이나 뷰어'
     ].filter(Boolean).join(', ');
   });
-  // QR을 다시 찍어 새로 열었으면 처음 화면으로 간다
+  // 다시 로그인해 새로 열었으면 처음 화면으로 간다
   const roomAt = useRef(room?.id);
   useEffect(() => {
     if (room && roomAt.current !== room.id) { setSection({ k: 'inbox' }); setPanes([null]); }
     roomAt.current = room?.id;
   }, [room]);
   // 보고 있던 폴더가 없어지면 남아 있는 위 폴더로, 그것도 없으면 Inbox로 간다
+  const may = useMemo(() => (room ? insideOf(meta.folders, allowed(meta)) : null), [room, meta]);
   const upper = useCallback((id: string) => {
     const tree = folderTree(meta.folders);
-    const may = room && insideOf(meta.folders, room.folders);
     let p = (tree.find((f) => f.id === id) ?? meta.folders.find((f) => f.id === id))?.parentId;
     for (let k = 0; p && !tree.some((f) => f.id === p) && k < 50; k++) p = meta.folders.find((f) => f.id === p)?.parentId;
     return p && (!may || may.has(p)) ? p : null;
-  }, [meta.folders, room]);
+  }, [meta.folders, may]);
   useEffect(() => {
-    if (section.k !== 'folder' || !s.ready || (folderTree(meta.folders).some((f) => f.id === section.id) && (!room || insideOf(meta.folders, room.folders).has(section.id)))) return;
+    if (section.k !== 'folder' || !s.ready || (folderTree(meta.folders).some((f) => f.id === section.id) && (!may || may.has(section.id)))) return;
     const p = upper(section.id);
     setSection(p ? { k: 'folder', id: p } : { k: 'inbox' });
-  }, [section, s.ready, meta.folders, room, upper]);
-  // 클로드 연결을 끊으면 없어지는 화면에 머물지 않는다
-  useEffect(() => { if (lite) setSection((x) => (['drive', 'wiki', 'suggest'].includes(x.k) ? { k: 'inbox' } : x)); }, [lite]);
+  }, [section, s.ready, meta.folders, may, upper]);
+  // 메뉴에 없는 화면에는 단축키로도 들어가거나 머물지 않는다
+  useEffect(() => { if (room ? !['inbox', 'calendar', 'folder', 'tag'].includes(section.k) : lite && ['drive', 'wiki', 'suggest'].includes(section.k)) setSection({ k: 'inbox' }); }, [room, lite, section.k]);
 
   const go = useCallback((x: Section) => {
     setSection(x);
@@ -478,7 +477,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   };
   Object.assign(hands, {
     open: (id: string) => openNote(id),
-    pickDir: (o, done) => (s.auth && !s.safe.lite ? setToUpload({ ...o, done }) : toast('드롭박스를 연결하면 Drive로 옮길 수 있습니다')),
+    pickDir: (o, done) => (s.auth && !s.safe.lite ? setToUpload({ ...o, done }) : toast('2차 로그인하면 Drive로 옮길 수 있습니다')),
     here: () => (searching || within ? null : section.k === 'folder' ? `folder:${section.id}` : section.k === 'inbox' || section.k === 'archive' ? section.k : null),
     visit: (to) => {
       if (to === 'calendar') void setSettings({ calView: 'month' });
@@ -496,14 +495,13 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     else openNote(i.noteId);
   };
   const writeDiary = async (date: string) => {
-    if (s.hide?.diary) return toast('이 PC에서는 일기를 숨겨 두었습니다. Setting의 잠금과 암호화에서 바꿀 수 있습니다');
     const { id, isNew } = await openDiary(date);
     show(id, { isNew });
   };
   /** 지금 보고 있는 메모. Claude에게 물을 때 함께 알려 준다. */
   const looking = notes.filter((n) => (picked.size ? picked.has(n.id) : panes.some((p) => p?.id === n.id)));
   const startAsk = () => {
-    if (lite) return toast('클로드를 연결하지 않은 기기입니다. 왼쪽 메뉴 맨 아래의 ‘클로드 연결’을 누르면 쓸 수 있습니다');
+    if (lite) return toast('2차 로그인하면 쓸 수 있습니다');
     // 캘린더의 맨 위 줄에는 찾기 칸이 없다
     if (calHead) setSection({ k: 'inbox' });
     setFinding(true);
@@ -511,7 +509,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     focusSearch();
   };
   const sendAsk = (text: string) => {
-    if (!text.trim()) return;
+    if (!text.trim() || lite) return;
     void askClaude(text.trim(), looking);
     setQ('');
     setAsk(false);
@@ -666,7 +664,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
         if (section.k === 'trash' || section.k === 'calendar') setSection({ k: 'inbox' });
         return focusSearch();
       case 'inbox': case 'reminders': case 'recent': case 'calendar': case 'suggest': case 'diary': case 'ledger':
-        if (((c === 'diary' || c === 'ledger') && s.hide?.diary) || (c === 'suggest' && lite)) return;
+        if (room ? c !== 'inbox' && c !== 'calendar' : lite && c === 'suggest') return;
         if (here && !dual && !aside) close();
         return go({ k: c });
       case 'prev': case 'next': return stepNote(c === 'next' ? 1 : -1);
@@ -674,7 +672,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       case 'date': return insertText(dayKey(new Date()), here?.id);
       case 'time': return insertText(hhmm(Date.now()), here?.id);
       case 'undo': return undoLast();
-      case 'settings': return setShowSettings(!showSettings);
+      case 'settings': return room ? undefined : setShowSettings(!showSettings);
       case 'lock': return lockWeb();
       case 'float':
         if (view !== 'split' || dual) return toast('계층형으로 메모를 볼 때 쓰는 단축키입니다');
@@ -907,9 +905,9 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
           <span className="chip word">고른 메모 {within.length}개<button type="button" onClick={() => setWithin(null)} aria-label="고른 메모에서 찾기 끝내기" title="전체에서 찾기"><X size={14} /></button></span>
         </div>
       )}
-      {needle && !within && !trash && <button type="button" className="ask-row" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
+      {needle && !within && !trash && !lite && <button type="button" className="ask-row" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
       {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
-      {trash && total > 0 && <p className="dim pane-note">{keepDays(meta) ? `Deleted에 넣은 지 ${keepText(keepDays(meta))}${josa(keepText(keepDays(meta)), '이')} 지난 메모는 완전히 지워집니다` : 'Deleted에 넣은 메모는 직접 지울 때까지 그대로 있습니다'}{!room && <button type="button" className="link" onClick={() => setShowSettings('find')}>기간 바꾸기</button>}</p>}
+      {trash && total > 0 && <p className="dim pane-note">{keepDays(meta) ? `Deleted에 넣은 지 ${keepText(keepDays(meta))}${josa(keepText(keepDays(meta)), '이')} 지난 메모는 완전히 지워집니다` : 'Deleted에 넣은 메모는 직접 지울 때까지 그대로 있습니다'}{!room && <button type="button" className="doc-link" onClick={() => setShowSettings('find')}>기간 바꾸기</button>}</p>}
       {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
       {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : list}
       {aside && fab}
@@ -970,7 +968,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
 
       {slides && <div className={`scrim${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />}
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
-        <Fence where="왼쪽 메뉴"><Sidebar section={section} go={go} away={slides && !drawer} icons={icons} picks={picksOf('side')} bar={folders.from === 'side' && folders.ids.size > 0} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openClaude={() => { setLinking(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} /></Fence>
+        <Fence where="왼쪽 메뉴"><Sidebar section={section} go={go} away={slides && !drawer} icons={icons} picks={picksOf('side')} bar={folders.from === 'side' && folders.ids.size > 0} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openLogin={() => { setLinking(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} /></Fence>
       </aside>
       {!slides && !halves && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={SIDE_ICONS} />}
 
@@ -989,7 +987,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
           })}
         </main>
       ) : own && section.k === 'calendar' ? (
-        <CalendarView phone={slides} bar={calHead ? calBar : null} openNote={openNote} remind={(d) => void remindOn(d)} writeFor={(e) => void writeFor(e)} busy={!!shown || showSettings !== false}
+        <CalendarView phone={slides} bar={calHead ? calBar : null} openNote={openNote} remind={room ? undefined : (d) => void remindOn(d)} writeFor={room ? undefined : (e) => void writeFor(e)} busy={!!shown || showSettings !== false}
           findNotes={(text) => { go({ k: 'inbox' }); setQ(text); }} />
       ) : own && section.k === 'suggest' ? (
         <SuggestView openNote={openNote} openSettings={() => setShowSettings(true)} />
@@ -1032,7 +1030,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       <DragGhost />
       <Fence where="클립보드 물음" hide><ShelfAsk /></Fence>
       <Fence where="클립보드" hide><Shelf open={openHeld} phone={phone} /></Fence>
-      {linking && <Fence where="클로드 연결" close={() => setLinking(false)}><ClaudeLink close={() => smooth('fade', () => setLinking(false))} toSafe={() => setShowSettings('safe')} /></Fence>}
+      {linking && <Fence where="2차 로그인" close={() => setLinking(false)}><SecondLogin close={() => smooth('fade', () => setLinking(false))} /></Fence>}
       {asker && s.ready && <Fence where="로그인 허용" close={answered}><LetIn text={asker} close={() => smooth('fade', answered)} toSafe={() => setShowSettings('safe')} /></Fence>}
     </div>
   );

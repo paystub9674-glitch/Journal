@@ -492,9 +492,10 @@ html[data-keys] {
 .vault-form > p { margin: 0; }
 /* 로그인과 암호화 */
 .sign-in { display: grid; align-content: center; justify-items: center; gap: 14px; width: min(440px, calc(100% - 40px)); min-height: 100dvh; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top)) 0 28px; }
-.sign-in h1 { font-size: 24px; } .sign-in p { margin: 0; } .sign-in > :is(p, details, .qr-login) { width: 100%; } .sign-in .field-row { padding: 0; } .sign-in .vault-form { width: 100%; }
+.sign-in p { margin: 0; } .sign-in > :is(p, details, .qr-login) { width: 100%; } .sign-in .field-row { padding: 0; } .sign-in .vault-form { width: 100%; }
 .sign-in details { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; } .sign-in details > :not(summary) { margin-top: 10px; }
-.qr-login { display: grid; gap: 12px; } .qr-login ol { margin: 0; padding-left: 22px; } .qr-login li + li { margin-top: 6px; } .qr-login p { margin: 0; } .qr-login .vault-form { width: 100%; }
+.sign-in .other-way { justify-items: center; border: 0; text-align: center; } .sign-in .other-way > summary { width: fit-content; margin: 0 auto; color: var(--dim); font-size: 13px; font-weight: 400; } .sign-in .other-way .field-row { justify-content: center; } .sign-in .other-way .field-row input { min-width: 0; }
+.qr-login { display: grid; gap: 12px; justify-items: center; } .qr-login p { margin: 0; } .qr-login .vault-form { width: 100%; }
 .qr-pair { display: flex; align-items: center; justify-content: center; gap: 26px; flex-wrap: wrap; }
 .qr { display: block; width: min(232px, 66vw); aspect-ratio: 1; border-radius: 10px; border: 1px solid var(--line); }
 .qr.late { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 12px; text-align: center; }
@@ -502,16 +503,15 @@ html[data-keys] {
 .spare { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; width: 100%; padding: 0 !important; list-style: none; user-select: none; }
 .spare li { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; } .spare small { color: var(--dim); } .spare b { font: 700 20px/1.2 var(--note-font); letter-spacing: 0.08em; }
 .plain-list { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
-.pick-room { display: grid; gap: 10px; width: 100%; } .pick-room .seg { width: 100%; } .pick-room .seg button { flex: 1; } .pick-room .check-row { min-height: 40px; font-size: 14.5px; } .pick-room .check-row.root .grow { font-weight: 700; }
-.pick-list { max-height: min(270px, 34dvh); overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; }
-/* 고른 폴더만 연 화면의 남은 시간. 메모를 덮지 않게 화면 전체를 그만큼 줄인다 */
+.pick-list { max-height: min(340px, 44dvh); overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; } .pick-list .check-row { min-height: 40px; font-size: 14.5px; } .pick-list .check-row.root .grow { font-weight: 700; }
+/* 1차 로그인한 화면에서 알릴 것. 메모를 덮지 않게 화면 전체를 그만큼 줄인다 */
 .room-line { position: fixed; z-index: 58; inset: auto 0 0; display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 44px; padding: 4px 16px calc(4px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--surface); font-size: 14px; } .room-line .btn { min-height: 34px; padding: 0 12px; white-space: nowrap; }
-/* 메모 창과 필기장을 열어 두어도 남은 시간이 보인다. QR 창은 필기장 위에 뜬다 */
+/* 메모 창과 필기장을 열어 두어도 이 줄이 보인다. QR 창은 필기장 위에 뜬다 */
 :root:has(.room-line) .app { height: calc(100dvh - var(--keys, 0px) - 44px); } :root:has(.room-line) :is(.modal, .sheet) { bottom: 44px; } .modal:has(.let-in) { z-index: 64; } :root:has(.room-line) .toasts { bottom: calc(58px + var(--safe-b)); }
 .copy-line { overflow-wrap: anywhere; } .wide-bar { width: 100%; height: 8px; accent-color: var(--accent); }
 .field-row.wrap { flex-wrap: wrap; }
-:is(.safe-ask, .let-in, .claude-link) { width: min(440px, 100%); } :is(.safe-ask, .let-in, .claude-link) .vault-form { width: 100%; } :is(.safe-ask, .let-in, .claude-link) p { margin: 0; } .ask-save .pair-number { font-size: 54px; }
-:is(.safe-ask, .let-in, .claude-link) .field-row { padding: 0; flex-wrap: wrap; } :is(.safe-ask, .let-in, .claude-link) .field-row .btn { flex: 1 0 auto; width: auto; } :is(.safe-ask, .let-in, .claude-link) .field-row input { min-width: 140px; }
+:is(.safe-ask, .let-in, .second-login) { width: min(440px, 100%); } :is(.safe-ask, .let-in, .second-login) .vault-form { width: 100%; } :is(.safe-ask, .let-in, .second-login) p { margin: 0; } .ask-save .pair-number { font-size: 54px; }
+:is(.safe-ask, .let-in, .second-login) .field-row { padding: 0; flex-wrap: wrap; } :is(.safe-ask, .let-in, .second-login) .field-row .btn { flex: 1 0 auto; width: auto; } :is(.safe-ask, .let-in, .second-login) .field-row input { min-width: 140px; }
 
 .ProseMirror { outline: none; min-height: 120px; font-size: 16px; line-height: 1.7; }
 .ProseMirror > * { margin: 0 0 4px; }

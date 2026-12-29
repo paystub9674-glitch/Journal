@@ -1,5 +1,5 @@
 /* 구독하는 달력과 휴대폰의 캘린더 */
-import { dropFeed, editFeed, kvGet, kvSet } from '../db';
+import { dropFeed, editFeed, inMemory, kvGet, kvSet } from '../db';
 import { uid, type Feed, type Preset, type Tidy } from '../model';
 import { editIcs, type EventEdit, type EventFields } from '../ics';
 import { presetsOf, canEdit } from '../phonecal';
@@ -57,7 +57,8 @@ let reading: Promise<void> | null = null;
  */
 export const readPhone = (all = false): Promise<void> => (reading ??= readNow(all).finally(() => (reading = null)));
 async function readNow(all: boolean) {
-  if (!isNative || !(await Native.calState()).ok) return;
+  // 1차 로그인한 화면은 건네받은 캘린더만 보인다
+  if (!isNative || inMemory() || !(await Native.calState()).ok) return;
   const have = (await kvGet<Record<string, string>>('calMarks')) ?? {};
   const known = new Map(state.meta.feeds.map((f) => [f.id, f]));
   const { list } = await Native.calRead({ have: all ? {} : have, drop: all ? [] : state.meta.feeds.filter((f) => f.deleted).map((f) => f.id) });
@@ -109,7 +110,7 @@ export async function changeEvent(e: { feed: string; op: EventEdit['op']; scope?
     const got = await editIcs(state.feeds[feed.id]?.text ?? '', order);
     if (!got) return toast('그 사이에 지워졌거나 바뀐 일정입니다'), false;
     if (isNative && onPhone.size === 0) await readPhone();
-    if (onPhone.has(feed.id)) {
+    if (onPhone.has(feed.id) && !inMemory()) {
       const { ok } = await Native.calApply({ edit: got.edit });
       if (!ok) return toast('휴대폰의 캘린더에서 이 일정을 찾지 못했습니다'), false;
       await readPhone();

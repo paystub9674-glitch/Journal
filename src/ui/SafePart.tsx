@@ -1,16 +1,14 @@
 import { Check } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { beginAuth, finishAuth, type Auth } from '../core/dropbox';
 import { newSpare, readSpare } from '../core/keys';
 import type { Log } from '../core/log';
-import { josa } from '../core/josa';
 import { lacks, SAFE_KEY } from '../core/login';
-import { isRoot } from '../core/model';
 import { isNative, Native } from '../core/native';
-import { getState, LITE_HIDE, logoutAll, prepareSafe, renewSafe, safeDevices, setSettings, shutRoom, startSafe, startUndo, stopSafe, stopUndo, syncNow, toast, useStore } from '../core/store';
+import { getState, logoutAll, prepareSafe, renewSafe, safeDevices, shutRoom, startSafe, startUndo, stopSafe, stopUndo, syncNow, toast, useStore } from '../core/store';
+import { AllowFolders } from './AllowFolders';
 import { SafeAppHelp, say } from './DropboxLogin';
 import { Sending } from './LetIn';
-import { flatFolders } from './menus';
 import { hourOf } from './Room';
 import { SafeOpen } from './SafeAsk';
 import { isOffline } from '../core/net';
@@ -25,7 +23,7 @@ const going = (): Going | null => readJson(localStorage.getItem(GOING), withText
 export function SafePart({ toBackup }: { toBackup: () => void }) {
   const safe = useStore((s) => s.safe);
   const auth = useStore((s) => !!s.auth);
-  if (safe.lite) return <LitePart />;
+  if (safe.lite) return null;
   if (safe.step) return <Moving />;
   if (safe.need)
     return (
@@ -34,7 +32,7 @@ export function SafePart({ toBackup }: { toBackup: () => void }) {
         <SafeOpen />
       </section>
     );
-  if (safe.on) return <><SafeOn /><QrPart /><OffPart /></>;
+  if (safe.on) return <><SafeOn /><FirstPart /><OffPart /></>;
   if (safe.next) return <MovePart />;
   return <SafeSetup linked={auth} toBackup={toBackup} />;
 }
@@ -52,10 +50,10 @@ function SafeSetup({ linked, toBackup }: { linked: boolean; toBackup: () => void
       {rest && <RestNote />}
       {step === 'about' && (
         <>
-          <p>메모, 사진과 파일, 필기, 이전 버전, 일정을 이 기기에서 암호화한 다음 드롭박스에 올립니다. 드롭박스 계정에 로그인한 사람도 읽을 수 없습니다. 외울 암호는 없습니다. 다른 PC에서는 Journal을 설치한 휴대폰의 카메라로 QR을 찍어 로그인하고, 암호화한 메모만 보게 됩니다.</p>
+          <p>메모, 사진과 파일, 필기, 이전 버전, 일정을 이 기기에서 암호화한 다음 드롭박스에 올립니다. 드롭박스 계정에 로그인한 사람도 읽을 수 없습니다. 외울 암호는 없습니다. 암호화하면 1차 로그인(QR)을 쓸 수 있습니다.</p>
           <ul className="plain-list">
             <li>휴대폰이 없을 때를 위해 <b>복구 열쇠</b>를 종이에 적어 둡니다. <b>로그인한 기기를 모두 잃고 복구 열쇠도 잃으면 아무도 메모를 되찾을 수 없습니다.</b></li>
-            {!isNative && <li>되도록 <b>휴대폰에서 시작하세요.</b> 그러면 PC와 태블릿은 QR만 찍으면 열립니다. 여기서 시작하면 휴대폰에는 복구 열쇠를 한 번 넣어야 합니다.</li>}
+            {!isNative && <li>되도록 <b>휴대폰에서 시작하세요.</b> 그러면 다른 기기는 QR만 찍으면 열립니다. 여기서 시작하면 휴대폰에는 복구 열쇠를 한 번 넣어야 합니다.</li>}
             <li>Claude가 읽는 글 사본(<b>/Journal/claude</b>)과 업무위키 폴더는 Claude가 읽을 수 있도록 암호화하지 않습니다. 보이고 싶지 않은 메모는 메모 메뉴의 <b>Claude에게 보이지 않기</b>로 뺍니다.</li>
             <li>파일의 이름(무작위 번호나 날짜)과 크기, 올린 때는 가려지지 않습니다.</li>
             <li>나중에 암호화를 끄고 원래대로 되돌릴 수 있습니다. 그래도 시작하기 전에 전체 백업을 하나 만들어 두세요.</li>
@@ -309,7 +307,7 @@ function OffStart({ run, back, setMsg }: { run: () => Promise<void>; back: () =>
       <p>메모를 하나씩 풀어 올리고, 다시 받아 암호화한 것과 똑같은지 확인합니다. <b>모두 확인한 다음에 암호화했던 폴더를 비웁니다.</b></p>
       <ul className="plain-list">
         <li>드롭박스로 로그인한 기기는 아무것도 묻지 않고 이어집니다.</li>
-        <li>QR이나 복구 열쇠로 로그인한 기기는 로그아웃됩니다. 그 기기에서만 쓰고 올리지 못한 글은 남아 있고, 드롭박스로 로그인하면 합쳐집니다.</li>
+        <li>1차 로그인한 화면은 로그아웃됩니다.</li>
         <li>복구 열쇠를 적은 종이는 더 쓰이지 않습니다. 다시 암호화하면 새로 만듭니다.</li>
       </ul>
       {list}
@@ -350,16 +348,14 @@ function SafeOn() {
   );
 }
 
-/** QR로 로그인시키는 방법과 로그인한 기기를 끊는 일 */
-/** 지금 고른 폴더로 열어 준 화면 */
+/* ---------- 1차 로그인 ---------- */
+/** 지금 열어 둔 1차 로그인 */
 function LentPart() {
   const lent = useStore((s) => s.safe.lent);
-  const folders = useStore((s) => s.meta.folders);
   const [busy, setBusy] = useState(false);
   if (!lent) return null;
-  const names = lent.folders.map((id) => folders.find((f) => f.id === id && !f.deleted)?.name).filter(Boolean).join(', ');
   const shut = async () => {
-    if (!window.confirm('열어 준 화면을 로그아웃시킬까요? 거기서 고쳐 드롭박스에 올린 것은 원래 메모에 넣습니다.')) return;
+    if (!window.confirm('1차 로그인한 화면을 로그아웃시킬까요? 거기서 고쳐 올린 것은 그대로 남습니다.')) return;
     setBusy(true);
     try {
       await shutRoom();
@@ -372,14 +368,15 @@ function LentPart() {
   };
   return (
     <div className="lent">
-      <p><Check size={16} className="inline-ok" /> <b>{names || '고른 폴더'}</b>{josa(names || '고른 폴더', '을')} 열어 주었습니다. {hourOf(lent.until)}까지 쓸 수 있습니다.</p>
+      <p><Check size={16} className="inline-ok" /> {hourOf(lent.until)}까지 로그인되어 있습니다.</p>
       <Sending />
       <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void shut()}>{busy ? '끊는 중…' : '지금 로그아웃시키기'}</button></div>
     </div>
   );
 }
 
-function QrPart() {
+/** 1차 로그인에 보일 폴더와, 로그인한 화면을 끊는 일 */
+function FirstPart() {
   const [link, setLink] = useState<{ on: boolean; can: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const look = () => { if (isNative) void Native.linkState().then(setLink, () => {}); };
@@ -389,11 +386,11 @@ function QrPart() {
     return () => document.removeEventListener('visibilitychange', look);
   }, []);
   const all = async () => {
-    if (!window.confirm('QR로 로그인한 기기를 모두 로그아웃시킬까요? 그 기기는 더 받아 가거나 올리지 못합니다. 이미 받아 둔 메모는 그 기기에 남아 있습니다.')) return;
+    if (!window.confirm('QR로 로그인한 기기를 모두 로그아웃시킬까요? 다음에 QR을 찍을 때 드롭박스에서 한 번 허용해야 합니다.')) return;
     setBusy(true);
     try {
       await logoutAll();
-      toast('모두 로그아웃시켰습니다. 다음에 QR을 찍을 때 드롭박스에서 한 번 허용해 주세요');
+      toast('모두 로그아웃시켰습니다');
     } catch (e) {
       toast(say(e));
     } finally {
@@ -402,51 +399,17 @@ function QrPart() {
   };
   return (
     <section>
-      <h3>다른 기기에서 로그인하기</h3>
-      <p>다른 PC에서 Journal의 웹 주소를 열면 QR과 두 자리 숫자가 나옵니다. {isNative ? '이 휴대폰' : 'Journal이 설치된 휴대폰'}의 기본 카메라로 찍고, 무엇을 열지 고른 다음 지문을 대면 그 PC가 열립니다.</p>
-      <ul className="plain-list">
-        <li><b>고른 폴더만</b>: 고른 폴더의 메모만 보이고 나머지는 제목도 볼 수 없습니다. 그 PC에 저장하지 않고, 창을 닫거나 8시간이 지나면 로그아웃됩니다. 거기서 고친 글은 휴대폰에서 Journal을 열 때 원래 메모에 들어갑니다.</li>
-        <li><b>모든 메모</b>: 나만 쓰는 PC에서 고릅니다. 암호화한 메모가 모두 보이고 로그아웃할 때까지 그대로 있습니다. 드롭박스의 다른 파일과 업무위키는 보이지 않습니다.</li>
-      </ul>
+      <h3>1차 로그인</h3>
       <LentPart />
+      <p>보일 폴더를 고르세요. 잠겨진 메모와 일기는 보이지 않습니다.</p>
+      <AllowFolders />
       {link?.can && (
         <>
-          <p>{link.on ? <><Check size={16} className="inline-ok" /> 카메라로 찍은 QR을 Journal로 바로 엽니다.</> : <>카메라로 찍은 QR은 브라우저에서 한 번 열린 다음 <b>Journal로 열기</b>를 눌러야 합니다. 바로 열리게 하려면 아래를 눌러 <b>링크 추가</b>에서 <b>paystub9674-glitch.github.io</b>를 켜세요.</>}</p>
-          {!link.on && <div className="field-row"><button type="button" className="btn ghost" onClick={() => void Native.openLinkSettings()}>QR을 Journal로 바로 열기</button></div>}
+          <p>{link.on ? <><Check size={16} className="inline-ok" /> 카메라로 찍은 QR을 앱으로 바로 엽니다.</> : <>QR을 앱으로 바로 열려면 아래를 눌러 <b>링크 추가</b>에서 <b>paystub9674-glitch.github.io</b>를 켜세요.</>}</p>
+          {!link.on && <div className="field-row"><button type="button" className="btn ghost" onClick={() => void Native.openLinkSettings()}>QR을 앱으로 바로 열기</button></div>}
         </>
       )}
-      <details>
-        <summary>로그인한 PC를 잃어버렸거나 로그아웃하지 않고 왔을 때</summary>
-        <p>아래를 누르면 QR로 로그인한 기기가 모두 로그아웃되어 새 메모를 받아 가지 못합니다. 클로드를 연결한 기기는 그대로입니다. 그 기기에 이미 받아 둔 메모까지 지우지는 못하므로, 그 PC에 손댈 수 있으면 거기서 로그아웃하는 것이 가장 확실합니다.</p>
-        <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void all()}>{busy ? '끊는 중…' : 'QR로 로그인한 기기 모두 로그아웃'}</button></div>
-      </details>
+      <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void all()}>{busy ? '끊는 중…' : 'QR로 로그인한 기기 모두 로그아웃'}</button></div>
     </section>
-  );
-}
-
-/* ---------- 암호화한 메모만 연결한 기기 ---------- */
-function LitePart() {
-  const hide = useStore((s) => s.settings.hide) ?? LITE_HIDE;
-  const folders = useStore((s) => s.meta.folders);
-  const list = useMemo(() => flatFolders(folders).filter(({ f }) => !isRoot(f.id)), [folders]);
-  const set = (p: Partial<typeof hide>) => void setSettings({ hide: { ...hide, ...p } });
-  return (
-    <>
-      <section>
-        <h3>메모 암호화</h3>
-        <p><Check size={16} className="inline-ok" /> 이 기기에는 암호화한 메모만 연결했습니다. 드롭박스의 다른 파일, 업무위키, Claude용 사본은 보이지 않습니다. 모두 쓰려면 왼쪽 메뉴 맨 아래의 <b>클로드 연결</b>을 누르세요.</p>
-        <p className="dim">로그아웃할 때까지 묻지 않고 열립니다. {isNative ? '' : '이 PC의 윈도우 계정을 쓰는 사람은 이 브라우저로 메모를 볼 수 있으니, 여럿이 쓰는 PC라면 다 쓴 다음 ‘동기화’에서 로그아웃하거나 아래의 브라우저 잠금을 켜세요. '}복구 열쇠는 클로드를 연결한 기기에서만 새로 만들 수 있습니다.</p>
-      </section>
-      <section>
-        <h3>이 기기에서 숨길 것</h3>
-        <p>고른 것은 목록, 찾기, 캘린더, 알림에 나오지 않습니다. 이 기기의 화면에서만 숨기며 다른 기기에는 그대로 보입니다.</p>
-        <label className="check-row"><input type="checkbox" checked={hide.diary} onChange={(e) => set({ diary: e.target.checked })} /><span className="grow">일기와 가계부</span></label>
-        {list.map(({ f, depth }) => (
-          <label className="check-row" key={f.id} style={{ paddingLeft: Math.min(Math.max(depth - 1, 0), 6) * 16 }}>
-            <input type="checkbox" checked={hide.folders.includes(f.id)} onChange={(e) => set({ folders: e.target.checked ? [...hide.folders, f.id] : hide.folders.filter((x) => x !== f.id) })} /><span className="grow">{f.name}</span>
-          </label>
-        ))}
-      </section>
-    </>
   );
 }

@@ -168,7 +168,7 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
   for (const r of await allRecs()) if (!r.rev && isDead(gone[r.id]) && (await vanished(dbx, r.id))) changed++;
   // 완전히 지운 메모의 첨부를 치우는 사이 다른 기기가 그 메모를 되살렸으면, 첨부도 되돌린다
   const dead = [...latest.values()].flatMap((e) => (e['.tag'] === 'deleted' && e.path_lower.startsWith(FILES) && !e.path_lower.slice(FILES.length).includes('/') ? [e.path_lower.slice(FILES.length)] : []));
-  // 고른 폴더만 연 화면에는 아직 오지 않은 첨부가 있을 수 있으므로, 없어졌다고 알려 온 것만 본다
+  // 1차 로그인한 화면에는 아직 오지 않은 첨부가 있을 수 있으므로, 없어졌다고 알려 온 것만 본다
   if (isRoom(dbx) ? cursor && dead.length : dead.length || (!cursor && !fresh)) {
     const used = new Set((await allRecs()).flatMap((r) => noteFiles(r.note)));
     await needFiles(dbx, cursor ? dead.filter((f) => used.has(f)) : [...used].filter((f) => !latest.has(filePath(f))));
@@ -182,7 +182,7 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
     changed += rest.length;
   }
   await on.pulled(changed);
-  await apart('일정 옮기기', () => takeEdits(dbx, live));
+  if (!isRoom(dbx)) await apart('일정 옮기기', () => takeEdits(dbx, live));
   let alerted: string[] = [];
   let orders: OrderFile[] = [];
   // 암호화한 메모만 연결한 기기에서는 그 폴더 밖을 볼 수 없다. 여기부터는 목록에 없으므로 할 일도 없다.

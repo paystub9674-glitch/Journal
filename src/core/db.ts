@@ -14,7 +14,7 @@ export interface Rec {
   was?: Note | null;
   /** 올리기 시작했지만 잘 올라갔는지 답을 받지 못한 글을 줄인 값들(gone.ts의 mark) */
   sent?: string[];
-  /** 고른 폴더만 연 방(room/info.ts)에서 가져온 그대로라 이 기기에서 쓴 것이 아닌 글을 줄인 값과, 그 방 */
+  /** 1차 로그인에 쓰는 방(room/info.ts)에서 가져온 그대로라 이 기기에서 쓴 것이 아닌 글을 줄인 값과, 그 방 */
   lent?: { m: string; room: string };
 }
 
@@ -525,4 +525,11 @@ export async function goMemory() {
   await dbp?.then((d) => d.close(), () => {});
   held = null;
   newMemory();
+}
+/** 메모리에 두던 것을 버리고 다시 이 브라우저에 저장한다. 1차 로그인한 화면이 2차 로그인할 때 쓴다 */
+export async function goDisk() {
+  await wipe();
+  ram = false;
+  dbp = live = null;
+  held = null;
 }

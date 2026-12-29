@@ -54,7 +54,8 @@ export function DayPanel({ day, items, openNote, grab, view, add, remind }: {
   view: (e: FeedEvent) => void;
   /** 새 일정을 넣을 수 있는 캘린더가 있을 때만 */
   add?: (date: string) => void;
-  remind: (date: string) => void;
+  /** 1차 로그인한 화면에는 리마인더가 보이지 않으므로 없다 */
+  remind?: (date: string) => void;
 }) {
   return (
     <>
@@ -62,7 +63,7 @@ export function DayPanel({ day, items, openNote, grab, view, add, remind }: {
         <h2>{dayTitle(day)}</h2>
         <span className="grow" />
         {add && <button type="button" className="btn ghost" onClick={() => add(day)}><CalendarPlus size={17} /> 일정</button>}
-        <button type="button" className="btn ghost" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={17} /> {add ? '알림' : '이날 알림'}</button>
+        {remind && <button type="button" className="btn ghost" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={17} /> {add ? '알림' : '이날 알림'}</button>}
       </div>
       <div className="cal-list">
         {items.length ? items.map((x) => <Row key={x.key} x={x} openNote={openNote} grab={grab} view={view} />) : <p className="side-empty">예정된 일이 없습니다</p>}
@@ -122,7 +123,7 @@ export function DayPop({ day, today, items, page, keys, go, openNote, view, edit
   view: (e: FeedEvent) => void;
   edit: (e: FeedEvent) => void;
   add?: (date: string) => void;
-  remind: (date: string) => void;
+  remind?: (date: string) => void;
   close: () => void;
 }) {
   const notes = useNotes();
@@ -174,7 +175,7 @@ export function DayPop({ day, today, items, page, keys, go, openNote, view, edit
           <h2 className={day === today ? 'now' : ''}>{dayTitle(day)}{day.slice(0, 4) !== today.slice(0, 4) && <small className="dim"> {day.slice(0, 4)}</small>}</h2>
           <button type="button" className="icon" onClick={() => go(addDays(day, 1))} aria-label="다음 날" title={page ? '다음 날' : '다음 날 (L, →)'}><ChevronRight size={22} /></button>
           <span className="grow" />
-          <button type="button" className="icon" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={20} /></button>
+          {remind && <button type="button" className="icon" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={20} /></button>}
           {add && <button type="button" className="icon" onClick={() => add(day)} aria-label="새 일정" title={page ? '새 일정' : '새 일정 (C)'}><CalendarPlus size={20} /></button>}
         </div>
         <div className="day-list" ref={list}>

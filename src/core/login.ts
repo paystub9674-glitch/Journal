@@ -43,6 +43,52 @@ export async function login(appKey: string, guest = false) {
   location.assign(url);
 }
 
+/* 1차 로그인한 화면은 다른 주소로 가면 로그아웃된다. 드롭박스를 작은 창에 띄우고, 돌아온 그 창이 답만 넘기고 닫힌다. */
+const LINE = 'journal-dropbox';
+/** 평소의 로그인에는 나올 수 없는 글자를 써서 작은 창의 답인지 가린다 */
+const MARK = 'pop.';
+let stop: (() => void) | null = null;
+/** 작은 창에서 하던 로그인을 그만둔다 */
+export const stopLogin = () => stop?.();
+
+/** 작은 창이 드롭박스에서 돌아온 것이면 답을 넘기고 닫는다. 화면을 그리기 전에 불러 코드가 주소나 방문 기록에 남지 않게 한다. */
+export function takePop(): boolean {
+  if (!canLogin) return false;
+  const q = new URLSearchParams(location.search);
+  if (!q.get('state')?.startsWith(MARK)) return false;
+  history.replaceState(null, '', location.pathname);
+  const line = new BroadcastChannel(LINE);
+  line.postMessage(q.toString());
+  document.body.textContent = '로그인을 마쳤습니다. 이 창을 닫아 주세요.';
+  document.body.style.cssText = 'font: 16px/1.6 sans-serif; padding: 32px';
+  setTimeout(() => { line.close(); window.close(); }, 100);
+  return true;
+}
+
+/** 작은 창에서 로그인한다. 누른 바로 그때 불러야 창이 막히지 않는다. @returns 그만두었으면 null */
+export async function popLogin(appKey: string): Promise<Auth | null> {
+  stop?.();
+  const win = window.open('about:blank', LINE, 'popup,width=560,height=760');
+  if (!win) throw new Error('브라우저가 로그인 창을 막았습니다. 주소창 오른쪽의 막힌 창 표시를 눌러 허용한 다음 다시 눌러 주세요');
+  const back = backTo();
+  const { url, verifier, state } = await beginAuth(appKey, back, undefined, MARK);
+  const line = new BroadcastChannel(LINE);
+  const code = await new Promise<string | null>((ok, no) => {
+    stop = () => { try { win.close(); } catch { /* 이미 닫혔다 */ } ok(null); };
+    line.onmessage = ({ data }: MessageEvent<string>) => {
+      const q = new URLSearchParams(data);
+      // 내가 연 창의 답이 아니면 받지 않는다
+      if (q.get('state') !== state) return;
+      if (q.get('error') === 'access_denied') return ok(null);
+      const got = q.get('code');
+      if (got) ok(got);
+      else no(new DbxError(400, q.get('error_description') ?? q.get('error') ?? ''));
+    };
+    win.location.href = url;
+  }).finally(() => { line.close(); stop = null; });
+  return code ? finishAuth(appKey, verifier, code, back) : null;
+}
+
 /** 드롭박스에서 돌아온 것이면 주소에 붙은 코드를 떼어 낸다. 화면을 그리기 전에 불러 코드가 주소나 방문 기록에 남지 않게 한다. */
 export function takeReply(): URLSearchParams | null {
   if (!canLogin) return null;

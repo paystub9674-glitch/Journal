@@ -1,7 +1,7 @@
 import type { Auth, Pass } from './dropbox';
 import type { VaultFile } from './keys';
 import type { Given } from './room/info';
-import { fixBundle, readJson } from './shape';
+import { fixBundle, isObj, readJson } from './shape';
 import { fromB64, toB64 } from './vault';
 
 /*
@@ -10,23 +10,21 @@ import { fromB64, toB64 } from './vault';
  * 가는 길에서 누가 보거나 전달함에 남더라도 열 수 없다. 창을 닫거나 시간이 지나면 열쇠도 사라진다.
  *
  *   QR = https://…/Journal/#in=<공개 열쇠>            전달함(relay.ts)으로 받는다
- *                              <공개 열쇠>.d          이미 드롭박스에 연결한 기기. 드롭박스로 받는다
+ *                              <공개 열쇠>.d          이미 드롭박스에 연결했고 열쇠만 받으면 되는 기기. 드롭박스로 받는다
  *                              <공개 열쇠>.<challenge> 전달함을 쓸 수 없다. 드롭박스가 보여 주는 코드를 옮겨 적은 다음 드롭박스로 받는다
  */
 export type Way = 'relay' | 'dropbox' | 'code';
-/** 휴대폰이 건네는 것. 모든 메모를 여는 것과, 고른 폴더만 여는 것(room/info.ts)이 있다 */
+/** 휴대폰이 건네는 것. 드롭박스에 이미 연결한 기기에는 메모를 푸는 열쇠를, 그렇지 않은 화면에는 1차 로그인에 쓰는 방(room/info.ts)을 건넨다 */
 export type Bundle = Whole | Part;
 export interface Whole {
   v: 1;
   /** 메모를 푸는 열쇠 */
   raw: string;
   vault: VaultFile;
-  /** 암호화한 폴더만 보는 드롭박스 연결 */
-  app?: Auth;
   room?: undefined;
 }
 export interface Part {
-  v: 1;
+  v: 2;
   /** 그 방만 여는 열쇠. 다른 메모는 이것으로 풀리지 않는다 */
   raw: string;
   room: Given;
@@ -86,15 +84,19 @@ export async function wait(way: Way, challenge = ''): Promise<Waiting> {
   return {
     ...asked,
     async open(sealed) {
+      let old = false;
       try {
         const [from, iv, ct] = sealed.split('.').map(un64);
         const key = await shared(pair.privateKey, from, pub, from);
-        const b = readJson(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(asked.id) }, key, ct)), fixBundle);
-        if (b && fromB64(b.raw).length === 32) return b;
+        const b = readJson(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(asked.id) }, key, ct)), (v) => (isObj(v) ? v : null));
+        const ok = fixBundle(b);
+        if (ok && !ok.room === (way === 'dropbox') && fromB64(ok.raw).length === 32) return ok;
+        old = !!b && way !== 'dropbox';
       } catch {
         /* 아래에서 알린다 */
       }
-      throw new Error('받은 로그인 정보를 풀 수 없습니다. 새 QR로 다시 해 주세요');
+      // 8.7까지의 앱은 화면마다 폴더를 고르거나 모든 메모를 여는 열쇠를 건넸다
+      throw new Error(old ? '휴대폰의 앱을 새 버전으로 바꾼 다음 다시 해 주세요' : '받은 로그인 정보를 풀 수 없습니다. 새 QR로 다시 해 주세요');
     }
   };
 }

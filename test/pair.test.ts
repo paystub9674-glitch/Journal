@@ -2,10 +2,10 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeVault, newSpare } from '../src/core/keys';
-import { readAsk, sealFor, wait, type Bundle, type Way, type Whole } from '../src/core/pair';
+import { readAsk, sealFor, wait, type Bundle, type Part, type Way, type Whole } from '../src/core/pair';
 import { startMock } from './mock-dropbox.mjs';
 
-/* 휴대폰으로 QR을 찍어 로그인하는 일과, 그 기기에 클로드를 연결하고 끊는 일 */
+/* 휴대폰으로 QR을 찍어 1차 로그인하는 일과, QR 없이 로그인하는 일, 로그아웃 */
 const SPARE = newSpare();
 const SAFE = '/앱/Journal Safe';
 const auth = { appKey: 'k', refreshToken: 'refresh-ok', account: 'dbid:test' };
@@ -25,6 +25,7 @@ beforeEach(async () => {
   vi.stubGlobal('BroadcastChannel', class { postMessage() {} close() {} addEventListener() {} });
   vi.stubGlobal('location', { reload: vi.fn(), protocol: 'file:' });
   const quick = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('localStorage', { getItem: (k: string) => quick.get(k) ?? null, setItem: (k: string, v: string) => void quick.set(k, v), removeItem: (k: string) => void quick.delete(k) });
   return () => {
     vi.unstubAllGlobals();
@@ -33,13 +34,14 @@ beforeEach(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-const bundle = async (): Promise<Bundle> => ({ v: 1, ...(await makeVault(SPARE)), app });
+const bundle = async (): Promise<Whole> => ({ v: 1, ...(await makeVault(SPARE)) });
+const given = async (): Promise<Part> => ({ v: 2, raw: (await makeVault(SPARE)).raw, room: { id: 'a1', vault: 'v', until: Date.now() + 9e6 }, app: { appKey: 'SAFE', refreshToken: '', account: '', pass: { token: 'sl.x', until: Date.now() + 9e6 } } });
 
 describe('한 번만 쓰는 열쇠', () => {
   it('QR을 띄운 기기만 풀 수 있고, 두 화면의 숫자가 같다', async () => {
-    const b = await bundle();
     const proof = 'c'.repeat(43);
     for (const [way, more] of [['relay'], ['dropbox'], ['code', proof]] as [Way, string?][]) {
+      const b = way === 'dropbox' ? await bundle() : await given();
       const [me, other] = [await wait(way, more), await wait(way, more)];
       const ask = (await readAsk(me.text))!;
       expect(ask).toMatchObject({ way, id: me.id, number: me.number });
@@ -47,7 +49,7 @@ describe('한 번만 쓰는 열쇠', () => {
       expect(me.number).toMatch(/^[1-9]\d$/);
       const sealed = await sealFor(ask, b);
       expect(sealed.length).toBeLessThan(4000);
-      expect(sealed).not.toMatch(/refresh-app|wrapped/);
+      expect(sealed).not.toMatch(/sl\.x|wrapped/);
       expect(await me.open(sealed)).toEqual(b);
       await expect(other.open(sealed)).rejects.toThrow(/풀 수 없습니다/);
       await expect(me.open(`${sealed.slice(0, -4)}AAAA`)).rejects.toThrow(/풀 수 없습니다/);
@@ -96,7 +98,7 @@ async function device() {
 }
 type Device = Awaited<ReturnType<typeof device>>;
 const doc = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
-/** 메모를 암호화하고 클로드를 연결해 둔 휴대폰 */
+/** 메모를 암호화하고 2차 로그인해 둔 휴대폰 */
 async function phone() {
   const d = await device();
   await d.store.connect(auth);
@@ -122,29 +124,39 @@ const plain = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/
 const FENCED = ['/journal/files', '/journal/history', '/journal/notes', '/journal/where.json'];
 const link = `${SAFE.toLowerCase()}/link.json`;
 
-describe('QR로 로그인', () => {
-  it('찍어서 허용하면 드롭박스에 로그인하지 않고 암호화한 메모만 보인다', async () => {
+/** 폴더 하나와 그 안의 메모를 1차 로그인에 허가해 둔다 */
+async function office(ph: Device) {
+  const work = await ph.store.addFolder('공사', null);
+  await ph.store.addNote({ title: '공정표', folderId: work });
+  await ph.store.allowFolders([work], true);
+  await ph.store.syncNow();
+  return work;
+}
+
+describe('1차 로그인', () => {
+  it('찍어서 허용하면 드롭박스에 로그인하지 않고 Inbox와 허가한 폴더만 보인다', async () => {
     const ph = await phone();
+    await office(ph);
     const pc = await device();
     expect(await scan(ph, pc)).toBe(true);
-    expect(pc.s().safe).toMatchObject({ on: true, lite: true, guest: false, need: null });
+    await ph.store.syncNow();
+    await pc.store.syncNow();
+    expect(pc.s().safe).toMatchObject({ on: true, lite: true, guest: false, need: null, room: { until: expect.any(Number) } });
     expect(pc.s().sync.status).toBe('idle');
-    expect(pc.s().auth).toEqual(app);
-    expect(pc.all()).toEqual(['오늘', '회의']);
-    // 일기와 가계부는 처음부터 숨긴다
-    expect(pc.shown()).toEqual(['회의']);
-    // 여기서 쓴 것도 암호화한 폴더에만 올라가고 휴대폰에서 보인다
-    await pc.store.addNote({ title: '회사에서' });
+    // 받은 연결은 몇 시간이면 끝나고 다시 이을 수 없다
+    expect(pc.s().auth).toMatchObject({ appKey: 'SAFE', refreshToken: '', account: '' });
+    expect(pc.all()).toEqual(['공정표', '회의']);
+    await pc.store.addNote({ title: '여기에서 씀' });
     await pc.store.syncNow();
     await ph.store.syncNow();
-    expect(ph.all()).toEqual(['오늘', '회사에서', '회의']);
-    expect(plain()).toEqual(FENCED);
-    // 함께 쓰는 연결은 드롭박스에 그대로 적혀 있지 않다
+    expect(ph.all()).toEqual(['공정표', '여기에서 씀', '오늘', '회의']);
+    // 암호화하지 않은 자리에는 원래 열쇠를 감싼 파일 하나만 늘었다
+    expect(plain()).toEqual(['/journal/app/second.json', ...FENCED].sort());
     expect(mock.files.get(link)!.data.toString('latin1')).not.toContain('refresh-app');
-    // 이 기기에서는 다른 기기를 로그인시키거나 복구 열쇠를 바꿀 수 없다
+    // 이 화면에서는 다른 기기를 로그인시키거나 복구 열쇠를 바꿀 수 없다
     const ask = (await readAsk((await wait('relay')).text))!;
-    await expect(pc.store.letIn(ask)).rejects.toThrow(/클로드를 연결/);
-    await expect(pc.store.renewSafe(newSpare())).rejects.toThrow(/클로드를 연결/);
+    await expect(pc.store.letIn(ask)).rejects.toThrow(/드롭박스에 로그인/);
+    await expect(pc.store.renewSafe(newSpare())).rejects.toThrow(/드롭박스에 로그인/);
   }, 60_000);
 
   it('한 QR에는 한 번만 답하고, 받아 가지 않으면 치운다', async () => {
@@ -167,25 +179,38 @@ describe('QR로 로그인', () => {
     const text = (await takeHand(new Dropbox(app), '', w.id))!;
     expect(await ph.store.taken(ask)).toBe(true);
     await pc.store.enter(await w.open(text));
-    expect(pc.shown()).toEqual(['회의']);
+    await ph.store.syncNow();
+    await pc.store.syncNow();
+    expect(pc.all()).toEqual(['회의']);
   }, 60_000);
 
-  it('다른 드롭박스를 쓰는 휴대폰으로 찍으면 섞지 않는다', async () => {
-    const other = async () => ({ ...((await bundle()) as Whole), app });
+  it('이미 쓰고 있는 기기나 다른 드롭박스의 열쇠와는 섞지 않는다', async () => {
+    const other = await bundle();
     const ph = await phone();
     const pc = await device();
-    await expect(pc.store.enter(await other())).rejects.toThrow(/다른 드롭박스/);
+    await expect(pc.store.enter(other)).rejects.toThrow(/이미 로그인/);
     expect(pc.s().auth).toBeNull();
-    await scan(ph, pc);
-    await expect(pc.store.enter(await other())).rejects.toThrow(/다른 드롭박스/);
-    await expect(ph.store.enter(await other())).rejects.toThrow(/이미 로그인/);
-    expect(pc.all()).toEqual(['오늘', '회의']);
+    await expect(ph.store.enter(other)).rejects.toThrow(/이미 로그인/);
+    const locked = await device();
+    await locked.store.connect(auth, true);
+    await expect(locked.store.enter(other)).rejects.toThrow(/다른 드롭박스/);
+    expect(locked.s().safe.need).toBeTruthy();
+    expect(ph.all()).toEqual(['오늘', '회의']);
   }, 60_000);
+
+  it('8.7까지의 앱이 건넨 것이면 앱을 새 판으로 바꾸라고 알린다', async () => {
+    const whole = { ...(await bundle()), app };
+    const part = { v: 1, raw: whole.raw, app, room: { id: 'r', vault: 'v', until: Date.now() + 9e6, folders: ['f'], files: true } };
+    for (const b of [whole, part]) {
+      const w = await wait('relay');
+      await expect(w.open(await sealFor((await readAsk(w.text))!, b as unknown as Bundle))).rejects.toThrow(/새 버전/);
+    }
+  });
 });
 
-describe('휴대폰 없이 로그인', () => {
-  it('드롭박스에 로그인하고 복구 열쇠를 넣으면, 드롭박스 전체를 보는 연결은 끊고 암호화한 메모만 남긴다', async () => {
-    await phone();
+describe('QR 없이 로그인', () => {
+  it('드롭박스에 로그인하고 복구 열쇠를 넣으면 모두 쓸 수 있다', async () => {
+    const ph = await phone();
     const pc = await device();
     await pc.store.connect(auth, true);
     expect(pc.s().sync.status).toBe('locked');
@@ -195,13 +220,19 @@ describe('휴대폰 없이 로그인', () => {
     expect(await pc.store.openSafe(newSpare())).toBe(false);
     const was = mock.state.revoked;
     expect(await pc.store.openSafe(SPARE)).toBe(true);
-    expect(mock.state.revoked).toBe(was + 1);
-    expect(pc.s().auth).toEqual(app);
-    expect(pc.s().safe).toMatchObject({ on: true, lite: true, guest: false });
-    expect(pc.shown()).toEqual(['회의']);
+    expect(mock.state.revoked).toBe(was);
+    expect(pc.s().auth).toEqual(auth);
+    expect(pc.s().safe).toMatchObject({ on: true, lite: false, guest: false });
+    expect(pc.shown()).toEqual(['오늘', '회의']);
+    // 이제 이 기기에서도 다른 기기를 로그인시킬 수 있다
+    const third = await device();
+    expect(await scan(pc, third)).toBe(true);
+    await ph.store.syncNow();
+    await third.store.syncNow();
+    expect(third.all()).toEqual(['회의']);
   }, 60_000);
 
-  it('암호화하기 전부터 쓰던 기기는 QR을 찍어도 복구 열쇠를 넣어도 클로드 연결이 그대로다', async () => {
+  it('드롭박스에는 이미 로그인한 기기는 QR을 찍어도 복구 열쇠를 넣어도 모두 쓸 수 있다', async () => {
     const [a, b] = [await device(), await device()];
     for (const d of [a, b]) await d.store.connect(auth);
     const ph = await phone();
@@ -227,51 +258,60 @@ describe('휴대폰 없이 로그인', () => {
   }, 60_000);
 });
 
-describe('클로드 연결', () => {
-  it('연결하면 모두 쓸 수 있고, 끊으면 다시 암호화한 메모만 남는다', async () => {
-    const ph = await phone();
-    const pc = await device();
-    await scan(ph, pc);
-    const n = pc.s().notes.length;
-    await pc.store.addNote({ title: '올리기 전에 쓴 글' });
-    await pc.store.connect(auth);
-    expect(pc.s().safe).toMatchObject({ on: true, lite: false, root: SAFE });
-    expect(pc.s().auth).toEqual(auth);
-    expect(pc.shown()).toEqual(['오늘', '올리기 전에 쓴 글', '회의']);
-    expect(plain()).toEqual(FENCED);
-    // 이제 이 기기에서도 다른 기기를 로그인시킬 수 있다
-    const third = await device();
-    await scan(pc, third);
-    expect(third.all()).toHaveLength(n + 1);
+/** 8.7에서 QR을 찍어 모든 메모를 열어 둔 기기. @param cut 새 판으로 처음 열었을 때 올리지 못하게 한다 */
+async function old87(ph: Device, title: string) {
+  const d = await device();
+  const own = globalThis.indexedDB;
+  const { raw, vault } = (await ph.db.kvGet<Whole>('safe'))!;
+  await d.db.kvSetAll({ auth: app, account: app.account, root: null, safe: { raw, root: '', vault, lite: true } });
+  await d.store.addNote({ title });
+  mock.state.cut = (url: string) => (/upload/.test(url) ? 'before' : null);
+  await (await import('../src/core/store/safe')).resafe();
+  await d.store.syncNow();
+  mock.state.cut = undefined;
+  expect(d.s().safe).toMatchObject({ on: true, lite: true });
+  return { ...d, own };
+}
 
-    const was = mock.state.revoked;
-    expect(await pc.store.leaveClaude()).toBe(true);
-    expect(mock.state.revoked).toBe(was + 1);
-    expect(pc.s().safe).toMatchObject({ on: true, lite: true });
-    expect(pc.s().auth).toEqual(app);
-    expect(pc.shown()).toEqual(['올리기 전에 쓴 글', '회의']);
-    // 연결을 오가도 메모를 다시 올리거나 새로 만들지 않는다
-    mock.calls.length = 0;
-    await pc.store.syncNow();
+describe('8.7에서 QR로 모든 메모를 열어 둔 기기', () => {
+  it('모두 올린 다음 로그아웃해 다시 로그인하게 한다. 올리지 못한 글이 있으면 기다린다', async () => {
+    const ph = await phone();
+    const d = await old87(ph, '올리지 못한 글');
+    expect(d.all()).toEqual(['오늘', '올리지 못한 글', '회의']);
+    expect(await d.db.kvGet('auth')).toEqual(app);
+    const [was, seen] = [mock.state.revoked, vi.mocked(location.reload).mock.calls.length];
+    await d.store.syncNow();
+    await vi.waitFor(() => expect(vi.mocked(location.reload).mock.calls.length).toBeGreaterThan(seen));
+    // 다른 기기도 함께 쓰는 연결이라 드롭박스에서 끊지는 않는다
+    expect(mock.state.revoked).toBe(was);
     await ph.store.syncNow();
-    expect(pc.s().sync.status).toBe('idle');
-    expect(mock.calls.filter((c: string) => c.includes('delete')).length).toBe(0);
-    expect(ph.all()).toHaveLength(n + 1);
+    expect(ph.all()).toEqual(['오늘', '올리지 못한 글', '회의']);
+    vi.resetModules();
+    globalThis.indexedDB = d.own;
+    const db = await import('../src/core/db');
+    expect(await db.allRecs()).toEqual([]);
+    expect(await db.kvGet('auth')).toBeFalsy();
+    expect(await db.kvGet('safe')).toBeFalsy();
   }, 60_000);
 
-  it('메모가 없는 드롭박스로는 연결하지 않고 그 연결을 바로 끊는다', async () => {
+  it('드롭박스에 로그인하면 받아 둔 메모를 그대로 두고 모두 쓸 수 있다', async () => {
     const ph = await phone();
-    const pc = await device();
-    await scan(ph, pc);
+    const d = await old87(ph, '올리기 전에 쓴 글');
+    // 메모가 없는 드롭박스로는 연결하지 않고 그 연결을 바로 끊는다
     const where = mock.files.get('/journal/where.json')!.data.toString();
     mock.put('/Journal/where.json', JSON.stringify({ ...JSON.parse(where), id: 'other' }));
     const was = mock.state.revoked;
-    await expect(pc.store.connect(auth)).rejects.toThrow(/암호화해 둔 드롭박스 계정/);
+    await expect(d.store.connect(auth)).rejects.toThrow(/암호화해 둔 드롭박스 계정/);
     await vi.waitFor(() => expect(mock.state.revoked).toBe(was + 1));
-    expect(pc.s().safe.lite).toBe(true);
-    expect(pc.s().auth).toEqual(app);
-    await pc.store.syncNow();
-    expect(pc.s().sync.status).toBe('idle');
+    expect(d.s().auth).toEqual(app);
+    mock.put('/Journal/where.json', where);
+    await d.store.connect(auth);
+    expect(d.s().safe).toMatchObject({ on: true, lite: false, root: SAFE });
+    expect(d.s().auth).toEqual(auth);
+    expect(d.shown()).toEqual(['오늘', '올리기 전에 쓴 글', '회의']);
+    expect(plain()).toEqual(FENCED);
+    await ph.store.syncNow();
+    expect(ph.all()).toEqual(['오늘', '올리기 전에 쓴 글', '회의']);
   }, 60_000);
 });
 
@@ -284,7 +324,6 @@ describe('로그아웃', () => {
     mock.state.appLost = true;
     expect(mock.files.has(link)).toBe(false);
     await pc.store.addNote({ title: '끊긴 뒤에 쓴 글' });
-    // 이미 받아 둔 한 시간짜리 표는 새로 연 기기에는 없다
     const w = await wait('relay');
     const ask = (await readAsk(w.text))!;
     expect(await ph.store.letIn(ask)).toBeNull();
@@ -300,18 +339,16 @@ describe('로그아웃', () => {
   it('올리지 못한 메모가 있으면 지우지 않고 알리며, 그래도 하겠다고 하면 이 기기의 것만 모두 지운다', async () => {
     const ph = await phone();
     const pc = await device();
-    await scan(ph, pc);
     const own = globalThis.indexedDB;
+    await pc.store.connect(auth, true);
+    await pc.store.openSafe(SPARE);
     mock.state.cut = () => 'before';
     await pc.store.addNote({ title: '아직 못 올린 글' });
     expect(await pc.store.logout()).toBe(1);
     expect(pc.all()).toContain('아직 못 올린 글');
     expect(location.reload).not.toHaveBeenCalled();
-    const was = mock.state.revoked;
     expect(await pc.store.logout(true)).toBe(0);
     mock.state.cut = undefined;
-    // 함께 쓰는 연결이라 다른 기기를 위해 끊지 않는다
-    expect(mock.state.revoked).toBe(was);
     expect(location.reload).toHaveBeenCalled();
     vi.resetModules();
     globalThis.indexedDB = own;

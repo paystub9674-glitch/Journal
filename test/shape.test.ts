@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyMeta, newNote, sortOf, type Meta, type Note, type Reminder } from '../src/core/model';
 import { nextAfter } from '../src/core/reminders';
-import { Broken, docOf, fixBody, fixBundle, fixDoc, fixEdit, fixGone, fixHand, fixInk, fixKeep, fixLog, fixMeta, fixMoved, fixNote, fixSettings, fixSymbols, fixVaultFile, fixWhere, parseInk, readJson, saveNote, withTexts } from '../src/core/shape';
+import { Broken, docOf, fixBody, fixBundle, fixDoc, fixEdit, fixGone, fixHand, fixInk, fixKeep, fixLog, fixMeta, fixMoved, fixNote, fixRooms, fixSecond, fixSettings, fixSymbols, fixVaultFile, fixWhere, parseInk, readJson, saveNote, withTexts } from '../src/core/shape';
 import type { KeepNote } from '../src/core/keepImport';
 import { startMock } from './mock-dropbox.mjs';
 
@@ -138,8 +138,8 @@ describe('폴더와 설정', () => {
     expect(fixSettings(undefined, first)).toBe(first);
     expect(fixSettings({ view: 3, list: 'x', on: 'x', n: null, extra: 1 }, first)).toEqual({ ...first, extra: 1 });
     expect([fixSettings({ theme: 'terminal' }, { theme: 'system' }).theme, fixSettings({ theme: 'dark' }, { theme: 'system' }).theme]).toEqual(['system', 'dark']);
-    expect(fixSettings({ view: 'list', list: ['a'], on: false, n: 2, hide: { diary: true, folders: [] } }, first)).toEqual({ view: 'list', list: ['a'], on: false, n: 2, hide: { diary: true, folders: [] } });
-    expect(fixSettings({ hide: 'x' }, first)).toEqual(first);
+    // 8.7까지 쓰던 '숨길 것'은 버린다
+    expect(fixSettings({ view: 'list', list: ['a'], on: false, n: 2, hide: { diary: true, folders: [] } }, first)).toEqual({ view: 'list', list: ['a'], on: false, n: 2 });
   });
 });
 
@@ -165,9 +165,19 @@ describe('작은 파일들', () => {
     expect(fixVaultFile(f)).toBeTruthy();
     expect(fixVaultFile({ ...f, undo: 'x' })).toEqual(f);
     for (const v of [null, {}, { id: '', spare: VAULT }, { id: 'v', spare: { ...VAULT, iter: 0 } }]) expect(fixVaultFile(v)).toBeNull();
-    const b = { v: 1, raw: 'AAAA', vault: f, app: { appKey: 'k', refreshToken: 'r', account: '' } };
+    const b = { v: 1, raw: 'AAAA', vault: f };
     expect(fixBundle(b)).toBe(b);
-    for (const v of [null, { ...b, v: 2 }, { ...b, raw: 5 }, { ...b, vault: {} }, { ...b, app: { appKey: 'k' } }]) expect(fixBundle(v)).toBeNull();
+    for (const v of [null, { ...b, v: 2 }, { ...b, raw: 5 }, { ...b, vault: {} }]) expect(fixBundle(v)).toBeNull();
+    const p = { v: 2, raw: 'AAAA', room: { id: 'a1', vault: 'v', until: 5 }, app: { appKey: 'k', refreshToken: '', account: '', pass: { token: 't', until: 5 } } };
+    expect(fixBundle(p)).toBe(p);
+    for (const v of [{ ...p, v: 1 }, { ...p, room: { ...p.room, id: '../x' } }, { ...p, room: { ...p.room, until: 'x' } }, { ...p, app: undefined }, { ...p, app: { ...p.app, pass: null } }, { ...p, app: { ...p.app, appKey: 5 } }]) expect(fixBundle(v)).toBeNull();
+    const s = { v: 1, room: 'a1', until: 5, key: 'k' };
+    expect(fixSecond(s)).toEqual(s);
+    for (const v of [null, { ...s, v: 2 }, { ...s, room: '../x' }, { ...s, until: 'x' }, { ...s, key: 5 }]) expect(fixSecond(v)).toBeNull();
+    const r = { id: 'a1', raw: 'AAAA', vault: f, at: 1, until: 5 };
+    expect(fixRooms({ now: r, old: [r, { ...r, id: 5 }], look: 'x' })).toEqual({ v: 2, now: r, old: [r], look: 'x' });
+    expect(fixRooms({ now: { ...r, was: 'x' }, old: 'x', look: 5 })).toEqual({ v: 2, now: null, old: [] });
+    expect(fixRooms(5)).toBeNull();
   });
   it('구글 킵에서 내보낸 메모', () => {
     const k = fixKeep<KeepNote>({ title: 5, textContent: '글', isPinned: 'x', labels: [null, {}, { name: '라벨' }], attachments: [{}, { filePath: 'a.jpg', mimetype: 5 }], listContent: [null, { text: 5, isChecked: true }], annotations: 'x', createdTimestampUsec: 'x', userEditedTimestampUsec: 1700000000000000 });

@@ -11,10 +11,10 @@ export async function ensureNotifications() {
       toast('알림이 꺼져 있습니다. Setting에서 켤 수 있습니다');
     return;
   }
-  // 고른 폴더만 연 화면은 화면 안에서만 알린다. 윈도우의 알림 센터에는 메모의 제목과 글이 남는다
+  // 1차 로그인한 화면은 화면 안에서만 알린다. 윈도우의 알림 센터에는 메모의 제목과 글이 남는다
   if (!('Notification' in window) || inMemory()) return;
   if (Notification.permission === 'default') await Notification.requestPermission();
-  if (Notification.permission === 'denied') toast('브라우저 알림이 꺼져 있어 이 PC에서는 화면 안에서만 알려 드립니다');
+  if (Notification.permission === 'denied') toast('브라우저 알림이 꺼져 있어 화면 안에서만 알려 드립니다');
 }
 
 /** 브라우저 알림창. 누르면 그 메모를 연다. */

@@ -38,9 +38,9 @@ export interface Safe {
   raw: string;
   root: string;
   vault: VaultFile;
-  /** 클로드를 연결한 기기만 */
+  /** 2차 로그인한 기기만 */
   where?: Where;
-  /** 암호화한 메모만 연결했다. 처음 로그인하면 이렇다. 클로드를 연결하면 드롭박스 전체를 본다. */
+  /** 드롭박스 전체를 보지 못하는 연결이다. 1차 로그인한 화면과, 8.7까지 QR로 모든 메모를 열어 둔 기기가 그렇다. */
   lite?: true;
 }
 export const loadSafe = async () => (await kvGet<Safe | null>('safe')) ?? null;

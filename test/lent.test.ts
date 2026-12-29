@@ -7,12 +7,12 @@ import type { Part } from '../src/core/pair';
 import { startMock } from './mock-dropbox.mjs';
 
 /*
- * 암호화한 메모를 쓰는 휴대폰과 태블릿, 고른 폴더만 연 PC가 함께 쓰고 버리고 옮기고 지우고, 인터넷이 도중에 끊기는 것을 무작위로 되풀이한다.
+ * 암호화한 메모를 쓰는 휴대폰과 태블릿, 1차 로그인한 PC가 함께 쓰고 보관하고 버리고 옮기고 지우고, 허가한 폴더가 바뀌고, 인터넷이 도중에 끊기는 것을 무작위로 되풀이한다.
  * 어떤 순서로 겹쳐도 지켜야 하는 것:
- *   1. 고른 폴더에 들어온 적이 없는 글은 PC에 한 번도 나타나지 않는다.
+ *   1. Inbox나 허가한 폴더에 들어온 적이 없는 글은 PC에 한 번도 나타나지 않는다.
  *   2. PC에서 쓴 글도 다른 기기에서 쓴 글도, 완전히 지우지 않은 한 원래 메모 어딘가에 남는다.
  *   3. 완전히 지운 메모는 지운 기기가 모르던 글이 있거나 다른 기기에서 되살렸을 때만 다시 나타난다.
- *   4. 끝나면 휴대폰과 태블릿이 같고, PC에는 고른 폴더의 메모가 똑같이 있고, 첨부도 모두 있다.
+ *   4. 끝나면 휴대폰과 태블릿이 같고, PC에는 Inbox와 허가한 폴더의 메모가 똑같이 있고, 첨부도 모두 있다.
  *   5. PC에서만 고쳤으면 인터넷이 끊겨도 겹친 수정본이 생기지 않는다.
  * LENT로 횟수를, SEED로 첫 씨앗을 정한다. 틀린 씨앗은 SEED=그 번호 SAME=1로 되풀이하고, TRACE=1이면 한 일을 모두 보여 준다.
  */
@@ -99,22 +99,38 @@ async function play(seed: number, o: { steps: number; solo: boolean }) {
   await tablet.store.connect(auth);
   if (!(await tablet.store.openSafe(SPARE))) throw new Error('복구 열쇠가 맞지 않다');
   await tablet.store.syncNow();
-  /** 지금 열어 준 폴더 */
+  /** 지금 허가한 폴더 */
   let chosen: string[] = [];
   const inside = () => new Set(chosen.flatMap((f) => (f === work ? [work, inner] : [f])));
-  /** 고른 폴더에 들어와 있는 글은 PC에 나타나도 된다 */
-  const learn = () => { for (const d of full) for (const x of shown(d)) if (x.folderId && inside().has(x.folderId)) for (const w of wordsOf(x)) shared.add(w); };
-  const peek = () => { for (const x of shown(pc)) for (const w of wordsOf(x)) if (!shared.has(w)) fail.push(`고른 폴더에 없던 글 ${w}이(가) PC에 나타났다`); };
-  const open = async (folders: string[]) => {
+  const seen = (x: Note) => (x.folderId ? inside().has(x.folderId) : !x.archived);
+  /** Inbox와 허가한 폴더에 들어와 있는 글은 PC에 나타나도 된다 */
+  const learn = () => { for (const d of full) for (const x of shown(d)) if (seen(x)) for (const w of wordsOf(x)) shared.add(w); };
+  const peek = () => { for (const x of shown(pc)) for (const w of wordsOf(x)) if (!shared.has(w)) fail.push(`볼 수 없는 글 ${w}이(가) PC에 나타났다`); };
+  /** 허가한 폴더를 바꾼다. 열려 있는 화면에는 다음에 동기화할 때 비친다 */
+  const allow = async (folders: string[]) => {
     mock.state.cut = undefined;
-    trace.push(`QR로 ${folders.map((f) => ({ [work]: '공사', [other]: '입찰', [inner]: '2층' })[f]).join(', ')} 열기`);
+    trace.push(`${folders.map((f) => ({ [work]: '공사', [other]: '입찰', [inner]: '2층' })[f]).join(', ') || '아무 폴더도 안'} 허가`);
     const d = r.pick(full);
     await d.store.syncNow();
-    const w = await pc.pair.wait('dropbox');
-    const ask = (await d.pair.readAsk(w.text))!;
-    await d.store.letIn(ask, { folders, files: true });
+    const off = [work, other, inner].filter((f) => !folders.includes(f));
+    // 새로 허가한 것은 바로 보일 수 있다
+    const was = chosen;
+    chosen = [...was, ...folders];
+    learn();
+    if (folders.length) await d.store.allowFolders(folders, true);
+    await d.store.allowFolders(off, false);
+    for (const x of [d, ...full]) await x.store.syncNow();
     chosen = folders;
     learn();
+  };
+  const open = async (folders: string[]) => {
+    await allow(folders);
+    // 오래 쓴 방이면 새로 만든다
+    if (r.next() < 0.3) ahead += 31 * 86_400_000;
+    trace.push('QR로 로그인');
+    const w = await pc.pair.wait('code', 'c'.repeat(43));
+    const ask = (await pc.pair.readAsk(w.text))!;
+    await r.pick(full).store.letIn(ask);
     const got = (await w.open([...mock.files.entries()].find(([k]) => k.endsWith(`/in/${ask.id}`))![1].data.toString())) as Part;
     if (/refresh-/.test(JSON.stringify(got))) fail.push('오래가는 연결을 건넸다');
     await pc.store.enter(got);
@@ -124,13 +140,13 @@ async function play(seed: number, o: { steps: number; solo: boolean }) {
     const say = (s: string) => trace.push(`${d.name} ${s}`);
     const [live, bin] = [shown(d).filter((x) => !x.trashed), shown(d).filter((x) => x.trashed)];
     const p = r.next();
-    const homes = d === pc ? [...inside()] : [work, inner, other, secret, null];
+    const homes = d === pc ? [...inside(), null] : [work, inner, other, secret, null];
     if (o.solo && d !== pc) return;
     if (p < 0.25 || !live.length) {
       const w = word(d);
       const folderId = r.pick(homes);
       const x = await d.store.addNote({ title: '', content: doc([w]), text: w, folderId });
-      say(`새 메모 ${x.id.slice(0, 4)} ${w} (${folderId === secret || folderId === null ? '밖' : '폴더'})`);
+      say(`새 메모 ${x.id.slice(0, 4)} ${w} (${folderId === secret ? '밖' : folderId ? '폴더' : 'Inbox'})`);
     } else if (p < 0.58) {
       const x = r.pick(live);
       const w = word(d);
@@ -148,9 +164,14 @@ async function play(seed: number, o: { steps: number; solo: boolean }) {
       await d.store.setColor([r.pick(live).id], r.pick(['red', 'blue', 'default']));
     } else if (p < 0.8) {
       const x = r.pick(live);
-      const to = r.pick(homes);
-      say(`옮기기 ${x.id.slice(0, 4)} ${to === secret || to === null ? '밖으로' : '폴더로'}`);
-      await d.store.moveToFolder([x.id], to);
+      if (!x.folderId && r.next() < 0.4) {
+        say(`${x.archived ? '꺼내기' : '보관하기'} ${x.id.slice(0, 4)}`);
+        await d.store.putAway([x.id], !x.archived);
+      } else {
+        const to = r.pick(homes);
+        say(`옮기기 ${x.id.slice(0, 4)} ${to === secret ? '밖으로' : to ? '폴더로' : 'Inbox로'}`);
+        await d.store.moveToFolder([x.id], to);
+      }
     } else if (p < 0.88) {
       const x = r.pick(live);
       say(`버리기 ${x.id.slice(0, 4)}`);
@@ -177,7 +198,7 @@ async function play(seed: number, o: { steps: number; solo: boolean }) {
     const bad = r.next() < 0.3 ? 0.02 + r.next() * 0.2 : 0;
     mock.state.cut = bad ? (url: string) => (url.includes('oauth2') ? null : r.next() < bad ? (r.next() < 0.5 ? 'before' : 'after') : null) : undefined;
     ahead += r.int(60_000);
-    if (r.next() < 0.06) await open(r.pick([[work], [other], [work, other], [inner]]));
+    if (r.next() < 0.1) await r.pick([allow, open])(r.pick([[work], [other], [work, other], [inner], []]));
     const jobs: Promise<unknown>[] = [];
     for (let k = 0; k <= r.int(3); k++) {
       const d = r.next() < 0.45 ? pc : r.pick(full);
@@ -213,10 +234,8 @@ async function play(seed: number, o: { steps: number; solo: boolean }) {
     if (Object.keys(await d.sync.loadBad()).length) fail.push(`${d.name}에 건너뛴 파일이 있다`);
   }
   const mine = shown(pc);
-  const ids = new Set(mine.map((x) => x.id));
-  // Deleted에 있는 것은 방에 있던 것만 PC에 보인다
-  const want = all.filter((x) => x.folderId && inside().has(x.folderId) && (!x.trashed || ids.has(x.id)));
-  if (plain(mine, true) !== plain(want, true)) fail.push(`PC의 메모가 고른 폴더와 다르다\n    PC ${plain(mine, true)}\n    폴더 ${plain(want, true)}`);
+  const want = all.filter((x) => seen(x) && !x.trashed);
+  if (plain(mine, true) !== plain(want, true)) fail.push(`PC의 메모가 볼 수 있는 메모와 다르다\n    PC ${plain(mine, true)}\n    폴더 ${plain(want, true)}`);
   const words = new Set(all.flatMap((x) => [...wordsOf(x)]));
   for (const w of written) if (!words.has(w) && !killed.has(w)) fail.push(`글 ${w}이(가) 사라졌다`);
   for (const e of erased) {
@@ -229,14 +248,14 @@ async function play(seed: number, o: { steps: number; solo: boolean }) {
   if (rooms.size !== 1) fail.push(`방이 ${rooms.size}개 남았다`);
   for (const x of mine) for (const a of x.attachments) if (!has(`/rooms/${[...rooms][0]}/files/${a.id}`)) fail.push(`${x.id.slice(0, 4)}의 첨부가 방에 없다`);
   if (o.solo && all.some((x) => x.title.includes('겹친 수정본') || x.id.startsWith('copy-'))) fail.push('PC에서만 고쳤는데 사본이 생겼다');
-  if (fail.length && process.env.TRACE) for (const d of [phone, pc]) trace.push(`${d.name} ${JSON.stringify(shown(d).map((x) => [x.id.slice(0, 9), [...wordsOf(x)], x.trashed, x.title, x.folderId === work ? '공사' : x.folderId === inner ? '2층' : x.folderId === other ? '입찰' : '밖']))}`);
+  if (fail.length && process.env.TRACE) for (const d of [phone, pc]) trace.push(`${d.name} ${JSON.stringify(shown(d).map((x) => [x.id.slice(0, 9), [...wordsOf(x)], x.trashed, x.title, x.folderId === work ? '공사' : x.folderId === inner ? '2층' : x.folderId === other ? '입찰' : x.folderId ? '집' : x.archived ? 'Archive' : 'Inbox']))}`);
   for (const d of [pc, ...full]) await (d === pc ? d.store.logout(true) : d.store.disconnect()).catch(() => {});
   pc = null as never;
   return { fail, trace, count: mine.length };
 }
 
-describe('고른 폴더만 연 PC와 무작위로 겹친 동기화', () => {
-  it(`글을 잃지 않고, 고르지 않은 폴더의 글이 나타나지 않는다 (${LENT}번)`, async () => {
+describe('1차 로그인한 PC와 무작위로 겹친 동기화', () => {
+  it(`글을 잃지 않고, 볼 수 없는 글이 나타나지 않는다 (${LENT}번)`, async () => {
     vi.stubGlobal('location', { reload: () => {}, protocol: 'file:' });
     const wrong: string[] = [];
     let notes = 0;

@@ -1,10 +1,10 @@
 import {
   Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, GraduationCap, HardDrive,
-  Clock, History, Inbox, ListChecks, ListTree, LockKeyhole, MoreVertical, NotebookPen, NotebookText, Plug, Plus, Settings as Gear, Sparkles, Star, Tag as TagIcon, Trash2, Wallet
+  Clock, History, Inbox, ListChecks, ListTree, LockKeyhole, LogIn, LogOut, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Star, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { lockWeb, webLock } from '../core/lock';
-import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note, type SortKey } from '../core/model';
+import { allowed, folderOrder, insideOf, isRoot, NOTES, placeOf, TODO, type Note, type SortKey } from '../core/model';
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
@@ -19,6 +19,7 @@ import { FolderBar, RemoveFolders } from './app/FolderBar';
 import { CalMenu } from './CalMenu';
 import { flatFolders } from './menus';
 import { PopButton } from './Popover';
+import { askLogout } from './logout';
 import { useSuggestions } from './SuggestView';
 import { SyncItem } from './Sync';
 
@@ -75,7 +76,7 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
   );
 }
 
-export function Sidebar({ section, go, away, icons, picks, bar, openSettings, openClaude, openPresets, openCalSettings }: {
+export function Sidebar({ section, go, away, icons, picks, bar, openSettings, openLogin, openPresets, openCalSettings }: {
   section: Section;
   go: (s: Section) => void;
   /** 휴대폰에서 목록이 옆으로 들어가 보이지 않는지 */
@@ -86,7 +87,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   picks: FolderPicks;
   bar: boolean;
   openSettings: (part?: 'sync' | 'safe') => void;
-  openClaude: () => void;
+  openLogin: () => void;
   openPresets: () => void;
   openCalSettings: () => void;
 }) {
@@ -109,8 +110,11 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   const box = useRef<HTMLElement>(null);
   useEffect(() => installTouchGuard(box.current!), []);
 
+  /** 1차 로그인한 화면. Inbox와 Calendar, 허가한 폴더만 보이고 폴더를 고치지 않는다 */
+  const room = useStore((s) => !!s.safe.room);
+  const may = useMemo(() => (room ? insideOf(meta.folders, allowed(meta)) : null), [room, meta]);
   // To do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 접혀 있는 것이 기본이다.
-  const opened = useMemo(() => new Set([...wide, ...peek, ...[TODO, NOTES].filter((x) => !closedGroups.includes(x))]), [wide, peek, closedGroups]);
+  const opened = useMemo(() => new Set([...wide, ...peek, ...[TODO, NOTES].filter((x) => (may && !may.has(x)) || !closedGroups.includes(x))]), [wide, peek, closedGroups, may]);
   const setFolderOpen = (id: string, on: boolean) => {
     if (isRoot(id)) {
       const have = getState().settings.closedGroups;
@@ -137,13 +141,10 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
     return () => clearTimeout(t);
   }, [over, near, edge, dragging]);
 
-  const dark = useStore((s) => s.dark);
-  const hide = useStore((s) => s.hide);
-  const lite = useStore((s) => s.safe.lite);
   const auth = useStore((s) => !!s.auth);
-  /** 고른 폴더만 연 화면에서는 폴더와 태그를 고치지 않는다 */
-  const room = useStore((s) => !!s.safe.room);
-  const folders = useMemo(() => flatFolders(meta.folders).filter(({ f }) => !dark.has(f.id)), [meta.folders, dark]);
+  /** 8.7까지 QR로 모든 메모를 열어 둔 기기도 2차 로그인을 할 수 있게 한다 */
+  const lite = useStore((s) => s.safe.lite);
+  const folders = useMemo(() => flatFolders(meta.folders), [meta.folders]);
   const count = useMemo(() => {
     const c: Record<string, number> = { inbox: 0, reminders: 0, archive: 0, favourite: 0 };
     const live = new Set(folders.map(({ f }) => f.id));
@@ -205,7 +206,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   const seen = folders.filter(({ f }) => !hidden.has(f.id)).map(({ f }) => f.id);
   const tree: ReactNode[] = [];
   for (const { f, depth } of folders) {
-    if (hidden.has(f.id)) continue;
+    if (hidden.has(f.id) || (may && !may.has(f.id))) continue;
     const on = opened.has(f.id);
     const kids = folders.some((x) => x.f.parentId === f.id);
     const target = `folder:${f.id}`;
@@ -222,7 +223,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
           </div>
-          {on && !kids && <p className="side-empty" title={room ? undefined : `${f.name}를 누르면 폴더를 추가할 수 있습니다`}>폴더가 없습니다</p>}
+          {on && !kids && !room && <p className="side-empty" title={`${f.name}를 누르면 폴더를 추가할 수 있습니다`}>폴더가 없습니다</p>}
         </div>
       );
     else if (renaming === f.id) tree.push(<NameInput key={f.id} initial={f.name} placeholder="폴더 이름" onDone={(v) => { setRenaming(null); if (v) void renameFolder(f.id, v); }} />);
@@ -257,6 +258,24 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
       );
   }
 
+  /** 맨 아래의 로그인과 로그아웃. 2차 로그인을 마치면 같은 자리가 로그아웃이 된다 */
+  const door = (
+    <>
+      {(!auth || lite) && <div className="side-item"><button type="button" className="side-link" title={tip('2차 로그인')} onClick={openLogin}><LogIn size={19} /><span className="grow">2차 로그인</span></button></div>}
+      {auth && <div className="side-item"><button type="button" className="side-link" title={tip('로그아웃')} onClick={() => void askLogout()}><LogOut size={19} /><span className="grow">로그아웃</span></button></div>}
+    </>
+  );
+  if (room)
+    return (
+      <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
+        {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
+        {item({ k: 'calendar' }, <CalendarDays size={19} />, 'Calendar')}
+        {section.k === 'calendar' && <CalMenu done={() => go({ k: 'calendar' })} edit={openPresets} openSettings={openCalSettings} />}
+        {tree}
+        <hr />
+        {door}
+      </nav>
+    );
   return (
     <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
       {bar && <FolderBar side ids={[...picks.ids]} clear={() => picks.set(new Set())} />}
@@ -270,7 +289,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
 
       {tree}
 
-      {(!room || tags.length > 0) && group('tags', 'Tag', tags.length, !room && <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {group('tags', 'Tag', tags.length, <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
       {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
@@ -280,22 +299,22 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
               <TagIcon size={17} />
               <span className="grow">{t.name}</span>
             </button>
-            {room ? tally(count[t.id]) : <PopButton label={`${t.name} 태그 메뉴`} className={moreClass(count[t.id])} icon={more(count[t.id])}>
+            <PopButton label={`${t.name} 태그 메뉴`} className={moreClass(count[t.id])} icon={more(count[t.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(t.id); }}>이름 바꾸기</button>
                   <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`#${t.name} 태그를 지울까요? 메모는 지워지지 않습니다.`, () => { void removeTag(t.id); if (section.k === 'tag' && section.id === t.id) go({ k: 'inbox' }); }); }}>태그 지우기</button>
                 </div>
               )}
-            </PopButton>}
+            </PopButton>
           </div>
         )
       )}
       {adding && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(false); if (v) void addTag(v); }} />}
 
-      {!hide?.diary && group('diary', 'Diary')}
-      {!hide?.diary && groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined)}
-      {!hide?.diary && groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined)}
+      {group('diary', 'Diary')}
+      {groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined)}
+      {groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined)}
 
       {!lite && group('wiki', 'Wiki', waiting)}
       {!lite && groupOpen('wiki') && TABS.map((t) => {
@@ -310,7 +329,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
       <SyncItem openSettings={openSettings} />
       {webLock() && <div className="side-item"><button type="button" className="side-link" title={tip('잠그기')} onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
       <div className="side-item"><button type="button" className="side-link" title={tip('Setting')} onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span></button></div>
-      {auth && !room && <div className="side-item"><button type="button" className="side-link" title={tip('클로드 연결')} onClick={openClaude}><Plug size={19} /><span className="grow">클로드 연결</span>{!lite && <span className="count">켜짐</span>}</button></div>}
+      {door}
     </nav>
   );
 }

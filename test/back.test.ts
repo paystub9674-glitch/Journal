@@ -23,6 +23,7 @@ beforeEach(async () => {
   vi.stubEnv('VITE_DBX_CONTENT', mock.url);
   vi.stubGlobal('BroadcastChannel', undefined);
   vi.stubGlobal('location', { reload: vi.fn(), protocol: 'file:' });
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   const quick = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => quick.get(k) ?? null, setItem: (k: string, v: string) => void quick.set(k, v), removeItem: (k: string) => void quick.delete(k) });
   return () => {
@@ -57,10 +58,17 @@ async function pair() {
   expect(await phone.store.openSafe(SPARE)).toBe(true);
   return { pc, phone };
 }
+/** 8.7에서 QR로 모든 메모를 열어 둔 기기 */
 const lite = async (from: Device) => {
   const d = await device(true);
   const safe = (await from.db.kvGet<{ raw: string; vault: never }>('safe'))!;
-  await d.store.enter({ v: 1, raw: safe.raw, vault: safe.vault, app });
+  await d.db.kvSetAll({ auth: app, account: app.account, root: null, safe: { raw: safe.raw, root: '', vault: safe.vault, lite: true } });
+  // 새 판으로 바뀐 기기는 올릴 것이 없으면 바로 로그아웃한다. 여기에는 올리지 못한 글이 있다
+  await d.store.addNote({ title: '두고 온 글' });
+  mock.state.cut = (url: string) => (/upload/.test(url) ? 'before' : null);
+  await (await import('../src/core/store/safe')).resafe();
+  await d.store.syncNow();
+  mock.state.cut = undefined;
   expect(d.s().safe.lite).toBe(true);
   return d;
 };
@@ -100,21 +108,22 @@ describe('암호화 끄기', () => {
     expect(fresh.titles()).toEqual(['장보기 두부', '회의']);
   }, 60_000);
 
-  it('QR로 로그인한 기기는 로그아웃되지만, 드롭박스로 로그인하면 올리지 못한 글까지 이어진다', async () => {
+  it('8.7에서 QR로 열어 둔 기기는 끊기지만, 드롭박스로 로그인하면 올리지 못한 글까지 이어진다', async () => {
     const { pc } = await pair();
     const work = await lite(pc);
     mock.state.cut = () => 'before';
     await work.store.addNote({ title: '회사에서 쓴 글' });
+    await work.store.syncNow();
     mock.state.cut = undefined;
     await pc.store.startUndo();
     await work.store.syncNow();
     expect(work.s().sync.status).toBe('lost');
-    expect(work.titles()).toEqual(['장보기', '회사에서 쓴 글', '회의']);
+    expect(work.titles()).toEqual(['두고 온 글', '장보기', '회사에서 쓴 글', '회의']);
     await work.store.connect(auth);
     expect(work.s().safe).toMatchObject({ on: false, lite: false });
     expect(work.s().sync.status).toBe('idle');
     await calm(pc);
-    expect(pc.titles()).toEqual(['장보기', '회사에서 쓴 글', '회의']);
+    expect(pc.titles()).toEqual(['두고 온 글', '장보기', '회사에서 쓴 글', '회의']);
     expect(sealed()).toEqual([]);
   }, 60_000);
 
@@ -139,7 +148,7 @@ describe('암호화 끄기', () => {
         await d.store.connect(auth);
       }
       await calm(d, pc);
-      for (const x of [d, pc]) { expect(x.s().sync.status).toBe('idle'); expect(x.titles()).toEqual(['늦게 떨어진 글', '장보기', '회의']); }
+      for (const x of [d, pc]) { expect(x.s().sync.status).toBe('idle'); expect(x.titles()).toEqual(['늦게 떨어진 글', ...(small ? ['두고 온 글'] : []), '장보기', '회의']); }
       expect(sealed()).toEqual([]);
       mock.reset();
       Object.assign(mock.state, { appLost: false });
@@ -230,12 +239,16 @@ describe('암호화 끄기', () => {
     expect(pc.s().safe).toMatchObject({ on: true, undo: null, left: false });
     await calm(phone, work, pc);
     await calm(phone, work, pc);
-    for (const d of [pc, phone, work]) { expect(d.s().sync.status).toBe('idle'); expect(d.titles()).toEqual(['장보기 고침', '회사 글', '회의', '휴대폰 글']); }
+    const all = ['두고 온 글', '장보기 고침', '회사 글', '회의', '휴대폰 글'];
+    for (const d of [pc, phone]) { expect(d.s().sync.status).toBe('idle'); expect(d.titles()).toEqual(all); }
+    // 8.7에서 QR로 열어 둔 기기는 모두 올린 다음 로그아웃했다
+    await vi.waitFor(async () => expect(await work.db.allRecs()).toEqual([]));
+    expect(await work.db.kvGet('auth')).toBeUndefined();
     expect([...mock.files.keys()].filter((k) => k.startsWith('/journal/') && !/^\/journal\/(claude|alerts)\//.test(k)).sort()).toEqual(['/journal/files', '/journal/history', '/journal/notes', '/journal/where.json']);
     // 다시 끌 수 있다
     await pc.store.startUndo();
     await calm(phone, pc);
-    expect(phone.titles()).toEqual(['장보기 고침', '회사 글', '회의', '휴대폰 글']);
+    expect(phone.titles()).toEqual(all);
     expect(sealed()).toEqual([]);
   }, 120_000);
 

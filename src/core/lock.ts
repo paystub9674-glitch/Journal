@@ -182,7 +182,7 @@ export function watch() {
   document.addEventListener('visibilitychange', look);
 }
 tabs?.addEventListener('message', (e) => {
-  // 고른 폴더만 연 창은 이 브라우저에 저장한 것이 없어 다른 탭과 상관이 없다. 새로 열면 로그아웃되고 올리지 못한 글을 잃는다
+  // 1차 로그인한 창은 이 브라우저에 저장한 것이 없어 다른 탭과 상관이 없다. 새로 열면 로그아웃되고 올리지 못한 글을 잃는다
   if (inMemory()) return;
   if (e.data === 'reopen') reopen();
   else if (e.data === 'lock') lockWeb(false);

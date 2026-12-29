@@ -7,10 +7,7 @@ import { Backdrop, useKeep } from './Modal';
 import { QrLogin } from './QrLogin';
 
 /** @param guest 처음 로그인한 기기였다 */
-const opened = (guest = false) => {
-  const { lite } = getState().safe;
-  toast(lite ? '로그인했습니다' : guest ? '로그인했습니다. 암호화한 메모만 보는 연결이 없어 드롭박스 전체에 연결했습니다. 왼쪽 메뉴의 ‘클로드 연결’에서 끊을 수 있습니다' : '이 기기를 열었습니다. 이어서 동기화합니다');
-};
+const opened = (guest = false) => toast(guest ? '로그인했습니다' : '이 기기를 열었습니다. 이어서 동기화합니다');
 
 /** 종이에 적어 둔 복구 열쇠를 넣는 칸 */
 export function SafeForm({ done, focus }: { done?: () => void; focus?: boolean }) {

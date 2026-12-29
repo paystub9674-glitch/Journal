@@ -57,6 +57,25 @@ export function slimIcs(text: string): { name: string; text: string } | null {
   return { name, text: out.join('\r\n') };
 }
 
+/** 1차 로그인한 화면에 보낼 달력 파일. 일정을 보고 고치는 데 쓰는 줄만 남긴다. 캘린더의 이름, 주최자와 참석자는 보내지 않는다. */
+export function plainIcs(text: string): string {
+  const out: string[] = [];
+  /** 지금 들어 있는 묶음. 일정과 시간대 밖의 묶음은 통째로 뺀다 */
+  const at: string[] = [];
+  const held = () => at.every((x, i) => (i === 0 ? x === 'VCALENDAR' : i === 1 ? x === 'VEVENT' || x === 'VTIMEZONE' : at[1] === 'VTIMEZONE'));
+  for (const l of text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+    const k = nameOf(l);
+    if (k === 'BEGIN') {
+      at.push(valueOf(l).trim().toUpperCase());
+      if (held()) out.push(l);
+    } else if (k === 'END') {
+      if (held()) out.push(l);
+      at.pop();
+    } else if (held() && (at[1] === 'VTIMEZONE' ? !/^X-/.test(k) : at[1] === 'VEVENT' ? KEEP.has(k) || k.startsWith('X-JOURNAL-') : k === 'VERSION')) out.push(l);
+  }
+  return out.join('\r\n');
+}
+
 /** 달력에 보여 줄 일정 하나. 여러 날에 걸치면 date부터 last까지다. */
 export interface FeedEvent {
   key: string;

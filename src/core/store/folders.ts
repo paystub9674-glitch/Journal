@@ -1,15 +1,14 @@
 /* 폴더와 태그, 정렬 */
-import { NOTES, uid, barePath, folderPath, TODO, folderOrder, isRoot, placeOf, type Folder, type Meta, type Note, type SortKey } from '../model';
+import { NOTES, allowed, insideOf, uid, barePath, folderPath, TODO, folderOrder, isRoot, placeOf, type Folder, type Meta, type Note, type SortKey } from '../model';
 import { editMeta } from '../sync';
-import { insideOf } from '../room/bridge';
 import { NOT_IN_ROOM, notInRoom, set, shape, state, toast } from './state';
 import { announce, mutate, writing } from './disk';
 import { emptyOldTrash, patchNotes, setTrashed } from './notes';
 import { syncSoon } from './session';
 
 /* ---------- 폴더와 태그 ---------- */
-/** 고른 폴더만 연 화면이면 메모를 둘 수 있는 폴더. 고른 것과 그 안의 것이다 */
-export const openFolders = (): Set<string> | null => (state.safe.room ? insideOf(state.meta.folders, state.safe.room.folders) : null);
+/** 1차 로그인한 화면이면 메모를 둘 수 있는 폴더. 허가한 것과 그 안의 것이다 */
+export const openFolders = (): Set<string> | null => (state.safe.room ? insideOf(state.meta.folders, allowed(state.meta)) : null);
 export async function changeMeta(fn: (m: Meta) => Meta) {
   await writing(async () => {
     const r = await editMeta(fn);
