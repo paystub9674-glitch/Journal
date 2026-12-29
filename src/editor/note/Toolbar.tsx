@@ -7,6 +7,7 @@ import {
 import { useState } from 'react';
 import { pickFiles } from '../../ui/files';
 import { PopButton } from '../../ui/Popover';
+import { TableMenu } from '../table';
 
 export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy: boolean; addFiles: (f: File[]) => Promise<void>; draw: () => void; fold: () => void }) {
   const s = useEditorState({
@@ -69,23 +70,6 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
       {B('서식 도구 접기', <PanelBottomClose size={z} />, fold)}
     </div>
   );
-}
-
-/** 표를 넣거나, 표 안이면 그 표에 할 일 */
-export function TableMenu({ editor, close }: { editor: Editor; close: () => void }) {
-  const run = () => editor.chain().focus();
-  const ops: [string, () => void][] = editor.isActive('table')
-    ? [
-        ['아래에 행 추가', () => run().addRowAfter().run()],
-        ['오른쪽에 열 추가', () => run().addColumnAfter().run()],
-        ['행 지우기', () => run().deleteRow().run()],
-        ['열 지우기', () => run().deleteColumn().run()],
-        ['셀 합치기 / 나누기', () => run().mergeOrSplit().run()],
-        ['제목 행 켜기 / 끄기', () => run().toggleHeaderRow().run()],
-        ['표 지우기', () => run().deleteTable().run()]
-      ]
-    : [[2, 2], [3, 3], [5, 3], [5, 5]].map(([rows, cols]) => [`${rows}행 ${cols}열 표 넣기`, () => run().insertTable({ rows, cols, withHeaderRow: true }).run()]);
-  return <div className="menu">{ops.map(([l, f]) => <button type="button" key={l} className="menu-item" onClick={() => { f(); close(); }}>{l}</button>)}</div>;
 }
 
 function LinkMenu({ editor, close }: { editor: Editor; close: () => void }) {

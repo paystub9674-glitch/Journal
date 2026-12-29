@@ -45,7 +45,8 @@ import { toPlain, fromPlain } from '../plain';
 import { Versions } from '../Versions';
 import { ChooseBar, type Choosing } from './Choose';
 import { LedgerBar, Marks, Place, Related, TopActions } from './parts';
-import { TableMenu, Toolbar } from './Toolbar';
+import { TableMenu, TableTools } from '../table';
+import { Toolbar } from './Toolbar';
 
 export type StartWith = 'text' | 'checklist' | 'draw' | 'photo';
 
@@ -520,6 +521,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
             onChange={(e) => void rename(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
           /></div>
+          {editor && !fixed && <TableTools key={String(editor.instanceId)} editor={editor} />}
           <EditorContent editor={editor} />
           <Fence small where="메모 아래쪽" of={note}>
           <WebCards note={note} web={web} open={setPage} pics={setPics} drop={setDropping} />

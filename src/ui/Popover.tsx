@@ -72,13 +72,16 @@ export function Popover({ anchor, onClose, children, label, keyboard }: { anchor
 
   // 자리를 잡기 전에는 숨어 있어 커서를 받지 못한다
   const placed = !!pos;
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => { if (placed) ref.current!.querySelector<HTMLElement>('[data-focus]')?.focus(); }, [placed]);
   useEffect(() => {
     if (!keyboard || !placed) return;
-    const from = document.activeElement as HTMLElement | null;
-    if (!ref.current!.contains(from)) ref.current!.querySelector<HTMLElement>('input:not([type="checkbox"]), .menu-item:not(:disabled), button')?.focus();
+    const now = document.activeElement as HTMLElement | null;
+    // 처음에 가 있을 칸이 정해져 있으면 이미 안에 있다. 닫을 때는 열기 전의 자리로 돌아간다
+    const from = ref.current!.contains(now) ? opener : now;
+    if (!ref.current!.contains(now)) ref.current!.querySelector<HTMLElement>('input:not([type="checkbox"]), .menu-item:not(:disabled), button')?.focus();
     return () => { if (!document.activeElement || document.activeElement === document.body) from?.focus({ preventScroll: true }); };
-  }, [keyboard, placed]);
+  }, [keyboard, placed, opener]);
 
   /** 위아래 화살표로 항목 사이를 움직인다 */
   const arrows = (e: React.KeyboardEvent) => {

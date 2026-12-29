@@ -531,7 +531,7 @@ html[data-keys] {
 .ProseMirror pre { padding: 12px 14px; border-radius: 10px; overflow-x: auto; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .ProseMirror a { cursor: pointer; }
 .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--dim); pointer-events: none; }
-.tableWrapper { overflow-x: auto; margin: 8px 0 !important; }
+.tableWrapper { overflow-x: auto; margin: 8px 0 18px !important; }
 .ProseMirror table { border-collapse: collapse; table-layout: fixed; width: 100%; }
 .ProseMirror td, .ProseMirror th { position: relative; min-width: 60px; border: 1px solid color-mix(in srgb, var(--text) 26%, transparent); padding: 5px 9px; vertical-align: top; text-align: left; }
 .ProseMirror th { background: color-mix(in srgb, var(--text) 7%, transparent); }
@@ -539,6 +539,15 @@ html[data-keys] {
 .selectedCell::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
 .column-resize-handle { position: absolute; top: 0; right: -2px; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; }
 .resize-cursor { cursor: col-resize; }
+/* 표를 고치는 도구. 높이가 없는 칸에서 재어 표 위에 얹는다 */
+.table-tools { position: relative; z-index: 2; height: 0; }
+.table-add { position: absolute; display: grid; place-items: center; height: 13px; min-height: 0; padding: 0; overflow: visible; line-height: 0; border-radius: 5px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--dim); touch-action: manipulation; -webkit-touch-callout: none; &.col { width: 13px; height: auto; } &::before { content: ''; position: absolute; inset: 0; } &:active { background: var(--accent-soft); color: var(--text); } }
+@media (hover: hover) { .table-add:hover, .row-grip:hover { background: var(--accent-soft); color: var(--text); } }
+@media (pointer: coarse) { .table-add.row::before { inset: 0 0 -10px; } .table-add.col::before { inset: 0 -8px 0 0; } }
+.row-grip { position: absolute; display: grid; place-items: center; width: 15px; height: 24px; padding: 0; transform: translateY(-50%); border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--dim); cursor: grab; touch-action: none; -webkit-touch-callout: none; &.head { cursor: pointer; } &::before { content: ''; position: absolute; inset: -4px -5px; } }
+.dragging .row-grip { opacity: 0.4; cursor: grabbing; }
+.row-line { position: absolute; height: 3px; border-radius: 3px; background: var(--accent); pointer-events: none; }
+.count-ask { width: 232px; .end .btn { flex: 1; } p { padding: 0 10px; font-size: 13px; } input { min-width: 0; flex: 1; text-align: center; font-variant-numeric: tabular-nums; } .btn.ghost { flex: 1; border: 1px solid var(--line); } .btn.ghost.on { background: var(--accent-soft); } }
 
 .photo { position: relative; width: fit-content; min-width: 96px; min-height: 48px; max-width: 100%; margin: 8px 0; border-radius: 10px; overflow: hidden; }
 .photo img { display: block; max-width: 100%; max-height: 60vh; cursor: zoom-in; }

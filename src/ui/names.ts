@@ -52,8 +52,8 @@ export function installNames() {
     hide();
     told = false;
     if (e.pointerType === 'mouse' || !e.isPrimary) return;
-    // 길게 눌러 끌어 옮기는 것은 그 일을 그대로 한다
-    const b = (e.target as Element).closest?.<HTMLElement>('button:not([data-drag-ok])');
+    // 길게 눌러 끌어 옮기거나 다른 일을 하는 것은 그 일을 그대로 한다
+    const b = (e.target as Element).closest?.<HTMLElement>('button:not([data-drag-ok], [data-hold])');
     const name = b && nameOfButton(b);
     if (!b || !name) return;
     from = { x: e.clientX, y: e.clientY, id: e.pointerId };
