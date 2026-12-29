@@ -356,6 +356,8 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `tools/alert` 알림을 보내는 스크립트
 - `tools/lint` ESLint와 파이썬 검사의 설정
 - `tools/tablet` PC에 연결한 태블릿에서 앱을 점검하는 순서와 스크립트
+- `tools/dev` 새 컴퓨터에 도구 마련하기, 화면 시험을 골라 나란히 돌리기, 서명한 APK 만들고 확인하기
+- `CLAUDE.md`, `docs` Claude와 이어서 만들 때 읽는 규칙과 앞으로의 계획
 
 드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, 새 버전의 설치 파일을 넣는 `/Journal/app`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 스케치의 블록 서랍 `/Journal/symbols.json`, 새 기기가 먼저 받는 글 묶음 `/Journal/pack/{때}-1.json.gz`와 `-2.json.gz`(잠겨진 메모는 암호화된 채로 넣는다)로 저장된다. 7.1이 만들던 `/Journal/index.json.gz`는 비운다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 Claude가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
 
@@ -370,6 +372,8 @@ npm run build                # 웹 배포용 (dist)
 npm run build:single         # HTML 파일 하나로 (dist-single)
 npx cap sync android && cd android && ./gradlew :app:assembleRelease   # APK
 ```
+
+화면 시험은 `tools/dev/e2e.sh list keys`처럼 이름을 적어 고른 것만, 또는 `all`로 모두 돌린다. APK는 `tools/dev/apk.sh`가 만들고 서명과 버전, 내용까지 확인한다. 새 리눅스 컴퓨터에서는 `tools/dev/setup.sh`를 먼저 한다.
 
 검사와 빌드 환경은 `Dockerfile`에 고정해 두었다. GitHub도 이것으로 게시하므로, Docker가 있으면 어느 PC에서든 같은 결과가 나온다.
 

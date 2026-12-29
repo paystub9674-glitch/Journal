@@ -1,0 +1,65 @@
+room87|node test/e2e-room.mjs $OUT/room
+sheet|node test/e2e-sheet.mjs $OUT $DWG
+unit|npx tsc --noEmit -p . && npx vitest run --exclude test/many.test.ts
+safe|node test/e2e-safe.mjs $OUT/safe
+inbox|node test/e2e-inbox.mjs $OUT
+plan|node test/e2e-plan.mjs $OUT
+organize|node test/e2e-organize.mjs $OUT
+keys|node test/e2e-keys.mjs $OUT
+e2e|node test/e2e.mjs $OUT
+wiki|node test/e2e-wiki.mjs $OUT
+web|node test/e2e-web.mjs $OUT
+read|node test/e2e-read.mjs $OUT
+keep|node test/e2e-keep.mjs $OUT
+diary|node test/e2e-diary.mjs $OUT
+measure|node test/e2e-measure.mjs $OUT $DWG
+backup|node test/e2e-backup.mjs $OUT
+phone|node test/e2e-phone.mjs $OUT
+hold1|node test/e2e-hold.mjs $OUT pc
+hold2|node test/e2e-hold.mjs $OUT touch
+login|node test/e2e-login.mjs $OUT
+login2|VITE_DBX_KEY=testkey node test/e2e-login.mjs $OUT built
+six|node test/e2e-six.mjs $OUT
+cal|node test/e2e-cal.mjs $OUT
+lock|node test/e2e-lock.mjs $OUT
+seven|node test/e2e-seven.mjs $OUT
+ink|node test/e2e-ink.mjs $OUT
+teach|node test/e2e-teach.mjs $OUT hand
+tune|node test/e2e-teach.mjs $OUT pen
+drive|node test/e2e-drive.mjs $OUT
+motion|node test/e2e-motion.mjs $OUT
+bar|node test/e2e-bar.mjs $OUT
+first|node test/e2e-first.mjs $OUT
+pick|node test/e2e-pick.mjs $OUT
+carry|node test/e2e-carry.mjs $OUT
+write|node test/e2e-write.mjs $OUT
+settings|node test/e2e-settings.mjs $OUT
+list|node test/e2e-list.mjs $OUT
+day|node test/e2e-day.mjs $OUT
+many|npx vitest run test/many.test.ts
+cards|node test/e2e-cards.mjs $OUT
+width|node test/e2e-width.mjs $OUT
+pickmany|node test/e2e-many.mjs $OUT
+shelf|node test/e2e-shelf.mjs $OUT
+busy|node test/e2e-busy.mjs $OUT
+pics|node test/e2e-pics.mjs $OUT
+google|node test/e2e-google.mjs $OUT
+sketch|node test/e2e-sketch.mjs $OUT
+rooms|node test/e2e-rooms.mjs $OUT
+symbols|node test/e2e-symbols.mjs $OUT
+dxf|node test/e2e-dxf.mjs $OUT
+draft|node test/e2e-draft.mjs $OUT
+stamp|node test/e2e-stamp.mjs $OUT
+fit|node test/e2e-fit.mjs $OUT
+edit|node test/e2e-edit.mjs $OUT
+survey|node test/e2e-survey.mjs $OUT
+under|node test/e2e-under.mjs $OUT
+faults|node test/e2e-faults.mjs $OUT
+ship|node test/e2e-ship.mjs $OUT
+room0|NO_RELAY=1 node test/e2e-room.mjs $OUT/room0
+safe0|NO_RELAY=1 node test/e2e-safe.mjs $OUT/safe0
+nine|node test/e2e-nine.mjs $OUT
+text|node test/e2e-text.mjs $OUT
+pdfplan|node test/e2e-pdfplan.mjs $OUT
+forks|node test/e2e-forks.mjs $OUT
+resident|node test/e2e-resident.mjs $OUT

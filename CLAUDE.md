@@ -1,0 +1,94 @@
+# Journal 작업 안내
+
+혼자 쓰는 메모 앱. PC 웹과 안드로이드, 드롭박스로 동기화한다. 가장 중요한 것은 신뢰성과 안정성이다.
+이 파일은 대화마다 저절로 읽힌다. 짧게 유지하고, 자세한 것은 코드와 `docs/`에 둔다.
+
+## 시작할 때
+
+1. `docs/plan-9.md`에서 이번 버전 부분만 읽는다.
+2. 개인적인 약속(기기, 계정, 하지 말 것)은 여기 없다. 사용자의 드롭박스 `/Journal/인계/`에 있으니 커넥터로 읽는다. 읽을 수 없으면 사용자에게 말한다.
+3. `node_modules`나 안드로이드 도구가 없으면 `tools/dev/setup.sh`(15초쯤). 이어서 `tools/dev/setup.sh warm`을 배경에서 돌려 두면 나중에 APK를 만들 때 기다리지 않는다.
+4. 결과물을 바로 만들지 않는다. 코드와 자료를 살핀 뒤 카드로 여러 가지를 묻고 답을 받아 만든다. 이미 `docs/`에 적힌 답은 다시 묻지 않는다.
+5. 답은 한국어로, 쉬운 말로 한다. GitHub, 구글, Firebase 설정은 개념을 먼저 말하고 주소와 누를 단추를 차례로 적는다.
+
+버전 하나에 대화 하나. 게시가 끝나면 이 파일과 `docs/`를 고쳐 올리고 다음 버전은 새 대화에서 하자고 말한다.
+
+## 토큰과 시간 아끼기
+
+- 큰 파일을 통째로 읽지 않는다: `README.md`(69KB), `src/sheet/board.ts`, `src/sheet/SheetView.tsx`, `src/ui/app/Journal.tsx`, `src/styles.css`. `grep -n`으로 찾고 그 줄만 본다. 줄이 길면 `cut -c1-200`.
+- 만드는 동안은 고친 곳의 시험만, 모두 돌리는 것은 게시 직전 한 번, 게시한 웹에서는 핵심 열 묶음.
+- 화면 그림은 글로 확인할 수 없을 때만 보고, 여러 장은 하나로 이어 붙여 한 번에 본다.
+- 오래 걸리는 명령은 배경에서 돌리고 끝났다는 알림을 기다린다. 기록은 파일에 두고 실패한 줄만 본다.
+
+## 명령
+
+```
+npx tsc --noEmit -p .              타입 (시험은 -p test)
+npx vitest run test/이름.test.ts    단위 시험 하나
+npm run lint                       ESLint
+tools/dev/e2e.sh list keys         화면 시험 (이름은 tools/dev/e2e.txt, 설명은 README의 '명령')
+tools/dev/e2e.sh all               모두, 배경에서. 먼저 npm run build와 build:single
+tools/dev/key.sh 열쇠.zip           사용자가 대화에 올린 서명 열쇠를 제자리에
+tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만든 것 확인
+```
+
+- 화면 시험은 가짜 드롭박스와 가짜 구글로만 한다. `LIVE`일 때도 드롭박스는 가짜다.
+- 시험이 도는 동안 `src/`와 `package.json`을 고치지 않는다. 같은 시험을 동시에 두 번 돌리지 않는다.
+- 화면에 새로 넣은 것은 `test/e2e-*.mjs`에, 셈은 `test/*.test.ts`에 시험을 더하고 `tools/dev/e2e.txt`에 적는다.
+
+## 꼭 지킬 것
+
+- 이 저장소는 공개다. 메모 내용, 이름, 이메일, 직장, 계정, 비공개 주소, 토큰, 예약 작업 id, 다른 비공개 저장소의 이름을 코드, 시험, 커밋, 문서에 넣지 않는다. 시험에는 `example.com`과 지어낸 값만 쓴다.
+- 서명 열쇠(`android/app/journal.keystore`, `android/keystore.properties`)는 올리지 않고, 내용을 화면에 찍지 않는다. 열쇠가 바뀌면 지금 앱 위에 설치할 수 없다. `apk.sh`가 지문을 확인한다.
+- APK는 대화로만 전달한다. GitHub 릴리스에는 올리지 않는다.
+- 저장된 자료는 사용자만 볼 수 있어야 한다. 드롭박스 말고 다른 곳으로 보내지 않는다. 오류 기록과 `/Journal/claude` 사본에 제목, 토큰, 주소, 캘린더 계정, 필기 표본이 새지 않게 한다.
+- 돈이 드는 기능(Claude API 등)을 넣지 않는다.
+- 기기의 자료를 바꾸는 일은 되돌릴 수 있게 한다. 삭제는 견주어 확인한 다음에 한다.
+- 커밋, 코드, 문서에 AI 모델의 이름이나 번호를 적지 않는다(대화의 안내가 시키는 커밋 끝 줄은 예외).
+
+## 화면의 약속
+
+- 무채색 위주(순수한 회색). 리마인더와 즐겨찾기만 노랑, 토요일 파랑, 일요일 빨강. 켜진 아이콘은 `--lit`으로 빈틈없이 채운다. 글꼴은 나눔스퀘어라운드.
+- '노트'가 아니라 '메모', '잠근'이 아니라 '잠겨진', 사본은 '…의 복사본'.
+- 카드형과 목록형은 카드, 계층형의 줄은 직각. 카드 높이는 너비의 130%. 검색 칸은 자리를 다툴 때 가장 먼저 줄인다.
+- 1차 로그인 전과 1차 화면에는 무슨 프로그램인지 짐작할 말을 넣지 않는다. 1차에서는 아무것도 저장하지 않는다.
+- 할 일(To do) 기능, 터미널 테마, 띄어쓰기 자동 고침, 필기를 글자로 바꾸기는 없앴거나 넣지 않기로 한 것이다. 되살리지 않는다.
+- 원래 있던 펜의 느낌은 바꾸지 않는다. `v`가 없는 예전 필기는 예전 방법으로 그린다.
+- 단축키는 `src/ui/keys.ts` 한곳에서 정하고 설정의 단축키 탭과 README의 표도 함께 고친다. 브라우저가 가로채는 것(Ctrl+T, W, N, Tab, PgUp, PgDn, Ctrl+Shift+N, T)은 탭에서 오지 않는다.
+
+## 코드 지도
+
+| 곳 | 하는 일 |
+|---|---|
+| `src/core/model.ts`, `db.ts`, `shape.ts` | 자료의 모양, 기기 저장소, 받은 자료의 모양 검사 |
+| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더 |
+| `src/core/store/` | 화면이 부르는 일(메모, 폴더, 파일, 설정, 시작) |
+| `src/core/claude.ts`, `alerts.ts`, `routine.ts` | Claude용 글 사본과 지시, 프로그램 알림, 예약 정리 |
+| `src/core/room/`, `relay*.ts`, `pair.ts` | QR 1차 로그인 |
+| `src/ui/app/Journal.tsx`, `NoteList.tsx`, `SelectionBar.tsx` | 주 화면, 목록, 여러 개 고른 때의 막대 |
+| `src/ui/HoverTools.tsx`, `Sidebar.tsx`, `Popover.tsx` | 메모의 단추와 더보기, 폴더 메뉴, 작은 창 |
+| `src/editor/` | 메모 편집기(TipTap), 메모 메뉴, 서식 도구 |
+| `src/web/` | 주소의 썸네일, 페이지 저장 |
+| `src/sheet/` | 스케치, 필기, 제도, PDF, DWG. `board.ts`가 중심이고 나누지 않는다 |
+| `src/ui/Calendar*.tsx`, `Months.tsx`, `EventSheet.tsx` | 캘린더 |
+| `android/app/src/main/java/` | 동기화 일꾼, 위젯, 알림, 상주 기기, 캘린더 |
+| `src/styles.css` | 모든 모양 |
+
+드롭박스 안의 자리는 `src/core/sync/paths.ts` 맨 위에 모두 적혀 있다.
+
+## 게시
+
+1. 버전: `package.json`, `package-lock.json`의 맨 위 두 곳, `android/app/build.gradle`의 `versionCode`(하나 올림)와 `versionName`.
+2. `CHANGELOG.md`에 바뀐 점, README의 '하는 일'과 단축키 표.
+3. 타입 둘, lint, `npm run safe`, `e2e.sh all`, `apk.sh`.
+4. 새 루트 파일이나 시험이 읽는 안드로이드 파일을 더했으면 `.dockerignore`에 `!`로 적는다. GitHub는 거기 적은 것만 가지고 만든다.
+5. 비밀값이 섞이지 않았는지 `git diff origin/main`을 훑고 `main`에 바로 푸시한다. 다른 가지와 태그는 올리지 않는다(태그는 403).
+6. `gh api repos/paystub9674-glitch/Journal/actions/runs`로 pages가 끝난 것을 보고 `e2e.sh live`.
+7. APK를 대화로 보내고, GitHub에서 릴리스를 만드는 링크를 안내한다.
+
+## 겪은 실수
+
+- 지속 시간을 잴 때는 `performance.now()`를 쓴다.
+- 줄바꿈이 CRLF인 파일이 있다. 파이썬으로 고칠 때 `open(newline='')`.
+- `rm -rf $변수/…`는 막힌다. 내가 만든 것만 구체적인 경로로 지운다.
+- `e2e web`은 여럿이 함께 돌 때 첫 화면이 늦어 떨어질 수 있다. 혼자 다시 돌려 본다.

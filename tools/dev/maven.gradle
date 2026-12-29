@@ -1,0 +1,11 @@
+// repo.maven.apache.org가 막힌 곳에서는 구글이 그대로 비춰 주는 Maven Central에서 받는다
+def fix = { repos ->
+  repos.withType(MavenArtifactRepository).configureEach { r ->
+    if (r.url.toString().contains('repo.maven.apache.org')) r.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+  }
+}
+beforeSettings { s -> fix(s.pluginManagement.repositories) }
+allprojects { p ->
+  fix(p.buildscript.repositories)
+  fix(p.repositories)
+}
