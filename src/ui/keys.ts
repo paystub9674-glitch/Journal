@@ -1,14 +1,15 @@
 /** 단축키로 하는 일 */
 export type Cmd =
   | 'new' | 'find' | 'findAll' | 'pin' | 'fav' | 'read' | 'move' | 'archive' | 'trash' | 'save' | 'date' | 'time'
-  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'diary' | 'ledger' | 'ask' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys' | 'lock';
+  | 'inbox' | 'reminders' | 'recent' | 'calendar' | 'suggest' | 'diary' | 'ledger' | 'ask' | 'prev' | 'next' | 'all' | 'undo' | 'settings' | 'keys' | 'lock' | 'float';
 
 const CTRL: Record<string, Cmd> = {
   KeyN: 'new', KeyF: 'find', KeyP: 'pin', KeyM: 'move', KeyE: 'archive', KeyD: 'trash', KeyS: 'save', KeyA: 'all', KeyZ: 'undo', Semicolon: 'date', Comma: 'settings', Slash: 'keys'
 };
-const CTRL_SHIFT: Record<string, Cmd> = { KeyF: 'findAll', Semicolon: 'time' };
+/** Ctrl+Shift+T는 브라우저 탭에서는 닫은 탭을 다시 여는 데 쓰여 오지 않는다. 설치한 창과 앱에서만 온다 */
+const CTRL_SHIFT: Record<string, Cmd> = { KeyF: 'findAll', Semicolon: 'time', KeyT: 'float' };
 const ALT: Record<string, Cmd> = {
-  KeyN: 'new', KeyR: 'read', KeyS: 'fav', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', Digit6: 'diary', Digit7: 'ledger', KeyC: 'ask', KeyL: 'lock', ArrowUp: 'prev', ArrowDown: 'next'
+  KeyN: 'new', KeyR: 'read', KeyS: 'fav', Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', Digit6: 'diary', Digit7: 'ledger', KeyC: 'ask', KeyL: 'lock', KeyT: 'float', ArrowUp: 'prev', ArrowDown: 'next'
 };
 const MARKS: Record<string, string> = { ';': 'Semicolon', ':': 'Semicolon', ',': 'Comma', '/': 'Slash' };
 
@@ -62,6 +63,8 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
       ['Alt + 1 ~ 7', 'Inbox, Reminders, Recent, Calendar, Proposal, 일기, 가계부'],
       ['J, K', '목록의 다음 메모, 이전 메모. 글을 치는 중이 아닐 때 씁니다'],
       ['Alt + ↑, Alt + ↓', '글을 치는 중에도 목록의 이전 메모, 다음 메모'],
+      ['Alt + T', '계층형에서 메모를 옆 칸에 열지, 카드형처럼 가운데 창에 열지 바꾸기. 설치한 앱에서는 Ctrl + Shift + T도 됩니다'],
+      ['Alt + ←', '한 단계 뒤로. 폴더에서는 위 폴더로 갑니다'],
       ['Esc', '맨 위에 떠 있는 창이나 메모 닫기'],
       ['Alt + L', '브라우저 잠금을 켰을 때 바로 잠그기'],
       ['Ctrl + ,', 'Setting 열고 닫기'],
@@ -84,6 +87,7 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
     keys: [
       ['Ctrl + 클릭', '메모를 하나씩 더 고르거나 빼기'],
       ['Shift + 클릭', '마지막에 고른 메모부터 누른 메모까지 고르기'],
+      ['길게 누르기', '메모나 폴더 고르기. 폴더도 Ctrl과 Shift를 누르고 고를 수 있습니다'],
       ['빈 곳에서 끌기', '네모 안의 메모를 한꺼번에 고르기. Ctrl이나 Shift를 누르고 끌면 메모 위에서도 됩니다'],
       ['Ctrl + A', '목록의 메모 모두 고르기'],
       ['Ctrl + Z', '방금 한 삭제, 보관, 옮기기를 되돌리기']

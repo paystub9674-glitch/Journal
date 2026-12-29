@@ -1,6 +1,6 @@
 /* 메모에 딸린 웹페이지, 키워드, 이어 둔 메모와 일정, 병합 */
 import { putFile } from '../db';
-import { uid, type WebPage, type EventLink, type Note } from '../model';
+import { keepFor, uid, type WebPage, type EventLink, type Note } from '../model';
 import { isTied, tieOf, tieKey, retie } from '../ties';
 import type { FeedEvent, EventFields, EventEdit } from '../ics';
 import { whyNotJoin, joinNotes } from '../join';
@@ -112,7 +112,7 @@ export const mergeNotes = async (ids: string[]): Promise<string | null> => {
   const made = await addNote(note);
   const now = Date.now();
   await Promise.all(list.map((n) => mutate(n.id, (x) => ({ ...x, trashed: true, trashedAt: now, firedAt: null }))));
-  toast(`메모 ${list.length}개를 하나로 병합했습니다. 원래 메모는 Deleted에 30일 동안 있습니다${left ? `. 알림은 가장 이른 것 하나만 남겼습니다` : ''}`, {
+  toast(`메모 ${list.length}개를 하나로 병합했습니다. 원래 메모는 Deleted에 ${keepFor(state.meta)}있습니다${left ? `. 알림은 가장 이른 것 하나만 남겼습니다` : ''}`, {
     label: '되돌리기',
     run: () => void (async () => {
       await Promise.all(list.map((n) => mutate(n.id, (x) => ({ ...x, trashed: false, trashedAt: null, firedAt: n.firedAt }))));

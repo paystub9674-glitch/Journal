@@ -189,6 +189,8 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     feeds: mergeList(local.feeds ?? [], remote.feeds ?? []),
     ...(local.presets || remote.presets ? { presets: mergeList(local.presets ?? [], remote.presets ?? []) } : {}),
     ...(local.sorts || remote.sorts ? { sorts: mergeList(local.sorts ?? [], remote.sorts ?? []) } : {}),
+    ...(local.allow || remote.allow ? { allow: mergeList(local.allow ?? [], remote.allow ?? []) } : {}),
+    ...(local.keep || remote.keep ? { keep: (local.keep?.updatedAt ?? 0) > (remote.keep?.updatedAt ?? 0) ? local.keep : (remote.keep ?? local.keep) } : {}),
     tidy: (local.tidy?.updatedAt ?? 0) > (remote.tidy?.updatedAt ?? 0) ? local.tidy : (remote.tidy ?? null)
   };
 }
@@ -202,7 +204,9 @@ export const sameMeta = (a: Meta, b: Meta) => {
     c: [...(m.feeds ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     p: [...(m.presets ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     o: [...(m.sorts ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
-    r: m.tidy ?? null
+    r: m.tidy ?? null,
+    k: m.keep ?? null,
+    l: [...(m.allow ?? [])].sort((x, y) => x.id.localeCompare(y.id))
   });
   return eq(norm(a), norm(b));
 };

@@ -5,6 +5,7 @@ import { Fence } from '../Fence';
 import type { Note } from '../../core/model';
 import type { ViewMode } from '../../core/store';
 import { useDrag, installTouchGuard, clickSuppressed } from '../dnd';
+import { pickFolder, pressFolder, type FolderPicks } from '../folderPick';
 import { rise, still, spots, glide, type Spots } from '../motion';
 import { PickBadge, HoverTools } from '../HoverTools';
 import { NoteCard, NoteRow } from '../NoteView';
@@ -38,12 +39,14 @@ interface ListProps {
   /** 끌어서 순서를 바꿀 수 있는지 */
   movable: boolean;
   resetKey: string;
+  /** 계층형이면 고정한 메모와 그 밖의 메모에 제목을 붙이지 않고 조금만 띄운다 */
+  plain?: boolean;
   /** 메모 위에 먼저 보여 줄 것 */
   extra?: React.ReactNode;
   openNote: (id: string) => void;
 }
 
-export function NoteList({ groups, view, picked, active, click, press, openNote, showFolder: always, home, movable, resetKey, extra }: ListProps) {
+export function NoteList({ groups, view, picked, active, click, press, openNote, showFolder: always, home, movable, resetKey, plain, extra }: ListProps) {
   /** 목록형은 카드를 한 줄에 하나씩, 계층형은 납작한 줄로 늘어놓는다 */
   const cards = view === 'cards' || view === 'list';
   const box = useRef<HTMLDivElement>(null);
@@ -123,8 +126,8 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
         // 카드는 크기가 모두 같으므로 왼쪽부터 차례로 놓으면 줄이 맞는다
         if (view === 'cards') part.forEach((n, i) => columns[i % cols].push(n));
         return (
-          <section key={g.title}>
-            {g.title && <h2>{g.title === '알림이 온 메모' && <Bell size={14} />}{g.title}</h2>}
+          <section key={g.title} className={plain && (g.title === '고정됨' || g.title === '메모') ? 'untitled' : undefined}>
+            {g.title && !(plain && (g.title === '고정됨' || g.title === '메모')) && <h2>{g.title === '알림이 온 메모' && <Bell size={14} />}{g.title}</h2>}
             {view === 'cards' ? (
               <div className="masonry">{columns.map((c, i) => <div className="col" key={i}>{c.map(render)}</div>)}</div>
             ) : cards ? (
@@ -141,12 +144,16 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
 }
 
 /** 열어 둔 폴더 안의 폴더. 메모를 끌어다 놓을 수도 있다. */
-export function FolderRows({ list, go }: { list: { f: { id: string; name: string }; n: number }[]; go: (id: string) => void }) {
+export function FolderRows({ list, go, picks, start }: { list: { f: { id: string; name: string }; n: number }[]; go: (id: string) => void; /** 없으면 고르거나 끌 수 없다 */ picks?: FolderPicks; start: () => void }) {
   const over = useDrag((d) => d?.over ?? null);
+  const order = list.map(({ f }) => f.id);
   return (
     <section className="folder-rows" aria-label="하위 폴더">
       {list.map(({ f, n }) => (
-        <button type="button" key={f.id} className={`folder-row${over === `folder:${f.id}` ? ' over' : ''}`} data-drop={`folder:${f.id}`} onClick={() => !clickSuppressed() && go(f.id)}>
+        <button type="button" key={f.id} className={`folder-row${over === `folder:${f.id}` ? ' over' : ''}${picks?.ids.has(f.id) ? ' picked' : ''}`} data-drop={`folder:${f.id}`} data-drag-ok aria-pressed={picks?.ids.size ? picks.ids.has(f.id) : undefined}
+          onClick={(e) => !clickSuppressed() && !(picks && pickFolder(e, f.id, order, picks)) && go(f.id)}
+          onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}
+          onPointerDown={(e) => picks && pressFolder(e, f.id, f.name, picks, start)}>
           <Folder size={19} /><span className="grow">{f.name}</span>{n > 0 && <span className="count">{n}</span>}
         </button>
       ))}

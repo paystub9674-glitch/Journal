@@ -8,12 +8,14 @@ import { folderOrder, isRoot, NOTES, placeOf, TODO, type Note, type SortKey } fr
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
-  addTag, canNest, getState, moveToFolder, nestFolder, orderFolder, putAway, removeFolder, removeTag, renameFolder, renameTag, setSettings,
+  addTag, canNest, getState, moveToFolder, orderFolder, putAway, removeTag, renameFolder, renameTag, setSettings,
   setTrashed, tagNotes, useNotes, useStore
 } from '../core/store';
 import { isPending } from '../core/wiki';
 import { TABS, type WikiTab } from '../core/wikiDocs';
-import { clickSuppressed, installTouchGuard, pressStart, useDrag } from './dnd';
+import { clickSuppressed, installTouchGuard, useDrag } from './dnd';
+import { pickFolder, pressFolder, type FolderPicks } from './folderPick';
+import { FolderBar, RemoveFolders } from './app/FolderBar';
 import { CalMenu } from './CalMenu';
 import { flatFolders } from './menus';
 import { PopButton } from './Popover';
@@ -47,6 +49,10 @@ export const compareNotes = (sort: SortKey) => (a: Note, b: Note) =>
   : sort === 'manual' ? rankOf(b) - rankOf(a) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)
   : b.editedAt - a.editedAt;
 
+/** 다시 그려도 같은 묶음이 되게 */
+const singles = new Map<string, string[]>();
+const one = (id: string) => singles.get(id) ?? singles.set(id, [id]).get(id)!;
+
 /** 접힌 폴더 위에 끌고 이만큼 머물면 잠깐 펼친다 */
 const HOVER_MS = 650;
 
@@ -69,13 +75,16 @@ function NameInput({ initial = '', placeholder, onDone }: { initial?: string; pl
   );
 }
 
-export function Sidebar({ section, go, away, icons, openSettings, openClaude, openPresets, openCalSettings }: {
+export function Sidebar({ section, go, away, icons, picks, bar, openSettings, openClaude, openPresets, openCalSettings }: {
   section: Section;
   go: (s: Section) => void;
   /** 휴대폰에서 목록이 옆으로 들어가 보이지 않는지 */
   away: boolean;
   /** 가장 좁게 줄여 아이콘만 보이는지 */
   icons: boolean;
+  /** 여기서 고른 폴더. bar면 그 폴더에 할 일을 여기 맨 위에 보인다 */
+  picks: FolderPicks;
+  bar: boolean;
   openSettings: (part?: 'sync' | 'safe') => void;
   openClaude: () => void;
   openPresets: () => void;
@@ -91,6 +100,8 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
   const dragging = useDrag((d) => d?.kind ?? null);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** 폴더 메뉴에서 지우기를 눌러 안에 든 것을 어떻게 할지 묻는 중 */
+  const [dropping, setDropping] = useState<string | null>(null);
   /** 화살표를 눌러 펼친 폴더. 앱을 다시 열거나 휴대폰에서 목록을 닫으면 다시 접혀 있다. */
   const [wide, setWide] = useState<string[]>([]);
   /** 메모나 폴더를 끌어다 대고 있어 잠깐 펼친 폴더 */
@@ -191,6 +202,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
     return row[row.findIndex((f) => f.id === id) + d]?.id;
   };
 
+  const seen = folders.filter(({ f }) => !hidden.has(f.id)).map(({ f }) => f.id);
   const tree: ReactNode[] = [];
   for (const { f, depth } of folders) {
     if (hidden.has(f.id)) continue;
@@ -204,7 +216,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
             <button type="button" className="twist" aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
-            <button type="button" className="side-fold" title={tip(f.name)} onClick={() => !clickSuppressed() && go({ k: 'folder', id: f.id })}>
+            <button type="button" className="side-fold" title={tip(f.name)} onClick={(e) => !clickSuppressed() && !pickFolder(e, f.id, seen, picks) && go({ k: 'folder', id: f.id })}>
               {f.id === TODO ? <ListChecks size={17} /> : <NotebookText size={17} />}
               <span className="grow">{f.name}</span>
               {!!count[f.id] && <span className="count">{count[f.id]}</span>}
@@ -217,37 +229,26 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
     else
       tree.push(
         <div key={f.id}>
-          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-order={on && kids ? 'up' : 'both'} style={indent(depth)}>
+          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${picks.ids.has(f.id) ? ' picked' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-order={on && kids ? 'up' : 'both'} style={indent(depth)}>
             <button type="button" className={`twist${kids ? '' : ' none'}`} aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} tabIndex={kids ? 0 : -1} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
             <button type="button" className="side-link" title={tip(f.name)} data-drag-ok
-              onClick={() => !clickSuppressed() && go({ k: 'folder', id: f.id })}
+              onClick={(e) => !clickSuppressed() && !(!room && pickFolder(e, f.id, seen, picks)) && go({ k: 'folder', id: f.id })}
               onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => !room && pressStart(e, {
-                kind: 'folder', ids: () => [f.id], label: () => f.name,
-                accepts: (t) => {
-                  const all = getState().meta.folders;
-                  const [kind, id] = t.split(':');
-                  return kind === 'folder' ? canNest(all, f.id, id) : kind === 'order' && id !== f.id && canNest(all, f.id, all.find((x) => x.id === id)?.parentId ?? null);
-                },
-                onDrop: (t) => {
-                  const [kind, id, half] = t.split(':');
-                  void (kind === 'order' ? orderFolder(f.id, id, half === 'down') : nestFolder(f.id, id));
-                }
-              })}>
+              onPointerDown={(e) => !room && pressFolder(e, f.id, f.name, picks)}>
               {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
               <span className="grow">{f.name}</span>
             </button>
-            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} className={moreClass(count[f.id])} icon={more(count[f.id])}>
-              {(close) => (
+            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} className={moreClass(count[f.id])} icon={more(count[f.id])} shut={() => setDropping(null)}>
+              {(close) => dropping === f.id ? <RemoveFolders ids={one(f.id)} done={close} /> : (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
                   {([[-1, '한 칸 위로'], [1, '한 칸 아래로']] as const).map(([d, label]) => {
                     const to = beside(f.id, d);
                     return <button type="button" key={label} className="menu-item" disabled={!to} onClick={() => { close(); if (to) void orderFolder(f.id, to, d > 0); }}>{label}</button>;
                   })}
-                  <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`'${f.name}' 폴더를 지울까요? 안에 있는 메모와 하위 폴더는 지워지지 않고 한 단계 위로 올라갑니다.`, () => { void removeFolder(f.id); if (section.k === 'folder' && section.id === f.id) go({ k: 'inbox' }); }); }}>폴더 지우기</button>
+                  <button type="button" className="menu-item" onClick={() => setDropping(f.id)}>폴더 지우기</button>
                 </div>
               )}
             </PopButton>}
@@ -258,6 +259,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
 
   return (
     <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
+      {bar && <FolderBar side ids={[...picks.ids]} clear={() => picks.set(new Set())} />}
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
       {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}

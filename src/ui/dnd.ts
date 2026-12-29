@@ -185,11 +185,23 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
   for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, stop);
 }
 
-/** 옆으로 밀어서 하는 일. 밀리면서 드러나는 자리를 tone 색으로 칠하고 이름을 적는다. */
-export interface Slide { label: string; tone: string; run: () => void }
+/** 옆으로 밀어서 하는 일. 밀리면서 드러나는 자리에 그림과 이름을 보인다. icon은 그림을 이루는 선(24×24) */
+export interface Slide { label: string; icon: string[]; run: () => void }
+function drawing(paths: string[]) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}
 
 /** 손가락으로 메모를 옆으로 민다. 위아래로 움직이면 목록이 굴러가고, 길게 누르면 끌어 옮기기가 된다. */
-export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, right: Slide) {
+export function slideStart(e: React.PointerEvent, el: HTMLElement, to: Slide) {
   if (e.pointerType !== 'touch' || !e.isPrimary || drag) return;
   if ((e.target as HTMLElement).closest('button, input, a')) return;
   const { clientX: x0, clientY: y0, pointerId } = e;
@@ -209,6 +221,7 @@ export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, 
       if (Math.abs(dx) < 12 || Math.abs(dx) < dy * 1.5) return;
       under = document.createElement('div');
       under.className = 'slide-under';
+      under.append(drawing(to.icon), to.label);
       Object.assign(under.style, { left: `${el.offsetLeft}px`, top: `${el.offsetTop}px`, width: `${wide}px`, height: `${el.offsetHeight}px` });
       el.before(under);
       el.classList.add('sliding');
@@ -217,9 +230,6 @@ export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, 
     const dt = ev.timeStamp - last.t;
     if (dt > 0) speed = speed * 0.4 + ((ev.clientX - last.x) / dt) * 0.6;
     last = { x: ev.clientX, t: ev.timeStamp };
-    const to = dx < 0 ? left : right;
-    under.textContent = to.label;
-    under.style.setProperty('--tone', to.tone);
     under.classList.toggle('left', dx < 0);
     under.classList.toggle('ready', Math.abs(dx) > enough);
     el.style.transform = `translateX(${dx}px)`;
@@ -246,7 +256,7 @@ export function slideStart(e: React.PointerEvent, el: HTMLElement, left: Slide, 
   const up = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return;
     const flick = Math.abs(speed) > 0.6 && Math.abs(dx) > 40 && Math.sign(speed) === Math.sign(dx) && ev.timeStamp - last.t < 60;
-    end(under && (Math.abs(dx) > enough || flick) ? (dx < 0 ? left : right) : undefined);
+    end(under && (Math.abs(dx) > enough || flick) ? to : undefined);
   };
   const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) end(); };
   window.addEventListener('pointermove', move);

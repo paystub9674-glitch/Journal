@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
 import { ArchiveRestore, BellRing, BookOpenText, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { folderPath, trashLeft, type Attachment, type Later, type Note } from '../core/model';
+import { folderPath, keepDays, trashLeft, type Attachment, type Later, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
 import { awayFolder, bring, readAttachment, setContent, toast, useStore } from '../core/store';
 import { urlsOf } from '../core/urls';
@@ -156,7 +156,7 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
           {back ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}
         </span>
       )}
-      {note.trashed && <span className="chip">{trashLeft(note)}일 뒤 지워짐</span>}
+      {note.trashed && !!keepDays(meta) && <span className="chip">{trashLeft(note, keepDays(meta))}일 뒤 지워짐</span>}
       {tags.map((t) => <span className="chip" key={t.id}>#{t.name}</span>)}
     </div>
   );

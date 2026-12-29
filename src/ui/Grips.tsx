@@ -95,7 +95,7 @@ export function SideGrip({ frame, icons, setIcons, least }: { frame: Frame; icon
 
 /** 계층형에서 목록과 메모 사이 */
 export function ListGrip({ frame }: { frame: Frame }) {
-  const now = () => frame.current!.querySelector<HTMLElement>('.main.split > :first-child')!.getBoundingClientRect().width;
+  const now = () => frame.current!.querySelector<HTMLElement>('.main:is(.split, .listed) > .list-pane, .main.wiki.split > :first-child')!.getBoundingClientRect().width;
   return (
     <Grip cls="list-grip" label="메모 목록 너비" hint="끌어서 목록 너비 바꾸기 (두 번 누르면 처음 너비)" now={now}
       put={(w) => frame.current!.style.setProperty('--list-user', listCss(Math.round(Math.max(LIST_MIN, w))))}

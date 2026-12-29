@@ -103,23 +103,26 @@ export function Popover({ anchor, onClose, children, label, keyboard }: { anchor
   );
 }
 
-export function PopButton({ label, title, className = 'icon', icon, children, disabled }: {
+export function PopButton({ label, title, className = 'icon', icon, children, disabled, shut }: {
   label: string;
   title?: string;
   className?: string;
   icon: ReactNode;
   disabled?: boolean;
+  /** 닫힌 뒤에 부른다 */
+  shut?: () => void;
   children: (close: () => void) => ReactNode;
 }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<false | 'mouse' | 'keyboard'>(false);
+  const close = () => { setOpen(false); shut?.(); };
   return (
     <>
       <button ref={btn} type="button" className={className} disabled={disabled} aria-label={label} title={title ?? label} aria-expanded={!!open}
-        onClick={(e) => { e.stopPropagation(); setOpen(open ? false : e.detail ? 'mouse' : 'keyboard'); }}>
+        onClick={(e) => { e.stopPropagation(); if (open) close(); else setOpen(e.detail ? 'mouse' : 'keyboard'); }}>
         {icon}
       </button>
-      {open && btn.current && <Popover anchor={btn.current} label={label} keyboard={open === 'keyboard'} onClose={() => setOpen(false)}>{children(() => setOpen(false))}</Popover>}
+      {open && btn.current && <Popover anchor={btn.current} label={label} keyboard={open === 'keyboard'} onClose={close}>{children(close)}</Popover>}
     </>
   );
 }

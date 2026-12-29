@@ -4,7 +4,7 @@ import { COLORS, folderOrder, folderPath, isRoot, NOTES, TODO, type ColorId, typ
 import { insideOf } from '../core/room/bridge';
 import { formatWhen, makeReminder, nextDue, repeatLabel } from '../core/reminders';
 import {
-  acknowledge, addFolder, addKeywords, addTag, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
+  acknowledge, addFolder, addKeywords, addTag, canNest, putAway, removeKeyword, setReminder, snooze, tagNotes, useStore
 } from '../core/store';
 import { whensOf } from '../core/when';
 import { AlarmMenu, presets } from './AlarmMenu';
@@ -82,7 +82,8 @@ export function flatFolders(folders: Folder[]): { f: Folder; depth: number }[] {
 }
 
 /** 폴더를 계층으로 보여 주고 고르게 한다. 폴더 안에 새 폴더도 만들 수 있다. */
-export function FolderMenu({ value, onPick }: { value: string | null; onPick: (id: string | null) => void }) {
+/** @param folder 옮기려는 폴더들. 있으면 메모가 아니라 폴더를 넣을 자리를 고른다 */
+export function FolderMenu({ value, folder, onPick }: { value: string | null; folder?: string[]; onPick: (id: string | null) => void }) {
   const folders = useStore((s) => s.meta.folders);
   const [name, setName] = useState('');
   const [q, setQ] = useState('');
@@ -92,7 +93,7 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
   const room = useStore((s) => s.safe.room);
   /** 고른 폴더만 연 화면에서는 그 밖으로 옮기거나 폴더를 만들 수 없다 */
   const within = useMemo(() => room && insideOf(folders, room.folders), [room, folders]);
-  const flat = flatFolders(folders).filter(({ f }) => !dark.has(f.id) && (!within || within.has(f.id)));
+  const flat = flatFolders(folders).filter(({ f }) => !dark.has(f.id) && (!within || within.has(f.id)) && !folder?.some((id) => !canNest(folders, id, f.id)));
   // 지금 폴더까지 가는 길만 펼쳐 둔다
   const [open, setOpen] = useState(() => {
     const out = new Set<string>([TODO, NOTES]);
@@ -113,7 +114,7 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
     <div className="menu folder-menu">
       {flat.length > 8 && <div className="field-row"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" /></div>}
       <div className="menu-scroll">
-        {!room && <button type="button" className="menu-item" onClick={() => onPick(null)}>
+        {!room && !folder && <button type="button" className="menu-item" onClick={() => onPick(null)}>
           <Inbox size={17} />
           <span className="grow">Inbox (폴더 없음)</span>
           {value === null && <Check size={16} />}

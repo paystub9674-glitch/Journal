@@ -209,10 +209,17 @@ await step('두 메모 나란히', async () => {
   ok('두 메모를 번갈아 고쳐도 각각 저장된다', notes().find((n) => n.title === '업체 연락처').text.endsWith('오른쪽') && notes().find((n) => n.title === '단가표').text.endsWith('왼쪽'));
   await link('2층');
   await P.locator('article', { hasText: '현장 실측' }).click();
-  ok('폴더에서 고르면 마지막에 만진 쪽에 열린다', await title(0) === '단가표' && await title(1) === '현장 실측', `${await title(0)} ${await title(1)}`);
+  ok('폴더에서 고르면 왼쪽에 열리고 오른쪽은 그대로다', await title(0) === '현장 실측' && await title(1) === '업체 연락처', `${await title(0)} ${await title(1)}`);
+  await link('Calendar');
+  ok('캘린더에서는 두 메모가 물러난다', await P.locator('.main.dual').count() === 0);
   await link('Inbox');
-  await P.getByRole('button', { name: '두 메모로 돌아가기' }).click();
-  ok('목록을 보고 와도 두 메모가 그대로다', await title(0) === '단가표' && await title(1) === '현장 실측');
+  ok('다녀와도 두 메모와 목록이 나란히 있다', await title(0) === '현장 실측' && await title(1) === '업체 연락처' && await P.locator('.main.dual > .list-pane').count() === 1);
+  await P.getByRole('button', { name: '목록 접기' }).click();
+  ok('목록을 접을 수 있다', await P.locator('.main.dual > .list-pane').count() === 0 && await P.locator('.main.dual .editor').count() === 2);
+  await synced(P);
+  await P.reload();
+  await P.locator('.main.dual .editor').nth(1).waitFor();
+  ok('앱을 다시 열어도 두 메모가 그대로다', await title(0) === '현장 실측' && await title(1) === '업체 연락처' && await P.locator('.main.dual > .list-pane').count() === 0);
   await P.setViewportSize({ width: 800, height: 1100 });
   await P.waitForTimeout(200);
   ok('세로로 돌리면 만지던 메모만 보인다', await P.locator('.editor').count() === 1);
@@ -280,19 +287,21 @@ await step('휴대폰', async () => {
   ok('화면이 옆으로 넘치지 않는다', await M.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
-await step('Deleted 30일', async () => {
+await step('Deleted 1년', async () => {
+  // 앱을 다시 열었으므로 폴더가 접혀 있다
+  await P.getByRole('button', { name: '공사 펼치기' }).click();
   await P.locator('.side-item', { hasText: '자료' }).locator('.side-link').click();
   await P.locator('article', { hasText: '단가표' }).click();
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
   await P.getByRole('button', { name: '메모 삭제' }).click();
   await P.waitForTimeout(200);
   await link('Deleted');
-  ok('남은 날을 보여 준다', (await P.locator('article').innerText()).includes('30일 뒤 지워짐') && await P.getByText('30일이 지난 메모는 완전히 지워집니다').count() === 1);
+  ok('남은 날을 보여 준다', (await P.locator('article').innerText()).includes('365일 뒤 지워짐') && await P.getByText('1년이 지난 메모는 완전히 지워집니다').count() === 1);
   await synced(P);
-  await P.clock.setSystemTime(new Date('2027-01-23T09:00:00+09:00'));
+  await P.clock.setSystemTime(new Date('2027-12-24T09:00:00+09:00'));
   await synced(P);
-  ok('29일째에는 남아 있다', await P.locator('article').count() === 1);
-  await P.clock.setSystemTime(new Date('2027-01-24T09:30:00+09:00'));
+  ok('364일째에는 남아 있다', await P.locator('article').count() === 1);
+  await P.clock.setSystemTime(new Date('2027-12-25T09:30:00+09:00'));
   await synced(P);
   await P.waitForTimeout(300);
   await synced(P);

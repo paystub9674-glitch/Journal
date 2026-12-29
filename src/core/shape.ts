@@ -225,6 +225,8 @@ const META = shape({
   }, ['id']))(v) ?? [],
   presets: some(list(shape({ id: opt(isText), name: or(isText, '이름 없는 프리셋'), has: (v) => texts(v) ?? [], rank: or(isNum, 0), updatedAt: time, deleted: flag }, ['id']))),
   sorts: some(list(shape({ id: opt(isText), by: opt(isText), updatedAt: time }, ['id', 'by']))),
+  keep: some(shape({ days: opt((d) => Number.isInteger(d) && (d as number) >= 0), updatedAt: time }, ['days'])),
+  allow: some(list(shape({ id: opt(isText), on: flag, updatedAt: time }, ['id']))),
   tidy: maybe(shape({ mode: one('daily', 'weekly'), days: list(opt((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)), time: opt(isClock), phone: flag, updatedAt: time }, ['mode', 'days', 'time']))
 }, ['folders', 'tags']);
 /** 폴더 목록의 모양이 아니면 null */
@@ -338,6 +340,8 @@ export function fixSettings<T extends object>(v: unknown, first: T): T {
   const out = { ...first, ...v } as Obj;
   for (const [k, x] of Object.entries(first)) if (kind(out[k]) !== kind(x)) out[k] = x;
   if (out.hide !== undefined && !(isObj(out.hide) && Array.isArray(out.hide.folders))) delete out.hide;
+  const pair = out.pair as Obj | undefined;
+  if (pair !== undefined && !(isObj(pair) && Array.isArray(pair.ids) && pair.ids.length === 2 && pair.ids.every((x) => x === null || isId(x)))) delete out.pair;
   // 없앤 테마(터미널)를 쓰던 기기는 기기 설정을 따른다
   if ('theme' in out && !['system', 'light', 'dark'].includes(out.theme as string)) out.theme = 'system';
   return out as T;

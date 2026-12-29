@@ -7,7 +7,7 @@ import { getFile, getRec, kvGet, kvSet } from '../core/db';
 import { addDriveFolder, copyDrive, driveKey, fetchDrive, isFixed, listDrive, mimeOf, moveDrive, nameOf as baseName, parentOf, removeDrive, UPLOAD_MAX, uploadDrive, why, type DriveItem } from '../core/drive';
 import type { FeedEvent } from '../core/ics';
 import { josa } from '../core/josa';
-import type { EventLink, Note } from '../core/model';
+import { keepDays, keepFor, keepText, type EventLink, type Note } from '../core/model';
 import { canEdit } from '../core/phonecal';
 import { formatWhen } from '../core/reminders';
 import { addNote, attach, deleteForever, duplicate, getState, moveBell, moveToFolder, placeIn, putAway, remindNotes, setTrashed, syncNow, tieEvent, toast } from '../core/store';
@@ -441,7 +441,7 @@ async function onDrive(dir: string, list: Item[], what: string) {
     }
     hands.drive();
     if (bad.length) toast(`${done ? `${done}개는 ${copy ? '복사' : '이동'}했고 ` : ''}${bad.length}개는 하지 못했습니다(${bad[0]})`);
-    else if (done && !(list.length === 1 && list[0].k === 'att')) toast(`${what} Drive의 ‘${where}’ 폴더${copy ? '에 복사했습니다' : `로 옮겼습니다${notes.length ? '. 메모는 Deleted에 30일 동안 남습니다' : ''}`}`);
+    else if (done && !(list.length === 1 && list[0].k === 'att')) toast(`${what} Drive의 ‘${where}’ 폴더${copy ? '에 복사했습니다' : `로 옮겼습니다${notes.length ? `. 메모는 Deleted에 ${keepFor(getState().meta)}남습니다` : ''}`}`);
   };
   const tied = list.some((i) => i.k === 'drive' && isFixed(i.item.path));
   setAsk({
@@ -449,7 +449,7 @@ async function onDrive(dir: string, list: Item[], what: string) {
     text: [
       notes.some((i) => { const n = findNote(i.noteId)!; return n.attachments.length || n.locked || Object.values(n.web ?? {}).some((w) => w.file); }) ? '첨부가 있는 메모는 제목과 같은 이름의 폴더를 만들어 첨부와 함께 넣습니다' : '',
       shut.length ? '잠겨진 메모는 풀린 글로 저장되어 Drive에서는 잠기지 않습니다' : '',
-      notes.length ? '이동하면 메모는 Deleted로 가고 30일 뒤에 완전히 지워집니다' : '',
+      notes.length ? `이동하면 메모는 Deleted로 가고 ${keepDays(getState().meta) ? `${keepText(keepDays(getState().meta))} 뒤에 완전히 지워집니다` : '직접 비울 때까지 남습니다'}` : '',
       tied ? '앱이 쓰는 폴더의 파일은 복사만 할 수 있습니다' : ''
     ].filter(Boolean),
     form: notes.length > 0,

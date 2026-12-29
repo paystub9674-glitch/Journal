@@ -5,7 +5,8 @@ import { diaryOf, newDiary, ledgerTitle } from '../diary';
 import { unbury, bury } from '../gone';
 import { loadBody, heldByVersions } from '../history';
 import { log } from '../log';
-import { newNote, isBlank, docText, uid, isRoot, inDiary, trashExpired, TRASH_DAYS, noteFiles, docAttachmentIds, fileIdsOf, type Note, type ColorId, type Ledger } from '../model';
+import { josa } from '../josa';
+import { newNote, isBlank, docText, uid, isRoot, inDiary, trashExpired, keepDays, keepText, noteFiles, docAttachmentIds, fileIdsOf, type Note, type ColorId, type Ledger } from '../model';
 import { ranksFor } from '../rank';
 import { nextDue } from '../reminders';
 import { letGo, filePath, queueDelete } from '../sync';
@@ -112,7 +113,8 @@ export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { col
 
 /** 메모가 놓인 자리를 이루는 값. 옮기기를 되돌릴 때 한꺼번에 되돌린다. */
 export const PLACE = ['folderId', 'archived', 'archivedAt', 'surfaced', 'filedAt', 'pinned', 'firedAt'] as const;
-async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: string | ((n: Note[]) => string)) {
+/** @param quiet 옆으로 밀어 옮긴 것처럼 알림을 띄우지 않는다 */
+async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: string | ((n: Note[]) => string), quiet = false) {
   const before = ids.flatMap((id) => {
     const n = findNote(id);
     return n ? [[id, Object.fromEntries(PLACE.map((k) => [k, n[k] ?? null])) as Partial<Note>] as const] : [];
@@ -121,7 +123,7 @@ async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: str
   const now = ids.map(findNote).filter((n) => !!n);
   const what = typeof text === 'string' ? text : text(now);
   await log('move', now, what);
-  toast(what, {
+  if (!quiet) toast(what, {
     label: '되돌리기',
     run: () => before.forEach(([id, p]) => void patchNotes([id], p))
   });
@@ -179,7 +181,7 @@ export const awayFolder = (n: Note) => (!n.archived && (n.surfaced || n.pinned) 
  * 보관. 고정했거나 알림이 울려 폴더에서 나온 메모는 그 폴더로 돌아가고, 그 밖의 메모는 Archive로 간다.
  * @param archive Archive에 직접 끌어다 놓았을 때. 폴더에서 빼서 보관한다.
  */
-export const putAway = (list: string[], archive: boolean | void = false): Promise<void> => {
+export const putAway = (list: string[], archive: boolean | void = false, quiet = false): Promise<void> => {
   // 고른 폴더만 연 화면에는 폴더 밖의 Archive가 없다
   if (state.safe.room) archive = false;
   // 고정했거나 알림이 울려 Inbox에 나온 일기는 Diary로 돌려놓는다
@@ -197,12 +199,13 @@ export const putAway = (list: string[], archive: boolean | void = false): Promis
         : back.length ? '원래 있던 곳으로 돌려놓았습니다'
         : '보관했습니다';
       return now.some((n) => nextDue(n) !== null) ? `${where}. 알림이 울리면 Inbox에 다시 나타납니다` : where;
-    }
+    },
+    quiet
   ) : Promise.resolve();
 };
 /** Inbox로 꺼낸다. 폴더에 있던 메모는 그 폴더를 기억해 두어 다시 보관하면 돌아간다. */
-export const takeOut = (ids: string[]) =>
-  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다');
+export const takeOut = (ids: string[], quiet = false) =>
+  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다', quiet);
 export const setFav = (ids: string[], fav: boolean) => patchNotes(ids, { fav });
 /** Claude에게 보이지 않게 하거나 다시 보이게 한다 */
 export async function setUnseen(ids: string[], unseen: boolean) {
@@ -215,16 +218,16 @@ export async function setUnseen(ids: string[], unseen: boolean) {
 const binnedHere = new Set<string>();
 const binned = (ids: string[], trashed: boolean, why?: string) => (ids.forEach((id) => (trashed ? binnedHere.add(id) : binnedHere.delete(id))), log(trashed ? 'trash' : 'back', ids.map(findNote).filter((n) => !!n), why));
 /** @param why 직접 누른 것이 아니면 그 까닭 */
-export async function setTrashed(ids: string[], trashed: boolean, why?: string) {
+export async function setTrashed(ids: string[], trashed: boolean, why?: string, quiet = false) {
   if (trashed) {
     const blank = ids.filter((id) => { const n = findNote(id); return !!n && isBlank(n); });
     const kept = blank.length ? await clearBlanks(blank, why) : 0;
     ids = ids.filter((id) => !blank.includes(id));
-    if (!ids.length) return void (blank.length && toast(kept ? 'Deleted로 옮겼습니다' : '빈 메모를 지웠습니다'));
+    if (!ids.length) return void (blank.length && !quiet && toast(kept ? 'Deleted로 옮겼습니다' : '빈 메모를 지웠습니다'));
   }
   await binned(ids, trashed, why);
   await patchNotes(ids, { trashed, trashedAt: trashed ? Date.now() : null, ...(trashed ? { firedAt: null } : {}) });
-  toast(trashed ? 'Deleted로 옮겼습니다' : '메모를 되살렸습니다', {
+  if (!quiet) toast(trashed ? 'Deleted로 옮겼습니다' : '메모를 되살렸습니다', {
     label: '되돌리기',
     run: () => { void binned(ids, !trashed); void patchNotes(ids, { trashed: !trashed, trashedAt: trashed ? null : Date.now() }); }
   });
@@ -270,10 +273,11 @@ async function keepShared(ids: string[]): Promise<string[]> {
   return ids.filter((id) => !up.some((n) => n.id === id));
 }
 
-/** Deleted에서 30일이 지난 메모를 완전히 지운다 */
+/** Deleted에 두기로 한 기간이 지난 메모를 완전히 지운다 */
 export async function emptyOldTrash() {
-  const old = state.notes.filter((n) => trashExpired(n)).map((n) => n.id);
-  if (old.length) await deleteForever(old, `Deleted에서 ${TRASH_DAYS}일이 지났습니다`);
+  const days = keepDays(state.meta);
+  const old = state.notes.filter((n) => trashExpired(n, days)).map((n) => n.id);
+  if (old.length) await deleteForever(old, `Deleted에 넣은 지 ${keepText(days)}${josa(keepText(days), '이')} 지났습니다`);
   await sweepBlanks();
 }
 

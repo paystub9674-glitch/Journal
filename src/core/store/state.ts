@@ -53,6 +53,10 @@ export interface Settings {
   backupAt?: number;
   /** 이 기기에서 마지막으로 구글 드라이브에 옮긴 때 */
   googleAt?: number;
+  /** 나란히 띄워 둔 두 메모. 닫을 때까지 앱을 다시 열어도 그대로 둔다. list는 옆에 목록을 펼쳐 두었는지 */
+  pair?: { ids: (string | null)[]; list: boolean };
+  /** 계층형에서도 메모를 카드형과 목록형처럼 가운데 창에 여는지 */
+  float?: boolean;
   /** 메모의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
   tools?: boolean;
 }

@@ -231,7 +231,7 @@ describe('되살리기', () => {
     wait(60_000);
     await d.store.setTrashed([id], true);
     await d.store.deleteForever([id]);
-    await d.store.removeFolder(folder);
+    await d.store.removeFolders([folder], false);
     expect(d.note(id)).toBeUndefined();
     await d.load(file);
     await d.store.syncNow();

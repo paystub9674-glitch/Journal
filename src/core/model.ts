@@ -338,6 +338,11 @@ const SORTS: ReadonlySet<string> = new Set<SortKey>(['edited', 'created', 'title
 /** 한 자리의 메모를 늘어놓는 차례. id는 'inbox', 'folder:<폴더 id>'처럼 적고, '*'는 따로 고르지 않은 자리에 쓴다. */
 export interface Sorting { id: string; by: SortKey; updatedAt: number }
 
+/** Deleted에 둔 메모를 완전히 지우기까지. 0이면 지우지 않는다. 모든 기기가 나눈다 */
+export interface Keep { days: number; updatedAt: number }
+/** 1차 로그인한 화면에 보여도 되는 폴더. 그 안의 폴더까지 연다 */
+export interface Allowed { id: string; on: boolean; updatedAt: number }
+
 export interface Meta {
   folders: Folder[];
   tags: Tag[];
@@ -348,6 +353,8 @@ export interface Meta {
   presets?: Preset[];
   /** 자리마다 고른 정렬. 모든 기기가 나눈다. */
   sorts?: Sorting[];
+  keep?: Keep;
+  allow?: Allowed[];
   tidy: Tidy | null;
 }
 
@@ -356,6 +363,9 @@ export const sortOf = (m: Meta, place: string): SortKey => {
   // 더 새로운 앱이 만든 정렬일 수 있다
   return by && SORTS.has(by) ? by : 'created';
 };
+
+/** 1차 로그인한 화면에 보여 줄 폴더. 지운 폴더는 뺀다 */
+export const allowed = (m: Meta) => (m.allow ?? []).filter((a) => a.on && m.folders.some((f) => f.id === a.id && !f.deleted)).map((a) => a.id);
 
 /* 왼쪽 메뉴의 두 묶음. 폴더처럼 쓰지만 이름을 바꾸거나 옮기거나 지울 수 없어 드롭박스에는 적지 않는다. */
 export const TODO = 'todo';
@@ -521,7 +531,13 @@ export const placeOf = (n: Note, folders: Set<string>): 'inbox' | 'folder' | 'ar
 /** 보관한 때. 폴더에 넣은 것도 보관이다. */
 export const awayAt = (n: Note) => n.archivedAt ?? n.filedAt ?? n.editedAt;
 
-export const TRASH_DAYS = 30;
-/** Deleted에서 완전히 지워질 때까지 남은 날 */
-export const trashLeft = (n: Note, now = Date.now()) => Math.max(0, Math.ceil(((n.trashedAt ?? n.updatedAt) + TRASH_DAYS * 86_400_000 - now) / 86_400_000));
-export const trashExpired = (n: Note, now = Date.now()) => n.trashed && (n.trashedAt ?? n.updatedAt) + TRASH_DAYS * 86_400_000 <= now;
+/** Deleted에 두는 기간으로 고를 수 있는 것. 날 수로 적고 0은 지우지 않는 것이다 */
+export const KEEPS: [number, string][] = [[30, '30일'], [90, '90일'], [180, '6개월'], [365, '1년'], [730, '2년'], [0, '지우지 않음']];
+/** Deleted에 두는 날 수. 정하지 않았으면 1년 */
+export const keepDays = (m: Meta) => m.keep?.days ?? 365;
+/** '원래 메모는 Deleted에 1년 동안'처럼 쓸 말 */
+export const keepFor = (m: Meta) => (keepDays(m) ? `${keepText(keepDays(m))} 동안 ` : '');
+export const keepText = (days: number) => KEEPS.find(([d]) => d === days)?.[1] ?? `${days}일`;
+/** Deleted에서 완전히 지워질 때까지 남은 날. 지우지 않으면 null */
+export const trashLeft = (n: Note, days: number, now = Date.now()) => (days ? Math.max(0, Math.ceil(((n.trashedAt ?? n.updatedAt) + days * 86_400_000 - now) / 86_400_000)) : null);
+export const trashExpired = (n: Note, days: number, now = Date.now()) => n.trashed && days > 0 && (n.trashedAt ?? n.updatedAt) + days * 86_400_000 <= now;

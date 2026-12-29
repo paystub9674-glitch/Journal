@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Found } from '../core/lost';
 import type { Line, Log, What } from '../core/log';
-import { folderPath, type Note } from '../core/model';
+import { folderPath, keepDays, keepText, type Note } from '../core/model';
 import { allLogs, bringBack, searchLost, setTrashed, toast, useStore } from '../core/store';
 import { findTwins, keepAll, loadOk, onlyHere, pickKeep, type Twins } from '../core/twins';
 import { nameOf } from '../core/calendar';
@@ -25,6 +25,7 @@ const Bar = ({ done, all, what }: { done: number; all: number; what: string }) =
 /** 중복이거나 중복으로 보이는 메모를 묶어 보여 주고, 무엇을 남길지 고르게 한다 */
 export function TwinPart({ open }: { open: (id: string) => void }) {
   const notes = useStore((s) => s.shown);
+  const days = useStore((s) => keepDays(s.meta));
   const [found, setFound] = useState<Twins[] | null>(null);
   const [at, setAt] = useState<[number, number] | null>(null);
   const job = useRef<AbortController | null>(null);
@@ -43,7 +44,7 @@ export function TwinPart({ open }: { open: (id: string) => void }) {
   const same = list?.filter((g) => g.same) ?? [];
   const clean = async () => {
     const drop = same.flatMap((g) => { const keep = pickKeep(g.notes); return g.notes.filter((x) => x.id !== keep).map((x) => x.id); });
-    if (!window.confirm(`똑같은 메모 ${same.length}묶음에서 하나씩만 남기고 ${drop.length}개를 Deleted로 옮길까요? 30일 안에는 되살릴 수 있습니다.`)) return;
+    if (!window.confirm(`똑같은 메모 ${same.length}묶음에서 하나씩만 남기고 ${drop.length}개를 Deleted로 옮길까요? ${days ? `${keepText(days)} 안에는` : '언제든'} 되살릴 수 있습니다.`)) return;
     await setTrashed(drop, true, '중복 메모를 정리했습니다');
   };
   return (

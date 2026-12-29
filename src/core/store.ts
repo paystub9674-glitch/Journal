@@ -14,7 +14,7 @@ export {
 } from './store/notes';
 export { setReminder, remindNotes, clearReminder, acknowledge, snooze, moveBell, setFiredHandler } from './store/bells';
 export { setFinder, setOpenHandler, setSearchHandler, setGoHandler, setPairHandler } from './store/phone';
-export { setSort, addFolder, ensureFolder, labelFolder, renameFolder, canNest, nestFolder, orderFolder, removeFolder, addTag, renameTag, removeTag, tagNotes } from './store/folders';
+export { setSort, addFolder, ensureFolder, labelFolder, renameFolder, canNest, nestFolder, nestFolders, orderFolder, removeFolders, mergeFolders, keptIn, allowFolders, setKeep, addTag, renameTag, removeTag, tagNotes } from './store/folders';
 export { putFeed, editPresets, removeFeed, saveFeed, readPhone, connectPhone, changeEvent, setTidy } from './store/feeds';
 export { attach, addPaper, giveAttachment, saveInk, rescueInk, readInk, setDerived, learnHand, clearHand, saveSymbols, removeSymbols, saveTune, dropUnused, readAttachment } from './store/files';
 export { setWeb, savePage, dropPage, readPage, addKeywords, removeKeyword, addAutoKeywords, linkNotes, unlinkNotes, tieEvent, untieEvent, healTie, moveTies, answer, mergeNotes } from './store/links';

@@ -88,6 +88,7 @@ export function roomMeta(meta: Meta, inside: Set<string>, tags: Set<string>): Me
   };
   return {
     ...emptyMeta(),
+    ...(meta.keep ? { keep: meta.keep } : {}),
     folders: tree.filter((f) => inside.has(f.id) && !isRoot(f.id)).map(({ id, name, parentId, rank, updatedAt }) => ({ id, name, parentId: parentId && (inside.has(parentId) || isRoot(parentId)) ? parentId : top({ id, name, parentId, updatedAt }), ...(rank === undefined ? {} : { rank }), updatedAt })),
     tags: meta.tags.filter((t) => !t.deleted && tags.has(t.id)),
     sorts: (meta.sorts ?? []).filter((s) => s.id === '*' || s.id === 'inbox' || inside.has(s.id.replace(/^folder:/, '')))

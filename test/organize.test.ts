@@ -3,8 +3,8 @@ import type { JSONContent } from '@tiptap/core';
 import { fromTodos } from '../src/core/bells';
 import { calendarItems } from '../src/core/calendar';
 import { datesIn } from '../src/core/dates';
-import { mergeNote } from '../src/core/merge';
-import { docText, emptyMeta, newNote, placeOf, trashExpired, trashLeft, type Note } from '../src/core/model';
+import { mergeMeta, mergeNote, sameMeta } from '../src/core/merge';
+import { allowed, docText, emptyMeta, keepDays, newNote, placeOf, trashExpired, trashLeft, type Meta, type Note } from '../src/core/model';
 import { settle } from '../src/core/reminders';
 import { openSuggestions, readSuggestions } from '../src/core/suggest';
 import { isUrlOnly, urlsOf } from '../src/core/urls';
@@ -87,11 +87,18 @@ describe('메모가 놓인 곳', () => {
     expect([placeOf(fired, live), fired.surfaced, fired.folderId]).toEqual(['inbox', 'folder', 'f']);
   });
   it('지워진 폴더의 메모는 Inbox에서 보인다', () => expect(placeOf(note({ folderId: 'gone' }), new Set())).toBe('inbox'));
-  it('Deleted는 30일을 채워야 비운다', () => {
+  it('Deleted는 정한 기간을 채워야 비운다', () => {
     const n = note({ trashed: true, trashedAt: at });
-    expect(trashLeft(n, at)).toBe(30);
-    expect(trashExpired(n, at + 29.9 * 86_400_000)).toBe(false);
-    expect(trashExpired(n, at + 30 * 86_400_000)).toBe(true);
+    expect(trashLeft(n, 30, at)).toBe(30);
+    expect(trashExpired(n, 30, at + 29.9 * 86_400_000)).toBe(false);
+    expect(trashExpired(n, 30, at + 30 * 86_400_000)).toBe(true);
+    expect([keepDays(emptyMeta()), trashLeft(n, 0, at), trashExpired(n, 0, at + 9999 * 86_400_000)]).toEqual([365, null, false]);
+  });
+  it('기간과 허가한 폴더는 나중에 고친 것을 따른다', () => {
+    const m = (days: number, t: number, on: boolean): Meta => ({ ...emptyMeta(), folders: [{ id: 'f', name: 'f', parentId: null, updatedAt: 1 }], keep: { days, updatedAt: t }, allow: [{ id: 'f', on, updatedAt: t }] });
+    const [a, b] = [m(30, 1, true), m(0, 2, false)];
+    expect([keepDays(mergeMeta(a, b)), keepDays(mergeMeta(b, a)), keepDays(mergeMeta(emptyMeta(), a))]).toEqual([0, 0, 30]);
+    expect([allowed(a), allowed(mergeMeta(a, b)), sameMeta(a, mergeMeta(a, emptyMeta())), sameMeta(a, b)]).toEqual([['f'], [], true, false]);
   });
   it('두 기기에서 따로 붙인 키워드는 모두 남는다', () => {
     const b = note({ keywords: ['가', '나'] });

@@ -14,7 +14,8 @@ seed(mock, [
   { id: 'b', title: '회의록', body: '지난 회의', at: ago(2) },
   { id: 'c', title: '날짜가 든 메모', body: '2026년 12월 30일 오후 3시에 점검', at: ago(3) },
   { id: 'd', title: '폴더 메모', body: '도면', at: ago(4), folderId: 'f1', archived: true, archivedAt: NOW - 1000 },
-  { id: 'e', title: '남는 메모', body: '그대로', at: ago(5) }
+  { id: 'e', title: '남는 메모', body: '그대로', at: ago(5) },
+  { id: 'g', title: '치울 메모', body: '보관할 것', at: ago(6) }
 ]);
 const note = (id) => JSON.parse(mock.files.get(`/journal/notes/${id}.json`).data);
 const { defaultBrowserType: _, ...phone } = devices['Galaxy S9+'];
@@ -49,27 +50,31 @@ const CLEAR = 'rgba(0, 0, 0, 0)';
 
 await step('옆으로 밀기', async () => {
   const drop = await slide(ph, card('견적 보내기'), -170, { hold: true });
-  ok('왼쪽으로 미는 동안 To do라고 보인다', await M.locator('.slide-under.left.ready').innerText() === 'To do');
+  const under = M.locator('.slide-under.left.ready');
+  ok('미는 동안 Archive와 그림이 보인다', await under.innerText() === 'Archive' && await under.locator('svg path').count() === 3);
+  ok('다 밀면 진한 회색이 된다', await bg(under) === 'rgb(74, 74, 74)', await bg(under));
   await ph.shot('700-slide');
   await drop();
   await M.waitForTimeout(450);
   await t.synced(M);
-  ok('왼쪽으로 밀면 To do로 간다', note('a').folderId === 'todo' && await card('견적 보내기').count() === 0);
+  ok('왼쪽으로 밀면 Archive로 간다', note('a').archived && note('a').folderId === null && await card('견적 보내기').count() === 0);
   await slide(ph, card('회의록'), 170);
   await t.synced(M);
-  ok('오른쪽으로 밀면 Notes로 간다', note('b').folderId === 'notes' && await card('회의록').count() === 0);
+  ok('오른쪽으로 밀어도 Archive로 간다', note('b').archived && await card('회의록').count() === 0);
+  ok('밀어서 옮긴 것은 알리지 않는다', await M.locator('.toast', { hasText: '되돌리기' }).count() === 0);
   await slide(ph, card('남는 메모'), 50);
   ok('조금만 밀면 제자리로 돌아오고 열리지 않는다', note('e').folderId === null && await card('남는 메모').count() === 1 && await editor.count() === 0 && await M.locator('.slide-under').count() === 0 && !(await card('남는 메모').getAttribute('style')));
 });
 
 await step('되돌리기 토스트', async () => {
+  const away = async (s) => { await card(s).tap(); await editor.waitFor(); await btn('보관').tap(); await M.locator('.toast', { hasText: '되돌리기' }).waitFor(); };
+  await away('치울 메모');
   ok('옮기면 되돌리기가 나온다', await M.locator('.toast').getByRole('button', { name: '되돌리기' }).count() === 1);
   await slide(ph, M.locator('.toast'), 20);
   ok('조금 밀면 그대로 있다', await M.locator('.toast').count() === 1);
   await slide(ph, M.locator('.toast'), -150);
   ok('왼쪽으로 밀면 사라진다', await M.locator('.toast').count() === 0);
-  await slide(ph, card('남는 메모'), 170);
-  await M.locator('.toast').waitFor();
+  await away('남는 메모');
   await slide(ph, M.locator('.toast'), 150);
   ok('오른쪽으로 밀어도 사라지고, 되돌리기가 눌리지는 않는다', await M.locator('.toast').count() === 0 && await card('남는 메모').count() === 0);
 });

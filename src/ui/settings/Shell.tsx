@@ -6,6 +6,7 @@ import { useStore, setSettings, type Theme } from '../../core/store';
 import { BackupPart } from '../BackupPart';
 import { useDevice } from '../device';
 import { TwinPart, LostPart, LogPart } from '../FindPart';
+import { TrashPart } from './trash';
 import { FingerPart } from '../FingerPart';
 import { FeedSettings } from '../FeedSettings';
 import { KEY_GROUPS } from '../keys';
@@ -21,7 +22,7 @@ import { FinderPart, QuickPart, WidgetPart } from './phone';
 import { KeepPart, ReadPart, SamsungPart, WebPart } from './notes';
 import { VaultPart } from './vault';
 
-export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe';
+export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe' | 'find';
 type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
 const TABS: [Tab, string, LucideIcon, string][] = [
   ['look', '일반', Palette, '화면 테마, 버전'],
@@ -30,7 +31,7 @@ const TABS: [Tab, string, LucideIcon, string][] = [
   ['cal', '캘린더', CalendarDays, '보여 줄 캘린더와 구독'],
   ['bell', '알림', Bell, '알림 허용, 프로그램 알림'],
   ['safe', '잠금과 암호화', LockKeyhole, '드롭박스 암호화, 메모와 앱 잠금'],
-  ['find', '찾기와 복구', FileSearch, '중복 메모, 사라진 메모, 기록'],
+  ['find', '찾기와 복구', FileSearch, '중복 메모, 사라진 메모, 삭제한 메모'],
   ['backup', '백업과 가져오기', Archive, 'zip과 구글 드라이브, 구글 킵, 삼성 노트'],
   ['claude', 'Claude', MessageCircleQuestion, '업무위키 정리, 묻기'],
   ...(isNative ? [['phone', '휴대폰', Smartphone, '빠른 메모, 위젯, Finder'] as [Tab, string, LucideIcon, string]] : []),
@@ -109,7 +110,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
               {at === 'cal' && <FeedSettings />}
               {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}{!lite && <AlertPart />}</>}
               {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
-              {at === 'find' && <><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
+              {at === 'find' && <><TrashPart /><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
               {at === 'backup' && <><BackupPart /><GooglePart /><KeepPart /><SamsungPart /></>}
               {at === 'claude' && <><TidySettings /><ClaudePart /></>}
               {at === 'phone' && <><QuickPart /><WidgetPart /><FinderPart /></>}
