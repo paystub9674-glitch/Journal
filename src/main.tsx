@@ -6,7 +6,7 @@ import { loadLock, onHide, watch } from './core/lock';
 import { finishLogin, takePop, takeReply } from './core/login';
 import { followTidy } from './core/routine';
 import { followSteps } from './core/trail';
-import { addAutoKeywords, connect, getState, init, setSyncedHandler, toast } from './core/store';
+import { addAutoKeywords, connect, followResident, getState, init, setSyncedHandler, toast } from './core/store';
 import { readSuggestions } from './core/suggest';
 import { takeGoogle } from './google/login';
 import { deriveAll } from './sheet/derive';
@@ -49,6 +49,7 @@ const follow = () => {
   webSoon();
   void refreshFeeds();
   void followTidy();
+  void followResident().catch(quietly('상주 기기 살피기'));
 };
 setSyncedHandler(follow);
 async function endLogin(q: URLSearchParams) {

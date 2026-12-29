@@ -33,6 +33,7 @@ const site = createServer((q, r) => {
   if (q.url === '/shop' && !q.headers.accept?.includes('text/html')) return send('text/html', '<title>Security Rejection</title>', 430);
   if (q.url === '/shop') return send('text/html; charset=utf-8', '<title>x</title><meta property="og:title" content="막힌 가게의 의자"><meta property="og:image" content="/pic.png"><p>의자 설명</p>');
   if (q.url === '/hard') return send('text/html', '<title>x</title><p>Your connection needs to be verified before you can proceed</p>', 430);
+  if (q.url === '/flat') return send('text/html', '<p>Blocked by shop</p>', 430);
   if (q.url === '/gone') return send('text/html', '<title>404</title>', 404);
   send('text/html', '<title>다른 글</title>');
 }).listen(8813);
@@ -184,6 +185,12 @@ await step('막는 사이트', async () => {
   ok('그래도 막으면 언제 다시 하는지 알린다', (await h.innerText()).includes('몇 시간 뒤에 다시 해 봅니다'), await h.innerText());
   ok('바로 다시 해 보는 단추가 있다', await h.getByRole('button', { name: '다시 가져오기' }).count() === 1);
   await pc.shot('74-web-wall');
+  await P.keyboard.press('Escape');
+  // 주소뿐인 메모는 통째로 저장하는데, 제목도 없이 막는다는 말만 보낸 화면을 페이지로 저장하면 안 된다
+  const was = files().length;
+  await write('', 'http://shut.test:8813/flat');
+  await P.locator('.web-card', { hasText: '사이트가 막고 있습니다(430)' }).waitFor({ timeout: 30000 });
+  ok('막는다는 화면을 페이지로 저장하지 않는다', files().length === was, `${was} → ${files().length}`);
   await P.keyboard.press('Escape');
 });
 

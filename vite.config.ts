@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import { decode } from '@jridgewell/sourcemap-codec';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gzipSync, zipSync } from 'fflate';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -137,7 +138,7 @@ const offline = (): Plugin => ({
  * 화면이 드롭박스, QR 로그인의 전달함(relayApp.ts), 구글 드라이브(google/app.ts) 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
  * 메모나 가져온 파일에 나쁜 내용이 섞여 있어도 밖으로 새지 않게 하는 마지막 울타리다.
  */
-const guard = (): Plugin => ({
+const guard = (pages: string[]): Plugin => ({
   name: 'guard',
   apply: 'build',
   enforce: 'post',
@@ -145,15 +146,10 @@ const guard = (): Plugin => ({
   generateBundle: {
     order: 'post',
     handler(_, bundle) {
-      const page = bundle['index.html'];
-      if (page?.type !== 'asset') return this.error('index.html이 없습니다');
-      const html = String(page.source);
-      // 파일 하나짜리 PC판은 코드가 화면 안에 들어 있어 그 내용만 허용한다
-      const own = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].filter((m) => m[1]).map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
       const dropbox = [process.env.VITE_DBX_API ?? 'https://api.dropboxapi.com', process.env.VITE_DBX_CONTENT ?? 'https://content.dropboxapi.com'];
       const relay = relayUrl(process.env.VITE_RELAY ?? PROJECT, process.env.VITE_RELAY_API);
       const google = driveUrls(process.env.VITE_GOOGLE_ID ?? GOOGLE_ID, process.env.VITE_GOOGLE_API);
-      const csp = [
+      const rules = (own: string[]) => [
         "default-src 'none'",
         // DWG를 읽는 라이브러리가 실행 중에 함수를 만들어 쓰므로 'unsafe-eval'이 필요하다
         ["script-src 'self' 'unsafe-eval'", ...own].join(' '),
@@ -169,16 +165,26 @@ const guard = (): Plugin => ({
         "base-uri 'none'",
         "form-action 'none'"
       ].join('; ');
-      page.source = html.replace('<meta charset="utf-8" />', (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />\n    <meta name="referrer" content="no-referrer" />`);
-      if (page.source === html) this.error('보안 규칙을 넣을 자리를 찾지 못했습니다');
+      for (const name of pages) {
+        const page = bundle[name];
+        if (page?.type !== 'asset') return this.error(`${name}이 없습니다`);
+        const html = String(page.source);
+        // 파일 하나짜리 PC판은 코드가 화면 안에 들어 있어 그 내용만 허용한다
+        const own = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].filter((m) => m[1]).map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+        page.source = html.replace('<meta charset="utf-8" />', (m) => `${m}\n    <meta http-equiv="Content-Security-Policy" content="${rules(own)}" />\n    <meta name="referrer" content="no-referrer" />`);
+        if (page.source === html) this.error('보안 규칙을 넣을 자리를 찾지 못했습니다');
+      }
     }
   }
 });
 
+/** 앱 화면과, 상주 기기의 화면 없는 페이지. 파일 하나짜리 PC판에는 앱 화면만 있다 */
+const PAGES = ['index.html', 'resident.html'];
+
 export default defineConfig(({ mode }) => ({
   base: './',
   define: { __APP__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts()]), guard()],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts()]), guard(mode === 'single' ? ['index.html'] : PAGES)],
   worker: { plugins: () => [noWasmUrl()] },
-  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', sourcemap: mode === 'single' ? false : 'hidden', chunkSizeWarningLimit: 4000 }
+  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', sourcemap: mode === 'single' ? false : 'hidden', chunkSizeWarningLimit: 4000, ...(mode !== 'single' && { rolldownOptions: { input: PAGES.map((p) => fileURLToPath(new URL(p, import.meta.url))) } }) }
 }));

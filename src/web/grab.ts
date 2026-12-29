@@ -30,7 +30,10 @@ let via: 'app' | 'extension' | 'old' | null = isNative ? 'app' : null;
 const subs = new Set<() => void>();
 export const grabber = () => via;
 export const useGrabber = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => via);
-export const canGrab = () => via === 'app' || via === 'extension';
+/** 상주 기기가 Wi-Fi에서 벗어났거나 앱 화면이 대신 하고 있을 때 쉰다 */
+let held = false;
+export const holdGrab = (on: boolean) => void (held = on);
+export const canGrab = () => !held && (via === 'app' || via === 'extension');
 
 const blobOf = (b64: string, type: string) => {
   const s = atob(b64);
@@ -83,9 +86,16 @@ export async function get(url: string, max: number): Promise<Got> {
 export const fire = (routine: string, token: string, text: string) =>
   ask<{ status: number; data: { claude_code_session_url?: string } | null }>('fire', { routine, token, text }, 40_000);
 
+/** 브라우저로 열었는데도 사이트가 페이지 대신 오류를 보냈다 */
+export class Denied extends Error {
+  constructor(readonly status: number) { super('사이트가 페이지를 보내지 않았습니다'); }
+}
 export async function snap(url: string): Promise<Blob> {
   if (via !== 'app') return blobOf((await ask<{ data: string }>('snap', { url }, 90_000)).data, 'multipart/related');
-  const { path } = await WebPages.snap({ url });
+  const { path } = await WebPages.snap({ url }).catch((e: Error) => {
+    const code = /^HTTP (\d{3})$/.exec(e.message)?.[1];
+    throw code ? new Denied(Number(code)) : e;
+  });
   try {
     return new Blob([await (await fetch(Capacitor.convertFileSrc(path))).arrayBuffer()], { type: 'multipart/related' });
   } finally {

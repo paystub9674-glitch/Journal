@@ -102,10 +102,10 @@ await step('다른 기기에서 되살리기', async () => {
   await M.getByRole('button', { name: '백업에서 되살리기' }).click();
   const [fc] = await Promise.all([M.waitForEvent('filechooser'), M.getByRole('button', { name: '백업 파일 고르기' }).click()]);
   await fc.setFiles({ name: 'Journal-backup-2026-12-24.zip', mimeType: 'application/zip', buffer: zip });
-  await field(M, '백업 암호').fill('wrong-password');
+  await field(M, '백업 암호 또는 복구 열쇠').fill('wrong-password');
   await M.getByRole('button', { name: '열기', exact: true }).click();
   await M.getByText('비밀번호가 맞지 않습니다').waitFor();
-  await field(M, '백업 암호').fill(PW);
+  await field(M, '백업 암호 또는 복구 열쇠').fill(PW);
   await M.getByRole('button', { name: '열기', exact: true }).click();
   await M.getByText('에 만든 백업입니다').waitFor();
   await m.shot('b3-open');

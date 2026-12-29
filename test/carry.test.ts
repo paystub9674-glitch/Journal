@@ -5,7 +5,8 @@ import type { Entry } from '../src/core/dropbox';
 import { mergeMeta } from '../src/core/merge';
 import { emptyMeta, sortOf, type Meta } from '../src/core/model';
 import * as store from '../src/core/store';
-import { newer, newest, VERSION } from '../src/core/update';
+import { newest, VERSION } from '../src/core/update';
+import { newer } from '../src/core/version';
 
 const noteOf = (id: string) => store.getState().notes.find((n) => n.id === id)!;
 const text = async (id: string) => (await store.readAttachment(noteOf(id).attachments.at(-1)!)).text();

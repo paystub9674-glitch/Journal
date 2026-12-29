@@ -79,6 +79,7 @@ public class SyncWorker extends Worker {
             Tidy.tick(c);
             Heard.kick(c);
             Shared.kick(c);
+            Resident.ensure(c);
         }
     }
 

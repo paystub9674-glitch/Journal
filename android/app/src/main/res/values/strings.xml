@@ -39,6 +39,13 @@
     <string name="w_today_what">오늘 알림과 일정, 아직 확인하지 않은 알림</string>
     <string name="w_plan_what">오늘부터 2주 동안의 일정</string>
     <string name="w_pins_what">Inbox 맨 위에 고정한 메모</string>
+    <string name="channel_resident">상주 기기</string>
+    <string name="resident_title">Journal 상주 기기</string>
+    <string name="resident_begin">일할 준비를 하고 있습니다</string>
+    <string name="resident_wifi">Wi-Fi에 연결되기를 기다리고 있습니다</string>
+    <string name="resident_again">잠시 뒤에 다시 시작합니다</string>
+    <string name="resident_stopped">상주 기기가 멈췄습니다</string>
+    <string name="resident_stopped_text">눌러서 Journal을 열면 다시 시작합니다. 설정의 상주 기기에서 배터리 제한을 풀어 두면 저절로 다시 시작합니다.</string>
     <string name="lock_title">Journal 열기</string>
     <string name="lock_note">잠겨진 메모 열기</string>
     <string name="lock_keep">지문으로 잠겨진 메모 열기</string>

@@ -27,6 +27,7 @@ export { AGAIN, enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, lo
 export { setAlertHandler, testAlert, setSyncedHandler } from './store/sync';
 export { saveBackup, applyBackup } from './store/backup';
 export { openWiki, editWiki } from './store/wiki';
+export { setResident, forgetResident, residentNow, followResident } from './store/resident';
 export { settleFork, sideOf, type Settle } from './store/forks';
 export { reviveNote, init } from './store/start';
 /** 이 첨부를 인터넷 없이 바로 읽을 수 있는지 */

@@ -4,6 +4,7 @@
  * 드롭박스 폴더 구조
  *   /Journal/notes/{메모 id}.json   메모 하나에 파일 하나
  *   /Journal/meta.json             폴더, 태그, 잠금 정보
+ *   /Journal/resident.json         상주 기기가 잘 돌고 있다는 소식. resident.ts에서 다룬다
  *   /Journal/pack/…                새 기기가 먼저 받는 글 묶음. pack.ts에서 다룬다
  *   /Journal/hand.json             고쳐 준 필기에서 배운 것. hand.ts에서 다룬다
  *   /Journal/symbols.json          스케치의 블록 서랍. symbols.ts에서 다룬다

@@ -2,6 +2,7 @@
 import { kvGet } from '../db';
 import { pool } from '../dropbox';
 import type { Progress, Made, Opened, Restored } from '../backup';
+import type { VaultFile } from '../keys';
 import { fixSettings } from '../shape';
 import { isThin } from '../thin';
 import { DEFAULTS, set, state } from './state';
@@ -14,7 +15,7 @@ import { dbx, syncNow } from './session';
 
 /* ---------- 백업 ---------- */
 /** 지금까지 쓴 것을 모두 zip 하나에 담아 sink에 쓴다 */
-export async function saveBackup(o: { password: string; sink: WritableStream<Uint8Array>; history: boolean; on: (p: Progress) => void; signal: AbortSignal }): Promise<Made> {
+export async function saveBackup(o: { password: string; vault?: VaultFile; sink: WritableStream<Uint8Array>; history: boolean; on: (p: Progress) => void; signal: AbortSignal }): Promise<Made> {
   await keeping;
   // 미리보기 그림은 없어도 다시 만들 수 있으므로, 받지 못해도 백업은 한다
   const thin = dbx ? state.notes.filter(isThin) : [];

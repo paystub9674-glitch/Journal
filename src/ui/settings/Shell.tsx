@@ -1,5 +1,5 @@
 /* 설정 창의 틀과 탭 */
-import { Palette, Cloud, NotebookPen, CalendarDays, Bell, LockKeyhole, FileSearch, Archive, MessageCircleQuestion, Smartphone, Keyboard, ArrowLeft, X, type LucideIcon } from 'lucide-react';
+import { Palette, Cloud, NotebookPen, CalendarDays, Bell, LockKeyhole, FileSearch, Archive, MessageCircleQuestion, PlugZap, Smartphone, Keyboard, ArrowLeft, X, type LucideIcon } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { isNative } from '../../core/native';
 import { useStore, setSettings, type Theme } from '../../core/store';
@@ -22,10 +22,11 @@ import { BadPart, ClaudePart, DevicePart, DropboxPart } from './sync';
 import { AlertPart, HeardPart, NotifyPart } from './bells';
 import { FinderPart, QuickPart, WidgetPart } from './phone';
 import { KeepPart, ReadPart, SamsungPart, WebPart } from './notes';
+import { ResidentPart } from './resident';
 import { VaultPart } from './vault';
 
 export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe' | 'find';
-type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
+type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'resident' | 'claude' | 'phone' | 'keys';
 const TABS: [Tab, string, LucideIcon, string][] = [
   ['look', '일반', Palette, '화면 테마, 버전'],
   ['sync', '동기화', Cloud, '드롭박스, 겹친 글, 이 기기의 이름'],
@@ -35,6 +36,7 @@ const TABS: [Tab, string, LucideIcon, string][] = [
   ['safe', '잠금과 암호화', LockKeyhole, '드롭박스 암호화, 메모와 앱 잠금'],
   ['find', '찾기와 복구', FileSearch, '중복 메모, 사라진 메모, 삭제한 메모'],
   ['backup', '백업과 가져오기', Archive, 'zip과 구글 드라이브, 구글 킵, 삼성 노트'],
+  ['resident', '상주 기기', PlugZap, '24시간 켜 둔 기기의 백업과 이상 감시'],
   ['claude', 'Claude', MessageCircleQuestion, '업무위키 정리, 묻기'],
   ...(isNative ? [['phone', '휴대폰', Smartphone, '빠른 메모, 위젯, Finder'] as [Tab, string, LucideIcon, string]] : []),
   ['keys', '단축키', Keyboard, '자판으로 쓰는 법']
@@ -114,6 +116,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
               {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
               {at === 'find' && <><TrashPart /><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
               {at === 'backup' && <><BackupPart /><GooglePart /><KeepPart /><SamsungPart /></>}
+              {at === 'resident' && <ResidentPart />}
               {at === 'claude' && <><TidySettings /><ClaudePart /></>}
               {at === 'phone' && <><QuickPart /><WidgetPart /><FinderPart /></>}
               {at === 'keys' && <KeysPart />}

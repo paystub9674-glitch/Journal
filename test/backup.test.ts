@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VaultFile } from '../src/core/keys';
 import { startMock } from './mock-dropbox.mjs';
 
 const PW = 'correct-horse-9';
@@ -33,7 +34,7 @@ async function device() {
   const backup = await import('../src/core/backup');
   const note = (id: string) => store.getState().notes.find((n) => n.id === id);
   const link = () => store.connect({ appKey: 'k', refreshToken: 'refresh-ok', account: 'a' });
-  const save = async (o: { password?: string; history?: boolean; signal?: AbortSignal } = {}) => {
+  const save = async (o: { password?: string; vault?: VaultFile; history?: boolean; signal?: AbortSignal } = {}) => {
     const parts: Uint8Array[] = [];
     let ended = '';
     const sink = new WritableStream<Uint8Array>({ write: (u) => void parts.push(u.slice()), close: () => void (ended = 'close'), abort: () => void (ended = 'abort') });
@@ -105,6 +106,24 @@ describe('백업 파일', () => {
     }
   });
 
+  it('상주 기기가 만든 것은 복구 열쇠로 연다', async () => {
+    const d = await device();
+    const { id } = await filled(d);
+    const keys = await import('../src/core/keys');
+    const spare = keys.newSpare();
+    const { vault, raw } = await keys.makeVault(spare);
+    const { ended, file } = await d.save({ password: keys.backupKey(raw), vault });
+    expect(ended).toBe('close');
+    const bytes = Buffer.from(await file.arrayBuffer());
+    for (const s of ['회의', '도면', '고쳐 쓴 글', spare, raw, keys.backupKey(raw)]) expect(bytes.includes(Buffer.from(s))).toBe(false);
+    // 열쇠 파일이 있어도 데이터 열쇠나 백업 암호를 그대로 넣어서는 열리지 않는다
+    for (const wrong of [keys.newSpare(), raw, '']) await expect(d.backup.openBackup(file, wrong)).rejects.toThrow('복구 열쇠가 맞지 않습니다');
+    const e = await device();
+    expect(await e.load(file, keys.showSpare(spare).toLowerCase())).toMatchObject({ added: 2 });
+    expect(e.note(id)).toMatchObject({ title: '회의: 3층/4층' });
+    // 바깥에 다른 것이 섞였거나 열쇠 파일이 깨졌으면 백업이 아니라고 한다
+    await expect(d.backup.openBackup(new Blob([zipSync({ 'key.json': strToU8('{}'), 'a.zip': strToU8('x') }) as Uint8Array<ArrayBuffer>]), spare)).rejects.toThrow('Journal 백업이 아니거나');
+  });
   it('토큰은 넣지 않는다', async () => {
     const d = await device();
     await filled(d);

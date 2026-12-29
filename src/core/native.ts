@@ -200,6 +200,43 @@ interface LockPlugin {
   /** 지문이나 화면 잠금으로 본인인지 확인한다. 취소하면 거절한다. */
   confirm(o: { title: string; text: string }): Promise<void>;
 }
+/** 상주 기기가 백업을 두는 폴더(BackupFolder.java). path가 빈 글이면 고르지 않았다 */
+export interface BackupPlace {
+  path: string;
+  /** SD카드인지 */
+  card: boolean;
+  /** 지금 쓸 수 있는지. SD카드를 뺐거나 폴더를 지웠으면 false */
+  ok: boolean;
+  /** 만들어 둔 백업. 새것부터 */
+  files: { name: string; size: number; at: number }[];
+}
+export interface ResidentState { on: boolean; live: boolean; wifi: boolean; plugged: boolean; folder: BackupPlace }
+interface ResidentPlugin {
+  /* 앱 화면이 부르는 것 */
+  state(): Promise<ResidentState>;
+  set(o: { on: boolean }): Promise<void>;
+  /** 때를 기다리지 않고 지금 하게 한다. 상주 기기가 돌고 있지 않으면 ok가 false다 */
+  now(o: { what: 'backup' | 'watch' }): Promise<{ ok: boolean }>;
+  /** 백업을 둘 폴더를 고른다 */
+  pick(): Promise<{ ok: boolean }>;
+  /* 화면 없는 페이지(ResidentPage.java)가 부르는 것 */
+  ready(): Promise<void>;
+  alive(): Promise<void>;
+  /** 한 차례를 마쳤다. said는 알림에 보일 말 */
+  done(o: { said: string }): Promise<void>;
+  /** 상주 기기를 그만둔다 */
+  quit(): Promise<void>;
+  folder(): Promise<BackupPlace>;
+  open(o: { name: string }): Promise<void>;
+  write(o: { data: string }): Promise<void>;
+  check(): Promise<{ size: number; crc: number }>;
+  /** 확인한 백업에 제 이름을 붙이고 새것부터 keep개만 남긴다 */
+  keep(o: { name: string; keep: number }): Promise<void>;
+  cancel(): Promise<void>;
+}
+/** 화면 없이 상주 기기로 일하는 페이지인지(src/resident). 알림, 위젯, 로그인은 앱 화면이 맡고 여기서는 건드리지 않는다. */
+export const isResident = 'JournalResident' in globalThis;
+export const Resident = registerPlugin<ResidentPlugin>('Resident');
 export const Saver = registerPlugin<SaverPlugin>('Saver');
 export const Lock = registerPlugin<LockPlugin>('Lock');
 
@@ -268,4 +305,4 @@ export function indexItems(notes: Note[]): IndexItem[] {
 }
 
 export const nativeAuth = (a: Auth | null, safe: Safe | null, plain = false) =>
-  a ? Native.setAuth({ appKey: a.appKey, refreshToken: a.refreshToken, ...(safe && { safeRoot: safe.root, safeKey: safe.raw }), ...(plain && { plain }) }) : Native.clearAuth();
+  isResident ? Promise.resolve() : a ? Native.setAuth({ appKey: a.appKey, refreshToken: a.refreshToken, ...(safe && { safeRoot: safe.root, safeKey: safe.raw }), ...(plain && { plain }) }) : Native.clearAuth();

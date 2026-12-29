@@ -8,6 +8,7 @@ import type { Log } from './log';
 import type { Bundle } from './pair';
 import type { Rooms } from './room/info';
 import type { Meta, Note, Vault } from './model';
+import type { Beacon, Own } from './resident';
 import type { SymSave } from './symbols';
 import type { InkDoc } from '../sheet/ink';
 
@@ -325,6 +326,13 @@ const allTexts = (v: unknown) => Array.isArray(v) && v.every(isText);
 const room = (v: unknown) => (isObj(v) && isId(v.id) && isText(v.raw) && fixVaultFile(v.vault) && isTime(v.at) && isTime(v.until) && (v.was === undefined || allTexts(v.was)) && (v.folders === undefined || allTexts(v.folders)) ? v : undefined);
 /** 1차 로그인에 쓰는 방의 목록 */
 export const fixRooms = (v: unknown): Rooms | null => (isObj(v) ? ({ v: 2, now: room(v.now) ?? null, old: list(room)(v.old) ?? [], ...(isText(v.look) && { look: v.look }) } as Rooms) : null);
+
+const kept = opt((v) => isObj(v) && isTime(v.at) && isNum(v.size) && typeof v.card === 'boolean' && isNum(v.missing));
+/** 상주 기기가 적어 두는 것(resident.ts) */
+export const fixOwn = (v: unknown): Own | null =>
+  (isObj(v) ? shape({ since: time, days: or(isNum, 7), backup: kept, tried: opt(isTime), fails: opt(isNum), why: optText, synced: opt(isTime), watched: opt(isTime), looked: opt(isTime), lost: opt(allTexts), told: opt((x) => isObj(x) && Object.values(x).every(isTime)), sent: opt(isTime), mark: optText, other: optText })(v) as Own : null);
+export const fixBeacon = (v: unknown): Beacon | null =>
+  (isObj(v) && v.v === 1 && isText(v.device) && !!v.device && isTime(v.since) && isTime(v.at) ? shape({ name: (x) => (isText(x) && x ? x : '다른 기기'), app: (x) => (isText(x) ? x : ''), days: or(isNum, 7), backup: kept, synced: opt(isTime), fails: opt(isNum), told: opt(isTime) })(v) as unknown as Beacon : null);
 
 /** 휴대폰의 캘린더를 고치라는 지시 */
 export const fixEdit = (v: unknown) =>

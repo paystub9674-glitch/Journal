@@ -1,7 +1,12 @@
+import { isNative } from '../core/native';
+
 /** 고르던 끝이 이 안쪽까지 오면 화면을 넘긴다(px) */
 const ZONE = 56;
-/** 손가락이 멈춘 뒤에도 이만큼은 더 넘긴다(ms). 손을 떼는 것은 알 수 없다. */
-const HOLD = 450;
+/**
+ * 손가락이 멈춘 뒤에도 이만큼은 더 넘긴다(ms). 손을 떼는 것은 알 수 없다.
+ * 넘기면 고른 끝도 안쪽 자리를 벗어나 저절로 멈추므로 넉넉히 둔다. 짧으면 줄 가운데에서 멈춰 손가락이 떨려도 이어지지 않는다.
+ */
+const HOLD = 1500;
 
 /**
  * 손가락으로 고른 범위의 손잡이를 위아래 끝으로 끌면 본문을 넘겨, 긴 글도 이어서 고르게 한다.
@@ -9,13 +14,16 @@ const HOLD = 450;
  * 범위는 고치지 않는다. 본문만 넘기면 손가락 밑에 새로 온 글까지 안드로이드가 넓힌다.
  */
 export function stretchSelection() {
-  if (!matchMedia('(any-pointer: coarse)').matches) return;
+  // 손가락으로 쓰는데도 아니라고 하는 기기가 있어 앱에서는 묻지 않는다
+  if (!isNative && !navigator.maxTouchPoints && !matchMedia('(any-pointer: coarse)').matches) return;
   let was: Range | null = null;
   /** 움직인 쪽이 앞인지 */
   let front = false;
   let last = 0;
   let typed = 0;
   let frame = 0;
+  /** 앞서 그린 때. 화면을 초에 몇 번 그리든 같은 빠르기로 넘긴다. */
+  let drawn = 0;
   let box: HTMLElement | null = null;
 
   const edge = () => {
@@ -31,7 +39,7 @@ export function stretchSelection() {
     const all = r.getClientRects();
     return all[front ? 0 : all.length - 1] ?? null;
   };
-  /** 끝에 다가간 만큼 빨리 넘긴다. 위로 넘길 때는 음수다. */
+  /** 끝에 다가간 만큼 빨리 넘긴다(1/60초에 넘길 px). 위로 넘길 때는 음수다. */
   const pace = () => {
     const at = box?.isConnected ? edge() : null;
     if (!at || !box) return 0;
@@ -41,11 +49,15 @@ export function stretchSelection() {
     const k = Math.min(1, Math.max(up, down) / ZONE);
     return k <= 0 ? 0 : (up > down ? -1 : 1) * (2 + 16 * k * k);
   };
-  const roll = () => {
+  const roll = (now: number) => {
     frame = 0;
-    const by = performance.now() - last < HOLD ? pace() : 0;
-    if (!by) return;
-    box!.scrollTop += by;
+    const took = drawn ? Math.min(6, Math.max(0.25, (now - drawn) * 0.06)) : 1;
+    drawn = now;
+    const by = performance.now() - last < HOLD ? pace() * took : 0;
+    const from = box?.scrollTop ?? 0;
+    if (by) box!.scrollTop = from + by;
+    // 맨 끝이면 더 넘어가지 않는다
+    if (!by || box!.scrollTop === from) return void (drawn = 0);
     frame = requestAnimationFrame(roll);
   };
 

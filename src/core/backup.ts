@@ -14,7 +14,8 @@ import { fill } from './thin';
 import { unseal } from './vault';
 import { fetchWiki } from './wiki';
 import { isOffline } from './net';
-import { fixBody, fixHand, fixMeta, fixSymbols, isObj, readJson, saveNote } from './shape';
+import { backupKey, openWith, type VaultFile } from './keys';
+import { fixBody, fixHand, fixMeta, fixSymbols, fixVaultFile, isObj, readJson, saveNote } from './shape';
 
 /*
  * 전체 백업. 압축 파일 두 겹이다.
@@ -37,6 +38,8 @@ export function makePassword(): string {
 
 const FORMAT = 1;
 const INFO = 'data/backup.json';
+/** 상주 기기가 만든 백업에 함께 든 열쇠 파일. 복구 열쇠로 감싼 것이라 잠그지 않고 둔다 */
+const KEY = 'key.json';
 /** 이보다 작을 것으로 보이면 옛 압축 프로그램도 읽는 형식(zip64가 아닌 것)으로 쓴다 */
 const SMALL = 2e9;
 const BASIC = { useWebWorkers: false, useCompressionStream: true };
@@ -98,6 +101,12 @@ data      Journal에서 되살릴 때 쓰는 자료입니다. 고치지 마세�
 되살리려면 Journal의 Setting > 백업에서 '백업에서 되살리기'를 누르고, 암호가 걸린 처음 파일을 고르세요.
 `.replace(/\n/g, '\r\n');
 
+const KEY_README = (at: number) => `Journal 상주 기기가 만든 백업 (${new Date(at).toLocaleString('ko-KR')})
+
+되살리려면 Journal의 Setting > 백업과 가져오기에서 '백업에서 되살리기'를 누르고, 이 파일을 고른 다음 종이에 적어 둔 복구 열쇠를 넣으세요.
+드롭박스에 연결되어 있지 않아도 열 수 있습니다. 압축 프로그램으로는 열 수 없습니다.
+`.replace(/\n/g, '\r\n');
+
 /** 되살아날 수 있는 실패면 몇 번 더 해 본다. 없어진 파일이면 null */
 async function fetchOr<T>(f: () => Promise<T>): Promise<T | null> {
   for (let i = 0; ; i++) {
@@ -129,7 +138,7 @@ async function* ahead<T, R>(items: T[], n: number, get: (t: T) => Promise<R>): A
 }
 
 /** sink에 백업을 쓴다. 끝나면 sink도 닫는다. */
-export async function makeBackup(o: { password: string; sink: WritableStream<Uint8Array>; dbx: Dropbox | null; history: boolean; on: (p: Progress) => void; signal: AbortSignal; at?: number }): Promise<Made> {
+export async function makeBackup(o: { password: string; vault?: VaultFile; sink: WritableStream<Uint8Array>; dbx: Dropbox | null; history: boolean; on: (p: Progress) => void; signal: AbortSignal; at?: number }): Promise<Made> {
   const { dbx, on, signal, at = Date.now() } = o;
   const [{ hand }, symbols, recs, { meta }, feeds, versions, wiki, settings] = await Promise.all([loadHand(), loadSymbols(), allRecs(), loadMeta(), allFeeds(), o.history ? versionsOf() : [], allWiki(), kvGet('settings')]);
   // 덜 받은 표시는 이 기기에서만 쓴다
@@ -139,6 +148,10 @@ export async function makeBackup(o: { password: string; sink: WritableStream<Uin
   // 바깥 zip에 안쪽 zip을 흘려 넣는다. 안쪽 zip은 어디에도 풀린 채로 남지 않는다.
   const pipe = new TransformStream<Uint8Array, Uint8Array>();
   const outer = new ZipWriter(o.sink, BASIC);
+  if (o.vault) {
+    await outer.add(KEY, new TextReader(JSON.stringify(o.vault)));
+    await outer.add('읽어 주세요.txt', new TextReader(KEY_README(at)));
+  }
   const guess = notes.flatMap((n) => n.attachments).reduce((n, a) => n + (a.size || 0), 0);
   const packing = outer.add(backupName(at).replace('backup', 'data'), { readable: pipe.readable }, { password: o.password, encryptionStrength: 3, level: 0, signal, ...(guess < SMALL ? { uncompressedSize: guess } : {}) });
   packing.catch(() => {});
@@ -265,7 +278,10 @@ export interface Opened {
 }
 const isFile = (e: Entry): e is FileEntry => !e.directory;
 
-/** 백업을 열어 무엇이 들어 있는지 읽는다. 바깥을 이미 풀어 둔 안쪽 zip도 받는다. */
+/**
+ * 백업을 열어 무엇이 들어 있는지 읽는다. 바깥을 이미 풀어 둔 안쪽 zip도 받는다.
+ * @param password 백업 암호. 상주 기기가 만든 것이면 복구 열쇠
+ */
 export async function openBackup(file: Blob, password: string): Promise<Opened> {
   const bad = (e?: unknown) => new Error('Journal 백업이 아니거나 손상된 파일입니다', { cause: e });
   let zip = new ZipReader(new BlobReader(file), BASIC);
@@ -279,8 +295,16 @@ export async function openBackup(file: Blob, password: string): Promise<Opened> 
   async function open(): Promise<Opened> {
     let list = await zip.getEntries().catch((e) => { throw bad(e); });
     const locked = list.find((e) => isFile(e) && e.encrypted);
-    if (list.length === 1 && locked && isFile(locked)) {
+    const box = list.find((e) => e.filename === KEY);
+    if ((list.length === 1 || box) && locked && isFile(locked)) {
       let inner: Blob;
+      if (box && isFile(box)) {
+        const vault = readJson(await box.getData(new TextWriter(), BASIC).catch((e) => { throw bad(e); }), fixVaultFile);
+        if (!vault) throw bad();
+        const raw = await openWith(vault, password);
+        if (!raw) throw new WrongPassword('복구 열쇠가 맞지 않습니다. 이 백업을 만들 때 쓰던 복구 열쇠를 넣어 주세요');
+        password = backupKey(raw);
+      }
       try {
         inner = await locked.getData(new BlobWriter('application/zip'), { password, checkSignature: true, ...BASIC });
       } catch (e) {

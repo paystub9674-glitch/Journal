@@ -44,6 +44,26 @@ describe('메모에 적기', () => {
     // 같은 알림을 두 번 적지 않는다
     expect(writeAlert(n, make({ id: 'a59' }), NOW)).toBe(n);
   });
+  it('사용자에게 하는 말을 자세한 것 위에 적고, 접으면 그 말만 남긴다', () => {
+    let n: Note = newNote({ title: '백업' });
+    const put = (i: number, at = NOW + i * 1000) => { n = writeAlert(n, make({ id: `p${i}`, plain: `카드를 다시 끼우세요 ${i}\n둘째 줄`, body: `자세한 것 ${i}\n오류 코드`, fold: true, at }), at); };
+    put(0);
+    expect(n.content!.content!.map((b) => b.type)).toEqual(['heading', 'paragraph', 'codeBlock']);
+    expect(n.alert!.brief).toBe('카드를 다시 끼우세요 0\n둘째 줄');
+    n = { ...n, content: { type: 'doc', content: [...n.content!.content!, { type: 'codeBlock', content: [{ type: 'text', text: '내가 붙인 것' }] }] } };
+    put(1);
+    expect(n.content!.content!.map((b) => b.type)).toEqual(['heading', 'paragraph', 'codeBlock', 'heading', 'paragraph', 'codeBlock']);
+    put(2);
+    // 이미 접은 것 아래에 사용자가 붙인 것은 자세한 것으로 보지 않는다
+    expect(docText(n.content)).toContain('내가 붙인 것');
+    expect(docText(n.content)).not.toContain('자세한 것 0');
+    expect(docText(n.content)).toContain('카드를 다시 끼우세요 0');
+    for (let i = 3; i < 55; i++) put(i);
+    // 오래되어 뺄 때 사용자가 붙인 것은 남긴다
+    expect(docText(n.content)).not.toContain('끼우세요 0');
+    expect(docText(n.content)).toContain('내가 붙인 것');
+    expect(n.content!.content!.filter((b) => b.type === 'paragraph')).toHaveLength(50);
+  });
   it('업무 기록으로 내보내지 않는다', () => {
     const n = writeAlert(newNote({ title: '실패' }), make({ body: '12월 30일 14:00 점검' }), NOW);
     expect(exportable(n)).toBe(false);

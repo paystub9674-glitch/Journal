@@ -201,7 +201,8 @@ function Back({ close }: { close: () => void }) {
         <button type="button" className="btn ghost" onClick={() => void pickFiles('.zip,application/zip').then(([f]) => f && setFile(f))}>{file ? '다른 파일 고르기' : '백업 파일 고르기'}</button>
         {file && <span className="dim">{file.name}</span>}
       </div>
-      {file && <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="백업 암호" autoComplete="off" aria-label="백업 암호" autoFocus />}
+      {file && <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="백업 암호 또는 복구 열쇠" autoComplete="off" aria-label="백업 암호 또는 복구 열쇠" autoFocus />}
+      {file && <p className="dim">상주 기기가 만든 백업(Journal-auto-…)은 종이에 적어 둔 복구 열쇠로 엽니다.</p>}
       {msg && <p className="error">{msg}</p>}
       <div className="field-row">
         <button type="submit" className="btn" disabled={!file || busy}>{busy ? '여는 중…' : '열기'}</button>

@@ -1,7 +1,7 @@
 import type { Note, WebPage } from '../core/model';
 import { getState, savePage, setWeb } from '../core/store';
 import { isUrlOnly, urlsOf } from '../core/urls';
-import { canGrab, get, snap, type Got } from './grab';
+import { canGrab, Denied, get, snap, type Got } from './grab';
 import { biggestImage, pageText, parseMhtml, textOf, type Archive } from './mhtml';
 
 /** 아직 쓰고 있는 메모의 주소는 다 적을 때까지 기다린다 */
@@ -136,8 +136,8 @@ class Gone extends Error {}
 class Refused extends Error {
   constructor(readonly status?: number) { super('사이트가 막고 있습니다'); }
 }
-const WALL = /^(just a moment|attention required|access denied|pardon our interruption|robot check|request rejected|security check|verify(ing)? (you are|your connection)|are you (a )?(human|robot)|(403|429|430) |잠시만 기다리)/i;
-const WALL_TEXT = /connection needs to be verified before you can proceed|checking (if the site connection is secure|your browser before)|verify you are (a )?human/i;
+const WALL = /^(security rejection|just a moment|attention required|access denied|pardon our interruption|robot check|request rejected|security check|verify(ing)? (you are|your connection)|are you (a )?(human|robot)|(403|429|430) |잠시만 기다리)/i;
+const WALL_TEXT = /^security rejection\b|connection needs to be verified before you can proceed|checking (if the site connection is secure|your browser before)|verify you are (a )?human/i;
 /** 페이지 대신 나온 '사람인지 확인하는 중' 화면인지 */
 export const isWall = (title: string | undefined, text = '') => text.length < 2000 && (WALL.test(title?.trim() ?? '') || WALL_TEXT.test(text));
 
@@ -160,10 +160,11 @@ const tough = new Set<string>();
 const free = new Map<string, number>();
 const hostAt = (url: string) => new URL(url).hostname;
 
-/** 통째로 받은 페이지에서 제목과 그림을 읽는다 */
-async function infoIn(a: Archive, url: string, pictured: boolean): Promise<Partial<WebPage>> {
+/** 통째로 받은 페이지에서 제목과 그림을 읽는다. 막은 적이 있는 사이트(walled)가 제목도 없이 몇 마디만 보냈으면 또 막은 것이다. */
+async function infoIn(a: Archive, url: string, pictured: boolean, walled: boolean): Promise<Partial<WebPage>> {
   const { image, ...x } = readInfo(textOf(a.root), a.url && /^https?:/.test(a.url) ? a.url : url);
-  if (isWall(x.title ?? a.title, pageText(a, 2000))) throw new Refused();
+  const text = pageText(a, 2000);
+  if (isWall(x.title ?? a.title, text) || (walled && !x.title && text.length < 100)) throw new Refused();
   if (pictured) return x;
   const own = image && a.parts.find((p) => p.loc === image && /^image\//.test(p.type));
   const pic = own ? new Blob([own.bytes], { type: own.type }) : image && (await get(image, IMAGE_MAX).then((g) => (g.status < 400 ? g.body : null), () => null));
@@ -191,14 +192,20 @@ export async function grabOne({ id, url, full }: Job): Promise<void> {
     const { html, ...found } = x ?? { html: true };
     if (full && !html) return await setWeb(id, url, { ...found, ...clean, want: false });
     if (!full && x) return await setWeb(id, url, { ...found, ...clean });
-    const page = await snap(url);
+    const page = await snap(url).catch((e: Error) => {
+      if (!(e instanceof Denied)) throw e;
+      if (e.status === 404 || e.status === 410) throw new Gone('없는 페이지입니다');
+      tough.add(host);
+      throw new Refused(e.status);
+    });
     const a = parseMhtml(new Uint8Array(await page.arrayBuffer()));
-    const inside = await infoIn(a, url, !!found.thumb);
+    const inside = await infoIn(a, url, !!found.thumb, tough.has(host));
     const all = { ...inside, ...Object.fromEntries(Object.entries(found).filter(([, v]) => v)), site: found.site ?? inside.site ?? host.replace(/^www\./, '') };
     if (!full) return await setWeb(id, url, { ...all, ...clean });
     await savePage(id, url, page, { ...all, refused: undefined, text: pageText(a) });
   } catch (e) {
     const tries = (had?.tries ?? 0) + 1;
+    if (e instanceof Refused) status ??= e.status;
     const refused = e instanceof Refused || status !== undefined || tough.has(host);
     const why = !refused ? (e as Error).message || '가져오지 못했습니다' : `사이트가 막고 있습니다${status ? `(${status})` : ''}. ${['몇 시간 뒤에 다시 해 봅니다', '내일 다시 해 봅니다'][tries - 1] ?? '여러 번 해 보았지만 가져오지 못했습니다'}`;
     await setWeb(id, url, { error: why, tries, refused: refused || undefined });

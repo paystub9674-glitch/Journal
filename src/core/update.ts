@@ -1,5 +1,6 @@
 import { DbxError, type Entry, type Watch } from './dropbox';
 import { online } from './store';
+import { newer } from './version';
 
 /** 이 앱의 버전 */
 export const VERSION = __APP__;
@@ -8,13 +9,6 @@ const DIR = '/Journal/app';
 
 export interface Update { version: string; path: string; size: number }
 
-const parts = (v: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number) ?? null;
-export function newer(a: string, b: string): boolean {
-  const [x, y] = [parts(a), parts(b)];
-  if (!x || !y) return false;
-  const i = x.findIndex((n, k) => n !== y[k]);
-  return i >= 0 && x[i] > y[i];
-}
 
 /** 폴더에 든 것 가운데 지금 것보다 새로운 가장 새 버전 */
 export function newest(list: Entry[], now = VERSION): Update | null {

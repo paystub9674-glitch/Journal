@@ -33,6 +33,8 @@ public class MainActivity extends BridgeActivity {
     private boolean asking;
     /** 화면을 연 뒤 이미 한 번 물었는지. 취소했는데 또 묻지 않는다. */
     private boolean asked;
+    /** 이 화면은 죽어서 새로 만드는 중 */
+    private boolean gone;
     /** 자판이 메모 화면을 가린 높이로 마지막에 알린 것 */
     private int covered;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
@@ -50,6 +52,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SaverPlugin.class);
         registerPlugin(LockPlugin.class);
         registerPlugin(GooglePlugin.class);
+        registerPlugin(ResidentPlugin.class);
         super.onCreate(savedInstanceState);
         // 나중에 더한 것이 먼저 받으므로, 가려져 있는 동안 뒤로 단추가 메모 화면에 닿지 않는다
         getOnBackPressedDispatcher().addCallback(this, back);
@@ -66,8 +69,11 @@ public class MainActivity extends BridgeActivity {
 
     /** 메모 화면을 그리는 쪽만 죽었다. 그대로 두면 안드로이드가 앱을 통째로 끈다. 글자마다 저장해 두므로 화면을 새로 만들면 이어서 쓸 수 있다. */
     private boolean revive(boolean crashed) {
+        // 한 번 죽은 것을 두 번 알려 주기도 한다. 또 죽은 것으로 보면 앱이 통째로 꺼진다
+        if (gone) return true;
         boolean shown = getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
         if (!Faults.screen(this, crashed, shown, SystemClock.elapsedRealtime())) return false;
+        gone = true;
         // 보이지 않으면 닫아 두고 다음에 열 때 새로 만든다
         if (shown) recreate();
         else finish();
@@ -107,9 +113,17 @@ public class MainActivity extends BridgeActivity {
         web.evaluateJavascript("window.journalKeys=" + Math.round(over / getResources().getDisplayMetrics().density) + ";dispatchEvent(new Event('journal-keys'))", null);
     }
 
+    private static boolean shown;
+
+    /** 앱 화면이 보이는 동안에는 동기화를 앱 화면이 한다 */
+    static boolean shown() {
+        return shown;
+    }
+
     @Override
     public void onStart() {
         super.onStart();
+        shown = true;
         asked = false;
         if (Lock.closed(this)) hide();
     }
@@ -123,6 +137,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStop() {
         super.onStop();
+        shown = false;
         // 휴대폰의 비밀번호 화면으로 넘어간 것은 떠난 것이 아니다
         if (!asking) Lock.left(cover != null);
     }

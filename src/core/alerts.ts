@@ -26,6 +26,8 @@ export interface Alert {
   at: number;
   /** 한꺼번에 적는 횟수. 없으면 한 번 */
   times?: number;
+  /** 사용자에게 하는 말. body보다 위에 적는다. body는 Claude에게 넘길 자세한 것이 된다. */
+  plain?: string;
   /** 먼저 적은 것은 첫 줄만 남기고 접는다. 같은 오류의 긴 설명이 쌓이지 않게 한다. */
   fold?: boolean;
 }
@@ -82,6 +84,7 @@ const isStamp = (n: JSONContent) => n.type === 'heading' && STAMP.test(docText(n
 const textNode = (text: string): JSONContent[] => [{ type: 'text', text }];
 const entry = (a: Alert): JSONContent[] => [
   { type: 'heading', attrs: { level: 3 }, content: textNode(stamp(a.at)) },
+  ...(a.plain ? [{ type: 'paragraph', content: a.plain.split('\n').flatMap((l, i): JSONContent[] => [...(i ? [{ type: 'hardBreak' }] : []), ...(l ? textNode(l) : [])]) }] : []),
   ...(a.body ? [a.body.includes('\n') ? { type: 'codeBlock', attrs: { language: null }, content: textNode(a.body) } : { type: 'paragraph', content: textNode(a.body) }] : [])
 ];
 
@@ -94,16 +97,23 @@ function trim(blocks: JSONContent[]): JSONContent[] {
       cut = ++n > KEEP;
       return !cut;
     }
-    // 시각 바로 아래의 내용 하나까지가 알림이다
+    // 시각 바로 아래의 내용 하나까지가 알림이다. 사용자에게 하는 말이 있던 것은 이미 접혀 하나만 남았다
     const drop = cut && (b.type === 'codeBlock' || b.type === 'paragraph');
     cut = false;
     return !drop;
   });
 }
 
-/** 이미 적은 알림을 시각과 첫 줄만 남긴다 */
-const folded = (blocks: JSONContent[]): JSONContent[] =>
-  blocks.map((b, i) => (b.type === 'codeBlock' && i && isStamp(blocks[i - 1]) ? { type: 'paragraph', content: textNode(docText(b).split('\n')[0] || '…') } : b));
+/** 먼저 적은 알림은 시각과 첫 줄만 남긴다. 사용자에게 하는 말(told)이 있으면 그 말이 남으므로 자세한 것은 뺀다. */
+function folded(blocks: JSONContent[], told: boolean): JSONContent[] {
+  // 그 앞의 것은 이미 접혀 있다. 또 보면 그 아래에 사용자가 붙인 것까지 자세한 것으로 안다
+  const at = blocks.findIndex(isStamp);
+  return blocks.flatMap((b, i) => {
+    if (b.type !== 'codeBlock' || at < 0) return [b];
+    if (i === at + 1) return [{ type: 'paragraph', content: textNode(docText(b).split('\n')[0] || '…') }];
+    return told && i === at + 2 && blocks[at + 1].type === 'paragraph' ? [] : [b];
+  });
+}
 
 export const alertKey = (a: Pick<Alert, 'source' | 'title'>) => `${a.source}\n${a.title}`;
 
@@ -111,14 +121,14 @@ export const alertKey = (a: Pick<Alert, 'source' | 'title'>) => `${a.source}\n${
 export function writeAlert(n: Note, a: Alert, now = Date.now()): Note {
   if (n.alert?.seen.includes(a.id)) return n;
   const had = n.content?.content ?? [];
-  const content: JSONContent = { type: 'doc', content: trim([...entry(a), ...(a.fold ? folded(had) : had)]) };
+  const content: JSONContent = { type: 'doc', content: trim([...entry(a), ...(a.fold ? folded(had, !!a.plain) : had)]) };
   return {
     ...n,
     content,
     text: docText(content),
     pinned: true,
     rank: now,
-    alert: { key: alertKey(a), source: a.source, at: a.at, brief: a.body.slice(0, 300), count: (n.alert?.count ?? 0) + (a.times ?? 1), seen: [...(n.alert?.seen ?? []), a.id].slice(-100) },
+    alert: { key: alertKey(a), source: a.source, at: a.at, brief: (a.plain ?? a.body).slice(0, 300), count: (n.alert?.count ?? 0) + (a.times ?? 1), seen: [...(n.alert?.seen ?? []), a.id].slice(-100) },
     editedAt: now,
     updatedAt: now
   };

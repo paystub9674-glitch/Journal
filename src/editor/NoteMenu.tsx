@@ -3,6 +3,7 @@ import { useEditorState } from '@tiptap/react';
 import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Eye, EyeOff, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Pilcrow, Search, Sigma, Star, Tag, TextSelect, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
+import { isNative } from '../core/native';
 import { letterText, lettersOf } from '../core/letters';
 import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
 import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setReadOnly, setTrashed, setUnseen, toast, useStore } from '../core/store';
@@ -77,7 +78,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       </>
     );
   const phone = isPhone();
-  const touch = matchMedia('(any-pointer: coarse)').matches;
+  const touch = isNative || matchMedia('(any-pointer: coarse)').matches;
   const item = (icon: ReactNode, label: string, run: () => void, value?: string, more = false, danger = false) => (
     <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={run}>
       {icon}<span className="grow">{label}</span>{value && <span className="dim menu-value">{value}</span>}{more && <ChevronRight size={16} className="dim" />}
