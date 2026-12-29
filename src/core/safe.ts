@@ -16,8 +16,16 @@ import { Broken, fixVaultFile, fixWhere, isObj, readJson } from './shape';
  * 안드로이드의 Safe.java가 똑같이 한다. 한쪽을 고치면 다른 쪽도 고친다.
  */
 const HOME = '/journal';
-/** 감싸지 않는 것. 다른 프로그램이나 Claude가 읽고 쓰는 자리다 */
-const PLAIN = new Set(['alerts', 'claude', 'app', 'where.json']);
+/**
+ * 감싸서 두는 파일과 폴더의 이름. 예전 버전이 쓰던 것까지 모두 적는다(sync/paths.ts).
+ * 여기 없는 이름은 감싸지도 옮기지도 지우지도 않는다. alerts, claude, app, where.json은 다른 프로그램이나 Claude도 읽고 쓰는 자리이고, 나머지는 사람이 둔 것이다.
+ */
+const SEALED = new Set([
+  'notes', 'files', 'history', 'calendar', 'log', 'pack', 'heard', 'found', 'rooms', 'in',
+  'meta.json', 'gone.json', 'hand.json', 'symbols.json', 'resident.json', 'moved.json', 'link.json', 'room.json', 'room2.json', 'pass.json', 'look.json', 'tidy.json', 'index.json.gz'
+]);
+/** 암호화하기 전의 자리에서 앱이 쓰던 파일. 앞의 셋은 자리를 막아야 하므로(FENCES) 안에 있는 것을 모두 옮긴다. rooms와 in은 암호화한 곳에만 있다. */
+const OURS = /^\/journal\/(?:(?:notes|files|history)\/.+|calendar\/[^/]+\.ics|calendar\/edits\/[^/]+\.json|(?:log|heard|found)\/[^/]+\.json|pack\/[^/]+\.json\.gz|index\.json\.gz|(?:meta|gone|hand|symbols|resident|moved|link|room2?|pass|look|tidy)\.json)$/;
 export const WHERE = `${HOME}/where.json`;
 /** 옮길 때 드롭박스의 판 번호가 어떻게 바뀌었는지 */
 export const MOVED = `${HOME}/moved.json`;
@@ -34,9 +42,11 @@ const low = (p: string) => p.toLowerCase();
 /** 감싸서 두는 파일의 종류. 감싸지 않는 자리면 null */
 export function kindOf(path: string): string | null {
   const m = /^\/journal\/([^/]+)/.exec(low(path));
-  if (!m || PLAIN.has(m[1])) return null;
+  if (!m || !SEALED.has(m[1])) return null;
   return m[1] === 'found' ? 'notes' : m[1];
 }
+/** 암호화하기 전의 자리에 있는 이 파일이 앱의 것인지. 아니면 사람이 둔 것이라 건드리지 않는다 */
+export const isOurs = (path: string) => OURS.test(low(path));
 
 /** 받았지만 이 열쇠로 풀리지 않는다. 드롭박스에서 깨졌거나 바꿔치기한 것이다 */
 export class SealError extends Error {
@@ -268,10 +278,24 @@ export class SafeBox extends Dropbox {
     for (const e of r.entries) {
       if (!kindOf(e.path_lower)) mine.push(e);
       // 막아 둔 파일은 폴더 이름 자리에 있다
-      else if (e['.tag'] === 'file' && !isFence(e.path_lower)) this.left = true;
+      else if (e['.tag'] === 'file' && isOurs(e.path_lower)) this.left = true;
     }
     return { entries: mine, cursor: r.cursor };
   }
+
+  /** 암호화한 폴더에 있지만 앱의 것이 아닌 파일. 9.0까지는 사람이 /Journal에 둔 파일도 감싸 옮겼다 */
+  async strays(): Promise<string[]> {
+    const l = (await super.list(this.base, null)).entries.filter((e) => e['.tag'] === 'file' && e.path_lower !== low(this.base) + VAULT);
+    return l.map((e) => HOME + (e.path_display ?? e.path_lower).slice(this.base.length)).filter((p) => !kindOf(p));
+  }
+  /** 그런 파일을 푼다. @returns 이 앱이 감싼 것이 아니면 null */
+  async stray(path: string): Promise<{ blob: Blob; rev: string } | null> {
+    const d = await super.download(this.base + path.slice(HOME.length));
+    const name = low(path).split('/')[2];
+    const blob = await unseal(this.keys, name, d.blob, d.rev).catch((e) => { if (e instanceof SealError) return null; throw e; });
+    return blob && { blob, rev: d.rev };
+  }
+  dropStray = (path: string, rev: string) => super.removeAt(this.base + path.slice(HOME.length), rev);
 
   override async list(path: string, cursor: string | null) {
     if (low(path) !== HOME) return super.list(path, cursor);

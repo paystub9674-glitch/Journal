@@ -22,13 +22,14 @@ const Names = ({ title, list }: { title: string; list: string[] }) =>
 export function GooglePart() {
   const j = useGoogle();
   const last = useStore((s) => s.settings.googleAt);
+  // 구글 쪽 설정값을 넣지 않고 만든 프로그램에서는 쓸 수 없으므로 보이지 않는다
+  if (!GOOGLE_ID) return null;
   return (
     <section>
       <h3>구글 드라이브로 백업</h3>
       <p>모든 메모를 내 구글 드라이브의 ‘Journal 백업’ 폴더에 구글 문서로 옮겨 둡니다. 폴더 구조, 작성일과 수정일, 서식, 표, 사진을 그대로 옮기고 첨부 파일의 원본은 옆의 ‘첨부’ 폴더에 넣습니다. 옮긴 뒤에는 어느 쪽을 고치거나 지워도 다른 쪽이 바뀌지 않습니다.</p>
       {last && <p className="dim">이 기기에서 마지막으로 옮긴 때: {new Date(last).toLocaleString('ko-KR')}</p>}
-      {!GOOGLE_ID ? <p className="warn">구글 쪽 준비가 아직 끝나지 않았습니다. 구글 클라우드에서 만든 클라이언트 ID를 프로그램에 넣으면 쓸 수 있습니다.</p>
-        : !canGoogle ? <p className="warn">파일로 연 PC판에서는 구글에 로그인할 수 없습니다. Journal의 웹 주소나 휴대폰 앱에서 해 주세요.</p>
+      {!canGoogle ? <p className="warn">파일로 연 PC판에서는 구글에 로그인할 수 없습니다. Journal의 웹 주소나 휴대폰 앱에서 해 주세요.</p>
         : j.step === 'off' || j.step === 'login' || j.step === 'look' ? (
           <>
             {j.why && <p className="error" role="alert">{j.why}</p>}

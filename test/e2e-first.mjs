@@ -162,7 +162,7 @@ await step('폴더 추가', async () => {
   await P.locator('.side-head.root', { hasText: 'Notes' }).locator('.side-fold').click();
   const add = P.locator('.topbar').getByRole('button', { name: '새 폴더' });
   const [a, b, c] = [await add.boundingBox(), await P.locator('.topbar').getByRole('button', { name: '새 메모' }).boundingBox(), await P.getByRole('button', { name: '정렬', exact: true }).boundingBox()];
-  ok('새 메모 단추 옆에 있고 정렬 단추와 크기가 같다', a.x >= b.x + b.width - 1 && a.x - b.x - b.width < 12 && a.width === c.width && a.height === c.height, JSON.stringify([a, b, c]));
+  ok('정렬 단추와 크기가 같고, 새 메모는 맨 오른쪽에 있다', a.x < c.x && b.x >= c.x + c.width - 1 && 1280 - b.x - b.width < 16 && a.width === c.width && a.height === c.height, JSON.stringify([a, b, c]));
   await add.click();
   await P.keyboard.type('2층 공사');
   await pc.shot('f3-folder');

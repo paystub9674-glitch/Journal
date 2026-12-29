@@ -17,7 +17,7 @@ run web npm run build
 [ "${1:-}" = warm ] || run single npm run build:single
 run cap npx cap sync android
 run apk android/gradlew -p android -q --parallel --build-cache -I "$PWD/tools/dev/maven.gradle" :app:assembleRelease
-run java android/gradlew -p android -q --parallel --build-cache -I "$PWD/tools/dev/maven.gradle" :app:testDebugUnitTest
+run java android/gradlew -p android -q --parallel --build-cache -I "$PWD/tools/dev/maven.gradle" -Probo.repo=https://maven-central.storage-download.googleapis.com/maven2 :app:testDebugUnitTest
 A=android/app/build/outputs/apk/release/app-release.apk
 [ "${1:-}" != warm ] || exit 0
 B=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)

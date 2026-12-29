@@ -218,6 +218,8 @@ public class SafeTest {
         assertFalse(safe.above(HERE + "/notes"));
         assertFalse(safe.above("/app"));
         assertEquals("notes", Safe.kind("/journal/found/a.json"));
+        // 사람이 둔 것은 감싸지 않는다
+        for (String p : new String[] { "/Journal/인계/글.md", "/journal/견적서.pdf", "/journal/app/a.apk" }) assertNull(p, Safe.kind(p));
     }
 
     /* ---------- 받기 ---------- */

@@ -163,6 +163,90 @@ describe('암호화한 폴더로 옮기기', () => {
     expect(mock.files.has('/앱/journal safe/files/z.png')).toBe(true);
   }, 60_000);
 
+  /** 사람이 /Journal에 둔 것 */
+  const OWN: [string, string][] = [['/Journal/인계/글.md', '인계'], ['/Journal/견적서.pdf', '견적'], ['/Journal/calendar/휴가.pdf', '휴가'], ['/Journal/log/옛 기록.txt', '기록']];
+  const own = () => OWN.filter(([p, t]) => mock.files.get(p.toLowerCase())?.data.toString() !== t).map(([p]) => p);
+  const KEPT = [...FENCED, ...OWN.map(([p]) => p.toLowerCase())].sort();
+  const sealedOf = (name: string) => mock.files.get(`${SAFE}/${name}`.toLowerCase());
+
+  it('사람이 둔 파일은 암호화하기 전에 두었든 뒤에 두었든 옮기지도 지우지도 않는다', async () => {
+    for (const before of [true, false]) {
+      mock.reset();
+      if (before) for (const [p, t] of OWN) mock.put(p, t);
+      const pc = await device();
+      const a = await pc.store.addNote({ title: '가', content: doc('처음') });
+      await pc.store.syncNow();
+      const was = pc.s().notes[0];
+      await seal(pc);
+      if (!before) for (const [p, t] of OWN) mock.put(p, t);
+      for (let i = 0; i < 3; i++) await pc.store.syncNow();
+      expect(own()).toEqual([]);
+      expect(plain()).toEqual(KEPT);
+      // 모르는 파일이 있어도 다 치운 것으로 보고, 동기화마다 다시 살피지 않는다
+      expect(pc.s().safe.left).toBe(false);
+      expect(await pc.db.kvGet('plainLeft')).toBe(false);
+      expect([...mock.files.keys()].some((k) => k.startsWith(SAFE.toLowerCase()) && /글\.md|견적서|휴가|옛 기록/.test(k))).toBe(false);
+      // 옛 버전이 늦게 올린 것은 전처럼 합친다. notes에 둔 다른 파일은 사본을 남기고 치운다
+      for (const f of ['notes', 'files', 'history']) mock.removePath(`/Journal/${f}`);
+      old({ ...was, content: doc('처음 그리고 회사에서'), text: '처음 그리고 회사에서', updatedAt: Date.now() });
+      mock.put('/Journal/notes/할 일.txt', '우유');
+      for (let i = 0; i < 2; i++) await pc.store.syncNow();
+      expect(pc.s().notes.find((n) => n.id === a.id)!.text).toBe('처음 그리고 회사에서');
+      expect(sealedOf('notes/할 일.txt')).toBeTruthy();
+      expect(plain()).toEqual(KEPT);
+      expect(own()).toEqual([]);
+      // 암호화를 꺼도 그대로다
+      await pc.store.startUndo();
+      await pc.store.syncNow();
+      expect(pc.s().safe.on).toBe(false);
+      expect(own()).toEqual([]);
+      expect(mock.files.get('/journal/notes/할 일.txt')!.data.toString()).toBe('우유');
+      expect([...mock.files.keys()].filter((k) => k.startsWith(`${SAFE.toLowerCase()}/`))).toEqual([]);
+    }
+  }, 60_000);
+
+  it('그만두거나 암호화한 폴더에 둔 파일도 그대로 있다', async () => {
+    for (const [p, t] of OWN) mock.put(p, t);
+    const pc = await device();
+    await pc.store.addNote({ title: '가' });
+    await pc.store.syncNow();
+    await pc.store.prepareSafe(app, SPARE);
+    // 9.0에서 옮기다 말았으면 사람이 둔 파일도 옮긴 것으로 적혀 있다
+    await pc.db.kvSet('safeDone', { '/journal/견적서.pdf': ['1', '2'] });
+    mock.state.cut = (url: string) => (url.includes('finish_batch') ? 'before' : null);
+    await expect(pc.store.startSafe()).rejects.toThrow();
+    mock.state.cut = undefined;
+    await pc.store.stopSafe();
+    await pc.store.syncNow();
+    expect(own()).toEqual([]);
+    mock.put(`${SAFE}/내 사진.jpg`, '사진');
+    await seal(pc);
+    await pc.store.syncNow();
+    await pc.store.startUndo();
+    await pc.store.syncNow();
+    expect(own()).toEqual([]);
+    expect([...mock.files.keys()].filter((k) => k.startsWith(`${SAFE.toLowerCase()}/`))).toEqual([`${SAFE}/내 사진.jpg`.toLowerCase()]);
+    expect(await pc.db.kvGet('sealedLeft')).toBeNull();
+  }, 60_000);
+
+  it('9.0이 감싸 옮긴 사람의 파일은 암호화를 끌 때 풀어서 돌려놓는다', async () => {
+    const pc = await device();
+    await pc.store.addNote({ title: '가' });
+    await seal(pc);
+    const { keysOf, seal: wrap } = await import('../src/core/safe');
+    const { fromB64 } = await import('../src/core/vault');
+    const k = keysOf(fromB64((await pc.db.kvGet<{ raw: string }>('safe'))!.raw));
+    for (const [p, name, t] of [['인계/Read Me.md', '인계', '인계 글'], ['견적서.pdf', '견적서.pdf', '감싼 견적']]) mock.put(`${SAFE}/${p}`, Buffer.from(await (await wrap(k, name, t)).arrayBuffer()));
+    // 그 자리에 다른 것을 새로 두었으면 둘 다 남긴다
+    mock.put('/Journal/견적서.pdf', '새 견적');
+    await pc.store.startUndo();
+    await pc.store.syncNow();
+    const mine = [...mock.files.entries()].filter(([p]) => /인계|견적서/.test(p)).map(([p, f]) => [p, f.data.toString()]);
+    expect(mine.filter(([p]) => p.startsWith('/journal/')).map(([, t]) => t).sort()).toEqual(['감싼 견적', '새 견적', '인계 글']);
+    expect(mine).toHaveLength(3);
+    expect(mock.files.get('/journal/견적서.pdf')!.data.toString()).toBe('새 견적');
+  }, 60_000);
+
   it('스케치의 블록 서랍도 암호화해 옮기고, 옮기는 사이에 다른 기기에서 담은 것도 합친다', async () => {
     const FILE = '/journal/symbols.json';
     const item = (id: string, n: string, at: number) => ({ id, k: 'mine', n, w: 10, h: 10, l: [[0, 0, 10, 10]], at });

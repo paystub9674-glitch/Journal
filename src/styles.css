@@ -151,10 +151,10 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .bar-start { flex: 0 1 calc(var(--side-w) + var(--list-w) - 12px); min-width: 0; margin-right: auto; padding-right: 8px; display: flex; align-items: center; gap: 6px; }
 .bar-start.wide { flex: 1 1 auto; padding-right: 0; }
 .bar-start.picking { flex-basis: calc(var(--side-w) + var(--list-w)); margin-block: -8px; margin-left: -12px; padding: 0 0 0 12px; background: var(--accent-soft); }
-/* 계층형에서는 메모의 위쪽 줄이 여기에 놓인다. 뒤로 가기는 메모 칸의 왼쪽 끝에, 단추들은 폴더 이름과 새 메모 사이의 가운데에. */
+/* 계층형에서는 메모의 위쪽 줄이 여기에 놓인다. 뒤로 가기는 메모 칸의 왼쪽 끝에, 단추들은 폴더 이름과 칸의 끝 사이의 가운데에. */
 .bar-note { flex: 1 1 0; min-width: 0; margin-left: 2px; container: bar-note / inline-size; }
 .bar-note .editor-top { gap: 2px; padding: 0; }
-/* 단추의 너비는 폴더 이름의 자리를 남기고 여덟이 나눠 쓴다. 그래도 넘치면 폴더 이름부터 줄어 단추가 새 메모 밑으로 들어가지 않는다. */
+/* 단추의 너비는 폴더 이름의 자리를 남기고 여덟이 나눠 쓴다. 그래도 넘치면 폴더 이름부터 줄어 단추가 옆의 단추 밑으로 들어가지 않는다. */
 .bar-note .editor-top .icon { width: clamp(30px, (100cqi - 30px - 84px * var(--tz)) / 8, 40px); }
 .bar-note .place-box { flex: 0 1000 auto; min-width: 34px; } .bar-note .place-box.with { gap: 2px; min-width: 66px; }
 .bar-note .top-actions { gap: 2px; margin-inline: auto; } .bar-note .editor-top > .grow { flex: 0 0 0; }

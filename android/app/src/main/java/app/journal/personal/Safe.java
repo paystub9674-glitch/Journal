@@ -43,7 +43,10 @@ final class Safe {
     static final int OVER = 32;
     private static final String ROOT = "safeRoot", KEY = "safeKey", WAIT = "safeWait", CHANNEL = "safe";
     private static final byte[] MAGIC = "JNS1".getBytes(StandardCharsets.US_ASCII);
-    private static final Set<String> PLAIN = new HashSet<>(Arrays.asList("alerts", "claude", "app", "where.json"));
+    /** 감싸서 두는 이름. safe.ts의 SEALED와 같아야 한다. 여기 없는 것은 다른 프로그램의 것이거나 사람이 둔 것이다 */
+    private static final Set<String> SEALED = new HashSet<>(Arrays.asList(
+        "notes", "files", "history", "calendar", "log", "pack", "heard", "found", "rooms", "in",
+        "meta.json", "gone.json", "hand.json", "symbols.json", "resident.json", "moved.json", "link.json", "room.json", "room2.json", "pass.json", "look.json", "tidy.json", "index.json.gz"));
     private static final Pattern PART = Pattern.compile("^/journal/([^/]+)");
 
     /** 풀리지 않는 파일. 드롭박스에서 깨졌거나 바꿔치기한 것이다 */
@@ -122,7 +125,7 @@ final class Safe {
     /** 감싸서 두는 파일의 종류. 감싸지 않는 자리면 null */
     static String kind(String path) {
         Matcher m = PART.matcher(path.toLowerCase(Locale.ROOT));
-        if (!m.find() || PLAIN.contains(m.group(1))) return null;
+        if (!m.find() || !SEALED.contains(m.group(1))) return null;
         return m.group(1).equals("found") ? "notes" : m.group(1);
     }
 

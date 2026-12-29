@@ -8,7 +8,7 @@ import { forgetLog } from './log';
 import { mergeMeta, mergeNote, sameNote } from './merge';
 import type { Note } from './model';
 import { settle } from './reminders';
-import { FENCES, HANDS, isFence, kindOf, LINK, MOVED, OVER, readWhere, SafeBox, SealError, VAULT, WHERE } from './safe';
+import { FENCES, HANDS, isFence, isOurs, kindOf, LINK, MOVED, OVER, readWhere, SafeBox, SealError, VAULT, WHERE } from './safe';
 import { Broken, fixMeta, fixMoved, fixSymbols, readJson, withTexts } from './shape';
 import { mergeSymbols, updateSymbols } from './symbols';
 import { editMeta, feedPath, filePath, leaveCopy, notePath, parseNote, remapMeta, ROOT } from './sync';
@@ -27,15 +27,17 @@ import { isOffline } from './net';
 export type Moved = Record<string, [string, string]>;
 export interface Step { what: string; done: number; all: number }
 
-const hex = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
+export const hex = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
 /** 작은 파일 하나를 읽는다. 없거나 모양이 다르면 null. 받지 못한 것은 던진다. 없는 것으로 보면 부르는 쪽이 읽지 않은 파일을 치우게 된다. */
 export async function readAt<T>(dbx: Dropbox, path: string, fix: (v: unknown) => T | null): Promise<T | null> {
   const d = await gone(dbx.download(path)).catch((e) => { if (e instanceof SealError) return null; throw e; });
   return d && readJson(await d.blob.text(), fix);
 }
 export const gone = <T>(p: Promise<T>) => p.catch((e) => { if (e instanceof DbxError && e.notFound) return null; throw e; });
-/** 옮길 것 */
+/** 감싸서 두는 것 */
 export const secret = (e: Entry) => e['.tag'] === 'file' && !!kindOf(e.path_lower) && !isFence(e.path_lower);
+/** 원래 자리에 있는 것 가운데 앱의 것. 사람이 둔 파일은 옮기지도 지우지도 않는다 */
+const mine = (e: Entry) => e['.tag'] === 'file' && isOurs(e.path_lower);
 /** 글 묶음에는 옛 자리의 판 번호가 적혀 있어 옮기지 않고 새로 만든다. 1차 로그인에 쓰는 방은 암호화한 곳에만 있다 */
 export const worth = (e: Entry) => secret(e) && !/^\/journal\/(pack\/|index\.json|rooms\/|room2?\.json)/.test(e.path_lower);
 
@@ -164,12 +166,13 @@ export async function moveAll(full: Dropbox, safe: Safe, on: (s: Step) => void):
   await say('moving');
   let map = (await kvGet<Moved>('safeDone')) ?? {};
   for (let round = 0; ; round++) {
-    const now = (await full.list(ROOT, null)).entries.filter(worth);
+    const now = (await full.list(ROOT, null)).entries.filter((e) => mine(e) && worth(e));
     const left = now.filter((e) => map[e.path_lower]?.[0] !== e.rev);
     const extra = Object.keys(map).filter((p) => !now.some((e) => e.path_lower === p));
     // 그 사이 지워진 것은 새 자리에서도 지운다
     for (const p of extra) {
-      await box.remove(p);
+      // 9.0에서 옮기다 말았으면 사람이 둔 파일도 적혀 있다. 원래 자리의 것을 지우지 않게 기록에서만 뺀다
+      if (kindOf(p)) await box.remove(p);
       delete map[p];
     }
     if (!left.length) {
@@ -290,7 +293,7 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
   if (box.left) await kvSet('plainLeft', true);
   if (!(await kvGet('plainLeft'))) return null;
   const { bare } = box;
-  const list = ((await gone(bare.list(ROOT, null)))?.entries ?? []).filter(secret);
+  const list = ((await gone(bare.list(ROOT, null)))?.entries ?? []).filter(mine);
   // 목록을 받은 다음에 본다. 암호화를 끄는 기기는 끈다고 적은 뒤에 풀어 올리므로, 목록에 그것이 있으면 여기서 반드시 알게 된다
   if (await turning(box)) return null;
   const map = list.length ? await readMoved(box) : {};
@@ -312,7 +315,8 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
       if (!n && !(await gone(box.meta(path)))) await carry(bare, box, [e]);
       return void out.push({ path, rev, note: n?.id });
     }
-    if (kind === 'files' || kind === 'history' || path.includes('/calendar/edits/')) {
+    // notes에 있지만 메모가 아닌 것은 사람이 둔 것일 수 있어 사본을 남긴다
+    if (kind === 'notes' || kind === 'files' || kind === 'history' || path.includes('/calendar/edits/')) {
       if (!(await gone(box.meta(path)))) {
         const did = await carry(bare, box, [e]);
         if (did[path]?.[0] !== rev) return;
@@ -340,15 +344,19 @@ export async function takeLate(box: SafeBox): Promise<(() => Promise<void>) | nu
 }
 
 const SIGN = '이 폴더에 있던 것은 암호화해서 옮겼습니다. Journal 8.3부터 읽을 수 있습니다.\n옛 버전의 Journal이 암호화하지 않은 메모를 다시 올리지 못하게 이 파일을 두었습니다. 지우지 마세요.\n';
+/** 암호화하기 전의 자리에서 앱이 쓰던 폴더 */
+const USED = /^\/journal\/(notes|files|history|calendar|log|pack|heard|found)(\/|$)/;
 /** 비워진 폴더를 치우고 그 자리를 막는다. @returns 그 사이 새로 올라온 것이 있으면 false */
 async function fence(box: SafeBox): Promise<boolean> {
   const { bare } = box;
-  const all = ((await gone(bare.list(ROOT, null)))?.entries ?? []).filter((e) => !!kindOf(e.path_lower));
-  if (all.some((e) => secret(e)) || (await turning(box))) return false;
-  // 폴더만 남은 것은 가장 바깥 것만 지운다
-  for (const e of all) if (e['.tag'] === 'folder' && !all.some((x) => x !== e && x['.tag'] === 'folder' && e.path_lower.startsWith(`${x.path_lower}/`))) await bare.remove(e.path_lower);
+  const all = ((await gone(bare.list(ROOT, null)))?.entries ?? []);
+  if (all.some(mine) || (await turning(box))) return false;
+  // 앱이 쓰던 폴더 가운데 비어 있는 것을 가장 바깥 것만 지운다. 사람이 둔 파일이 있는 폴더는 둔다
+  const files = all.filter((e) => e['.tag'] === 'file');
+  const empty = all.filter((e) => e['.tag'] === 'folder' && USED.test(e.path_lower) && !files.some((x) => x.path_lower.startsWith(`${e.path_lower}/`)));
+  for (const e of empty) if (!empty.some((x) => x !== e && e.path_lower.startsWith(`${x.path_lower}/`))) await bare.remove(e.path_lower);
   for (const f of FENCES) if (!all.some((e) => e['.tag'] === 'file' && e.path_lower === f)) await gone(bare.put(`/Journal${f.slice(ROOT.length)}`, SIGN, { mode: 'add' })).catch((e) => { if (!(e instanceof DbxError && e.conflict)) throw e; });
   return true;
 }
 /** 옮기는 데 필요한 자리. 다 옮기고 지울 때까지는 두 벌이 있다 */
-export const roomFor = (entries: Entry[]) => entries.filter(worth).reduce((n, e) => n + (e.size ?? 0) + OVER, 0);
+export const roomFor = (entries: Entry[]) => entries.filter((e) => mine(e) && worth(e)).reduce((n, e) => n + (e.size ?? 0) + OVER, 0);

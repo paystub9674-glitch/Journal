@@ -3,7 +3,7 @@ import { DbxError, type Dropbox } from './dropbox';
 import { deviceId } from './hand';
 import { loadSafe, parseVault, type Safe, type VaultFile, type Where } from './keys';
 import { mergeMeta } from './merge';
-import { absorbLate, adopt, BEAT, boxOf, BYTES, carry, CHUNK, cutLink, gone, readAt, secret, worth, type Moved, type Step } from './move';
+import { absorbLate, adopt, BEAT, boxOf, BYTES, carry, CHUNK, cutLink, gone, hex, readAt, secret, worth, type Moved, type Step } from './move';
 import { isDead, type GoneMap } from './gone';
 import { HANDS, kindOf, LINK, MOVED, readWhere, unfence, VAULT, WHERE, type SafeBox } from './safe';
 import { fixGone, fixMeta, fixMoved, fixSymbols } from './shape';
@@ -59,7 +59,7 @@ export async function undoAll(box: SafeBox, on: (s: Step) => void): Promise<void
     const left = now.filter((e) => map[e.path_lower]?.[0] !== e.rev);
     const extra = Object.keys(map).filter((p) => !now.some((e) => e.path_lower === p));
     for (const p of extra) {
-      await gone(bare.remove(p));
+      if (kindOf(p)) await gone(bare.remove(p));
       delete map[p];
     }
     if (round > 20) throw new Error('다른 기기에서 계속 고치고 있어 마치지 못했습니다. 다른 기기의 Journal을 닫고 다시 해 주세요');
@@ -88,6 +88,7 @@ export async function undoAll(box: SafeBox, on: (s: Step) => void): Promise<void
       i += n;
     }
   }
+  await giveBack(box);
   // 다른 기기가 이어받지 않았는지 다시 보고 끝낸다
   await say();
   await bare.put(shown(MOVED), JSON.stringify(map), { mode: 'overwrite' });
@@ -103,6 +104,19 @@ export async function undoAll(box: SafeBox, on: (s: Step) => void): Promise<void
   const dead: GoneMap = (await readAt(bare, `${ROOT}/gone.json`, fixGone)) ?? {};
   const back = (await box.list(ROOT, null)).entries.filter((e) => lost.includes(e.path_lower) && !isDead(dead[noteIdOf(e.path_lower) ?? '']));
   if (back.length) await bare.put(shown(MOVED), JSON.stringify({ ...map, ...(await carry(box, bare, back)) }), { mode: 'overwrite' });
+}
+
+/** 9.0까지는 사람이 /Journal에 둔 파일도 감싸 옮겼다. 풀어서 원래 자리에 놓고, 견준 다음에 감싼 것을 치운다. */
+async function giveBack(box: SafeBox): Promise<void> {
+  for (const path of await box.strays()) {
+    const got = await box.stray(path);
+    if (!got) continue;
+    // 그 자리에 다른 파일이 있으면 드롭박스가 이름을 바꾸어 둘 다 남긴다
+    const put = await box.bare.put(shown(path), got.blob, { mode: 'add', rename: true });
+    const now = await box.bare.download(put.path_lower);
+    if ((await hex(now.blob)) !== (await hex(got.blob))) throw new Error(`되돌린 파일이 원래 것과 다릅니다. 암호화한 것은 그대로 있습니다 (${path})`);
+    await box.dropStray(path, got.rev);
+  }
 }
 
 /** 끄다가 그만둔다. 풀어 놓은 사본을 지우고 전처럼 암호화한 채로 쓴다. 옛 자리는 다음 동기화가 다시 막는다(takeLate). */
@@ -141,9 +155,10 @@ export async function comeBack(bare: Dropbox, where: Where | null = null): Promi
 export async function takeSealed(bare: Dropbox): Promise<(() => Promise<void>) | null> {
   const s = await kvGet<Safe | null>(LEFT);
   if (!s) return null;
-  const files = ((await gone(bare.list(s.root, null)))?.entries ?? []).filter((e) => e['.tag'] === 'file');
-  if (!files.length) return kvSet(LEFT, null).then(() => null);
   const low = s.root.toLowerCase();
+  // 사람이 그 폴더에 둔 파일은 건드리지 않는다
+  const files = ((await gone(bare.list(s.root, null)))?.entries ?? []).filter((e) => e['.tag'] === 'file' && (e.path_lower === low + VAULT || !!kindOf(ROOT + e.path_lower.slice(low.length))));
+  if (!files.length) return kvSet(LEFT, null).then(() => null);
   const key = files.find((e) => e.path_lower === low + VAULT);
   // 그 사이 새로 암호화했다. 거기 있는 것은 이제 새 열쇠의 것이다
   if (key && parseVault(await (await bare.download(key.path_lower)).blob.text()).id !== s.vault.id) return kvSet(LEFT, null).then(() => null);
@@ -191,7 +206,8 @@ export async function takeSealed(bare: Dropbox): Promise<(() => Promise<void>) |
     // 열쇠 파일은 맨 나중에 지운다. 그 사이 올라온 것이 있는지는 다음 동기화가 한 번 더 본다
     if (key) await bare.removeMany([{ path: key.path_lower, rev: key.rev! }]);
     const rest = ((await gone(bare.list(s.root, null)))?.entries ?? []).filter((e) => e.path_lower !== low);
-    if (!rest.some((e) => e['.tag'] === 'file')) for (const e of rest) if (!e.path_lower.slice(low.length + 1).includes('/')) await gone(bare.remove(e.path_lower));
+    for (const e of rest)
+      if (e['.tag'] === 'folder' && kindOf(ROOT + e.path_lower.slice(low.length)) && !e.path_lower.slice(low.length + 1).includes('/') && !rest.some((x) => x['.tag'] === 'file' && x.path_lower.startsWith(`${e.path_lower}/`))) await gone(bare.remove(e.path_lower));
     await kvSet('lateSealed', null);
   };
 }

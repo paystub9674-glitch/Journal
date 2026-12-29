@@ -944,11 +944,11 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
             {topTitle && aside && <div className="bar-note" ref={setNoteBar} />}
             {backToPair}
             {topTitle && emptyTrash}
-            {topTitle && newNote}
             {newFolder}
             {viewSwitch}
             {(!dual || listing) && sortMenu}
             <LoginButton openSettings={() => setShowSettings(true)} />
+            {topTitle && newNote}
           </>
         ) : (
           <>

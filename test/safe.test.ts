@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeVault, newSpare, openWith, parseVault, readSpare, respare } from '../src/core/keys';
-import { keysOf, kindOf, OVER, seal, SealError, sealNow, unseal, type Place } from '../src/core/safe';
+import { isOurs, keysOf, kindOf, OVER, seal, SealError, sealNow, unseal, type Place } from '../src/core/safe';
 import { fromB64 } from '../src/core/vault';
 import { startMock } from './mock-dropbox.mjs';
 
@@ -42,6 +42,10 @@ describe('감싸기', () => {
     expect(kindOf('/Journal/notes/a.json')).toBe('notes');
     expect(kindOf('/journal/found/a.json')).toBe('notes');
     expect(kindOf('/journal/meta.json')).toBe('meta.json');
+    // 사람이 둔 것은 감싸지 않는다
+    for (const p of ['/Journal/인계/글.md', '/journal/견적서.pdf', '/journal/notes.txt', '/journal/meta.json.bak', '/journal/constructor']) { expect(kindOf(p), p).toBeNull(); expect(isOurs(p), p).toBe(false); }
+    for (const p of ['/journal/calendar/휴가.pdf', '/journal/log/메모.txt', '/journal/pack/a.zip', '/journal/in/a.json', '/journal/rooms/a/notes/b.json', '/journal/claude/a.md', '/journal/where.json']) expect(isOurs(p), p).toBe(false);
+    for (const p of ['/Journal/notes/a.json', '/journal/notes/글.txt', '/journal/files/a', '/journal/history/a/1-2f.json', '/journal/calendar/a.ics', '/journal/calendar/edits/a.json', '/journal/pack/1-2.json.gz', '/journal/index.json.gz', '/journal/heard/a.json', '/journal/log/a.json', '/journal/room.json', '/journal/tidy.json']) expect(isOurs(p), p).toBe(true);
   });
 });
 
