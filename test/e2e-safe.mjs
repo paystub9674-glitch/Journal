@@ -493,6 +493,8 @@ await step('QR 없이 드롭박스와 복구 열쇠로 2차 로그인', async ()
 await step('8.7에서 QR로 모든 메모를 열어 두었던 기기의 안내', async () => {
   // 로그아웃하는 것은 back.test와 pair.test가 본다. 여기서는 그다음에 보이는 화면만 본다
   const x = await device({ viewport: { width: 1180, height: 800 }, fresh: true });
+  // 처음 뜬 화면이 먼저 읽고 지우지 않게 다 뜬 다음에 적는다
+  await x.page.locator('svg.qr').waitFor();
   await x.page.evaluate(() => sessionStorage.setItem('journal-again', '1'));
   await x.page.reload();
   await x.page.getByText('로그인 방식이 바뀌어 로그아웃했습니다').waitFor();
