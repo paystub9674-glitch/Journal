@@ -22,7 +22,6 @@ import { moveEvent } from './events';
 import { Months, type Calendar } from './Months';
 import { Popover, PopButton } from './Popover';
 import { eventItem, noteItem, onCalendar, shelve } from './shelf';
-import { useTerm } from './Terminal';
 import { Years } from './Years';
 
 /** 끌 수 있는 것. 고칠 수 없는 캘린더의 일정은 클립보드에만 올릴 수 있다. */
@@ -64,7 +63,6 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   const last = useStore((s) => s.settings.calNew?.feed);
   const side = useStore((s) => s.settings.calSide) && !phone;
   const later = useStore((s) => s.settings.calLater);
-  const term = useTerm();
   const { rail } = useDevice();
   const grabber = useGrabber();
   const today = useToday();
@@ -206,12 +204,12 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         {(close) => <div className="month-pop"><MonthGrid value={`${month}-${month === day.slice(0, 7) ? day.slice(8) : '01'}`} onPick={(k) => { close(); goTo(k); }} /></div>}
       </PopButton>
       <span className="grow" />
-      <button type="button" className={`icon${marking ? ' on' : ''}`} data-t="/불가" aria-pressed={marking} aria-label="미팅 불가 날짜 알리기" title="미팅 불가 날짜를 골라 그림으로 보내기"
+      <button type="button" className={`icon${marking ? ' on' : ''}`} aria-pressed={marking} aria-label="미팅 불가 날짜 알리기" title="미팅 불가 날짜를 골라 그림으로 보내기"
         onClick={() => { if (marking) return busyDays.stop(); setQ(null); setSheet(false); if (view === 'year') void setSettings({ calView: 'month' }); void busyDays.start(); }}><CalendarX2 size={21} /></button>
-      <button type="button" className={`icon${q !== null ? ' on' : ''}`} data-t="/찾기" onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
-      <button type="button" className="icon today-btn" data-t="/오늘" onClick={() => { setQ(null); if (view === 'month') goTo(today); else { setDay(today); cal.current?.goTo(today); } }} aria-label="오늘" title="오늘"><b>{Number(today.slice(8))}</b></button>
+      <button type="button" className={`icon${q !== null ? ' on' : ''}`} onClick={() => setQ(q === null ? '' : null)} aria-pressed={q !== null} aria-label="일정 찾기" title={phone ? '일정 찾기' : '일정 찾기 (Ctrl+F)'}><Search size={22} /></button>
+      <button type="button" className="icon today-btn" onClick={() => { setQ(null); if (view === 'month') goTo(today); else { setDay(today); cal.current?.goTo(today); } }} aria-label="오늘" title="오늘"><b>{Number(today.slice(8))}</b></button>
       {!phone && (
-        <button type="button" className="icon cal-side-btn" data-t={side ? '/접기' : '/펼치기'} onClick={() => void setSettings({ calSide: !side })} aria-pressed={side} aria-label={side ? '이날 일정 접기' : '이날 일정 펼치기'} title={side ? '이날 일정 접기' : '이날 일정 펼치기'}>
+        <button type="button" className="icon cal-side-btn" onClick={() => void setSettings({ calSide: !side })} aria-pressed={side} aria-label={side ? '이날 일정 접기' : '이날 일정 펼치기'} title={side ? '이날 일정 접기' : '이날 일정 펼치기'}>
           {side ? <PanelRightClose size={20} /> : <PanelRightOpen size={20} />}
         </button>
       )}
@@ -238,7 +236,7 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
           <label className="search cal-search">
             <Search size={18} />
             <input value={q} autoFocus onChange={(e) => setQ(e.target.value)} placeholder="일정과 알림 찾기" aria-label="일정 찾기" enterKeyHint="search" autoComplete="off" />
-            <button type="button" className="icon small" data-t="x" onClick={() => setQ(null)} aria-label="찾기 닫기"><X size={16} /></button>
+            <button type="button" className="icon small" onClick={() => setQ(null)} aria-label="찾기 닫기"><X size={16} /></button>
           </label>
         )}
         {q !== null ? (
@@ -246,7 +244,7 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         ) : view === 'year' ? (
           <Years ref={cal} start={month} today={today} byDay={byDay} onYear={(y) => setMonth((m) => `${y}-${m.slice(5)}`)} pick={(m) => { setMonth(m); void setSettings({ calView: 'month' }); setDay(m === today.slice(0, 7) ? today : `${m}-01`); }} />
         ) : (
-          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, busy: marking && q === null ? busyDays.busy : null, mark: busyDays.mark, setMonth, span, setSpan, term, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} />
+          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, busy: marking && q === null ? busyDays.busy : null, mark: busyDays.mark, setMonth, span, setSpan, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} />
         )}
       </div>
       {side && <section className="cal-side" aria-label="고른 날">{panel}</section>}

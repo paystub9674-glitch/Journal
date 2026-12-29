@@ -329,24 +329,12 @@ await step('Claude에게 시키기', async () => {
   ok('되돌리면 태그가 빠진다', note('n-tag').tags.length === 0);
 });
 
-await step('어두운 화면과 터미널', async () => {
+await step('어두운 화면', async () => {
   const theme = async (t) => { await P.keyboard.press('Control+,'); await P.getByRole('button', { name: t, exact: true }).click(); await P.keyboard.press('Control+,'); await P.waitForTimeout(150); };
   await theme('어둡게');
   await P.keyboard.press('Alt+7');
   await P.locator('.ledger-row').first().waitFor();
   await pc.shot('308-ledger-dark');
-  await theme('터미널');
-  await pc.shot('309-ledger-term');
-  await P.keyboard.press('Alt+6');
-  await pc.shot('310-diary-term');
-  await folder('현장').click();
-  await P.locator('.folder-row').first().waitFor();
-  await pc.shot('311-folders-term');
-  await P.keyboard.press('Alt+c');
-  await pc.shot('312-ask-term');
-  await P.keyboard.press('Escape');
-  await P.keyboard.press('Alt+5');
-  await pc.shot('313-asked-term');
   await theme('밝게');
 });
 

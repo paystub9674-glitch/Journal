@@ -22,7 +22,7 @@ export function DiaryView({ openNote, write, heading }: { openNote: (id: string)
           <h1>{heading}</h1>
           <span className="count">{list.length || ''}</span>
           <span className="grow" />
-          <button type="button" className="btn" data-t="/오늘 일기" onClick={() => write(today)}><NotebookPen size={18} /> 오늘 일기 {diaryOf(notes, today) ? '이어 쓰기' : '쓰기'}</button>
+          <button type="button" className="btn" onClick={() => write(today)}><NotebookPen size={18} /> 오늘 일기 {diaryOf(notes, today) ? '이어 쓰기' : '쓰기'}</button>
         </div>
         <div className="diary-list">
           {list.map((n) => (

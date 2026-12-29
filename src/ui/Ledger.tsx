@@ -131,12 +131,12 @@ export function LedgerView({ openNote, heading }: { openNote: (id: string) => vo
       <div className="ledger-main">
         <div className="head">
           <h1>{heading}</h1>
-          <button type="button" className="icon" onClick={() => move(-1)} aria-label="이전 달" title="이전 달" data-t="&lt;"><ChevronLeft size={20} /></button>
+          <button type="button" className="icon" onClick={() => move(-1)} aria-label="이전 달" title="이전 달"><ChevronLeft size={20} /></button>
           <b className="ledger-month">{monthName(month)}</b>
-          <button type="button" className="icon" onClick={() => move(1)} aria-label="다음 달" title="다음 달" data-t="&gt;"><ChevronRight size={20} /></button>
+          <button type="button" className="icon" onClick={() => move(1)} aria-label="다음 달" title="다음 달"><ChevronRight size={20} /></button>
           <span className="grow" />
-          {list.length > 0 && <button type="button" className="icon" onClick={csv} aria-label="엑셀용 CSV로 저장" title="엑셀용 CSV로 저장" data-t="/CSV"><Download size={19} /></button>}
-          <button type="button" className="btn" data-t="/내역 추가" aria-label="내역 추가" onClick={(e) => setForm({ at: e.currentTarget })}><Plus size={18} /><span className="wide">내역 추가</span></button>
+          {list.length > 0 && <button type="button" className="icon" onClick={csv} aria-label="엑셀용 CSV로 저장" title="엑셀용 CSV로 저장"><Download size={19} /></button>}
+          <button type="button" className="btn" aria-label="내역 추가" onClick={(e) => setForm({ at: e.currentTarget })}><Plus size={18} /><span className="wide">내역 추가</span></button>
         </div>
         <div className="ledger-list">
           {todo.length > 0 && <div className="filter-row"><button type="button" className={`chip word${asking ? ' on' : ''}`} aria-pressed={asking} onClick={() => { setBlank(!asking); setOnly(null); }}>{asking ? `물품이 빈 결제 ${todo.length}건만 보는 중 · 모두 보기` : `물품이 빈 결제 ${todo.length}건 이어서 적기`}</button></div>}

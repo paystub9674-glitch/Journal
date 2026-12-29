@@ -16,7 +16,7 @@ export function SelectionBar({ ids, all, full, trash, merge, clear }: { ids: str
   const lite = useStore((s) => s.safe.lite);
   return (
     <div className="head select">
-      <button type="button" className="icon" onClick={clear} data-t="x" aria-label="선택 끝내기"><X size={20} /></button>
+      <button type="button" className="icon" onClick={clear} aria-label="선택 끝내기"><X size={20} /></button>
       <b>{ids.length}개 선택</b>
       <span className="grow" />
       {trash ? (
@@ -27,16 +27,16 @@ export function SelectionBar({ ids, all, full, trash, merge, clear }: { ids: str
       ) : (
         <>
           <button type="button" className="icon" onClick={act(() => setPinned(ids, !allPinned))} aria-label={allPinned ? '고정 해제' : '고정'} title={`${allPinned ? '고정 해제' : '고정'} (Ctrl+P)`}><Pin size={19} /></button>
-          <button type="button" className={`icon${allFav ? ' fav' : ''}`} onClick={act(() => setFav(ids, !allFav))} data-t="/즐겨찾기" aria-label={allFav ? 'Favourite 해제' : 'Favourite'} title={allFav ? 'Favourite 해제' : 'Favourite'}><Star size={19} /></button>
-          {ids.length > 1 && <button type="button" className="icon" onClick={merge} data-t="/병합" aria-label="하나로 병합" title="고른 메모를 하나로 병합"><Combine size={19} /></button>}
+          <button type="button" className={`icon${allFav ? ' fav' : ''}`} onClick={act(() => setFav(ids, !allFav))} aria-label={allFav ? 'Favourite 해제' : 'Favourite'} title={allFav ? 'Favourite 해제' : 'Favourite'}><Star size={19} /></button>
+          {ids.length > 1 && <button type="button" className="icon" onClick={merge} aria-label="하나로 병합" title="고른 메모를 하나로 병합"><Combine size={19} /></button>}
           <PopButton label="색상" icon={<Palette size={19} />}>{(close) => <ColorMenu value={null} onPick={(c) => { close(); act(() => setColor(ids, c))(); }} />}</PopButton>
           <PopButton label="폴더" title="폴더 (Ctrl+M)" icon={<Folder size={19} />}>{(close) => <FolderMenu value={sel.every((n) => n.folderId === sel[0]?.folderId) ? (sel[0]?.folderId ?? null) : ''} onPick={(f) => { close(); act(() => moveToFolder(ids, f))(); }} />}</PopButton>
           <PopButton label="태그" icon={<Tag size={19} />}>{() => <TagMenu notes={sel} />}</PopButton>
           <button type="button" className="icon" onClick={act(() => (allArchived ? takeOut(ids) : putAway(ids)))} aria-label={allArchived ? 'Archive에서 꺼내기' : '보관'} title={`${allArchived ? 'Archive에서 꺼내기' : '보관'} (Ctrl+E)`}>{allArchived ? <ArchiveRestore size={19} /> : <Archive size={19} />}</button>
-          <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} data-t="/삭제" aria-label="Deleted로" title="Deleted로 (Ctrl+D)"><Trash2 size={19} /></button>
+          <button type="button" className="icon" onClick={act(() => setTrashed(ids, true))} aria-label="Deleted로" title="Deleted로 (Ctrl+D)"><Trash2 size={19} /></button>
         </>
       )}
-      <PopButton label="더보기" t=".." icon={<EllipsisVertical size={19} />}>
+      <PopButton label="더보기" icon={<EllipsisVertical size={19} />}>
         {(close) => (
           <div className="menu">
             <button type="button" className="menu-item" onClick={() => { close(); if (full) clear(); else all(); }}>{full ? <><X size={17} /> 전체 선택 해제</> : <><CheckCheck size={17} /> 전체 선택</>}</button>

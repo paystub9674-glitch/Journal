@@ -103,10 +103,8 @@ export function Popover({ anchor, onClose, children, label, keyboard }: { anchor
   );
 }
 
-export function PopButton({ label, t, title, className = 'icon', icon, children, disabled }: {
+export function PopButton({ label, title, className = 'icon', icon, children, disabled }: {
   label: string;
-  /** 터미널 화면에서 그림 대신 보여 줄 글 */
-  t?: string;
   title?: string;
   className?: string;
   icon: ReactNode;
@@ -117,7 +115,7 @@ export function PopButton({ label, t, title, className = 'icon', icon, children,
   const [open, setOpen] = useState<false | 'mouse' | 'keyboard'>(false);
   return (
     <>
-      <button ref={btn} type="button" className={className} disabled={disabled} aria-label={label} title={title ?? label} data-t={t} aria-expanded={!!open}
+      <button ref={btn} type="button" className={className} disabled={disabled} aria-label={label} title={title ?? label} aria-expanded={!!open}
         onClick={(e) => { e.stopPropagation(); setOpen(open ? false : e.detail ? 'mouse' : 'keyboard'); }}>
         {icon}
       </button>

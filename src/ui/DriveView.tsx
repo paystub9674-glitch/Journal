@@ -1,7 +1,7 @@
 import {
   ArrowLeft, ArrowUpDown, CheckCheck, ChevronRight, CornerLeftUp, Download, File as FileIcon, FileImage, FileSpreadsheet, FileText, Film, Folder, FolderInput, FolderPlus, HardDriveDownload, MoreVertical, Music, Pencil, Plus, Share2, Trash2, Upload, X
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { readText } from '../core/charset';
 import { kvGet, kvSet } from '../core/db';
@@ -52,7 +52,7 @@ function iconOf(x: DriveItem) {
 }
 
 /** 드롭박스의 폴더와 파일. 파일은 누를 때 이 기기로 받는다. */
-export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings }: {
+export function DriveView({ path, go, bar, tools: toolBar, openSettings }: {
   /** 맨 위 폴더는 빈 글 */
   path: string;
   go: (path: string) => void;
@@ -60,7 +60,6 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
   bar: HTMLElement | null;
   /** 휴대폰에서 단추만 따로 놓을 자리 */
   tools: HTMLElement | null;
-  heading: ReactNode;
   openSettings: () => void;
 }) {
   const auth = useStore((s) => s.auth);
@@ -296,7 +295,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
   const tools = auth && (
     <>
       {!ours && (
-        <PopButton label="Drive에 더하기" t="/더하기" icon={<Plus size={22} />}>
+        <PopButton label="Drive에 더하기" icon={<Plus size={22} />}>
           {(close) => (
             <div className="menu">
               <button type="button" className="menu-item" onClick={() => { close(); void pickFiles('').then(upload); }}><Upload size={17} /> 파일 올리기</button>
@@ -305,7 +304,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
           )}
         </PopButton>
       )}
-      <PopButton label="Drive 정렬" t="/정렬" icon={<ArrowUpDown size={19} />}>
+      <PopButton label="Drive 정렬" icon={<ArrowUpDown size={19} />}>
         {(close) => (
           <div className="menu">
             {(Object.keys(SORTS) as DriveSort[]).map((k) => <button type="button" key={k} className={`menu-item${sort === k ? ' on' : ''}`} onClick={() => { close(); setSort(k); void kvSet('driveSort', k); }}>{SORTS[k]}</button>)}
@@ -324,17 +323,17 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
   const allIn = some && chosen.length === order.length;
   const head = some ? (
     <div className="head select">
-      <button type="button" className="icon" onClick={unpick} data-unpick data-t="x" aria-label="선택 끝내기"><X size={20} /></button>
+      <button type="button" className="icon" onClick={unpick} data-unpick aria-label="선택 끝내기"><X size={20} /></button>
       <b>{chosen.length}개 선택</b>
       <span className="grow" />
-      <button type="button" className="icon" onClick={() => downloadAll(chosen)} disabled={!chosen.some((x) => !x.folder && !x.web)} data-t="/다운로드" aria-label="고른 파일 다운로드" title="고른 파일 다운로드"><Download size={19} /></button>
-      {!ours && <button type="button" className="icon" onClick={() => setMoving(chosen)} data-t="/옮기기" aria-label="다른 폴더로 옮기기" title="다른 폴더로 옮기기"><FolderInput size={19} /></button>}
-      {!ours && <button type="button" className="icon danger" onClick={() => removeAll(chosen)} data-t="/삭제" aria-label="고른 것 삭제" title="고른 것 삭제"><Trash2 size={19} /></button>}
-      <PopButton label="더보기" t=".." icon={<MoreVertical size={19} />}>
+      <button type="button" className="icon" onClick={() => downloadAll(chosen)} disabled={!chosen.some((x) => !x.folder && !x.web)} aria-label="고른 파일 다운로드" title="고른 파일 다운로드"><Download size={19} /></button>
+      {!ours && <button type="button" className="icon" onClick={() => setMoving(chosen)} aria-label="다른 폴더로 옮기기" title="다른 폴더로 옮기기"><FolderInput size={19} /></button>}
+      {!ours && <button type="button" className="icon danger" onClick={() => removeAll(chosen)} aria-label="고른 것 삭제" title="고른 것 삭제"><Trash2 size={19} /></button>}
+      <PopButton label="더보기" icon={<MoreVertical size={19} />}>
         {(close) => <div className="menu"><button type="button" className="menu-item" onClick={() => { close(); if (allIn) unpick(); else setPicked(new Set(order)); }}>{allIn ? <><X size={17} /> 전체 선택 해제</> : <><CheckCheck size={17} /> 전체 선택</>}</button></div>}
       </PopButton>
     </div>
-  ) : <>{heading ?? crumbs}{toolBar ? createPortal(tools, toolBar) : <><span className="grow" />{tools}</>}</>;
+  ) : <>{crumbs}{toolBar ? createPortal(tools, toolBar) : <><span className="grow" />{tools}</>}</>;
   const marquee = (e: React.PointerEvent) => {
     const box = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('.notes');
     if (!box?.contains(e.target as Node)) return;
@@ -385,7 +384,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
           <div className={`notes list drive-list${some ? ' choosing' : ''}`}>
             {ours && <p className="dim pane-note">{isSealed(path) ? '암호화한 메모를 두는 폴더입니다. 여기 있는 파일은 Journal을 거쳐야만 읽을 수 있습니다' : 'Journal이 메모를 두는 폴더라 보기만 할 수 있습니다'}</p>}
             {err && <p className="dim pane-note" role="alert">{err}{items ? '. 전에 본 목록입니다' : ''}</p>}
-            {path && <button type="button" className="drive-up" onClick={() => go(parentOf(path))} data-t="cd .."><CornerLeftUp size={19} /><span className="grow">위 폴더로</span><span className="dim">{nameOf(parentOf(path)) || 'Drive'}</span></button>}
+            {path && <button type="button" className="drive-up" onClick={() => go(parentOf(path))}><CornerLeftUp size={19} /><span className="grow">위 폴더로</span><span className="dim">{nameOf(parentOf(path)) || 'Drive'}</span></button>}
             {!items ? !err && <p className="empty">목록을 받는 중…</p> : !items.length ? <p className="empty">비어 있는 폴더입니다</p> : (
               <div className="rows">
                 {items.map((x) => {
@@ -405,7 +404,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
                         </span>
                       </button>
                       {(!x.folder || !isFixed(x.path)) && (
-                        <PopButton label={`${x.name} 메뉴`} t=".." icon={<MoreVertical size={18} />}>
+                        <PopButton label={`${x.name} 메뉴`} icon={<MoreVertical size={18} />}>
                           {(close) => {
                             const item = (I: typeof Folder, label: string, f: () => void, danger = false) => <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={() => { close(); f(); }}><I size={17} /> {label}</button>;
                             return (
@@ -433,7 +432,7 @@ export function DriveView({ path, go, bar, tools: toolBar, heading, openSettings
       {work && (
         <div className="drive-work" role="status">
           <span className="grow">{work.label}{work.done > 0 && ` ${work.all ? `${Math.min(99, Math.floor((work.done / work.all) * 100))}%` : sizeText(work.done)}`}</span>
-          {work.stop && <button type="button" className="icon small" data-t="x" onClick={work.stop} aria-label="그만두기" title="그만두기"><X size={17} /></button>}
+          {work.stop && <button type="button" className="icon small" onClick={work.stop} aria-label="그만두기" title="그만두기"><X size={17} /></button>}
         </div>
       )}
       {naming && (

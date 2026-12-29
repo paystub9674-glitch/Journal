@@ -2,11 +2,10 @@
 import type { JSONContent } from '@tiptap/core';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
-import { ArrowLeft, Lock, Trash2, Columns2, Type } from 'lucide-react';
+import { ArrowLeft, Lock, Columns2, Type } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { addressOf } from '../../core/address';
-import { nameOf } from '../../core/calendar';
 import { dayKey } from '../../core/dates';
 import { dropDraft, keepDraft, jsonOf } from '../../core/draft';
 import { docText, folderPath, type Note, type EventLink, type WebPage } from '../../core/model';
@@ -26,7 +25,6 @@ import { LinkedEvents } from '../../ui/EventLinks';
 import { pickFiles, saveBlob } from '../../ui/files';
 import { Chips } from '../../ui/NoteView';
 import { printNote } from '../../ui/printNote';
-import { useTerm } from '../../ui/Terminal';
 import { VaultForm } from '../../ui/VaultForm';
 import { openedNote, webSoon } from '../../web/capture';
 import { PageImages } from '../../web/PageImages';
@@ -39,7 +37,7 @@ import { NoteMenu, FindBar } from '../NoteMenu';
 import { EditorContext, type EditorCtx } from '../nodeViews';
 import { toPlain, fromPlain } from '../plain';
 import { Versions } from '../Versions';
-import { LedgerBar, Marks, Place, Related, Status, TopActions } from './parts';
+import { LedgerBar, Marks, Place, Related, TopActions } from './parts';
 import { Toolbar } from './Toolbar';
 
 export type StartWith = 'text' | 'checklist' | 'draw' | 'photo';
@@ -61,8 +59,6 @@ interface Props {
   startWith?: StartWith;
   /** 열면서 메모 안에서 찾기를 시작한다 */
   find?: boolean;
-  /** 터미널 화면에서 맨 아래 명령 줄에 메모 버튼을 놓을 자리 */
-  bar?: HTMLElement | null;
   /** 계층형에서 메모의 위쪽 줄(뒤로 가기, 폴더, 단추들)을 놓을 맨 위 줄의 자리. 없으면 메모 위에 놓는다. */
   top?: HTMLElement | null;
   onClose: () => void;
@@ -123,7 +119,7 @@ function Loaded(p: Props) {
   return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
 }
 
-function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNote, openEvent, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
+function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, openEvent, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
@@ -140,7 +136,6 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
   const again = () => setFinding((n) => n + 1);
-  const term = useTerm();
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
   const [past, setPast] = useState(false);
   /** 제목과 본문을 고칠 수 없는지 */
@@ -438,19 +433,18 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
     <>
       <TopActions note={note} leave={leave} flush={flush} />
       <NoteMenu note={note} open={{ leave, flush, find: again, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
-      {bar && <button type="button" className="icon danger" data-t="/삭제" onClick={() => void leave(() => setTrashed([id], true))} aria-label="메모 삭제" title="메모 삭제 (Ctrl+D)"><Trash2 size={20} /></button>}
     </>
   );
 
-  const beside = onBeside && <button type="button" className="icon" data-t="/나란히" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>;
+  const beside = onBeside && <button type="button" className="icon" onClick={() => void flush().then(onBeside)} aria-label="옆에 다른 메모 열기" title="옆에 다른 메모 열기"><Columns2 size={20} /></button>;
 
   const head = (
     <div className="editor-top">
-      <button type="button" className="icon" onClick={onClose} data-t={phone ? '<' : 'x'} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
-      {!term && !note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
+      <button type="button" className="icon" onClick={onClose} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
+      {!note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
       <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} />
-      {term ? <span className="term-prompt"><span className="ps">journal:</span><Place note={note} term /><span className="ps">$ </span><b>open &quot;{title || nameOf(note)}&quot;</b></span> : note.trashed && <span className="grow" />}
-      {bar && !sheet && !page && !past ? createPortal(actions, bar) : <span className="top-actions">{actions}</span>}
+      {note.trashed && <span className="grow" />}
+      <span className="top-actions">{actions}</span>
     </div>
   );
 
@@ -461,10 +455,10 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
           ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} />
-          : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} data-t="/서식" aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
+          : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
-          {!term && <Marks note={note} />}
+          <Marks note={note} />
           {odd && !note.trashed && <p className="notice">더 새로운 Journal에서 쓴 서식이 있어 글자만 보입니다. 이 기기의 Journal을 새 버전으로 바꾸면 고칠 수 있습니다.</p>}
           <div className="title-row"><input
             className="title-input"
@@ -484,9 +478,7 @@ function Body({ note, isNew, startWith, find, bar, top, onClose, inline, openNot
           <Related note={note} openNote={openNote} />
           <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
           </Fence>
-          {term && <div className="tildes" aria-hidden="true">{'~\n'.repeat(80)}</div>}
         </div>
-        {term && <Status note={note} />}
         {note.trashed && (
           <div className="editor-foot">
             <span className="grow dim">Deleted에 있는 메모는 고칠 수 없습니다</span>

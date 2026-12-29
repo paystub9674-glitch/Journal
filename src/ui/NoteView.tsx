@@ -144,15 +144,15 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
   return (
     <div className="chips">
       {note.firedAt && (
-        <PopButton label="알림 처리" t="!" className="chip fired" icon={<><BellRing size={13} /> {formatWhen(note.firedAt)}</>}>
+        <PopButton label="알림 처리" className="chip fired" icon={<><BellRing size={13} /> {formatWhen(note.firedAt)}</>}>
           {(close) => <SnoozeMenu note={note} close={close} />}
         </PopButton>
       )}
-      {note.alert && <span className="chip fired" data-t="!"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
-      {when && <span className="chip" data-t="@"><Clock size={13} /> {when}</span>}
+      {note.alert && <span className="chip fired"><TriangleAlert size={13} /> {formatWhen(note.alert.at)}{note.alert.count > 1 && ` · ${note.alert.count}번째`}</span>}
+      {when && <span className="chip"><Clock size={13} /> {when}</span>}
       {note.surfaced === 'archive' && !note.trashed && <span className="chip" title="보관을 누르면 Archive로 돌아갑니다"><ArchiveRestore size={13} /> Archive에서 나옴</span>}
       {folder && (
-        <span className="chip" data-t="~/" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
+        <span className="chip" title={back ? '보관을 누르면 이 폴더로 돌아갑니다' : folderPath(meta.folders, folder.id).replaceAll('/', ' / ')}>
           {back ? <Undo2 size={13} /> : <FolderIcon size={13} />} {folder.name}
         </span>
       )}

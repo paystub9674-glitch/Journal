@@ -225,7 +225,7 @@ await step('잠겨진 메모의 글씨는 배우지 않는다', async () => {
   ok('읽은 글이 풀린 채로 남지 않는다', !raw.includes('inkLines') && !raw.includes('회의실'));
 });
 
-await step('작은 화면과 터미널', async () => {
+await step('작은 화면', async () => {
   const ph = await t.device({ viewport: { width: 384, height: 800 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   const M = ph.page;
   await t.connect(M);

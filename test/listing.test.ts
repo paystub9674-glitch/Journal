@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Filter } from '../src/core/filter';
 import { emptyMeta, newNote, NOTES, TODO, type Folder, type Meta, type Note } from '../src/core/model';
-import { commandList } from '../src/ui/app/commands';
 import { foldersIn, groupNotes, titleOf } from '../src/ui/app/groups';
 import type { Section } from '../src/ui/Sidebar';
 
@@ -71,26 +70,5 @@ describe('폴더와 제목', () => {
     expect([t({ k: 'folder', id: '현장' }), t({ k: 'folder', id: '없음' }), t({ k: 'tag', id: '없음' }), t({ k: 'trash' })]).toEqual(['현장', '폴더', '#', 'Deleted']);
     expect([t({ k: 'inbox' }, { needle: '펌프' }), t({ k: 'inbox' }, { within: ['a'], needle: '펌프' }), t({ k: 'inbox' }, { filters: [{ k: 'list' }] })]).toEqual(['‘펌프’ 찾기', '고른 메모 1개에서 ‘펌프’ 찾기', '찾은 메모']);
     expect([t({ k: 'wiki', id: 'manual' }), t({ k: 'wiki', id: 'manual' }, {}, true)]).toEqual(['Wiki', '매뉴얼']);
-  });
-});
-
-describe('터미널 화면의 명령', () => {
-  const calls = { run: vi.fn(), create: vi.fn(), merge: vi.fn(), startAsk: vi.fn(), writeDiary: vi.fn(), findBy: vi.fn(), goHome: vi.fn(), menu: vi.fn(), settings: vi.fn() };
-  const names = (o = {}) => commandList({ here: false, pair: false, many: false, lite: false, diary: true, dark: new Set(), meta, section: { k: 'inbox' }, ...calls, ...o }).map((c) => c.name);
-  it('연 메모가 있을 때, 여럿 골랐을 때만 그 명령이 나온다', () => {
-    expect(names()).not.toContain('삭제');
-    expect(names()).not.toContain('병합');
-    expect(names({ here: true, many: true })).toEqual(expect.arrayContaining(['삭제', '병합', 'Notes/현장'].map((x) => x.replace('Notes', NOTES))));
-  });
-  it('암호화한 메모만 연결한 기기에서는 보이지 않아야 할 자리로 가는 명령이 없다', () => {
-    const l = names({ lite: true, diary: false, dark: new Set(['현장']) }).join('\n');
-    for (const x of ['Drive', 'Wiki/', 'Claude', '일기', '가계부', 'Proposal', '현장\n']) expect(`${l}\n`).not.toContain(x);
-  });
-  it('고르면 그 일을 한다', () => {
-    const l = commandList({ here: true, pair: false, many: false, lite: false, diary: true, dark: new Set(), meta, section: { k: 'inbox' }, ...calls });
-    l.find((c) => c.name === '삭제')!.run();
-    l.find((c) => c.name === '#급함')!.run();
-    expect(calls.run).toHaveBeenCalledWith('trash');
-    expect(calls.goHome).toHaveBeenCalledWith({ k: 'tag', id: 't' });
   });
 });

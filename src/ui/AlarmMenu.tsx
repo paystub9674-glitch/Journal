@@ -209,9 +209,9 @@ export function AlarmMenu({ note, found = [], close }: { note: Note; /** 본문�
 const UNITS = { none: '', daily: '일', weekly: '주', monthly: '개월', yearly: '년' };
 const Stepper = ({ value, min = 1, max, set, unit, label }: { value: number; min?: number; max: number; set: (n: number) => void; unit: string; label: string }) => (
   <span className="stepper" role="group" aria-label={label}>
-    <button type="button" className="icon small" disabled={value <= min} onClick={() => set(value - 1)} aria-label={`${label} 줄이기`} data-t="-"><Minus size={16} /></button>
+    <button type="button" className="icon small" disabled={value <= min} onClick={() => set(value - 1)} aria-label={`${label} 줄이기`}><Minus size={16} /></button>
     <b>{value}{unit}</b>
-    <button type="button" className="icon small" disabled={value >= max} onClick={() => set(value + 1)} aria-label={`${label} 늘리기`} data-t="+"><Plus size={16} /></button>
+    <button type="button" className="icon small" disabled={value >= max} onClick={() => set(value + 1)} aria-label={`${label} 늘리기`}><Plus size={16} /></button>
   </span>
 );
 

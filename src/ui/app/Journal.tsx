@@ -12,7 +12,7 @@ import { sortOf, inDiary, TODO, NOTES, TRASH_DAYS, type EventLink, type Note, ty
 import { tieOf } from '../../core/ties';
 import type { FeedEvent } from '../../core/ics';
 import { nameOf } from '../../core/calendar';
-import { dayKey } from '../../core/dates';
+import { dayKey, hhmm } from '../../core/dates';
 import { toggleFilter, sameFilter, type Filter } from '../../core/filter';
 import { josa } from '../../core/josa';
 import { lockWeb } from '../../core/lock';
@@ -50,17 +50,15 @@ import { ShelfAsk, Shelf } from '../ShelfBox';
 import { sectionKey, dropNotes, Sidebar, type Section } from '../Sidebar';
 import { SuggestView } from '../SuggestView';
 import { useSyncTrouble, LoginButton } from '../Sync';
-import { clock, matchCommands, Prompt, pathIn, CommandList, type Command } from '../Terminal';
 import { SafeAsk } from '../SafeAsk';
 import { ClaudeLink } from '../ClaudeLink';
 import { LetIn } from '../LetIn';
-import { onlyIcons, widths, SideGrip, SIDE_MIN, SIDE_ICONS, ListGrip, OneGrip, NoteGrip } from '../Grips';
+import { onlyIcons, widths, SideGrip, SIDE_ICONS, ListGrip, OneGrip, NoteGrip } from '../Grips';
 import { UpdateAsk } from '../UpdatePart';
 import { WikiHits, WikiPane, RecordPopup, type WikiNav } from '../Wiki';
 import { NewFolder, PhoneMenu, VIEWS } from './menus';
 import { SORTS, foldersIn, groupNotes, titleOf } from './groups';
 import { actOn, insertText, saveAll } from './acts';
-import { commandList } from './commands';
 import { useAddress } from './address';
 import { DragGhost, DropPane, PickNote } from './panes';
 import { Empty, FolderRows, NoteList } from './NoteList';
@@ -132,16 +130,10 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const [linking, setLinking] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
 
-  const term = settings.theme === 'terminal';
-  /** 터미널 화면의 맨 아래 명령 줄에서 메모 버튼을 놓을 자리 */
-  const [bar, setBar] = useState<HTMLElement | null>(null);
-  /** 터미널 화면에서 /로 시작하는 명령을 치는 중. 숫자는 고른 줄 */
-  const [cmdAt, setCmdAt] = useState(0);
   /** 검색창에 적은 말을 메모에서 찾지 않고 Claude에게 보낸다 */
   const [ask, setAsk] = useState(false);
-  const slash = term && !ask && q.startsWith('/');
   /** 메모에서 찾을 말 */
-  const needle = slash || ask ? '' : q.trim();
+  const needle = ask ? '' : q.trim();
 
   /** 찾는 중이면 어느 화면에서든 찾기 결과를 보여 준다 */
   const searching = !!needle || filters.length > 0 || !!within;
@@ -154,22 +146,21 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     setWithin(null);
     setFinding(false);
   };
-  // 터미널 화면은 위에 목록, 아래에 메모를 두는 한 가지 모양뿐이다
   const chosenView = lying ? flat : settings.view;
-  const view: ViewMode = term ? (phone || own ? 'list' : 'split') : (phone || own) && chosenView === 'split' ? 'list' : chosenView;
+  const view: ViewMode = (phone || own) && chosenView === 'split' ? 'list' : chosenView;
   const pair = wide && panes.length === 2;
   /** 메모 두 개가 화면에 나란히 보이는지 */
   const dual = pair && !browse && !searching;
   /** 왼쪽 메뉴가 화면 위로 밀려 나오는지. 눕힌 휴대폰의 캘린더는 온 폭을 쓴다. */
   /** 휴대폰을 세워 계층형으로 볼 때. 위 절반에 왼쪽 메뉴를 펼쳐 두고, 아래 절반에 메모를 목록형으로 놓는다. */
-  const stacked = phone && !term && !own && !wiki && !searching && chosenView === 'split';
+  const stacked = phone && !own && !wiki && !searching && chosenView === 'split';
   /** 그 메뉴를 잠시 접어 목록을 넓게 보는 중 */
   const [folded, setFolded] = useState(false);
   const halves = stacked && !folded;
-  const slides = (phone && !halves) || (rail && !term && own && section.k === 'calendar' && !dual);
-  /** 왼쪽 메뉴를 가장 좁게 줄여 아이콘만 보이는지. 터미널 화면에는 아이콘이 없다. */
+  const slides = (phone && !halves) || (rail && own && section.k === 'calendar' && !dual);
+  /** 왼쪽 메뉴를 가장 좁게 줄여 아이콘만 보이는지. */
   const [thin, setThin] = useState<boolean | null>(null);
-  const icons = !slides && !phone && !term && (thin ?? onlyIcons(settings.sideW));
+  const icons = !slides && !phone && (thin ?? onlyIcons(settings.sideW));
   const open = pair ? null : (panes[active] ?? panes[0]);
 
   /** 눕히기 전의 화면. 다시 세우면 이대로 돌려놓는다. */
@@ -188,7 +179,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     setShowSide(was.side);
     // 눕힌 동안 옆 칸에 띄운 메모가 목록을 덮지 않게 닫는다. 글을 쓰거나 도면을 보던 중이면 그대로 둔다.
     const busy = document.activeElement?.closest('.editor') || document.querySelector('.sheet, .pageview, .versions');
-    if (!was.open && !busy && (phone || (!term && settings.view !== 'split'))) setPanes((p) => (p.length < 2 ? [null] : p));
+    if (!was.open && !busy && (phone || settings.view !== 'split')) setPanes((p) => (p.length < 2 ? [null] : p));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lying]);
 
@@ -258,7 +249,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   // 오류 기록에 적을 지금의 화면. 폴더나 메모의 이름은 적지 않는다
   useEffect(() => {
     about.scene = () => [
-      `${section.k}${section.k === 'wiki' ? ` ${section.id}` : ''}`, view, term && '터미널', phone && '휴대폰', tablet && '태블릿', lying && '눕힘',
+      `${section.k}${section.k === 'wiki' ? ` ${section.id}` : ''}`, view, phone && '휴대폰', tablet && '태블릿', lying && '눕힘',
       dual ? '두 메모' : shown && `메모 열림(${shown.locked ? '잠겨진 메모, ' : ''}첨부 ${shown.attachments.length}개, 글 ${shown.text.length}자)`,
       searching && '찾는 중', picked.size && `${picked.size}개 고름`, showSettings && '설정', document.querySelector('.sheet') && '필기장이나 뷰어'
     ].filter(Boolean).join(', ');
@@ -297,8 +288,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     else if (document.querySelector('.record-pop')) document.querySelector<HTMLElement>('.record-pop .editor-foot .btn:last-child')!.click();
     else if (showSettings) { if (!settingBack.current?.()) smooth('fade', () => setShowSettings(false)); }
     else if (presets) smooth('fade', () => setPresets(false));
-    else if (slash) setQ('');
-    else if (dual ? !esc : open && (view !== 'split' || term)) fold();
+    else if (dual ? !esc : open && view !== 'split') fold();
     else if (drawer) setDrawer(false);
     else if (calendarBack.current?.()) return true;
     else if (ask) { setAsk(false); setQ(''); setFinding(false); }
@@ -590,8 +580,8 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   /** 찾기 칸으로 간다. 이어서 치는 글자를 놓치지 않게 누른 그 자리에서 커서를 넣는다. */
   const focusSearch = () => {
     setDrawer(false);
-    // 눕힌 휴대폰이나 Drive에서 파일을 고르는 동안에는 찾는 중이라야 숨어 있던 칸이 나온다. 터미널 화면에서는 늘 보인다.
-    if (!term) setFinding(true);
+    // 눕힌 휴대폰이나 Drive에서 파일을 고르는 동안에는 찾는 중이라야 숨어 있던 칸이 나온다.
+    setFinding(true);
     if (!intoSearch()) setSeek((n) => n + 1);
   };
   /** 목록의 이전 메모나 다음 메모. 열어 둔 메모가 있으면 바꿔 열고, 없으면 커서만 옮긴다. */
@@ -606,7 +596,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     else row?.focus();
     row?.scrollIntoView({ block: 'nearest' });
   };
-  /** 단축키와 터미널 화면의 명령이 함께 쓴다 */
+  /** 단축키가 하는 일 */
   const run = (c: Cmd) => {
     switch (c) {
       case 'new':
@@ -627,7 +617,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       case 'prev': case 'next': return stepNote(c === 'next' ? 1 : -1);
       case 'save': return void saveAll();
       case 'date': return insertText(dayKey(new Date()), here?.id);
-      case 'time': return insertText(clock(Date.now()), here?.id);
+      case 'time': return insertText(hhmm(Date.now()), here?.id);
       case 'undo': return undoLast();
       case 'settings': return setShowSettings(!showSettings);
       case 'lock': return lockWeb();
@@ -698,11 +688,6 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       if (d && !e.shiftKey && document.activeElement?.matches('article[data-id]')) {
         e.preventDefault();
         stepNote(d, false);
-      } else if (term && e.key === '/' && !typing()) {
-        e.preventDefault();
-        setQ('/');
-        // 터미널 화면에는 찾기 칸이 늘 있다
-        searchBox.current?.querySelector('input')?.focus();
       }
       return;
     }
@@ -723,33 +708,15 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     return () => window.removeEventListener('keydown', f, true);
   }, []);
 
-  const goHome = (x: Section) => { if (here && !dual && view !== 'split') close(); go(x); };
-  /** 터미널 화면에서 /로 부르는 명령 */
-  const commands = () => commandList({
-    here: !!here, pair: dual, many: picked.size > 1, lite, diary: !s.hide?.diary, dark: s.dark, meta, section, run, menu, goHome, startAsk,
-    create: (x) => void create(x), merge: () => void merge(), writeDiary: (d) => void writeDiary(d), findBy: () => { setFinding(true); focusSearch(); }, settings: setShowSettings
-  });
-  const matches = slash ? matchCommands(commands(), q) : [];
-  const exec = (c: Command) => {
-    setQ('');
-    setCmdAt(0);
-    (document.activeElement as HTMLElement | null)?.blur();
-    c.run();
-  };
   /** 찾는 칸에서 누른 글쇠 */
   const searchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter' && !slash && (ask || e.ctrlKey)) {
+    if (e.key === 'Enter' && (ask || e.ctrlKey)) {
       e.preventDefault();
       return sendAsk(q);
     }
     if (ask) return;
-    const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (slash && (d || e.key === 'Enter')) {
-      e.preventDefault();
-      if (d) setCmdAt((cmdAt + d + matches.length) % Math.max(1, matches.length));
-      else if (matches[cmdAt]) exec(matches[cmdAt]);
-    } else if ((d > 0 || e.key === 'Enter') && !slash) {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') {
       // 찾은 목록의 첫 메모로 커서를 옮긴다
       e.preventDefault();
       setFinding(false);
@@ -761,26 +728,19 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
 
   const heading = titleOf({ meta, section, needle, filters, within }, !!wiki && phone);
 
-  /** 터미널 화면의 목록 위에 적는 명령 */
-  const prompt =
-    within ? <Prompt>grep &quot;{needle}&quot; <span className="ps">(고른 메모 {within.length}개)</span></Prompt>
-    : needle ? <Prompt>grep &quot;{needle}&quot;</Prompt>
-    : filters.length ? <Prompt>find</Prompt>
-    : <Prompt at={section.k === 'folder' ? pathIn(meta.folders, section.id) : `/${section.k === 'diary' || section.k === 'ledger' ? `Diary/${heading}` : section.k === 'drive' ? `Drive${section.path ?? ''}` : heading}`}>ls</Prompt>;
-
   const trash = section.k === 'trash';
   const canCreate = !trash && section.k !== 'archive' && section.k !== 'favourite' && !own;
   const goWiki = (n: WikiNav) => go({ k: 'wiki', id: n.tab, doc: n.doc });
   const showFolder = section.k !== 'folder' || searching;
 
   const listing = (
-    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} term={term} click={click} press={press} openNote={openNote} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
+    <NoteList groups={groups} view={view} picked={picked} active={view === 'split' ? open?.id : undefined} click={click} press={press} openNote={openNote} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
       extra={kids.length ? <FolderRows list={kids} go={(id) => go({ k: 'folder', id })} /> : found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
-  const placeholder = ask ? 'Claude에게 묻거나 시킬 말' : within ? `고른 메모 ${within.length}개에서 찾기` : term ? (phone ? '찾기나 /명령' : '찾을 말이나 /명령을 적으세요') : 'Search';
+  const placeholder = ask ? 'Claude에게 묻거나 시킬 말' : within ? `고른 메모 ${within.length}개에서 찾기` : 'Search';
   const sortMenu = !own && (!['recent', 'archive'].includes(section.k) || searching) && (
-    <PopButton label="정렬" t={phone ? '/정렬' : `/정렬 ${SORTS[sorted]}`} icon={<ArrowUpDown size={19} />}>
+    <PopButton label="정렬" icon={<ArrowUpDown size={19} />}>
       {(close) => (
         <div className="menu">
           {(Object.keys(SORTS) as SortKey[]).map((k) => (
@@ -791,7 +751,6 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     </PopButton>
   );
   const backToPair = pair && !dual && <button type="button" className="btn ghost" onClick={() => { setBrowse(false); stopSearch(); }}><Columns2 size={17} /> 두 메모로 돌아가기</button>;
-  const tool = (t: string, label: string, run: () => void) => <button type="button" className="icon" data-t={t} onClick={run} aria-label={label} title={label} />;
 
   /** 보기 방식을 바꾼다. 옆 칸에 띄워 둔 메모가 목록을 덮는 창으로 떠오르지 않게 닫는다. */
   const setView = (v: ViewMode) => {
@@ -801,16 +760,16 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   };
   /** 눕힌 휴대폰에서는 찾기 칸을 단추로 줄여 두고 찾을 때만 펼친다 */
   /** 캘린더는 맨 위 줄에 달 이름과 제 단추를 놓는다. 찾기도 일정에서 찾는다. */
-  const calHead = own && section.k === 'calendar' && !term && !dual;
-  const seeking = rail && !term && !calHead && (finding || ask || searching);
+  const calHead = own && section.k === 'calendar' && !dual;
+  const seeking = rail && !calHead && (finding || ask || searching);
   /** 휴대폰에서는 조건 창이나 묻기 창을 검색창과 함께 화면 가득 띄운다 */
-  const seekFull = (phone || rail) && !term && !calHead && (ask || (finding && !q && !within));
-  /** 목록의 제목을 맨 위 줄에 놓는다. 눕힌 휴대폰은 그 줄이 세로라 목록 위에 그대로 두고, 터미널은 명령처럼 보이게 목록 위에 적는다. */
-  const topTitle = !term && !rail && !own && !wiki && !dual;
+  const seekFull = (phone || rail) && !calHead && (ask || (finding && !q && !within));
+  /** 목록의 제목을 맨 위 줄에 놓는다. 눕힌 휴대폰은 그 줄이 세로라 목록 위에 그대로 둔다. */
+  const topTitle = !rail && !own && !wiki && !dual;
   /** Drive도 지금 폴더와 단추를 맨 위 줄에 놓는다 */
-  const driveHead = !term && !rail && own && section.k === 'drive' && !dual;
+  const driveHead = !rail && own && section.k === 'drive' && !dual;
   /** 휴대폰의 맨 위 줄: 메뉴, 가운데의 제목, 돋보기와 나머지를 모은 단추 */
-  const small = phone && !term && !calHead;
+  const small = phone && !calHead;
   /** 계층형에서 메모의 위쪽 줄까지 맨 위 한 줄에 놓았는지 */
   const joined = topTitle && view === 'split' && !!noteBar && fits;
   /** 메모를 고르면 맨 위 줄이 고른 메모에 할 일로 바뀐다. 고른 메모를 두고 Claude에게 묻는 동안에는 찾기 칸을 둔다. */
@@ -819,12 +778,12 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const emptyTrash = trash && total > 0 && !searching && (
     <button type="button" className="btn ghost" onClick={() => window.confirm(`Deleted의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>Deleted 비우기</button>
   );
-  const newNote = canCreate && !phone && !tablet && !term && (
+  const newNote = canCreate && !phone && !tablet && (
     <button type="button" className="btn new-note" onClick={() => void create('text')} aria-label="새 메모" title={`새 메모 (${isNative || matchMedia('(display-mode: standalone)').matches ? 'Ctrl+N' : 'Alt+N'})`}><Plus size={18} />{!rail && <span className="wide">새 메모</span>}</button>
   );
   /** 폴더를 열어 두었을 때 그 안에 폴더를 더한다 */
   const newFolder = section.k === 'folder' && !room && !searching && !dual && (
-    <PopButton label="새 폴더" t="/새 폴더" icon={<FolderPlus size={19} />}>{(close) => <NewFolder done={(name) => { close(); if (name) void addFolder(name, section.id); }} />}</PopButton>
+    <PopButton label="새 폴더" icon={<FolderPlus size={19} />}>{(close) => <NewFolder done={(name) => { close(); if (name) void addFolder(name, section.id); }} />}</PopButton>
   );
   /** 휴대폰에서는 보기 방식, 정렬, 폴더 추가를 한 단추에 모아 제목을 가운데에 놓을 자리를 만든다 */
   const phoneMenu = small && topTitle && (
@@ -834,16 +793,16 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
-    <Fence key={n.id} where="메모 편집기" of={n.id} close={() => (inline ? closePane(i) : fold())} inline={inline}><NoteEditor note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} bar={term && inline && !dual ? bar : null} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} /></Fence>
+    <Fence key={n.id} where="메모 편집기" of={n.id} close={() => (inline ? closePane(i) : fold())} inline={inline}><NoteEditor note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} /></Fence>
   );
-  const burger = (!term || phone || !showSide) && <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} data-t={trouble ? 'tree !' : 'tree'} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
-  const viewSwitch = !term && !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
+  const burger = <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
+  const viewSwitch = !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
     {VIEWS.map(([v, I, label]) => (
       <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => setView(v)} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>
     ))}
   </div>;
   /** 오른쪽 아래의 새로 쓰기 단추. 태블릿에서는 늘 두고, 펜으로 그리기도 함께 둔다. */
-  const fab = !term && canCreate && !picked.size && (tablet ? view === 'split' || !shown : phone && !shown) && (
+  const fab = canCreate && !picked.size && (tablet ? view === 'split' || !shown : phone && !shown) && (
     <div className="fab-row">
       {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 스케치" title="펜으로 그리기"><Brush size={20} /></button>}
       <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모" title="새 메모"><Plus size={26} /></button>
@@ -851,16 +810,14 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   );
 
   const searchEl = !calHead && (
-    <div className={`search-box${seekFull ? ' full' : ''}${(small ? !(finding || ask || searching) : tight && !rail && !term) && !seekFull ? ' tight' : ''}`} ref={searchBox}>
+    <div className={`search-box${seekFull ? ' full' : ''}${(small ? !(finding || ask || searching) : tight && !rail) && !seekFull ? ' tight' : ''}`} ref={searchBox}>
       {seekFull && <button type="button" className="icon seek-back" onClick={() => { if (ask) { setAsk(false); setQ(''); } setFinding(false); (document.activeElement as HTMLElement | null)?.blur(); }} aria-label="찾기 닫기" title="찾기 닫기"><ArrowLeft size={20} /></button>}
       <label className="search">
-        {term ? <b className="gt">{ask ? 'claude>' : '>'}</b> : ask ? <MessageCircleQuestion size={18} /> : <Search size={18} />}
-        <input value={q} onChange={(e) => { setQ(e.target.value); setCmdAt(0); }} onFocus={() => !term && setFinding(true)} onClick={() => !term && setFinding(true)} onKeyDown={searchKey} placeholder={placeholder} aria-label="Search" enterKeyHint="search" autoComplete="off" />
-        {(searching || slash || ask) && <button type="button" className="icon small" data-t="x" onClick={() => { if (ask) { setAsk(false); setQ(''); } else if (q) setQ(''); else stopSearch(); setFinding(false); }} aria-label={ask ? 'Claude에게 묻기 그만두기' : '찾기 지우기'}><X size={16} /></button>}
-        {term && !lite && !ask && !searching && !slash && <button type="button" className="icon small" data-t="/claude" onClick={startAsk} aria-label="Claude에게 묻기" />}
+        {ask ? <MessageCircleQuestion size={18} /> : <Search size={18} />}
+        <input value={q} onChange={(e) => { setQ(e.target.value); }} onFocus={() => setFinding(true)} onClick={() => setFinding(true)} onKeyDown={searchKey} placeholder={placeholder} aria-label="Search" enterKeyHint="search" autoComplete="off" />
+        {(searching || ask) && <button type="button" className="icon small" onClick={() => { if (ask) { setAsk(false); setQ(''); } else if (q) setQ(''); else stopSearch(); setFinding(false); }} aria-label={ask ? 'Claude에게 묻기 그만두기' : '찾기 지우기'}><X size={16} /></button>}
       </label>
       {ask && <AskPanel q={q} open={looking} pick={setQ} go={() => sendAsk(q)} />}
-      {slash && <CommandList list={matches} at={cmdAt} pick={exec} />}
       {finding && !q && !within && !ask && (
         <Finder meta={meta} filters={filters} ask={lite ? undefined : startAsk} pick={(f) => {
           setFilters(toggleFilter(filters, f));
@@ -873,7 +830,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   );
 
   return (
-    <div className={`app${halves ? ' halves' : showSide && !(slides && rail) ? '' : ' no-side'}${rail && !term ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} data-icons={icons || undefined} style={widths(settings, term)}>
+    <div className={`app${halves ? ' halves' : showSide && !(slides && rail) ? '' : ' no-side'}${rail ? ' rail' : ''}${seeking ? ' seeking' : ''}`} ref={frame} data-icons={icons || undefined} style={widths(settings)}>
       <header className={`topbar${selecting && !joined ? ' picking' : ''}${(topTitle || driveHead || small) && (finding || ask || searching) ? ' typing' : ''}${small ? ' small' : ''}`}>
         {selecting && !joined ? <>{!phone && burger}{selection}{!phone && viewSwitch}</> : small ? (
           <>
@@ -884,10 +841,10 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
               {searchEl}
               {topTitle && emptyTrash}
               {phoneMenu}
-              <LoginButton term={term} openSettings={() => setShowSettings(true)} />
+              <LoginButton openSettings={() => setShowSettings(true)} />
             </div>
           </>
-        ) : !term && !rail && !calHead ? (
+        ) : !rail && !calHead ? (
           <>
             <div className={`bar-start${driveHead ? ' wide' : ''}${selecting ? ' picking' : ''}`}>
               {selecting ? selection : <>
@@ -904,44 +861,19 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
             {newFolder}
             {viewSwitch}
             {sortMenu}
-            <LoginButton term={term} openSettings={() => setShowSettings(true)} />
+            <LoginButton openSettings={() => setShowSettings(true)} />
           </>
         ) : (
           <>
             {burger}
-            {rail && !term && !calHead && <button type="button" className={`icon seek${seeking ? ' on' : ''}`} onPointerDown={(e) => e.preventDefault()} onClick={() => { if (seeking) { stopSearch(); (document.activeElement as HTMLElement | null)?.blur(); } else { setFinding(true); focusSearch(); } }} aria-pressed={seeking} aria-label="찾기" title="찾기"><Search size={20} /></button>}
+            {rail && !calHead && <button type="button" className={`icon seek${seeking ? ' on' : ''}`} onPointerDown={(e) => e.preventDefault()} onClick={() => { if (seeking) { stopSearch(); (document.activeElement as HTMLElement | null)?.blur(); } else { setFinding(true); focusSearch(); } }} aria-pressed={seeking} aria-label="찾기" title="찾기"><Search size={20} /></button>}
             {calHead && <div className="cal-bar" ref={setCalBar} />}
             {searchEl}
-            {term && (
-              <div className="term-cmds">
-                {backToPair}
-                {phone ? canCreate && !picked.size && (
-                  <>
-                    {tool('/체크', '새 체크리스트', () => void create('checklist'))}
-                    {tablet && tool('/스케치', '새 스케치', () => void create('draw'))}
-                    {newFolder}
-                    {tool('/새 메모', '새 메모', () => void create('text'))}
-                  </>
-                ) : (
-                  <>
-                    {tool('/새 메모', '새 메모', () => void create('text'))}
-                    {newFolder}
-                    {here && !dual ? <span className="term-note" ref={setBar} /> : (
-                      <>
-                        {tool('/체크', '새 체크리스트', () => void create('checklist'))}
-                        {tablet && tool('/스케치', '새 스케치', () => void create('draw'))}
-                        {tool('/사진', '새 사진 메모', () => void create('photo'))}
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {!term && backToPair}
-            {!term && newFolder}
+            {backToPair}
+            {newFolder}
             {viewSwitch}
-            {!term && sortMenu}
-            <LoginButton term={term} openSettings={() => setShowSettings(true)} />
+            {sortMenu}
+            <LoginButton openSettings={() => setShowSettings(true)} />
           </>
         )}
       </header>
@@ -950,7 +882,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       <aside className={`side${slides ? ' drawer' : ''}${slides && drawer ? ' open' : ''}`} inert={slides && !drawer}>
         <Fence where="왼쪽 메뉴"><Sidebar section={section} go={go} away={slides && !drawer} icons={icons} openSettings={(part) => { setShowSettings(part ?? true); setDrawer(false); }} openClaude={() => { setLinking(true); setDrawer(false); }} openPresets={() => { setPresets(true); setDrawer(false); }} openCalSettings={() => { setShowSettings('cal'); setDrawer(false); }} /></Fence>
       </aside>
-      {!slides && !halves && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={term ? SIDE_MIN : SIDE_ICONS} />}
+      {!slides && !halves && showSide && <SideGrip frame={frame} icons={icons} setIcons={setThin} least={SIDE_ICONS} />}
 
       <Fence where={`${section.k} 화면`} of={`${sectionKey(section)} ${view} ${q}`}>
       {dual ? (
@@ -970,15 +902,15 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       ) : own && section.k === 'suggest' ? (
         <SuggestView openNote={openNote} openSettings={() => setShowSettings(true)} />
       ) : own && section.k === 'diary' ? (
-        <DiaryView openNote={openNote} write={(d) => void writeDiary(d)} heading={term ? prompt : heading} />
+        <DiaryView openNote={openNote} write={(d) => void writeDiary(d)} heading={heading} />
       ) : own && section.k === 'ledger' ? (
-        <LedgerView openNote={openNote} heading={term ? prompt : heading} />
+        <LedgerView openNote={openNote} heading={heading} />
       ) : own && section.k === 'drive' ? (
-        <DriveView path={section.path ?? ''} go={(path) => setSection(path ? { k: 'drive', path } : { k: 'drive' })} bar={driveHead ? calBar : null} tools={small ? toolBar : null} heading={term ? <h1>{prompt}</h1> : null} openSettings={() => setShowSettings(true)} />
+        <DriveView path={section.path ?? ''} go={(path) => setSection(path ? { k: 'drive', path } : { k: 'drive' })} bar={driveHead ? calBar : null} tools={small ? toolBar : null} openSettings={() => setShowSettings(true)} />
       ) : wiki ? (
         <main className={`main wiki${phone || wiki.id === 'records' ? '' : ' split'}`}>
           <WikiPane nav={{ tab: wiki.id, doc: wiki.doc }} go={goWiki} phone={phone} openNote={openNote} openSettings={() => setShowSettings(true)} />
-          {!phone && !term && wiki.id !== 'records' && <ListGrip frame={frame} />}
+          {!phone && wiki.id !== 'records' && <ListGrip frame={frame} />}
         </main>
       ) : (
       <main className={`main ${view}`}>
@@ -986,9 +918,8 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
           <PullSync />
           {topTitle ? null : picked.size > 0 ? selection : (
             <div className="head">
-              <h1>{term ? prompt : heading}</h1>
+              <h1>{heading}</h1>
               <span className="grow" />
-              {term && sortMenu}
               {emptyTrash}
               {newNote}
             </div>
@@ -998,20 +929,20 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
               <span className="chip word">고른 메모 {within.length}개<button type="button" onClick={() => setWithin(null)} aria-label="고른 메모에서 찾기 끝내기" title="전체에서 찾기"><X size={14} /></button></span>
             </div>
           )}
-          {needle && !within && !trash && <button type="button" className="ask-row" data-t="claude&gt;" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
+          {needle && !within && !trash && <button type="button" className="ask-row" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
           {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
           {trash && total > 0 && <p className="dim pane-note">Deleted에 넣은 지 {TRASH_DAYS}일이 지난 메모는 완전히 지워집니다</p>}
           {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
           {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : listing}
           {view === 'split' && fab}
-          {view === 'list' && !phone && !term && total > 0 && <OneGrip frame={frame} />}
+          {view === 'list' && !phone && total > 0 && <OneGrip frame={frame} />}
         </div>
-        {view === 'split' && (!term || shown) && (
+        {view === 'split' && (
           <div className="edit-pane" data-drop={beside && 'pane:0'}>
             {shown ? <EditorSlot /> : <p className="edit-empty">왼쪽에서 메모를 고르세요</p>}
           </div>
         )}
-        {view === 'split' && !term && <><ListGrip frame={frame} />{shown && !rail && <NoteGrip frame={frame} side="split" />}</>}
+        {view === 'split' && <><ListGrip frame={frame} />{shown && !rail && <NoteGrip frame={frame} side="split" />}</>}
       </main>
       )}
       </Fence>

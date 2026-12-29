@@ -132,7 +132,7 @@ export function EventView({ e, edit, copy, close, page, keys, openNote, write }:
   return (
     <Backdrop close={close}>
       <section ref={box} tabIndex={-1} className={`event-card event-page${page ? ' full' : ''}`} role="dialog" aria-label={e.title}>
-        <div className="event-top"><button type="button" className="icon" data-t="&lt;" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={24} /></button></div>
+        <div className="event-top"><button type="button" className="icon" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={24} /></button></div>
         {body}
       </section>
     </Backdrop>
@@ -290,7 +290,7 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
         <Line icon={MapPin}><input value={where} onChange={(x) => setWhere(x.target.value)} placeholder="장소" aria-label="장소" autoComplete="off" /></Line>
         <Line icon={Bell} cls="event-bells">
           {[...bells[kind]].sort((x, y) => x - y).map((n) => (
-            <p key={n}><span className="grow">{alarmText(n, allDay)}</span><button type="button" className="icon small" data-t="x" onClick={() => setBells({ ...bells, [kind]: bells[kind].filter((x) => x !== n) })} aria-label={`${alarmText(n, allDay)} 알림 빼기`}><X size={17} /></button></p>
+            <p key={n}><span className="grow">{alarmText(n, allDay)}</span><button type="button" className="icon small" onClick={() => setBells({ ...bells, [kind]: bells[kind].filter((x) => x !== n) })} aria-label={`${alarmText(n, allDay)} 알림 빼기`}><X size={17} /></button></p>
           ))}
           <label className="event-more"><Plus size={16} aria-hidden="true" />
             <select value="" onChange={(x) => x.target.value && setBells({ ...bells, [kind]: [...bells[kind], Number(x.target.value)] })} aria-label="알림 추가">

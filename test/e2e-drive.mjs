@@ -322,15 +322,5 @@ await step('다른 모양의 화면', async () => {
   await row(rail.page, '업무').locator('.drive-open').click();
   await row(rail.page, '메모.txt').waitFor();
   await rail.shot('d7-rail');
-  await P.evaluate(async () => { const r = indexedDB.open('journal'); await new Promise((f) => (r.onsuccess = f)); const x = r.result.transaction('kv', 'readwrite').objectStore('kv'); const g = x.get('settings'); await new Promise((f) => (g.onsuccess = f)); x.put({ ...(g.result ?? {}), theme: 'terminal' }, 'settings'); r.result.close(); });
-  await P.reload();
-  await openDrive(P);
-  await row(P, '업무').locator('.drive-open').click();
-  await row(P, '메모.txt').waitFor();
-  await P.waitForTimeout(300);
-  await pc.shot('d8-term');
-  await row(P, '메모.txt').locator('.drive-open').click();
-  await P.getByLabel('글 내용').waitFor();
-  await pc.shot('d9-term-text');
 });
 await finish();

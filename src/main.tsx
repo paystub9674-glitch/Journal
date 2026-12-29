@@ -12,7 +12,6 @@ import { takeGoogle } from './google/login';
 import { deriveAll } from './sheet/derive';
 import './sheet/read';
 import './styles.css';
-import './terminal.css';
 import { App } from './ui/App';
 import { Fence } from './ui/Fence';
 import { LockScreen } from './ui/LockScreen';
@@ -77,7 +76,7 @@ function start() {
 onHide(() => root.render(<LockScreen />));
 if (!passing) void (isNative ? Promise.resolve(null) : loadLock().catch(() => null)).then((lock) => {
   if (!lock) return start();
-  document.documentElement.dataset.theme = localStorage.getItem('look') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = ['light', 'dark'].find((x) => x === localStorage.getItem('look')) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   root.render(<LockScreen open={() => { start(); watch(); }} />);
 });
 window.addEventListener('online', () => webSoon());

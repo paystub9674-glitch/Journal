@@ -19,8 +19,8 @@ const listCss = (w: number) => `min(${w}px, max(${LIST_MIN}px, 100vw - var(--sid
 const px = (w: number) => `${w}px`;
 
 /** 정해 둔 너비를 화면에 알려 준다 */
-export const widths = (s: Settings, term: boolean) => ({
-  ...(s.sideW ? { '--side-user': px(term ? Math.max(SIDE_MIN, s.sideW) : s.sideW) } : {}),
+export const widths = (s: Settings) => ({
+  ...(s.sideW ? { '--side-user': px(s.sideW) } : {}),
   ...(s.listW ? { '--list-user': listCss(s.listW) } : {}),
   ...(s.noteW ? { '--note-user': px(s.noteW) } : {}),
   ...(s.oneW ? { '--one-user': px(s.oneW) } : {})

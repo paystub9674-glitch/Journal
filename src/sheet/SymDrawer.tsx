@@ -145,7 +145,7 @@ export function SymDrawer({ saved, now, recent, noteId, pick, forget, mirror, se
     <Frame label="블록 서랍" title={marked ? `${marked.size}개 고름` : '블록'} close={marked ? () => { setMarked(null); setNaming(null); } : close} body={body}
       head={!marked && (
         <>
-          <PopButton label="도면에서 가져오기" className="btn ghost" t="도면에서" icon={<><FileInput size={18} /> 도면에서</>} disabled={!!busy}>
+          <PopButton label="도면에서 가져오기" className="btn ghost" icon={<><FileInput size={18} /> 도면에서</>} disabled={!!busy}>
             {(shut) => (
               <div className="menu">
                 <button type="button" className="menu-item" onClick={() => { shut(); void choose(); }}><b>DWG나 DXF 파일 고르기</b></button>
@@ -171,7 +171,7 @@ export function SymDrawer({ saved, now, recent, noteId, pick, forget, mirror, se
           ) : (
             <>
               {items.length < 2 && <button type="button" className="btn ghost" disabled={!items.length} onClick={() => setNaming(items[0].n)}><Pencil size={17} /> 이름</button>}
-              <PopButton label="종류 옮기기" className="btn ghost" t="종류 옮기기" disabled={!items.length} icon={<><Tags size={18} /> 종류 옮기기</>}>
+              <PopButton label="종류 옮기기" className="btn ghost" disabled={!items.length} icon={<><Tags size={18} /> 종류 옮기기</>}>
                 {(shut) => <div className="menu">{KINDS.map(([k, name]) => <button type="button" key={k} className={`menu-item${items.every((s) => s.k === k) ? ' on' : ''}`} onClick={() => { shut(); move(k); }}>{name}</button>)}</div>}
               </PopButton>
               <button type="button" className="btn ghost danger" disabled={!items.length} onClick={drop}><Trash2 size={18} /> 빼기</button>

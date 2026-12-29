@@ -2,10 +2,10 @@ import { flushSync } from 'react-dom';
 
 /*
  * 화면이 바뀔 때의 움직임. 브라우저가 바뀌기 앞뒤의 모습을 찍어 이어 주므로(View Transitions), 내용은 바로 바뀌고 보이는 것만 부드럽게 따라간다.
- * 움직이는 동안 누르면 움직임을 끊고 누른 것을 바로 듣는다. 이 기능이 없는 브라우저, 움직임을 줄인 기기, 터미널 화면에서는 바로 바뀐다. 모양은 styles.css에 있다.
+ * 움직이는 동안 누르면 움직임을 끊고 누른 것을 바로 듣는다. 이 기능이 없는 브라우저, 움직임을 줄인 기기에서는 바로 바뀐다. 모양은 styles.css에 있다.
  */
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-export const still = () => calm.matches || document.hidden || document.documentElement.dataset.theme === 'terminal';
+export const still = () => calm.matches || document.hidden;
 /** 빠르게 출발해 천천히 멈춘다 */
 export const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 

@@ -291,37 +291,4 @@ await step('휴대폰을 눕히기', async () => {
 });
 
 }
-if (only !== 'pc') await step('터미널 테마로 눕히기', async () => {
-  const t = await device({ ...devices['Galaxy S9+'], viewport: { width: 832, height: 384 }, init: 0 });
-  const M = t.page;
-  await M.clock.install({ time: new Date(NOW) });
-  await M.reload();
-  await connect(M);
-  await M.locator('article').first().waitFor();
-  await setting(M, '일반');
-  await M.getByRole('button', { name: '터미널' }).tap();
-  await M.locator('.settings').getByRole('button', { name: '닫기' }).tap();
-  await M.locator('article', { hasText: '긴 글' }).tap();
-  await M.waitForTimeout(300);
-  const b = await M.evaluate(() => ({ note: document.querySelector('.edit-pane').getBoundingClientRect(), list: document.querySelector('.list-pane').getBoundingClientRect() }));
-  ok('터미널 화면도 낮으면 목록 옆에 메모를 둔다', b.note.left >= b.list.right - 1 && b.note.width >= 832 / 3 && b.note.height > 200, JSON.stringify(b));
-  await t.shot('320-term-phone-landscape');
-  await M.getByRole('button', { name: '리마인더', exact: true }).tap();
-  await M.waitForTimeout(200);
-  await t.shot('321-term-alarm-landscape');
-  await M.keyboard.press('Escape');
-  await t.page.setViewportSize({ width: 384, height: 832 });
-  await M.waitForTimeout(400);
-  await M.getByRole('button', { name: '메뉴', exact: true }).tap();
-  await M.waitForTimeout(300);
-  await t.shot('322-term-phone-tree');
-  await M.locator('.scrim').tap({ position: { x: 370, y: 400 } });
-  await M.locator('article', { hasText: '긴 글' }).tap();
-  await M.locator('.editor').getByRole('button', { name: '리마인더', exact: true }).tap();
-  await M.waitForTimeout(200);
-  await t.shot('323-term-phone-alarm');
-  await M.locator('.reminder-menu').getByRole('button', { name: /반복/ }).tap();
-  await M.locator('.repeat-page').getByRole('button', { name: '매월' }).tap();
-  await t.shot('324-term-phone-repeat');
-});
 await finish();

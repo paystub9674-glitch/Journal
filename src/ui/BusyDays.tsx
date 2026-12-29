@@ -46,7 +46,7 @@ export function BusyBar({ days, make }: { days: BusyDays; make: () => void }) {
       <label className="check"><input type="checkbox" checked={days.busy!.weekend} onChange={(e) => days.change({ weekend: e.target.checked })} />토·일 모두</label>
       <button type="button" className="btn ghost quiet" disabled={!n} onClick={() => days.change({ days: [] })}>모두 지우기</button>
       <button type="button" className="btn" disabled={!n && !days.busy!.weekend} onClick={make}>그림 만들기</button>
-      <button type="button" className="icon small" data-t="x" onClick={days.stop} aria-label="미팅 불가 날짜 그만두기" title="그만두기"><X size={18} /></button>
+      <button type="button" className="icon small" onClick={days.stop} aria-label="미팅 불가 날짜 그만두기" title="그만두기"><X size={18} /></button>
     </div>
   );
 }

@@ -130,7 +130,7 @@ export function FolderMenu({ value, onPick }: { value: string | null; onPick: (i
                 <span className="grow">{needle ? folderPath(folders, f.id).replaceAll('/', ' / ') : f.name}</span>
                 {value === f.id && <Check size={16} />}
               </button>
-              {!room && <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더" data-t="+폴더"><FolderPlus size={16} /></button>}
+              {!room && <button type="button" className="icon small" onClick={() => { setInto(f.id); box.current?.focus(); }} aria-label={`${f.name} 안에 새 폴더`} title="이 안에 새 폴더"><FolderPlus size={16} /></button>}
             </div>
           );
         })}

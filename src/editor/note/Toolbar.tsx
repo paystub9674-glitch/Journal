@@ -8,11 +8,6 @@ import { useState } from 'react';
 import { pickFiles } from '../../ui/files';
 import { PopButton } from '../../ui/Popover';
 
-/** 터미널 화면에서 그림 대신 보여 줄 글 */
-const SHORT: Record<string, string> = {
-  체크리스트: '[ ]', 사진: '사진', 스케치: '스케치', '파일 첨부 (PDF·DWG 포함)': '첨부', 굵게: 'B', '제목 크기': '#', 기울임: 'I', 밑줄: 'U', 취소선: 'S', 형광펜: '형광펜',
-  '글머리 목록': '-', '번호 목록': '1.', 인용: '>', 코드: '{}', 구분선: '---', '실행 취소': 'undo', '다시 실행': 'redo', '서식 도구 접기': '/접기'
-};
 export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy: boolean; addFiles: (f: File[]) => Promise<void>; draw: () => void; fold: () => void }) {
   const s = useEditorState({
     editor,
@@ -36,7 +31,7 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
   });
   const run = () => editor.chain().focus();
   const B = (label: string, icon: React.ReactNode, on: () => void, active = false, disabled = false) => (
-    <button type="button" data-t={SHORT[label]} className={`icon${active ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={on} aria-label={label} title={label} aria-pressed={active} disabled={disabled}>
+    <button type="button" className={`icon${active ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={on} aria-label={label} title={label} aria-pressed={active} disabled={disabled}>
       {icon}
     </button>
   );
@@ -57,7 +52,7 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
       {B('사진', <ImagePlus size={z} />, () => void pickFiles('image/*').then(addFiles), false, busy)}
       {B('스케치', <Brush size={z} />, draw)}
       {B('파일 첨부 (PDF·DWG 포함)', <Paperclip size={z} />, () => void pickFiles('').then(addFiles), false, busy)}
-      <PopButton label="표" t="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
+      <PopButton label="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
         {(close) => (
           <div className="menu">
             {s.table
@@ -78,7 +73,7 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
       <span className="sep" />
       {B('글머리 목록', <List size={z} />, () => run().toggleBulletList().run(), s.bullet)}
       {B('번호 목록', <ListOrdered size={z} />, () => run().toggleOrderedList().run(), s.ordered)}
-      <PopButton label="링크" t="링크" className={`icon${s.link ? ' on' : ''}`} icon={<LinkIcon size={z} />}>
+      <PopButton label="링크" className={`icon${s.link ? ' on' : ''}`} icon={<LinkIcon size={z} />}>
         {(close) => <LinkMenu editor={editor} close={close} />}
       </PopButton>
       {B('인용', <Quote size={z} />, () => run().toggleBlockquote().run(), s.quote)}

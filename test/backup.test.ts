@@ -150,7 +150,7 @@ describe('되살리기', () => {
   it('빈 기기에서 폴더, 첨부, 이전 버전, 잠겨진 메모까지 되살린다', async () => {
     const a = await device();
     const ids = await filled(a);
-    await a.store.setSettings({ theme: 'terminal' });
+    await a.store.setSettings({ theme: 'dark' });
     const { file } = await a.save();
     const b = await device();
     expect(await b.load(file)).toMatchObject({ added: 2, same: 0, files: 1, versions: 1, skipped: 0 });
@@ -160,7 +160,7 @@ describe('되살리기', () => {
     expect(b.store.getState().meta.folders.find((f) => f.id === ids.folder)!.name).toBe('현장');
     expect((await b.store.readAttachment(n.attachments[0])).size).toBe(5000);
     expect(await b.past(ids.id)).toEqual(['처음 쓴 글']);
-    expect(b.store.getState().settings.theme).toBe('terminal');
+    expect(b.store.getState().settings.theme).toBe('dark');
     expect(await b.store.unlockVault('vault-pass')).toBe(true);
     expect(JSON.stringify(await b.store.readSecret(b.note(ids.secret)!))).toContain('바나나');
     // 한 번 더 되살려도 늘어나지 않는다

@@ -36,7 +36,7 @@ export function Finder({ meta, filters, pick, ask }: { meta: Meta; filters: Filt
   return (
     // 누를 때 검색창이 커서를 잃지 않아야 바로 이어서 칠 수 있다
     <div className="finder" role="group" aria-label="찾을 조건" onMouseDown={(e) => e.preventDefault()}>
-      {ask && <button type="button" className="ask-row" data-t="claude&gt;" onClick={ask}><MessageCircleQuestion size={20} /><span className="grow">Claude에게 묻거나 시키기</span></button>}
+      {ask && <button type="button" className="ask-row" onClick={ask}><MessageCircleQuestion size={20} /><span className="grow">Claude에게 묻거나 시키기</span></button>}
       <div className="finder-kinds">
         {KINDS.map(({ f, name, icon: I }) => (
           <button type="button" key={name} className={on(f) ? 'on' : ''} aria-pressed={on(f)} onClick={() => pick(f)}><I size={22} />{name}</button>

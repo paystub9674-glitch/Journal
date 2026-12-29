@@ -784,7 +784,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
                   <button type="button" className={`btn ghost${o.area ? ' on' : ''}`} aria-pressed={o.area} onClick={() => set({ area: true })}>면적</button>
                   <span className="sep" />
                   {unit ? (
-                    <PopButton label="도면 단위" className="btn ghost" t={`단위 ${unitNow ?? ''}`} icon={<span>단위 {unitNow ? UNIT_NAMES[unitNow] : ''}</span>}>
+                    <PopButton label="도면 단위" className="btn ghost" icon={<span>단위 {unitNow ? UNIT_NAMES[unitNow] : ''}</span>}>
                       {(close) => (
                         <div className="menu">
                           {(Object.keys(unit.mm) as Unit[]).map((u) => (

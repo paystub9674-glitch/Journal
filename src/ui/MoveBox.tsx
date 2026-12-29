@@ -23,7 +23,7 @@ export function MoveBox({ items = NONE, name, what, save, done, close }: { items
       <div className="ask-save drive-move" role="dialog" aria-label={`${save === undefined ? '옮길' : '저장할'} 폴더 고르기`}>
         <h2>{what ?? (items.length > 1 ? `${items.length}개를` : `‘${name ?? items[0].name}’${josa(name ?? items[0].name, '을')}`)} {what ? '넣을' : save === undefined ? '옮길' : '저장할'} 폴더</h2>
         <div className="drive-at">
-          <button type="button" className="icon" disabled={!at} onClick={() => setAt(parentOf(at))} aria-label="위 폴더로" title="위 폴더로" data-t="cd .."><ArrowLeft size={19} /></button>
+          <button type="button" className="icon" disabled={!at} onClick={() => setAt(parentOf(at))} aria-label="위 폴더로" title="위 폴더로"><ArrowLeft size={19} /></button>
           <b>{at ? at.slice(1).replaceAll('/', ' / ') : 'Drive'}</b>
         </div>
         <div className="drive-dirs">

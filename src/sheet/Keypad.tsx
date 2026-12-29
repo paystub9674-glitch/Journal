@@ -44,7 +44,7 @@ function Panel({ board, n, label, children }: { board: Board; n: number; label: 
 const Keys = ({ to }: { to: { key: (d: string) => void; back: () => void } }) => (
   <div className="keypad-keys">
     {KEYS.map((k) => <button type="button" key={k} aria-label={`숫자 ${k}`} {...press(() => to.key(k))}>{k}</button>)}
-    <button type="button" aria-label="한 자 지움" data-t="지움" {...press(() => to.back())}><Delete size={24} /></button>
+    <button type="button" aria-label="한 자 지움" {...press(() => to.back())}><Delete size={24} /></button>
   </div>
 );
 
@@ -62,7 +62,7 @@ export function Keypad({ info, board }: { info: PadInfo; board: Board }) {
       )}
       <Keys to={pad} />
       <div className="keypad-end">
-        {info.has && <button type="button" className="btn ghost" aria-label="이 치수 지우기" data-t="삭제" title="이 치수 지우기" onClick={() => pad.drop()}><Trash2 size={19} /></button>}
+        {info.has && <button type="button" className="btn ghost" aria-label="이 치수 지우기" title="이 치수 지우기" onClick={() => pad.drop()}><Trash2 size={19} /></button>}
         <button type="button" className="btn ghost" disabled={!info.next} onClick={() => pad.next()}>{info.open ? '다음 문·창' : '다음 벽'} <ArrowRight size={17} /></button>
         <button type="button" className="btn" data-close onClick={() => pad.close()}><Check size={18} /> 확인</button>
       </div>
@@ -84,7 +84,7 @@ export function LineCard({ info, board }: { info: LineInfo; board: Board }) {
       <Keys to={lines} />
       {info.note && <p className="line-note">{info.note}</p>}
       <div className="keypad-end">
-        <button type="button" className="btn ghost" aria-label="이 선 버리기" data-t="삭제" title="이 선 버리기" onClick={() => lines.drop()}><Trash2 size={19} /></button>
+        <button type="button" className="btn ghost" aria-label="이 선 버리기" title="이 선 버리기" onClick={() => lines.drop()}><Trash2 size={19} /></button>
         <button type="button" className="btn ghost" data-close onClick={() => lines.close()}><Check size={17} /> 끝내기</button>
         <button type="button" className="btn" onClick={() => board.lineNext()}>다음 선 <ArrowRight size={17} /></button>
       </div>
@@ -137,7 +137,7 @@ export function RoomCard({ info, board, write }: { info: RoomInfo; board: Board;
       <Keys to={rooms} />
       {info.area && <p className="line-note plain room-area">{info.area} <button type="button" className="btn ghost" onClick={() => rooms.bare()}>면적 지우기</button></p>}
       <div className="keypad-end">
-        {info.has && <button type="button" className="btn ghost" aria-label="이 방 이름 지우기" data-t="삭제" title="이 방 이름 지우기" onClick={() => rooms.drop()}><Trash2 size={19} /></button>}
+        {info.has && <button type="button" className="btn ghost" aria-label="이 방 이름 지우기" title="이 방 이름 지우기" onClick={() => rooms.drop()}><Trash2 size={19} /></button>}
         <button type="button" className="btn" data-close onClick={() => rooms.close()}><Check size={18} /> 확인</button>
       </div>
     </Panel>

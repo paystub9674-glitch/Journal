@@ -96,7 +96,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
                   <section>
                     <h3>화면</h3>
                     <div className="seg themes" role="group" aria-label="화면 테마">
-                      {([['system', '기기 설정대로'], ['light', '밝게'], ['dark', '어둡게'], ['terminal', '터미널']] as [Theme, string][]).map(([t, l]) => (
+                      {([['system', '기기 설정대로'], ['light', '밝게'], ['dark', '어둡게']] as [Theme, string][]).map(([t, l]) => (
                         <button type="button" key={t} className={theme === t ? 'on' : ''} aria-pressed={theme === t} onClick={() => void setSettings({ theme: t })}>{l}</button>
                       ))}
                     </div>

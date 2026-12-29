@@ -137,6 +137,7 @@ describe('폴더와 설정', () => {
     const first = { view: 'cards', list: [] as string[], on: true, n: 0 };
     expect(fixSettings(undefined, first)).toBe(first);
     expect(fixSettings({ view: 3, list: 'x', on: 'x', n: null, extra: 1 }, first)).toEqual({ ...first, extra: 1 });
+    expect([fixSettings({ theme: 'terminal' }, { theme: 'system' }).theme, fixSettings({ theme: 'dark' }, { theme: 'system' }).theme]).toEqual(['system', 'dark']);
     expect(fixSettings({ view: 'list', list: ['a'], on: false, n: 2, hide: { diary: true, folders: [] } }, first)).toEqual({ view: 'list', list: ['a'], on: false, n: 2, hide: { diary: true, folders: [] } });
     expect(fixSettings({ hide: 'x' }, first)).toEqual(first);
   });

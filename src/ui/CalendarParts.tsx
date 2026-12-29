@@ -169,13 +169,13 @@ export function DayPop({ day, today, items, page, keys, go, openNote, view, edit
           if (a && Math.abs(b.clientX - a.x) > 70 && Math.abs(b.clientY - a.y) < 45) go(addDays(day, b.clientX < a.x ? 1 : -1));
         }}>
         <div className="event-top day-top">
-          <button type="button" className="icon" data-t="&lt;" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={22} /></button>
-          <button type="button" className="icon" data-t="[" onClick={() => go(addDays(day, -1))} aria-label="전날" title={page ? '전날' : '전날 (J, ←)'}><ChevronLeft size={22} /></button>
+          <button type="button" className="icon" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={22} /></button>
+          <button type="button" className="icon" onClick={() => go(addDays(day, -1))} aria-label="전날" title={page ? '전날' : '전날 (J, ←)'}><ChevronLeft size={22} /></button>
           <h2 className={day === today ? 'now' : ''}>{dayTitle(day)}{day.slice(0, 4) !== today.slice(0, 4) && <small className="dim"> {day.slice(0, 4)}</small>}</h2>
-          <button type="button" className="icon" data-t="]" onClick={() => go(addDays(day, 1))} aria-label="다음 날" title={page ? '다음 날' : '다음 날 (L, →)'}><ChevronRight size={22} /></button>
+          <button type="button" className="icon" onClick={() => go(addDays(day, 1))} aria-label="다음 날" title={page ? '다음 날' : '다음 날 (L, →)'}><ChevronRight size={22} /></button>
           <span className="grow" />
-          <button type="button" className="icon" data-t="/알림" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={20} /></button>
-          {add && <button type="button" className="icon" data-t="/일정" onClick={() => add(day)} aria-label="새 일정" title={page ? '새 일정' : '새 일정 (C)'}><CalendarPlus size={20} /></button>}
+          <button type="button" className="icon" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={20} /></button>
+          {add && <button type="button" className="icon" onClick={() => add(day)} aria-label="새 일정" title={page ? '새 일정' : '새 일정 (C)'}><CalendarPlus size={20} /></button>}
         </div>
         <div className="day-list" ref={list}>
           {items.map((x) => {

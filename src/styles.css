@@ -1,8 +1,6 @@
-/* 글꼴은 모두 나눔스퀘어라운드다(--note-font). 터미널 화면만 나눔고딕코딩으로 바꾼다(terminal.css). 라이선스는 fonts/OFL.txt */
+/* 글꼴은 모두 나눔스퀘어라운드다(--note-font). 라이선스는 fonts/OFL.txt */
 @font-face { font-family: 'NanumSquareRound'; font-weight: 400; font-display: block; src: url('./fonts/NanumSquareRoundR.woff2') format('woff2'); }
 @font-face { font-family: 'NanumSquareRound'; font-weight: 700; font-display: block; src: url('./fonts/NanumSquareRoundB.woff2') format('woff2'); }
-@font-face { font-family: 'NanumGothicCoding'; font-weight: 400; font-display: block; src: url('./fonts/NanumGothicCodingR.woff2') format('woff2'); }
-@font-face { font-family: 'NanumGothicCoding'; font-weight: 700; font-display: block; src: url('./fonts/NanumGothicCodingB.woff2') format('woff2'); }
 /* 색은 삭제·오류처럼 꼭 필요한 곳과 사용자가 고른 메모 색에만 쓰고, 나머지는 회색의 밝기로만 나눈다 */
 :root {
   --note-font: 'NanumSquareRound', 'Pretendard', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', Roboto, system-ui, sans-serif;
@@ -57,8 +55,8 @@
   --c-cerulean: #2c3c64; --c-purple: #463762; --c-pink: #5b3146; --c-brown: #4b3f33; --c-gray: #414141;
   color-scheme: dark;
 }
-/* 스케치의 제도. 어떤 화면 모양을 쓰든 도구줄과 그 위에 뜨는 창까지 어둡다. 터미널 화면은 제 색을 쓴다. */
-:root:not([data-theme='terminal']):has(.sheet.dusk) :is(.sheet.dusk, .popover, .modal, .toasts) {
+/* 스케치의 제도. 어떤 화면 모양을 쓰든 도구줄과 그 위에 뜨는 창까지 어둡다. */
+:root:has(.sheet.dusk) :is(.sheet.dusk, .popover, .modal, .toasts) {
   --bg: #14191f;
   --surface: #14191f;
   --line: #36404a;
@@ -262,7 +260,7 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .scrim.show { opacity: 1; pointer-events: auto; }
 
 /*
- * 움직임(motion.ts). 터미널 화면에서는 쓰지 않는다.
+ * 움직임(motion.ts).
  * 메모는 목록의 제자리에서 펼쳐지고 접힌다. 앞뒤 모습은 늘이지 않고 왼쪽 위를 맞춰 자리만큼 잘라 보인다.
  */
 :root { --ease: cubic-bezier(0.2, 0, 0, 1); }
@@ -405,9 +403,8 @@ mark { background: #ffe36e; color: #1a1a1a; border-radius: 2px; }
 [data-color='brown'] { --tint: var(--c-brown); } [data-color='gray'] { --tint: var(--c-gray); } [data-color='default'] { --tint: var(--surface); }
 .card[data-color], .editor[data-color], .swatch[data-color] { background: var(--tint); }
 .card:not([data-color='default']) { border-color: color-mix(in srgb, var(--text) 10%, var(--tint)); }
-:root[data-theme='terminal'] .row:not([data-color='default']) { --strip: color-mix(in srgb, var(--text) 26%, var(--tint)); }
 /* 색을 정한 메모는 계층형의 목록에서도 줄 전체가 그 색이다. 열어서 읽고 고치는 칸은 언제나 기본 색이다. */
-:where(:root:not([data-theme='terminal'])) .row[data-color]:not([data-color='default']) { background: var(--tint); border-bottom-color: color-mix(in srgb, var(--text) 12%, var(--tint)); &:hover { background: color-mix(in srgb, var(--text) 4%, var(--tint)); } &.active { background: color-mix(in srgb, var(--text) 13%, var(--tint)); } .snippet, time { color: color-mix(in srgb, var(--text) 68%, var(--tint)); } }
+.row[data-color]:not([data-color='default']) { background: var(--tint); border-bottom-color: color-mix(in srgb, var(--text) 12%, var(--tint)); &:hover { background: color-mix(in srgb, var(--text) 4%, var(--tint)); } &.active { background: color-mix(in srgb, var(--text) 13%, var(--tint)); } .snippet, time { color: color-mix(in srgb, var(--text) 68%, var(--tint)); } }
 .editor.inline { --tint: var(--surface); }
 
 /* 화면 자판이 가린 자리를 비운다(ui/keyboard.ts). 휴대폰의 서식 줄은 화면 맨 아래에 있어 자판 바로 위에 놓인다. */
@@ -1326,8 +1323,8 @@ article.into { outline: 3px solid var(--accent); outline-offset: -3px; }
   .search-box.tight .search { margin: 0; }
   .topbar:has(.drive-bar > .head.select) > .burger { display: none; }
   /* 맨 위 줄에 적은 제목은 목록 위에 다시 적지 않는다 */
-  &:not([data-theme='terminal']) .main:is(.diary, .ledger, .wiki, .suggest) .head > h1 { display: none; }
-  &:not([data-theme='terminal']) .main:is(.wiki, .suggest) .list-pane > .head:not(:has(button)) { display: none; }
+  .main:is(.diary, .ledger, .wiki, .suggest) .head > h1 { display: none; }
+  .main:is(.wiki, .suggest) .list-pane > .head:not(:has(button)) { display: none; }
   /* 조건 창은 찾기 칸이 아니라 화면 폭에 맞춘다 */
   .search-box { position: static; }
   .finder { left: 8px; right: 8px; width: auto; }

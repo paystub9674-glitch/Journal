@@ -9,7 +9,6 @@ import { rise, still, spots, glide, type Spots } from '../motion';
 import { PickBadge, HoverTools } from '../HoverTools';
 import { NoteCard, NoteRow } from '../NoteView';
 import type { Section } from '../Sidebar';
-import { TermRow } from '../Terminal';
 
 export function Empty({ section, q, none }: { section: Section; q: boolean; none: boolean }) {
   const text =
@@ -36,7 +35,6 @@ interface ListProps {
   showFolder: boolean;
   /** 보고 있는 폴더. 그 아래 폴더에 든 메모에는 폴더 이름을 붙인다. */
   home?: string;
-  term: boolean;
   /** 끌어서 순서를 바꿀 수 있는지 */
   movable: boolean;
   resetKey: string;
@@ -45,9 +43,9 @@ interface ListProps {
   openNote: (id: string) => void;
 }
 
-export function NoteList({ groups, view, picked, active, term, click, press, openNote, showFolder: always, home, movable, resetKey, extra }: ListProps) {
-  /** 목록형은 카드를 한 줄에 하나씩, 계층형과 터미널 화면은 납작한 줄로 늘어놓는다 */
-  const cards = view === 'cards' || (view === 'list' && !term);
+export function NoteList({ groups, view, picked, active, click, press, openNote, showFolder: always, home, movable, resetKey, extra }: ListProps) {
+  /** 목록형은 카드를 한 줄에 하나씩, 계층형은 납작한 줄로 늘어놓는다 */
+  const cards = view === 'cards' || view === 'list';
   const box = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(2);
@@ -100,22 +98,22 @@ export function NoteList({ groups, view, picked, active, term, click, press, ope
   const render = (n: Note) => {
     const showFolder = always || (!!home && n.folderId !== home);
     const on = picked.has(n.id);
-    const cls = `${cards ? 'card' : term ? 'row t-row' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.split(',').includes(n.id) ? ' dragged' : ''}${over === n.id ? ` drop-${half}` : ''}${into === n.id ? ' into' : ''}`;
+    const cls = `${cards ? 'card' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.split(',').includes(n.id) ? ' dragged' : ''}${over === n.id ? ` drop-${half}` : ''}${into === n.id ? ' into' : ''}`;
     return (
       <article key={n.id} className={cls} data-color={n.color} data-id={n.id} data-drop={movable ? `place:${n.id}` : undefined} tabIndex={0} aria-label={n.title || n.text.slice(0, 40) || '메모'}
         onClick={(e) => click(e, n.id)}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) click(e as unknown as React.MouseEvent, n.id); }}
         onPointerDown={(e) => press(e, n)}
         onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
-        <Fence small where="메모 카드" of={n}>{term ? <TermRow note={n} showFolder={showFolder} /> : cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}</Fence>
+        <Fence small where="메모 카드" of={n}>{cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}</Fence>
         {cards && <PickBadge note={n} on={on} pick={(e) => click({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false, currentTarget: e.currentTarget } as unknown as React.MouseEvent, n.id)} />}
-        {(cards || !term) && <HoverTools note={n} picking={picked.size > 0} openNote={openNote} />}
+        <HoverTools note={n} picking={picked.size > 0} openNote={openNote} />
       </article>
     );
   };
 
   return (
-    <div className={`notes ${view}${view === 'list' && !term ? ' one' : ''}`} ref={box} data-drag-scroll={movable || undefined}>
+    <div className={`notes ${view}${view === 'list' ? ' one' : ''}`} ref={box} data-drag-scroll={movable || undefined}>
       {extra}
       {groups.map((g) => {
         if (left <= 0) return null;

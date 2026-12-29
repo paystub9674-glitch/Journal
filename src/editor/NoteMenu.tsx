@@ -34,7 +34,7 @@ interface Props {
 }
 
 export const NoteMenu = (p: Props) => (
-  <PopButton label="메뉴" t="/메뉴" icon={<MoreVertical size={20} />}>{(close) => <NoteItems {...p} close={close} />}</PopButton>
+  <PopButton label="메뉴" icon={<MoreVertical size={20} />}>{(close) => <NoteItems {...p} close={close} />}</PopButton>
 );
 
 /** 메모 하나에 하는 일의 목록 */
@@ -126,9 +126,9 @@ export function FindBar({ editor, again, close }: { editor: Editor; /** 찾기�
         onChange={(e) => { setQ(e.target.value); setFind(editor, { q: e.target.value }); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); go(e.shiftKey ? -1 : 1); } }} />
       <span className="dim find-count" role="status">{q.trim() ? (f.n ? `${f.at + 1} / ${f.n}` : '없음') : ''}</span>
-      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(-1)} data-t="&lt;" aria-label="이전" title="이전"><ChevronUp size={18} /></button>
-      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(1)} data-t="&gt;" aria-label="다음" title="다음"><ChevronDown size={18} /></button>
-      <button type="button" className="icon small" onClick={close} data-t="x" aria-label="찾기 닫기" title="찾기 닫기"><X size={18} /></button>
+      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(-1)} aria-label="이전" title="이전"><ChevronUp size={18} /></button>
+      <button type="button" className="icon small" disabled={!f.n} onClick={() => go(1)} aria-label="다음" title="다음"><ChevronDown size={18} /></button>
+      <button type="button" className="icon small" onClick={close} aria-label="찾기 닫기" title="찾기 닫기"><X size={18} /></button>
     </div>
   );
 }

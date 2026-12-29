@@ -12,7 +12,7 @@ import type { Bad } from '../sync';
 
 export type ViewMode = 'cards' | 'list' | 'split';
 export type CalView = 'month' | 'year';
-export type Theme = 'system' | 'light' | 'dark' | 'terminal';
+export type Theme = 'system' | 'light' | 'dark';
 
 export interface Settings {
   /** 휴대폰과 태블릿에서는 세워서 볼 때의 보기 방식. 눕히면 언제나 계층 보기로 시작한다. */

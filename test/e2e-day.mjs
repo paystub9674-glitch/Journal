@@ -315,20 +315,5 @@ await step('휴대폰', async () => {
   await pop(M).getByRole('button', { name: '닫기' }).tap();
 });
 
-await step('터미널 테마', async () => {
-  await P.evaluate(async () => { const r = indexedDB.open('journal'); await new Promise((f) => (r.onsuccess = f)); const x = r.result.transaction('kv', 'readwrite').objectStore('kv'); const g = x.get('settings'); await new Promise((f) => (g.onsuccess = f)); x.put({ ...(g.result ?? {}), theme: 'terminal' }, 'settings'); });
-  await P.reload();
-  await P.waitForTimeout(800);
-  await link(P, 'Calendar').click();
-  await day(P, '2026-12-16').locator('.cal-num').click();
-  await pop(P).waitFor();
-  await P.waitForTimeout(250);
-  await pc.shot('820-term-day');
-  await pop(P).locator('.day-row', { hasText: '이른 회의' }).click();
-  await P.locator('.event-card').waitFor();
-  await P.waitForTimeout(250);
-  await pc.shot('821-term-event');
-  ok('터미널 테마에서도 열린다', await P.locator('.event-card').count() === 1);
-});
 
 await t.finish();

@@ -128,7 +128,6 @@
 ## 화면 테마
 
 - 밝게, 어둡게: 회색의 밝기 차이로만 그린다. 삭제와 오류, 메모 색, 펜 색, 캘린더 색, 메모 위쪽의 켜진 아이콘, Favourite의 별, 동기화 문제를 알리는 점처럼 뜻이 있는 것만 색을 쓴다.
-- 터미널: 검은 화면에 초록 한 계열. 맨 아래 줄에 찾을 말을 적고, `/`를 치면 명령을 고른다. `src/terminal.css`와 `src/ui/Terminal.tsx`가 그린다.
 
 ## 캘린더 함께 쓰기
 
@@ -369,7 +368,6 @@ node test/e2e.mjs            # 메모와 동기화
 node test/e2e-organize.mjs   # 폴더, 키워드, 캘린더, 제안, 두 메모 편집, 휴지통
 node test/e2e-inbox.mjs      # Recent, 고정, 읽기 모드, 다중 선택, 이전 버전, 프로그램 알림
 node test/e2e-keys.mjs       # 찾기, 단축키, 무채색 화면, 글꼴
-node test/e2e-term.mjs       # 터미널 화면 (둘째 인자로 pc나 phone만)
 node test/e2e-diary.mjs      # 실시간 저장, 일기, 가계부, Claude에게 묻기와 시키기
 node test/e2e-plan.mjs       # Search 조건, 메모 메뉴, 정렬, 캘린더 구독, 정리 주기
 node test/e2e-cal.mjs        # 캘린더 화면, 일정 고치기, 휴대폰 캘린더
@@ -423,7 +421,7 @@ cd android && ./gradlew :app:testDebugUnitTest
 
 ## 라이선스
 
-나눔스퀘어라운드(밝게, 어둡게)와 나눔고딕코딩(터미널)은 네이버가 [SIL Open Font License 1.1](src/fonts/OFL.txt)로 배포한다.
+나눔스퀘어라운드는 네이버가 [SIL Open Font License 1.1](src/fonts/OFL.txt)로 배포한다.
 
 암호를 건 zip은 [zip.js](https://github.com/gildas-lormeau/zip.js)(Copyright (c) 2023, Gildas Lormeau, BSD 3-Clause)로 만든다.
 

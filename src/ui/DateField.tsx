@@ -43,9 +43,9 @@ export function MonthGrid({ value, onPick, max, marks, onMonth }: {
   return (
     <div className="mini-cal" role="group" aria-label="달력">
       <div className="mini-head">
-        <button type="button" className="icon small" onClick={() => move(-1)} aria-label="이전 달" data-t="&lt;"><ChevronLeft size={18} /></button>
+        <button type="button" className="icon small" onClick={() => move(-1)} aria-label="이전 달"><ChevronLeft size={18} /></button>
         <b className="grow">{Number(month.slice(0, 4))}년 {Number(month.slice(5))}월</b>
-        <button type="button" className="icon small" onClick={() => move(1)} aria-label="다음 달" data-t="&gt;"><ChevronRight size={18} /></button>
+        <button type="button" className="icon small" onClick={() => move(1)} aria-label="다음 달"><ChevronRight size={18} /></button>
       </div>
       <div className="mini-grid">
         {DAY_LETTERS.map((w, i) => <span key={i} aria-hidden="true">{w}</span>)}

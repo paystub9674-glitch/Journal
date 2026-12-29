@@ -44,7 +44,7 @@ export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: 
           <div className="shelf-head">
             <button type="button" className="shelf-all" data-drag-ok onPointerDown={(e) => drag(e, list)} onContextMenu={(e) => e.preventDefault()} title="끌면 모두 함께 놓습니다"><b>클립보드</b><span className="dim">{items.length}개</span></button>
             <button type="button" className="btn ghost quiet" onClick={() => unshelve(all.map((i) => i.key))}>모두 치우기</button>
-            <button type="button" className="icon small" data-close data-t="x" onClick={() => setOpen(false)} aria-label="클립보드 접기" title="접기"><X size={18} /></button>
+            <button type="button" className="icon small" data-close onClick={() => setOpen(false)} aria-label="클립보드 접기" title="접기"><X size={18} /></button>
           </div>
           <div className="shelf-list">
             {items.map(({ i, face }) => {
@@ -54,7 +54,7 @@ export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: 
                   <button type="button" className="shelf-item" data-drag-ok onPointerDown={(e) => drag(e, [i])} onContextMenu={(e) => e.preventDefault()} onClick={() => { if (!clickSuppressed()) { setOpen(false); visit(i); } }}>
                     <I size={19} /><span className="grow"><b>{face.name}</b><small className="dim">{face.from}</small></span>
                   </button>
-                  <button type="button" className="icon small" data-t="x" onClick={() => unshelve([i.key])} aria-label={`${face.name} 클립보드에서 치우기`} title="클립보드에서 치우기"><X size={16} /></button>
+                  <button type="button" className="icon small" onClick={() => unshelve([i.key])} aria-label={`${face.name} 클립보드에서 치우기`} title="클립보드에서 치우기"><X size={16} /></button>
                 </div>
               );
             })}
@@ -62,7 +62,7 @@ export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: 
           <p className="dim">놓을 곳을 연 다음 여기에서 끌어다 놓으세요</p>
         </section>
       )}
-      <button type="button" className="shelf-btn" data-t="/클립보드" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`클립보드, ${items.length}개`} title="클립보드"><ClipboardList size={22} /><span className="shelf-count">{items.length}</span></button>
+      <button type="button" className="shelf-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`클립보드, ${items.length}개`} title="클립보드"><ClipboardList size={22} /><span className="shelf-count">{items.length}</span></button>
     </div>
   );
 }

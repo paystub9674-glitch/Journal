@@ -19,7 +19,6 @@ import { flatFolders } from './menus';
 import { PopButton } from './Popover';
 import { useSuggestions } from './SuggestView';
 import { SyncItem } from './Sync';
-import { Prompt, useTerm, useTree } from './Terminal';
 
 export type Section =
   | { k: 'inbox' } | { k: 'reminders' } | { k: 'favourite' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
@@ -98,8 +97,6 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
   const [peek, setPeek] = useState<string[]>([]);
   const box = useRef<HTMLElement>(null);
   useEffect(() => installTouchGuard(box.current!), []);
-  const term = useTerm();
-  useTree(box, term);
 
   // To do와 Notes는 처음부터 펼쳐져 있고 접은 것만 기억한다. 나머지 폴더는 접혀 있는 것이 기본이다.
   const opened = useMemo(() => new Set([...wide, ...peek, ...[TODO, NOTES].filter((x) => !closedGroups.includes(x))]), [wide, peek, closedGroups]);
@@ -155,14 +152,14 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
     return c;
   }, [notes, folders]);
 
-  /** 숫자가 있던 자리에 커서를 올리면 그 숫자가 설정 단추로 바뀐다. 터미널 화면은 이름 옆에 숫자를, 그 옆에 단추를 적는다. */
-  const more = (n: number | undefined) => (term ? <MoreVertical size={16} /> : <>{!!n && <span className="count">{n}</span>}<MoreVertical size={16} /></>);
-  const tally = (n: number | undefined) => !term && !!n && <span className="count">{n}</span>;
-  const moreClass = (n: number | undefined) => `icon small more${n && !term ? ' has' : ''}`;
+  /** 숫자가 있던 자리에 커서를 올리면 그 숫자가 설정 단추로 바뀐다. */
+  const more = (n: number | undefined) => <>{!!n && <span className="count">{n}</span>}<MoreVertical size={16} /></>;
+  const tally = (n: number | undefined) => !!n && <span className="count">{n}</span>;
+  const moreClass = (n: number | undefined) => `icon small more${n ? ' has' : ''}`;
   /** 이름이 보이지 않을 때 커서를 올리면 알려 준다 */
   const tip = (name: string) => (icons ? name : undefined);
-  const item = (s: Section, icon: ReactNode, label: string, drop?: string, badge?: number, depth = 0) => (
-    <div className={`side-item${sameSection(section, s) ? ' on' : ''}${drop && over === drop ? ' over' : ''}`} data-drop={drop} data-depth={depth} key={label}>
+  const item = (s: Section, icon: ReactNode, label: string, drop?: string, badge?: number) => (
+    <div className={`side-item${sameSection(section, s) ? ' on' : ''}${drop && over === drop ? ' over' : ''}`} data-drop={drop} key={label}>
       <button type="button" className="side-link" title={tip(label)} onClick={() => !clickSuppressed() && go(s)}>
         {icon}
         <span className="grow">{label}</span>
@@ -171,7 +168,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
     </div>
   );
   const group = (id: string, label: string, badge?: number, extra?: ReactNode) => (
-    <div className="side-head" data-depth={0}>
+    <div className="side-head">
       <button type="button" className="side-fold" title={tip(label)} aria-expanded={groupOpen(id)} onClick={() => toggleGroup(id)}>
         {groupOpen(id) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
         <span className="grow">{label}</span>
@@ -203,7 +200,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
     if (isRoot(f.id))
       tree.push(
         <div key={f.id}>
-          <div className={`side-head root${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target} data-depth={0}>
+          <div className={`side-head root${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}`} data-drop={target}>
             <button type="button" className="twist" aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
@@ -220,7 +217,7 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
     else
       tree.push(
         <div key={f.id}>
-          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-order={on && kids ? 'up' : 'both'} data-depth={depth} style={indent(depth)}>
+          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-order={on && kids ? 'up' : 'both'} style={indent(depth)}>
             <button type="button" className={`twist${kids ? '' : ' none'}`} aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} tabIndex={kids ? 0 : -1} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
@@ -241,9 +238,8 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
               })}>
               {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
               <span className="grow">{f.name}</span>
-              {term && !!count[f.id] && <span className="count">{count[f.id]}</span>}
             </button>
-            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} t=".." className={moreClass(count[f.id])} icon={more(count[f.id])}>
+            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} className={moreClass(count[f.id])} icon={more(count[f.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
@@ -262,7 +258,6 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
 
   return (
     <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
-      {term && <p className="term-prompt"><Prompt>tree</Prompt></p>}
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
       {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}
@@ -273,18 +268,17 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
 
       {tree}
 
-      {(!room || tags.length > 0) && group('tags', 'Tag', tags.length, !room && <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} data-t="+" aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
+      {(!room || tags.length > 0) && group('tags', 'Tag', tags.length, !room && <button type="button" className="icon small" onClick={() => { if (!groupOpen('tags')) toggleGroup('tags'); setAdding(true); }} aria-label="새 태그" title="새 태그"><Plus size={17} /></button>)}
       {(groupOpen('tags') || dragging === 'note') && tags.map((t) =>
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
         ) : (
-          <div key={t.id} className={`side-item${section.k === 'tag' && section.id === t.id ? ' on' : ''}${over === `tag:${t.id}` ? ' over' : ''}`} data-drop={`tag:${t.id}`} data-depth={1}>
+          <div key={t.id} className={`side-item${section.k === 'tag' && section.id === t.id ? ' on' : ''}${over === `tag:${t.id}` ? ' over' : ''}`} data-drop={`tag:${t.id}`}>
             <button type="button" className="side-link" title={tip(`#${t.name}`)} onClick={() => !clickSuppressed() && go({ k: 'tag', id: t.id })}>
               <TagIcon size={17} />
               <span className="grow">{t.name}</span>
-              {term && !!count[t.id] && <span className="count">{count[t.id]}</span>}
             </button>
-            {room ? tally(count[t.id]) : <PopButton label={`${t.name} 태그 메뉴`} t=".." className={moreClass(count[t.id])} icon={more(count[t.id])}>
+            {room ? tally(count[t.id]) : <PopButton label={`${t.name} 태그 메뉴`} className={moreClass(count[t.id])} icon={more(count[t.id])}>
               {(close) => (
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { close(); setRenaming(t.id); }}>이름 바꾸기</button>
@@ -298,13 +292,13 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
       {adding && <NameInput placeholder="태그 이름" onDone={(v) => { setAdding(false); if (v) void addTag(v); }} />}
 
       {!hide?.diary && group('diary', 'Diary')}
-      {!hide?.diary && groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined, 0, 1)}
-      {!hide?.diary && groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined, 0, 1)}
+      {!hide?.diary && groupOpen('diary') && item({ k: 'diary' }, <BookHeart size={18} />, '일기', undefined)}
+      {!hide?.diary && groupOpen('diary') && item({ k: 'ledger' }, <Wallet size={18} />, '가계부', undefined)}
 
       {!lite && group('wiki', 'Wiki', waiting)}
       {!lite && groupOpen('wiki') && TABS.map((t) => {
         const I = WIKI_ICONS[t.id];
-        return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, t.id === 'records' ? waiting : 0, 1);
+        return item({ k: 'wiki', id: t.id }, <I size={18} />, t.name, undefined, t.id === 'records' ? waiting : 0);
       })}
 
       <hr />
@@ -312,9 +306,9 @@ export function Sidebar({ section, go, away, icons, openSettings, openClaude, op
       {item({ k: 'archive' }, <Archive size={19} />, 'Archive', 'archive', count.archive)}
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
       <SyncItem openSettings={openSettings} />
-      {webLock() && <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('잠그기')} onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
-      <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('Setting')} onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span></button></div>
-      {auth && !room && <div className="side-item" data-depth={0}><button type="button" className="side-link" title={tip('클로드 연결')} onClick={openClaude}><Plug size={19} /><span className="grow">클로드 연결</span>{!lite && <span className="count">켜짐</span>}</button></div>}
+      {webLock() && <div className="side-item"><button type="button" className="side-link" title={tip('잠그기')} onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
+      <div className="side-item"><button type="button" className="side-link" title={tip('Setting')} onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span></button></div>
+      {auth && !room && <div className="side-item"><button type="button" className="side-link" title={tip('클로드 연결')} onClick={openClaude}><Plug size={19} /><span className="grow">클로드 연결</span>{!lite && <span className="count">켜짐</span>}</button></div>}
     </nav>
   );
 }

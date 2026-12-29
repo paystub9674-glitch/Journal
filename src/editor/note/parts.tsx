@@ -3,50 +3,30 @@ import { NotebookPen, Folder, Archive, Inbox, ChevronDown, Lock, BookOpenText, U
 import { useMemo } from 'react';
 import { nameOf } from '../../core/calendar';
 import { filler, LEDGER_KIND, signed } from '../../core/diary';
-import { allKeywords, inDiary, folderPath, type Note, type Ledger } from '../../core/model';
+import { inDiary, folderPath, type Note, type Ledger } from '../../core/model';
 import { notesIn } from '../../core/urls';
-import { nextDue } from '../../core/reminders';
 import { useStore, isAway, moveToFolder, unlinkNotes, awayFolder, setPinned, setFav, setReadOnly, takeOut, putAway } from '../../core/store';
 import { LedgerForm } from '../../ui/Ledger';
 import { FolderMenu, offered, ReminderMenu } from '../../ui/menus';
 import { ArchiveIcon } from '../../ui/icons';
 import { PopButton } from '../../ui/Popover';
-import { pathIn, stamp, clock } from '../../ui/Terminal';
-
-/** 터미널 화면에서 메모 맨 아래에 두는 한 줄 */
-export function Status({ note }: { note: Note }) {
-  const meta = useStore((s) => s.meta);
-  const due = nextDue(note);
-  const words = [...meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id)).map((t) => t.name), ...allKeywords(note)];
-  return (
-    <p className="term-status">
-      <b>{note.trashed ? 'Deleted' : note.readOnly ? '읽기' : '편집'}</b>
-      <span className="grow">
-        {[`${note.diary ? 'Diary/일기' : note.ledger ? 'Diary/가계부' : pathIn(meta.folders, note.folderId).slice(1)}/${nameOf(note)}`, note.locked && '잠김', note.archived && !inDiary(note) && 'Archive', due !== null && `@${stamp(due)}`, ...new Set(words.map((w) => `#${w}`))].filter(Boolean).join('  ')}
-      </span>
-      <span>저장됨 {clock(note.editedAt)}</span>
-    </p>
-  );
-}
 
 /** 뒤로 가기 단추 옆의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
-export function Place({ note, term }: { note: Note; term?: boolean }) {
+export function Place({ note }: { note: Note }) {
   const folders = useStore((s) => s.meta.folders);
   const path = folderPath(folders, note.folderId);
   if (inDiary(note)) {
     const where = note.diary ? '일기' : '가계부';
-    if (term) return <span className="ps">~/{note.trashed ? 'Deleted' : `Diary/${where}`}</span>;
     return <span className="place"><NotebookPen size={15} /><span className="up">Diary /</span><span>{where}</span></span>;
   }
-  if (term && note.trashed) return <span className="ps">~/Deleted</span>;
   // 자리가 모자라면 위 폴더들의 이름(up)부터 줄이고 메모가 든 폴더의 이름은 끝까지 남긴다
   const steps = path ? path.split('/') : [note.archived ? 'Archive' : 'Inbox'];
   const name = steps.pop()!;
   return (
-    <PopButton label="폴더 고르기" title={`폴더 고르기 (Ctrl+M)${path ? `: ${path}` : ''}`} className="place" icon={term ? `~${pathIn(folders, note.folderId)}` : <>{path ? <Folder size={15} /> : note.archived ? <Archive size={15} /> : <Inbox size={15} />}{steps.length > 0 && <span className="up">{steps.join(' / ')} /</span>}<span>{name}</span><ChevronDown size={15} /></>}>
+    <PopButton label="폴더 고르기" title={`폴더 고르기 (Ctrl+M)${path ? `: ${path}` : ''}`} className="place" icon={<>{path ? <Folder size={15} /> : note.archived ? <Archive size={15} /> : <Inbox size={15} />}{steps.length > 0 && <span className="up">{steps.join(' / ')} /</span>}<span>{name}</span><ChevronDown size={15} /></>}>
       {(close) => (
         <>
-          {!term && <p className="folder-now"><span className="dim">지금 있는 곳</span> <b>{path ? path.replaceAll('/', ' / ') : name}</b></p>}
+          <p className="folder-now"><span className="dim">지금 있는 곳</span> <b>{path ? path.replaceAll('/', ' / ') : name}</b></p>
           <FolderMenu value={path ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || !isAway(note)) void moveToFolder([note.id], f); }} />
         </>
       )}
@@ -75,7 +55,7 @@ export function LedgerBar({ note, ledger }: { note: Note; ledger: Ledger }) {
     <div className="ledger-bar">
       <b>{signed(ledger)}</b>
       <span className="grow dim">{what}</span>
-      <PopButton label="가계부 내역 고치기" t="/고치기" className="btn ghost" icon="고치기">{(close) => <LedgerForm note={note} close={close} inNote />}</PopButton>
+      <PopButton label="가계부 내역 고치기" className="btn ghost" icon="고치기">{(close) => <LedgerForm note={note} close={close} inNote />}</PopButton>
     </div>
   );
 }
@@ -122,15 +102,15 @@ export function TopActions({ note, leave, flush }: { note: Note; leave: (f: () =
   const read = note.readOnly ? '읽기 모드 끄기' : '읽기 모드';
   return (
     <>
-      <button type="button" className={`icon${note.pinned ? ' on lit pin' : ''}`} onClick={() => void setPinned(ids, !note.pinned)} aria-pressed={note.pinned} data-t="/고정" aria-label={pin} title={`${pin} (Ctrl+P)`}>
+      <button type="button" className={`icon${note.pinned ? ' on lit pin' : ''}`} onClick={() => void setPinned(ids, !note.pinned)} aria-pressed={note.pinned} aria-label={pin} title={`${pin} (Ctrl+P)`}>
         <Pin size={z} />
       </button>
-      <button type="button" className={`icon${note.fav ? ' fav' : ''}`} onClick={() => void setFav(ids, !note.fav)} aria-pressed={!!note.fav} data-t="/즐겨찾기" aria-label={fav} title={`${fav} (Alt+S)`}><Star size={z} /></button>
-      <PopButton label="리마인더" t="/알림" className={`icon${bell}`} title={found ? `리마인더: 본문의 ‘${found.text}’로 바로 걸기` : undefined} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
-      <button type="button" className={`icon${note.readOnly ? ' on lit read' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} data-t="/읽기" aria-label={read} title={`${note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'} (Alt+R)`}>
+      <button type="button" className={`icon${note.fav ? ' fav' : ''}`} onClick={() => void setFav(ids, !note.fav)} aria-pressed={!!note.fav} aria-label={fav} title={`${fav} (Alt+S)`}><Star size={z} /></button>
+      <PopButton label="리마인더" className={`icon${bell}`} title={found ? `리마인더: 본문의 ‘${found.text}’로 바로 걸기` : undefined} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
+      <button type="button" className={`icon${note.readOnly ? ' on lit read' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} aria-label={read} title={`${note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'} (Alt+R)`}>
         <BookOpenText size={z} />
       </button>
-      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className={`icon${gone ? ' lit away' : ''}`} aria-pressed={gone} onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} data-t={away === '보관' ? '/보관' : '/꺼내기'} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
+      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className={`icon${gone ? ' lit away' : ''}`} aria-pressed={gone} onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
         <ArchiveIcon size={z} on={gone} />
       </button>}
     </>

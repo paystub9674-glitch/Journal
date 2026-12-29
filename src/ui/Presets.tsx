@@ -38,7 +38,7 @@ export function Presets({ close }: { close: () => void }) {
     <Backdrop close={close}>
       <div className="settings presets" role="dialog" aria-label="캘린더 프리셋">
         <div className="editor-top">
-          <button type="button" className="icon" data-t="&lt;" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={22} /></button>
+          <button type="button" className="icon" onClick={close} aria-label="닫기" title="닫기"><ArrowLeft size={22} /></button>
           <h2 className="grow">캘린더 프리셋</h2>
         </div>
         <div className="settings-scroll">
@@ -48,7 +48,7 @@ export function Presets({ close }: { close: () => void }) {
               <div className="field-row" key={p.id}>
                 <NameField p={p} />
                 <span className="dim preset-n">{p.has.filter((x) => x === BELLS || x === OWN || meta.feeds.some((f) => f.id === x && !f.deleted)).length}개</span>
-                <button type="button" className="icon" disabled={presets.length < 2} data-t="/삭제" aria-label={`${p.name} 지우기`} title="프리셋 지우기"
+                <button type="button" className="icon" disabled={presets.length < 2} aria-label={`${p.name} 지우기`} title="프리셋 지우기"
                   onClick={() => { if (window.confirm(`프리셋 ‘${p.name}’을 지울까요? 캘린더와 일정은 지워지지 않습니다.`)) void editPresets((l) => l.filter((x) => x.id !== p.id)); }}><Trash2 size={18} /></button>
               </div>
             ))}

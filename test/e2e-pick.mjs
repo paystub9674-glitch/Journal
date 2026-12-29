@@ -172,22 +172,4 @@ for (const [name, z] of [['phone', 1], ['phone-big', 1.5]]) {
   });
 }
 
-await step('터미널 화면', async () => {
-  await (await setting(P, '일반')).getByRole('button', { name: '터미널' }).click();
-  await P.keyboard.press('Escape');
-  await openDrive(P);
-  await row(P, '자료').locator('.drive-open').click();
-  await box(P, '라.txt').click();
-  await box(P, '바.txt').click();
-  await P.waitForTimeout(200);
-  await pc.shot('p6-term');
-  ok('터미널에서도 고른다', await picked(P) === '라.txt,바.txt');
-  await P.keyboard.press('Escape');
-  await P.locator('.side .side-link', { hasText: 'Inbox' }).click();
-  await P.locator('article').first().click();
-  await P.locator('.editor .ProseMirror').waitFor();
-  if (await P.getByRole('button', { name: '서식 도구 접기' }).count()) await P.getByRole('button', { name: '서식 도구 접기' }).click();
-  await P.waitForTimeout(200);
-  await pc.shot('p7-term-note');
-});
 await finish();

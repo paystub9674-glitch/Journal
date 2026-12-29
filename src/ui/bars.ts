@@ -5,13 +5,13 @@ import { isNative } from '../core/native';
 /*
  * 시계와 전지 표시가 있는 줄의 색. 화면 모양을 따르되, 제도처럼 스스로 어두운 화면이 떠 있는 동안에는 어둡게 한다.
  */
-const BARS: Record<string, string> = { light: '#f4f4f4', dark: '#181818', terminal: '#000000' };
+const BARS: Record<string, string> = { light: '#f4f4f4', dark: '#181818' };
 const DUSK = '#14191f';
 let look = 'light';
 let dusk = 0;
 
 const paint = () => {
-  const dark = dusk > 0 && look !== 'terminal';
+  const dark = dusk > 0;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? DUSK : BARS[look]);
   if (isNative) void SystemBars.setStyle({ style: look === 'light' && !dark ? SystemBarsStyle.Light : SystemBarsStyle.Dark });
 };

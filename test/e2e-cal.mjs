@@ -367,18 +367,13 @@ await step('세운 태블릿', async () => {
   await T.ctx.close();
 });
 
-await step('터미널 테마', async () => {
-  for (const [d, name] of [[pc, '650-term-pc'], [m, '651-term-phone']]) {
-    await d.page.evaluate(async () => { const r = indexedDB.open('journal'); await new Promise((f) => (r.onsuccess = f)); const x = r.result.transaction('kv', 'readwrite').objectStore('kv'); const g = x.get('settings'); await new Promise((f) => (g.onsuccess = f)); x.put({ ...(g.result ?? {}), theme: 'terminal', calView: 'month' }, 'settings'); });
-    await d.page.reload();
-    await d.page.waitForTimeout(800);
-    if (d === m) await M.getByRole('button', { name: '메뉴', exact: true }).tap();
-    await link(d.page, 'Calendar').click();
-    await d.page.locator('.cal-item').first().waitFor();
-    await settle(d.page);
-    await d.shot(name);
-    ok(`터미널에서도 달력을 본다(${name})`, (await title(d.page)).includes('12월') && await d.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  }
+await step('없앤 테마를 쓰던 기기', async () => {
+  await P.evaluate(async () => { const r = indexedDB.open('journal'); await new Promise((f) => (r.onsuccess = f)); const x = r.result.transaction('kv', 'readwrite').objectStore('kv'); const g = x.get('settings'); await new Promise((f) => (g.onsuccess = f)); x.put({ ...(g.result ?? {}), theme: 'terminal', calView: 'month' }, 'settings'); });
+  await P.reload();
+  await P.waitForTimeout(800);
+  ok('터미널 테마였던 기기는 기기 설정을 따른다', await P.evaluate(() => document.documentElement.dataset.theme) === 'light');
+  await link(P, 'Calendar').click();
+  await P.locator('.cal-item').first().waitFor();
 });
 
 /* ---------- 휴대폰 앱: 휴대폰의 캘린더를 직접 읽고 쓴다 ---------- */

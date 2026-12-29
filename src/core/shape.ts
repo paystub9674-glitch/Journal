@@ -338,6 +338,8 @@ export function fixSettings<T extends object>(v: unknown, first: T): T {
   const out = { ...first, ...v } as Obj;
   for (const [k, x] of Object.entries(first)) if (kind(out[k]) !== kind(x)) out[k] = x;
   if (out.hide !== undefined && !(isObj(out.hide) && Array.isArray(out.hide.folders))) delete out.hide;
+  // 없앤 테마(터미널)를 쓰던 기기는 기기 설정을 따른다
+  if ('theme' in out && !['system', 'light', 'dark'].includes(out.theme as string)) out.theme = 'system';
   return out as T;
 }
 
