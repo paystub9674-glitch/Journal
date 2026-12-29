@@ -10,6 +10,8 @@ const shot = (p, n) => p.screenshot({ path: `${process.argv[2] ?? 'test-shots'}/
 const w = (p, s) => p.locator(s).first().evaluate((e) => Math.round(e.getBoundingClientRect().width));
 const view = (p, v) => p.getByRole('button', { name: v, exact: true }).click();
 const side = (p, t) => p.locator('.side .side-link', { hasText: t }).first();
+/** 계층형의 본문이 화면의 오른쪽 끝까지 닿고 남은 틈 */
+const gap = (p) => p.locator('.edit-pane').evaluate((e) => Math.round(innerWidth - e.getBoundingClientRect().right));
 const grip = (p, name) => p.getByRole('separator', { name });
 const drag = async (p, g, by, y = 500) => {
   const b = await g.boundingBox();
@@ -34,8 +36,7 @@ await step('계층형의 목록과 본문', async () => {
   await drag(P, grip(P, '메모 목록 너비'), 120);
   ok('목록을 넓히면 그만큼 본문이 좁아진다', await w(P, '.list-pane') === list + 120 && await w(P, '.edit-pane') === note - 120, `${list} ${note} ${await w(P, '.list-pane')} ${await w(P, '.edit-pane')}`);
   ok('끄는 동안 메모가 골라지지 않는다', await P.locator('.picked').count() === 0);
-  await drag(P, grip(P, '메모 본문 너비'), -260);
-  ok('본문의 끝을 끌면 본문만 좁아진다', Math.abs(await w(P, '.edit-pane') - (note - 380)) <= 6 && await w(P, '.list-pane') === list + 120, `${await w(P, '.edit-pane')} ${note - 380}`);
+  ok('본문의 오른쪽 끝에는 손잡이가 없고 화면 끝까지 쓴다', await grip(P, '메모 본문 너비').count() === 0 && await gap(P) === 0, String(await gap(P)));
   await shot(P, 'width-split');
   await drag(P, grip(P, '메모 목록 너비'), 2000);
   ok('목록을 끝까지 넓혀도 본문의 자리가 남는다', await w(P, '.edit-pane') >= 299, `${await w(P, '.edit-pane')}`);
@@ -72,6 +73,8 @@ await step('떠오르는 메모 창과 목록형', async () => {
   await drag(P, grip(P, '메모 본문 너비').first(), 20);
   ok('왼쪽 끝으로도 바꾼다', await w(P, '.modal .editor') === was + 100, `${await w(P, '.modal .editor')}`);
   ok('끌고 놓아도 창이 닫히지 않는다', await P.locator('.modal .editor').count() === 1);
+  await drag(P, grip(P, '메모 본문 너비').last(), -230);
+  ok('가운데 창은 좁힐 수도 있다', await w(P, '.modal .editor') === was - 360, `${await w(P, '.modal .editor')}`);
   await shot(P, 'width-modal');
   await P.keyboard.press('Escape');
   await view(P, '목록형');
@@ -83,6 +86,9 @@ await step('떠오르는 메모 창과 목록형', async () => {
   await P.locator('.card').first().waitFor();
   const [card, menu] = [await w(P, '.card'), await w(P, '.side')];
   await view(P, '계층형');
+  await P.locator('.row', { hasText: '메모 3' }).click();
+  await P.locator('.edit-pane .editor').waitFor();
+  ok('좁혀 둔 너비가 있어도 계층형의 본문은 남은 자리를 모두 쓴다', await gap(P) === 0 && await w(P, '.edit-pane .editor') > was - 300, `${await gap(P)} ${await w(P, '.edit-pane .editor')}`);
   ok('다시 열어도 이 기기에서 정한 너비 그대로다', card === one + 120 && await w(P, '.list-pane') === 400, `${card} ${menu} ${await w(P, '.list-pane')}`);
 });
 
@@ -137,10 +143,9 @@ await step('태블릿', async () => {
   await view(T, '계층형').catch(() => {});
   await T.locator('.row').first().tap();
   await T.locator('.editor').waitFor();
-  const [g, e, x] = await Promise.all([grip(T, '메모 본문 너비').boundingBox(), T.locator('.edit-pane').boundingBox(), T.locator('.ProseMirror').boundingBox()]);
-  ok('손잡이가 화면 끝에서 떨어져 있고 글을 가리지 않는다', e.x + e.width - g.x - g.width >= 20 && g.x + 9 >= x.x + x.width, JSON.stringify([g, e, x]));
-  await drag(T, grip(T, '메모 본문 너비'), -100, g.y + g.height / 2);
-  ok('끌면 본문이 좁아진다', await w(T, '.edit-pane') < e.width - 80, `${e.width} ${await w(T, '.edit-pane')}`);
+  ok('태블릿에서도 본문의 오른쪽 끝에 손잡이가 없고 화면 끝까지 쓴다', await grip(T, '메모 본문 너비').count() === 0 && await gap(T) === 0, String(await gap(T)));
+  const [e, x] = await Promise.all([T.locator('.edit-pane').boundingBox(), T.locator('.ProseMirror').boundingBox()]);
+  ok('손잡이를 피해 비워 두던 자리도 글이 쓴다', e.x + e.width - x.x - x.width < 40, JSON.stringify([e, x]));
   await shot(T, 'width-tablet');
 });
 await finish();

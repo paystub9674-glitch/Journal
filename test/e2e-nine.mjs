@@ -64,6 +64,12 @@ await step('계층형에서 가운데 창으로 열기', async () => {
   await P.keyboard.press('Control+Shift+t');
   await P.waitForTimeout(200);
   ok('Ctrl+Shift+T로 옆 칸으로 돌아온다', await P.locator('.edit-pane .editor').count() === 1 && await P.locator('.modal').count() === 0);
+  await P.keyboard.press('Alt+t');
+  await P.locator('.modal .editor').waitFor();
+  ok('Alt+T로도 가운데 창으로 바뀐다', await P.locator('.edit-pane').count() === 0);
+  await P.keyboard.press('Alt+t');
+  await P.locator('.edit-pane .editor').waitFor();
+  ok('Alt+T를 다시 누르면 옆 칸으로 돌아온다', await P.locator('.modal').count() === 0);
   await P.getByRole('button', { name: '카드형' }).click();
   ok('카드형에는 제목이 그대로 있다', (await P.locator('.notes h2').allInnerTexts()).join().includes('고정됨'));
 });

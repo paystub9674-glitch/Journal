@@ -1158,7 +1158,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
             {shown ? <EditorSlot /> : <p className="edit-empty">왼쪽에서 메모를 고르세요</p>}
           </div>
         )}
-        {aside && <><ListGrip frame={frame} />{shown && !rail && <NoteGrip frame={frame} side="split" />}</>}
+        {aside && <ListGrip frame={frame} />}
       </main>
       )}
       </Fence>

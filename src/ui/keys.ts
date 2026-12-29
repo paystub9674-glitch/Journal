@@ -14,7 +14,7 @@ const CTRL: Record<string, Cmd> = {
 /** Ctrl+Shift+T와 N은 브라우저 탭에서는 브라우저가 써서 오지 않는다. 설치한 창과 앱에서만 온다 */
 const CTRL_SHIFT: Record<string, Cmd> = { KeyF: 'findAll', Semicolon: 'time', KeyT: 'float', KeyN: 'newFolder', Digit1: 'cards', Digit2: 'list', Digit3: 'split' };
 const ALT: Record<string, Cmd> = {
-  KeyN: 'new', KeyQ: 'pin', KeyA: 'archive', KeyD: 'trash', KeyF: 'fav', KeyR: 'remind', KeyG: 'tag', KeyS: 'save', KeyV: 'shelf', KeyC: 'ask', KeyL: 'lock', KeyT: 'pair', KeyB: 'side',
+  KeyN: 'new', KeyQ: 'pin', KeyA: 'archive', KeyD: 'trash', KeyF: 'fav', KeyR: 'remind', KeyG: 'tag', KeyS: 'save', KeyV: 'shelf', KeyC: 'ask', KeyL: 'lock', KeyT: 'float', KeyW: 'pair', KeyB: 'side',
   Digit1: 'inbox', Digit2: 'reminders', Digit3: 'recent', Digit4: 'calendar', Digit5: 'suggest', Digit6: 'diary', Digit7: 'ledger', Digit8: 'favourite', Digit9: 'archived', Digit0: 'drive', Minus: 'deleted',
   ArrowUp: 'up', ArrowLeft: 'back', PageUp: 'prev', PageDown: 'next', Enter: 'more', NumpadEnter: 'more'
 };
@@ -94,8 +94,8 @@ export const KEY_GROUPS: { title: string; keys: [string, string][] }[] = [
       ['Alt + ←, Backspace', '한 단계 뒤로. 폴더에서는 위 폴더로 갑니다. Backspace는 글을 치는 중이 아닐 때 씁니다'],
       ['Esc', '맨 위에 떠 있는 창이나 메모 닫기'],
       ['Ctrl + Shift + 1, 2, 3', '카드형, 목록형, 계층형'],
-      ['Alt + T', '두 메모 같이 보기, 그만 보기'],
-      ['Ctrl + Shift + T', '계층형에서 메모를 옆 칸에 열지, 가운데 창에 열지 바꾸기. 설치한 앱에서만 됩니다'],
+      ['Alt + W', '두 메모 같이 보기, 그만 보기'],
+      ['Alt + T', '계층형에서 메모를 옆 칸에 열지, 가운데 창에 열지 바꾸기. 설치한 앱에서는 Ctrl + Shift + T도 됩니다'],
       ['Alt + B', '왼쪽 메뉴 접고 펴기'],
       ['Alt + Shift + N', '새 폴더. 설치한 앱에서는 Ctrl + Shift + N도 됩니다'],
       ['F11', '전체 화면'],

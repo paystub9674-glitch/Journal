@@ -104,11 +104,11 @@ export function ListGrip({ frame }: { frame: Frame }) {
   );
 }
 
-/** 메모 본문의 끝. 계층형에서는 오른쪽 끝에 하나, 떠오르는 창에서는 양쪽 끝에 하나씩 있다. */
-export function NoteGrip({ frame, side }: { frame: Frame; side: 'split' | 'left' | 'right' }) {
-  const now = () => (frame.current!.querySelector<HTMLElement>(side === 'split' ? '.main.split > .edit-pane' : '.modal .editor') ?? frame.current!).getBoundingClientRect().width;
+/** 떠오르는 메모 창의 양쪽 끝에 하나씩 있다. 계층형의 본문은 남은 자리를 모두 쓰므로 손잡이가 없고, 여기서 정한 너비도 따르지 않는다. */
+export function NoteGrip({ frame, side }: { frame: Frame; side: 'left' | 'right' }) {
+  const now = () => (frame.current!.querySelector<HTMLElement>('.modal .editor') ?? frame.current!).getBoundingClientRect().width;
   return (
-    <Grip cls={`note-grip ${side}`} label="메모 본문 너비" hint="끌어서 메모 너비 바꾸기 (두 번 누르면 처음 너비)" now={now} by={side === 'split' ? 1 : side === 'left' ? -2 : 2}
+    <Grip cls={`note-grip ${side}`} label="메모 본문 너비" hint="끌어서 메모 너비 바꾸기 (두 번 누르면 처음 너비)" now={now} by={side === 'left' ? -2 : 2}
       put={(w) => frame.current!.style.setProperty('--note-user', `${Math.round(Math.max(NOTE_MIN, w))}px`)}
       keep={() => void setSettings({ noteW: Math.round(now()) })}
       reset={() => { frame.current!.style.removeProperty('--note-user'); void setSettings({ noteW: undefined }); }} />

@@ -36,7 +36,7 @@ export interface Settings {
   calSide: boolean;
   /** 왼쪽 메뉴의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
   sideW?: number;
-  /** 계층형의 메모 목록, 메모 본문, 목록형의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
+  /** 계층형의 메모 목록, 떠오르는 메모 창, 목록형의 너비(px). 끌어서 바꾸지 않았으면 비어 있다. */
   listW?: number;
   noteW?: number;
   oneW?: number;
