@@ -9,6 +9,9 @@ import { pickFolder, pressFolder, type FolderPicks } from '../folderPick';
 import { rise, still, spots, glide, type Spots } from '../motion';
 import { PickBadge, HoverTools } from '../HoverTools';
 import { NoteCard, NoteRow } from '../NoteView';
+import { useClip } from '../clip';
+import { rightClick, type At } from '../spot';
+import { folderSpot } from './FolderItems';
 import type { Section } from '../Sidebar';
 
 export function Empty({ section, q, none }: { section: Section; q: boolean; none: boolean }) {
@@ -44,9 +47,11 @@ interface ListProps {
   /** 메모 위에 먼저 보여 줄 것 */
   extra?: React.ReactNode;
   openNote: (id: string) => void;
+  /** 우클릭하거나 메뉴 글쇠를 누른 자리에 그 메모의 메뉴를 연다 */
+  menu: (id: string, at: At, keyboard: boolean) => void;
 }
 
-export function NoteList({ groups, view, picked, active, click, press, openNote, showFolder: always, home, movable, resetKey, plain, extra }: ListProps) {
+export function NoteList({ groups, view, picked, active, click, press, openNote, menu, showFolder: always, home, movable, resetKey, plain, extra }: ListProps) {
   /** 목록형은 카드를 한 줄에 하나씩, 계층형은 납작한 줄로 늘어놓는다 */
   const cards = view === 'cards' || view === 'list';
   const box = useRef<HTMLDivElement>(null);
@@ -54,6 +59,8 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
   const [cols, setCols] = useState(2);
   const [limit, setLimit] = useState(60);
   const dragged = useDrag((d) => (d?.kind === 'note' ? d.ids.join() : ''));
+  /** Ctrl+X로 잘라 두고 아직 붙여 넣지 않은 메모 */
+  const clip = useClip();
   /** 끌어 온 첨부를 받을 메모 */
   const into = useDrag((d) => (d?.over?.startsWith('into:') ? d.over.slice(5) : ''));
   const [, over, half] = useDrag((d) => (d?.over?.startsWith('place:') ? d.over : ''))?.split(':') ?? [];
@@ -101,13 +108,13 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
   const render = (n: Note) => {
     const showFolder = always || (!!home && n.folderId !== home);
     const on = picked.has(n.id);
-    const cls = `${cards ? 'card' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.split(',').includes(n.id) ? ' dragged' : ''}${over === n.id ? ` drop-${half}` : ''}${into === n.id ? ' into' : ''}`;
+    const cls = `${cards ? 'card' : 'row'}${on ? ' picked' : ''}${active === n.id ? ' active' : ''}${dragged.split(',').includes(n.id) ? ' dragged' : ''}${over === n.id ? ` drop-${half}` : ''}${into === n.id ? ' into' : ''}${clip?.cut && clip.ids.includes(n.id) ? ' cut' : ''}`;
     return (
       <article key={n.id} className={cls} data-color={n.color} data-id={n.id} data-drop={movable ? `place:${n.id}` : undefined} tabIndex={0} aria-label={n.title || n.text.slice(0, 40) || '메모'}
         onClick={(e) => click(e, n.id)}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) click(e as unknown as React.MouseEvent, n.id); }}
         onPointerDown={(e) => press(e, n)}
-        onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}>
+        onContextMenu={(e) => { const m = rightClick(e); if (m) menu(n.id, m.at, m.keyboard); }}>
         <Fence small where="메모 카드" of={n}>{cards ? <NoteCard note={n} showFolder={showFolder} /> : <NoteRow note={n} showFolder={showFolder} dense />}</Fence>
         {cards && <PickBadge note={n} on={on} pick={(e) => click({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false, currentTarget: e.currentTarget } as unknown as React.MouseEvent, n.id)} />}
         <HoverTools note={n} picking={picked.size > 0} openNote={openNote} />
@@ -150,9 +157,9 @@ export function FolderRows({ list, go, picks, start }: { list: { f: { id: string
   return (
     <section className="folder-rows" aria-label="하위 폴더">
       {list.map(({ f, n }) => (
-        <button type="button" key={f.id} className={`folder-row${over === `folder:${f.id}` ? ' over' : ''}${picks?.ids.has(f.id) ? ' picked' : ''}`} data-drop={`folder:${f.id}`} data-drag-ok aria-pressed={picks?.ids.size ? picks.ids.has(f.id) : undefined}
+        <button type="button" key={f.id} className={`folder-row${over === `folder:${f.id}` ? ' over' : ''}${picks?.ids.has(f.id) ? ' picked' : ''}`} data-drop={`folder:${f.id}`} data-folder={f.id} data-drag-ok aria-pressed={picks?.ids.size ? picks.ids.has(f.id) : undefined}
           onClick={(e) => !clickSuppressed() && !(picks && pickFolder(e, f.id, order, picks)) && go(f.id)}
-          onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}
+          onContextMenu={(e) => { const m = rightClick(e); if (m) folderSpot(f.id, picks, m.at, m.keyboard); }}
           onPointerDown={(e) => picks && pressFolder(e, f.id, f.name, picks, start)}>
           <Folder size={19} /><span className="grow">{f.name}</span>{n > 0 && <span className="count">{n}</span>}
         </button>

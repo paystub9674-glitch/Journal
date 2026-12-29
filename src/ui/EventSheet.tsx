@@ -125,7 +125,7 @@ export function EventView({ e, edit, copy, close, page, keys, openNote, write }:
           {copy && <button type="button" onClick={() => copy(e)}><Copy size={20} />복제</button>}
           {can && <button type="button" onClick={() => edit(e)} title={page ? undefined : '고치기 (E)'}><Pencil size={20} />고치기</button>}
           <button type="button" onClick={() => void shareText(e.title, asText(e))}><Share2 size={20} />공유</button>
-          {can && <button type="button" onClick={() => { if (e.begin !== undefined) setAsk(true); else if (window.confirm(`‘${e.title}’ 일정을 지울까요? 구글·삼성 캘린더에서도 지워집니다.`)) remove('all'); }}><Trash2 size={20} />지우기</button>}
+          {can && <button type="button" title={page ? undefined : '지우기 (Delete)'} onClick={() => { if (e.begin !== undefined) setAsk(true); else if (window.confirm(`‘${e.title}’ 일정을 지울까요? 구글·삼성 캘린더에서도 지워집니다.`)) remove('all'); }}><Trash2 size={20} />지우기</button>}
         </div>
       )}
     </>

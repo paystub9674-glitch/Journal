@@ -85,6 +85,20 @@ const Swap = Extension.create({
 /** 말머리와 번호는 도구 단추나 단축키로 정할 때만 붙인다. '- '나 '1. '을 쳐도 목록으로 바꾸지 않는다. */
 const byHand = { addInputRules: () => [] };
 
+/** 손에 익은 글쇠로 바꾸거나 더한 것. 나머지는 편집기의 것을 그대로 쓴다. 설정의 단축키 탭은 src/ui/keys.ts에 있다. */
+const Keys = Extension.create({
+  name: 'keys',
+  priority: 1000,
+  addKeyboardShortcuts() {
+    return {
+      'Alt-Shift-5': () => this.editor.commands.toggleStrike(),
+      // 취소선을 옮긴 뒤 예전 글쇠로는 아무 일도 하지 않는다. 브라우저의 저장 창도 막는다.
+      'Mod-Shift-s': () => true,
+      'Mod-Shift-l': () => this.editor.commands.toggleBulletList()
+    };
+  }
+});
+
 export const extensions = (): Extensions => [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
@@ -105,5 +119,6 @@ export const extensions = (): Extensions => [
   Photo,
   FileChip,
   Sheet,
-  Find
+  Find,
+  Keys
 ];

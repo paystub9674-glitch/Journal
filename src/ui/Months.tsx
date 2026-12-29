@@ -115,6 +115,8 @@ export interface MonthsProps {
   remind?: (day: string) => void;
   view: (e: FeedEvent) => void;
   write?: (day: string) => void;
+  /** 일정이나 날짜를 우클릭했을 때 */
+  menu: (e: React.MouseEvent) => void;
 }
 
 /** 위아래로 끝없이 이어지는 월간 보기. 보이는 주와 그 둘레만 그린다. */
@@ -259,7 +261,7 @@ export function Months(p: MonthsProps) {
   return (
     <>
       <div className="cal-week" style={m ? { paddingLeft: m.gutter } : undefined} aria-hidden="true">{DAY_LETTERS.map((w, i) => <span key={i}>{w}</span>)}</div>
-      <div className={`cal-grid${p.busy ? ' marking' : ''}`} {...brush} ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={(e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') e.preventDefault(); }}
+      <div className={`cal-grid${p.busy ? ' marking' : ''}`} {...brush} ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={p.menu}
         style={m ? { '--gut': `${m.gutter}px`, '--fs': `${m.size}px`, '--num': `${m.head}px` } as CSSProperties : undefined}>
         <div className="cal-long" style={{ height: track?.top(WEEKS) }}>{rows}</div>
       </div>
@@ -296,7 +298,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
     const drag = act.current!.canDrag(x);
     const dim = bar && days.slice(b.col, b.col + b.span).every((d) => d.slice(0, 7) !== month);
     return (
-      <button type="button" key={x.key} data-drag-ok data-drop={x.event && `event:${x.key}`} title={`${x.time ? `${x.time} ` : ''}${x.title}`}
+      <button type="button" key={x.key} data-item={x.key} data-drag-ok data-drop={x.event && `event:${x.key}`} title={`${x.time ? `${x.time} ` : ''}${x.title}`}
         className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.event?.wait ? ' wait' : ''}`}
         style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + 1px)`, width: `calc((100% - var(--gut)) / 7 * ${b.span} - 3px)` } : {}) }}
         onPointerDown={(e) => { if (drag) act.current!.grab(e, x); }}

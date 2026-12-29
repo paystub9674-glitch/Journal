@@ -8,7 +8,7 @@ import { editors } from '../../editor/current';
 import { NoteEditor, type StartWith } from '../../editor/NoteEditor';
 import { about } from '../../core/errors';
 import { Fence } from '../Fence';
-import { allowed, folderTree, insideOf, sortOf, inDiary, keepDays, keepText, type EventLink, type Note, type SortKey } from '../../core/model';
+import { allowed, folderTree, insideOf, NOTES, sortOf, inDiary, keepDays, keepText, type EventLink, type Note, type SortKey } from '../../core/model';
 import { tieOf } from '../../core/ties';
 import type { FeedEvent } from '../../core/ics';
 import { nameOf } from '../../core/calendar';
@@ -19,18 +19,18 @@ import { lockWeb } from '../../core/lock';
 import { isNative, Native, type Go } from '../../core/native';
 import {
   useStore, setOpenHandler, setSearchHandler, setGoHandler, setFiredHandler, setAlertHandler, addNote, toast, attach, deleteForever, setContent, setSettings, openDiary,
-  remindNotes, getState, placeNotes, mergeNotes, awayFolder, isAway, putAway, takeOut, undoLast, setSort, addFolder, type ViewMode
+  remindNotes, getState, placeNotes, mergeNotes, awayFolder, isAway, moveToFolder, putAway, takeOut, undoLast, setSort, addFolder, type ViewMode
 } from '../../core/store';
 import { searchDocs, entries } from '../../core/wikiDocs';
 import { deriveAll } from '../../sheet/derive';
 import { askClaude, AskPanel } from '../Ask';
-import { useMedia } from '../bars';
-import { calendarBack, showEvent, calendarFind, CalendarView } from '../CalendarView';
+import { fullScreen, useMedia } from '../bars';
+import { calendarBack, showEvent, calendarFind, calendarKeys, CalendarView } from '../CalendarView';
 import { nodeFor, hands } from '../carry';
 import { useDevice } from '../device';
 import { DiaryView } from '../DiaryView';
 import { parentOf } from '../../core/drive';
-import { DriveView } from '../DriveView';
+import { driveKeys, DriveView } from '../DriveView';
 import { warmUp } from '../../editor/warm';
 import { clickSuppressed, pickByClick, slideStart, pressStart, marqueeStart, type Anchor } from '../dnd';
 import { SLIDES } from '../icons';
@@ -47,7 +47,10 @@ import { PullSync } from '../PullSync';
 import { Presets } from '../Presets';
 import { Settings, type SettingPart } from '../Settings';
 import { noteItem, shelve, land, type Item } from '../shelf';
-import { ShelfAsk, Shelf } from '../ShelfBox';
+import { ShelfAsk, Shelf, shelfKey } from '../ShelfBox';
+import { openSpot, SpotHost, type At } from '../spot';
+import { cutting, dropClip, hold, holding, pasteNotes } from '../clip';
+import { FolderMenu } from '../menus';
 import { sectionKey, dropNotes, Sidebar, type Section } from '../Sidebar';
 import { SuggestView } from '../SuggestView';
 import { useSyncTrouble, LoginButton } from '../Sync';
@@ -63,12 +66,14 @@ import { useAddress } from './address';
 import { DragGhost, DropPane, PickNote } from './panes';
 import { Empty, FolderRows, NoteList } from './NoteList';
 import { SecondLogin } from '../SecondLogin';
-import { SelectionBar } from './SelectionBar';
+import { PickedItems, SelectionBar } from './SelectionBar';
+import { askFolderName, askRemoveFolders, focusedFolder, folderSpot } from './FolderItems';
+import { NoteSpot, ReminderSpot, TagSpot } from './NoteSpot';
 import { FolderBar } from './FolderBar';
-import { useSteps } from './steps';
+import { useSteps, web as stepsOnWeb } from './steps';
 import type { FolderPicks } from '../folderPick';
 
-interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boolean }
+interface Open { id: string; isNew: boolean; startWith?: StartWith; find?: boolean | 'swap'; rename?: boolean }
 /** 목록 말고 따로 만든 화면 */
 const NONE: ReadonlySet<string> = new Set();
 const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger', 'drive'];
@@ -334,6 +339,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     else if (presets) smooth('fade', () => setPresets(false));
     else if (open && !aside) fold();
     else if (drawer) setDrawer(false);
+    else if (esc && cutting()) dropClip();
     else if (calendarBack.current?.()) return true;
     else if (ask) { setAsk(false); setQ(''); setFinding(false); }
     else if (finding && !q) setFinding(false);
@@ -630,6 +636,44 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const here = dual ? panes[active] : shown ? open : null;
   /** 단축키가 연 메모가 아니라 목록에서 고른 메모에 쓰이는지 */
   const chosen = picked.size > 0 && (dual || aside || !here);
+  /** 고른 메모, 없으면 목록에서 커서가 있는 메모, 그것도 없으면 연 메모. row는 목록의 줄에 하는 일인지 */
+  const aimed = (): { ids: string[]; row: boolean } => {
+    if (chosen) return { ids: [...picked], row: true };
+    const at = dual || aside || !here ? document.activeElement?.closest<HTMLElement>('article[data-id]')?.dataset.id : undefined;
+    return at && at !== here?.id ? { ids: [at], row: true } : { ids: here ? [here.id] : [], row: false };
+  };
+  /** 연 메모의 단추. 계층형에서는 맨 위 줄에 있다 */
+  const noteButton = (name: string) => document.querySelector<HTMLElement>(`${dual ? '.edit-pane.on' : ':is(.editor, .bar-note)'} .top-actions [aria-label="${name}"]`);
+  const rowAt = (id: string) => document.querySelector<HTMLElement>(`article[data-id="${id}"]`);
+  /** 목록의 메모에 할 일을 그 자리에 연다. 고른 것 가운데 하나면 고른 것 모두에 하는 일이다. */
+  const noteSpot = (id: string, at: At, keyboard: boolean) => {
+    if (picked.size > 1 && picked.has(id))
+      return openSpot(at, '고른 메모 메뉴', (close) => <PickedItems ids={[...picked]} all={() => run('all')} full={groups.every((g) => g.notes.every((n) => picked.has(n.id)))} trash={section.k === 'trash'} merge={() => void merge()} clear={() => setPicked(new Set())} close={close} />, keyboard);
+    openSpot(at, '메모 메뉴', (close) => <NoteSpot id={id} openNote={openNote} close={close} />, keyboard);
+  };
+  /** 폴더에서 새 폴더를 만들 자리. 폴더를 보고 있지 않으면 Notes 아래다 */
+  const askNewFolder = () => {
+    if (room) return toast('2차 로그인하면 쓸 수 있습니다');
+    const button = document.querySelector<HTMLElement>('.topbar [aria-label="새 폴더"]');
+    if (button) return button.click();
+    const into = section.k === 'folder' ? section.id : NOTES;
+    openSpot(document.querySelector(`.side [data-drop="folder:${into}"]`) ?? { x: 24, y: 80 }, '새 폴더', (close) => <NewFolder done={(name) => { close(); void addFolder(name, into); }} />, true);
+  };
+  /** 두 메모를 나란히 본다. 이미 그러고 있으면 마지막으로 만진 메모만 남긴다 */
+  const togglePair = () => {
+    if (!wide) return toast('화면이 넓을 때만 두 메모를 같이 볼 수 있습니다');
+    if (dual) { setPanes([panes[active] ?? panes[1 - active]]); return setActive(0); }
+    if (pair) return go({ k: 'inbox' });
+    const two = [...picked];
+    if (two.length === 2) {
+      setPicked(new Set());
+      setPanes(two.map((id) => ({ id, isNew: false })));
+      return setActive(0);
+    }
+    const now = here ? editors.get(here.id) : undefined;
+    if (!beside) return toast('메모를 열거나 두 개를 고른 다음 눌러 주세요');
+    void (now ? now.flush() : Promise.resolve()).then(beside);
+  };
   /** 찾기 칸으로 간다. 이어서 치는 글자를 놓치지 않게 누른 그 자리에서 커서를 넣는다. */
   const focusSearch = () => {
     setDrawer(false);
@@ -650,12 +694,15 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     row?.scrollIntoView({ block: 'nearest' });
   };
   /** 단축키가 하는 일 */
-  const run = (c: Cmd) => {
+  const run = (c: Cmd): void => {
+    const inCalendar = own && section.k === 'calendar' && !here;
     switch (c) {
       case 'new':
+        if (inCalendar && calendarKeys.current?.write()) return;
         setPicked(new Set());
         return void create('text');
-      case 'ask': return startAsk();
+      case 'ask': return inCalendar && calendarKeys.current?.write() ? undefined : startAsk();
+      case 'newFolder': return askNewFolder();
       case 'findAll':
         setAsk(false);
         setWithin(null);
@@ -667,6 +714,22 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
         if (room ? c !== 'inbox' && c !== 'calendar' : lite && c === 'suggest') return;
         if (here && !dual && !aside) close();
         return go({ k: c });
+      case 'favourite': case 'archived': case 'drive': case 'deleted':
+        if (room || (lite && c === 'drive')) return;
+        if (here && !dual && !aside) close();
+        return go({ k: c === 'archived' ? 'archive' : c === 'deleted' ? 'trash' : c });
+      case 'up':
+        if (section.k === 'drive' && !section.path) return;
+        if (section.k !== 'folder' && section.k !== 'drive') return;
+        if (here && !dual && !aside) close();
+        if (section.k === 'drive') return setSection({ k: 'drive', path: parentOf(section.path!) });
+        { const p = upper(section.id); return go(p ? { k: 'folder', id: p } : { k: 'inbox' }); }
+      case 'back': return void back.current(false);
+      case 'cards': case 'list': case 'split': return own || dual ? undefined : setView(c);
+      case 'pair': return togglePair();
+      case 'side': return menu();
+      case 'full': return fullScreen();
+      case 'shelf': return shelfKey.current?.() ? undefined : toast('클립보드가 비어 있습니다. 메모나 파일을 화면 오른쪽 아래로 끌어다 놓으면 올려 둡니다');
       case 'prev': case 'next': return stepNote(c === 'next' ? 1 : -1);
       case 'save': return void saveAll();
       case 'date': return insertText(dayKey(new Date()), here?.id);
@@ -683,11 +746,50 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
         if (ids.length) anchor.current = { id: ids[0], base: new Set(ids) };
         return setPicked(new Set(ids));
       }
-      // 고른 메모에 하는 일은 아래에서
-      case 'find': case 'move': case 'trash': case 'archive': case 'pin': case 'fav': case 'read': break;
+      case 'photo': case 'file': case 'sketch': case 'table': {
+        if (!here) return toast('메모를 연 다음 눌러 주세요');
+        const ed = editors.get(here.id);
+        return (c === 'table' ? ed?.table() : ed?.add(c)) ? undefined : toast('읽기 모드이거나 잠겨진 메모라 넣을 수 없습니다');
+      }
+      case 'paste': {
+        const to = hands.here();
+        return to === 'inbox' || to?.startsWith('folder:') ? void pasteNotes(to === 'inbox' ? null : to.slice(7)) : toast('폴더나 Inbox를 연 다음 눌러 주세요');
+      }
+      default: break;
     }
-    const ids = chosen ? [...picked] : here ? [here.id] : [];
+    // 고른 메모나 연 메모에 하는 일
+    const { ids, row } = aimed();
     const list = notes.filter((n) => ids.includes(n.id));
+    const folder = !list.length && !room ? (folders.ids.size ? { ids: [...folders.ids], el: document.querySelector('.head.select') } : focusedFolder() && { ids: [focusedFolder()!.id], el: focusedFolder()!.el }) : null;
+    if (inCalendar && (c === 'trash' ? calendarKeys.current?.remove() : c === 'more' && calendarKeys.current?.more())) return;
+    if (section.k === 'drive' && own && !here && (c === 'trash' ? driveKeys.current?.remove() : c === 'rename' ? driveKeys.current?.rename() : c === 'more' && driveKeys.current?.more())) return;
+    if (folder && c === 'trash') return askRemoveFolders(folder.ids, folder.el ?? { x: 24, y: 80 }, () => setFolders({ ...folders, ids: NONE }));
+    if (folder && c === 'more') return folderSpot(folder.ids[0], picksOf(folders.from), folder.el ?? { x: 24, y: 80 }, true);
+    if (c === 'rename') {
+      if (folder?.ids.length === 1) return askFolderName(folder.ids[0], folder.el ?? { x: 24, y: 80 });
+      if (!list.length && section.k === 'folder' && !own) return askFolderName(section.id, document.querySelector('.bar-title h1') ?? { x: 24, y: 80 });
+      if (list.length !== 1) return toast(list.length ? '하나만 고른 다음 눌러 주세요' : '메모나 폴더를 고른 다음 눌러 주세요');
+      setPicked(new Set());
+      const ed = editors.get(ids[0]);
+      if (ed) return ed.rename() ? undefined : toast('읽기 모드이거나 Deleted에 있는 메모라 고칠 수 없습니다');
+      return show(ids[0], { rename: true });
+    }
+    if (c === 'cut' || c === 'copy') {
+      if (!list.length) return;
+      if (list.some((n) => n.trashed)) return toast('Deleted에 있는 메모입니다');
+      if (c === 'cut' && list.some(inDiary)) return toast('일기와 가계부의 메모는 옮길 수 없습니다');
+      hold(ids, c === 'cut');
+      return setPicked(new Set());
+    }
+    if (c === 'replace' || c === 'findNext' || c === 'findPrev' || c === 'print') {
+      const ed = list.length === 1 ? editors.get(ids[0]) : undefined;
+      if (c === 'findNext' || c === 'findPrev') return ed ? ed.step(c === 'findNext' ? 1 : -1) : run('find');
+      if (c === 'print') return ed ? ed.print() : toast('메모를 연 다음 눌러 주세요');
+      if (ed) return ed.replace() ? undefined : toast('읽기 모드이거나 Deleted에 있는 메모라 고칠 수 없습니다');
+      if (list.length !== 1) return toast('메모를 연 다음 눌러 주세요');
+      setPicked(new Set());
+      return show(ids[0], { find: 'swap' });
+    }
     if (c === 'find') {
       if (!list.length) {
         if (own && calendarFind.current) return calendarFind.current();
@@ -707,15 +809,28 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       return list[0].locked && !s.unlocked ? toast('잠겨진 메모입니다. 먼저 잠금을 풀어 주세요') : show(ids[0], { find: true });
     }
     if (!list.length) return toast('메모를 열거나 고른 다음 눌러 주세요');
+    if (c === 'more' && row) return noteSpot(ids[0], rowAt(ids[0]) ?? { x: innerWidth / 2, y: 120 }, true);
     if (list.some((n) => n.trashed)) return toast('Deleted에 있는 메모입니다');
+    if (c === 'more' || c === 'remind' || c === 'tag') {
+      const el = row ? rowAt(ids[0]) : noteButton(c === 'remind' ? '리마인더' : '메뉴');
+      if (!el && !row) return toast('잠겨진 메모입니다. 먼저 잠금을 풀어 주세요');
+      if (c === 'tag') return openSpot(el ?? { x: innerWidth / 2, y: 120 }, '태그', () => <TagSpot ids={ids} />, true);
+      if (!row) return el!.click();
+      return ids.length > 1 ? toast('리마인더는 메모 하나에 겁니다. 하나만 골라 주세요') : openSpot(el ?? { x: innerWidth / 2, y: 120 }, '리마인더', (close) => <ReminderSpot id={ids[0]} close={close} />, true);
+    }
+    if (c === 'move' && row && !chosen) return openSpot(rowAt(ids[0]) ?? { x: innerWidth / 2, y: 120 }, '폴더', (close) => <FolderMenu value={list[0].folderId} onPick={(f) => { close(); void moveToFolder(ids, f); }} />, true);
     if (c === 'move') {
       const button = document.querySelector<HTMLElement>(chosen ? '.head.select [aria-label="폴더"]' : dual ? '.edit-pane.on .place' : ':is(.editor, .bar-note) .place');
       return button ? button.click() : toast('잠겨진 메모입니다. 먼저 잠금을 풀어 주세요');
     }
-    const act = () => actOn(c, ids, list, chosen);
+    if (c !== 'trash' && c !== 'archive' && c !== 'pin' && c !== 'fav') return;
+    const act = () => actOn(c, ids, list);
     /** 보관하거나 지운 메모는 닫는다 */
     const leaving = c === 'trash' || c === 'archive';
     const mine = here && ids.includes(here.id) ? editors.get(here.id) : undefined;
+    /** 지운 줄에 커서가 있었으면 다음 줄로 옮긴다 */
+    const order = row && !chosen && leaving ? groups.flatMap((g) => g.notes.map((n) => n.id)) : [];
+    const beyond = order[order.indexOf(ids[0]) + 1] ?? order[order.indexOf(ids[0]) - 1];
     void (async () => {
       if (mine) await (leaving ? mine.leave(act) : mine.flush().then(act));
       else {
@@ -723,6 +838,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
         if (leaving && here && ids.includes(here.id)) close();
       }
       if (chosen) setPicked(new Set());
+      if (beyond) requestAnimationFrame(() => rowAt(beyond)?.focus());
     })();
   };
 
@@ -736,6 +852,15 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
       // 한글 자판이면 글자가 달라지므로 글쇠의 자리로 본다
       const jk = { KeyJ: 1, KeyK: -1 }[e.code];
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.shiftKey && !typing() && !document.querySelector('.popover, .modal .ask-save, .event-form')) {
+        // 누르고 있어도 한 번만 한다
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.key === 'Backspace') return void back.current(false);
+        // 연 메모를 보는 중이면 목록에서 고르거나 커서를 둔 것이 있을 때만 지운다
+        const aim = document.activeElement?.closest('article[data-id], [data-folder]');
+        return !here || picked.size || folders.ids.size || aim ? run('trash') : undefined;
+      }
       if (jk && !e.shiftKey && !typing() && !document.querySelector('.popover') && !(own && section.k === 'calendar')) {
         e.preventDefault();
         return stepNote(jk);
@@ -747,14 +872,32 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       }
       return;
     }
+    // 캘린더의 Ctrl+C는 글자를 골라 둔 때가 아니면 새 일정을 쓴다
+    const selected = !!window.getSelection()?.toString();
+    if (c === 'copy' && own && section.k === 'calendar' && !here && !typing() && !busy && !selected && !document.querySelector('.popover')) {
+      if (!calendarKeys.current?.write()) return;
+      e.preventDefault();
+      return e.stopPropagation();
+    }
+    // 메모를 옮기거나 복사하는 글쇠는 목록에서만 맡는다. 글자를 골라 두었거나 고른 메모가 없으면 브라우저가 하던 일을 한다
+    if ((c === 'cut' || c === 'copy' || c === 'paste') && (own || typing() || busy || selected || (c === 'paste' ? !holding() : !aimed().row))) return;
+    // 뒤로 가기 글쇠는 주소가 있는 화면이면 방문 기록을 맞추는 쪽에서 받는다
+    if (c === 'back' && stepsOnWeb) return;
     // 글을 치는 중의 Ctrl+A와 Ctrl+Z, 도면이나 저장한 페이지의 Ctrl+F는 원래 하던 일을 한다
     if ((c === 'all' || c === 'undo') && (typing() || busy || (c === 'all' && own) || (c === 'all' && (dual ? !listing : !!here && !aside)))) return;
     // 일정을 쓰는 중의 Ctrl+S는 그 일정을 저장한다
-    if (c === 'save' && document.querySelector('.event-form')) return;
+    if (c === 'save' && document.querySelector('.event-form')) {
+      // 적던 시각은 칸을 벗어나야 들어간다
+      if (!e.ctrlKey) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); if (!e.repeat) setTimeout(() => document.querySelector<HTMLFormElement>('.event-form')?.requestSubmit()); }
+      return;
+    }
+    if (c === 'full') { e.preventDefault(); return void (e.repeat || run(c)); }
+    // 필기장의 F3은 OSNAP을 켜고 끈다
+    if (busy && (c === 'findNext' || c === 'findPrev')) return e.preventDefault();
     if (busy && (c === 'find' || c === 'findAll' || c === 'ask' || c === 'date' || c === 'time')) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.repeat && c !== 'prev' && c !== 'next') return;
+    if (e.repeat && !['prev', 'next', 'findNext', 'findPrev'].includes(c)) return;
     if (busy && !(showSettings && (c === 'settings' || c === 'keys'))) return;
     run(c);
   };
@@ -790,7 +933,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const showFolder = section.k !== 'folder' || searching;
 
   const list = (
-    <NoteList groups={groups} view={view} plain={view === 'split' || stacked} picked={picked} active={dual ? panes[0]?.id : view === 'split' ? open?.id : undefined} click={click} press={press} openNote={openNote} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
+    <NoteList groups={groups} view={view} plain={view === 'split' || stacked} picked={picked} active={dual ? panes[0]?.id : view === 'split' ? open?.id : undefined} click={click} press={press} openNote={openNote} menu={noteSpot} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
       extra={kids.length ? <FolderRows list={kids} go={(id) => go({ k: 'folder', id })} picks={room ? undefined : picksOf('list')} start={() => { if (!phone) setShowSide(true); else if (!halves) setDrawer(true); }} /> : found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
@@ -852,7 +995,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     </PopButton>
   );
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
-    <Fence key={n.id} where="메모 편집기" of={n.id} close={() => (inline ? closePane(i) : fold())} inline={inline}><NoteEditor note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} /></Fence>
+    <Fence key={n.id} where="메모 편집기" of={n.id} close={() => (inline ? closePane(i) : fold())} inline={inline}><NoteEditor note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} rename={o.rename} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} /></Fence>
   );
   const burger = <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
   const viewSwitch = !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
@@ -1028,6 +1171,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       <Fence where="암호화 안내" hide><SafeAsk /></Fence>
       {showSettings && <Fence where="설정" close={() => setShowSettings(false)}><Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} /></Fence>}
       <DragGhost />
+      <SpotHost />
       <Fence where="클립보드 물음" hide><ShelfAsk /></Fence>
       <Fence where="클립보드" hide><Shelf open={openHeld} phone={phone} /></Fence>
       {linking && <Fence where="2차 로그인" close={() => setLinking(false)}><SecondLogin close={() => smooth('fade', () => setLinking(false))} /></Fence>}

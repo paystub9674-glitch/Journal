@@ -36,15 +36,6 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
     </button>
   );
   const z = 18;
-  const tableOps: [string, () => void][] = [
-    ['아래에 행 추가', () => run().addRowAfter().run()],
-    ['오른쪽에 열 추가', () => run().addColumnAfter().run()],
-    ['행 지우기', () => run().deleteRow().run()],
-    ['열 지우기', () => run().deleteColumn().run()],
-    ['셀 합치기 / 나누기', () => run().mergeOrSplit().run()],
-    ['제목 행 켜기 / 끄기', () => run().toggleHeaderRow().run()],
-    ['표 지우기', () => run().deleteTable().run()]
-  ];
   return (
     <div className="toolbar" role="toolbar" aria-label="서식">
       <div className="tool-row">
@@ -53,15 +44,7 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
       {B('스케치', <Brush size={z} />, draw)}
       {B('파일 첨부 (PDF·DWG 포함)', <Paperclip size={z} />, () => void pickFiles('').then(addFiles), false, busy)}
       <PopButton label="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
-        {(close) => (
-          <div className="menu">
-            {s.table
-              ? tableOps.map(([l, f]) => <button type="button" key={l} className="menu-item" onClick={() => { f(); close(); }}>{l}</button>)
-              : [[2, 2], [3, 3], [5, 3], [5, 5]].map(([r, c]) => (
-                  <button type="button" key={`${r}${c}`} className="menu-item" onClick={() => { run().insertTable({ rows: r, cols: c, withHeaderRow: true }).run(); close(); }}>{r}행 {c}열 표 넣기</button>
-                ))}
-          </div>
-        )}
+        {(close) => <TableMenu editor={editor} close={close} />}
       </PopButton>
       <span className="sep" />
       {B('굵게', <Bold size={z} />, () => run().toggleBold().run(), s.bold)}
@@ -86,6 +69,23 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
       {B('서식 도구 접기', <PanelBottomClose size={z} />, fold)}
     </div>
   );
+}
+
+/** 표를 넣거나, 표 안이면 그 표에 할 일 */
+export function TableMenu({ editor, close }: { editor: Editor; close: () => void }) {
+  const run = () => editor.chain().focus();
+  const ops: [string, () => void][] = editor.isActive('table')
+    ? [
+        ['아래에 행 추가', () => run().addRowAfter().run()],
+        ['오른쪽에 열 추가', () => run().addColumnAfter().run()],
+        ['행 지우기', () => run().deleteRow().run()],
+        ['열 지우기', () => run().deleteColumn().run()],
+        ['셀 합치기 / 나누기', () => run().mergeOrSplit().run()],
+        ['제목 행 켜기 / 끄기', () => run().toggleHeaderRow().run()],
+        ['표 지우기', () => run().deleteTable().run()]
+      ]
+    : [[2, 2], [3, 3], [5, 3], [5, 5]].map(([rows, cols]) => [`${rows}행 ${cols}열 표 넣기`, () => run().insertTable({ rows, cols, withHeaderRow: true }).run()]);
+  return <div className="menu">{ops.map(([l, f]) => <button type="button" key={l} className="menu-item" onClick={() => { f(); close(); }}>{l}</button>)}</div>;
 }
 
 function LinkMenu({ editor, close }: { editor: Editor; close: () => void }) {

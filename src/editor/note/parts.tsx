@@ -109,15 +109,15 @@ export function TopActions({ note, leave, flush }: { note: Note; leave: (f: () =
   const read = note.readOnly ? '읽기 모드 끄기' : '읽기 모드';
   return (
     <>
-      <button type="button" className={`icon${note.pinned ? ' on lit pin' : ''}`} onClick={() => void setPinned(ids, !note.pinned)} aria-pressed={note.pinned} aria-label={pin} title={`${pin} (Ctrl+P)`}>
+      <button type="button" className={`icon${note.pinned ? ' on lit pin' : ''}`} onClick={() => void setPinned(ids, !note.pinned)} aria-pressed={note.pinned} aria-label={pin} title={`${pin} (Alt+Q)`}>
         <Pin size={z} />
       </button>
-      <button type="button" className={`icon${note.fav ? ' fav' : ''}`} onClick={() => void setFav(ids, !note.fav)} aria-pressed={!!note.fav} aria-label={fav} title={`${fav} (Alt+S)`}><Star size={z} /></button>
-      <PopButton label="리마인더" className={`icon${bell}`} title={found ? `리마인더: 본문의 ‘${found.text}’로 바로 걸기` : undefined} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
-      <button type="button" className={`icon${note.readOnly ? ' on lit read' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} aria-label={read} title={`${note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'} (Alt+R)`}>
+      <button type="button" className={`icon${note.fav ? ' fav' : ''}`} onClick={() => void setFav(ids, !note.fav)} aria-pressed={!!note.fav} aria-label={fav} title={`${fav} (Alt+F)`}><Star size={z} /></button>
+      <PopButton label="리마인더" className={`icon${bell}`} title={`${found ? `리마인더: 본문의 ‘${found.text}’로 바로 걸기` : '리마인더'} (Alt+R)`} icon={<Bell size={z} />}>{(close) => <ReminderMenu note={note} close={close} />}</PopButton>
+      <button type="button" className={`icon${note.readOnly ? ' on lit read' : ''}`} onClick={() => void flush().then(() => setReadOnly(note.id, !note.readOnly))} aria-pressed={!!note.readOnly} aria-label={read} title={note.readOnly ? '읽기 모드 끄고 다시 고치기' : '고칠 수 없게 읽기 모드로'}>
         <BookOpenText size={z} />
       </button>
-      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className={`icon${gone ? ' lit away' : ''}`} aria-pressed={gone} onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Ctrl+E)`}>
+      {(!inDiary(note) || note.pinned || !!note.firedAt) && <button type="button" className={`icon${gone ? ' lit away' : ''}`} aria-pressed={gone} onClick={() => void leave(() => (gone ? takeOut(ids) : putAway(ids)))} aria-label={away} title={`${back ? `보관 (‘${back.name}’ 폴더로 되돌리기)` : away} (Alt+A)`}>
         <ArchiveIcon size={z} on={gone} />
       </button>}
     </>

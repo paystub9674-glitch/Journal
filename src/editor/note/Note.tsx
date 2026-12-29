@@ -7,6 +7,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } fr
 import { createPortal } from 'react-dom';
 import { addressOf } from '../../core/address';
 import { dayKey } from '../../core/dates';
+import { josa } from '../../core/josa';
 import { dropDraft, keepDraft, jsonOf } from '../../core/draft';
 import { docText, folderPath, type Note, type EventLink, type WebPage } from '../../core/model';
 import { isNative } from '../../core/native';
@@ -23,6 +24,7 @@ import { SheetView } from '../../sheet/SheetView';
 import { nodeFor, filesIn } from '../../ui/carry';
 import { LinkedEvents } from '../../ui/EventLinks';
 import { pickFiles, saveBlob } from '../../ui/files';
+import { openSpot } from '../../ui/spot';
 import { Compare, ForkBar } from '../../ui/Forks';
 import { useForkOf } from '../../ui/useForks';
 import { Chips } from '../../ui/NoteView';
@@ -38,11 +40,12 @@ import { extensions } from '../extensions';
 import { EMPTY, isOdd, shown } from '../fit';
 import { NoteMenu, FindBar } from '../NoteMenu';
 import { EditorContext, type EditorCtx } from '../nodeViews';
+import { findState, setFind, stepFind } from '../find';
 import { toPlain, fromPlain } from '../plain';
 import { Versions } from '../Versions';
 import { ChooseBar, type Choosing } from './Choose';
 import { LedgerBar, Marks, Place, Related, TopActions } from './parts';
-import { Toolbar } from './Toolbar';
+import { TableMenu, Toolbar } from './Toolbar';
 
 export type StartWith = 'text' | 'checklist' | 'draw' | 'photo';
 
@@ -61,8 +64,10 @@ interface Props {
   note: Note;
   isNew: boolean;
   startWith?: StartWith;
-  /** 열면서 메모 안에서 찾기를 시작한다 */
-  find?: boolean;
+  /** 열면서 메모 안에서 찾기(swap이면 찾아 바꾸기)를 시작한다 */
+  find?: boolean | 'swap';
+  /** 열면서 제목에 커서를 둔다 */
+  rename?: boolean;
   /** 계층형에서 메모의 위쪽 줄(뒤로 가기, 폴더, 단추들)을 놓을 맨 위 줄의 자리. 없으면 메모 위에 놓는다. */
   top?: HTMLElement | null;
   onClose: () => void;
@@ -123,7 +128,7 @@ function Loaded(p: Props) {
   return doc && <Body {...p} initial={doc} web={p.note.locked ? web : p.note.web} />;
 }
 
-function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, openEvent, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
+function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, inline, openNote, openEvent, onBeside, phone, initial, web }: Props & { initial: JSONContent; web: Note['web'] }) {
   const id = note.id;
   const [title, setLocalTitle] = useState(note.title);
   /** 전체 화면으로 펼친 첨부 */
@@ -141,7 +146,10 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
   const [busy, setBusy] = useState(false);
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
-  const again = () => setFinding((n) => n + 1);
+  const [swapping, setSwapping] = useState(find === 'swap');
+  const again = (swap = false) => { setSwapping(swap); setFinding((n) => n + 1); };
+  const titleBox = useRef<HTMLInputElement>(null);
+  const toTitle = () => { titleBox.current?.focus(); titleBox.current?.select(); };
   /** 손가락으로 긴 글을 고르는 중 */
   const [choosing, setChoosing] = useState<Choosing | null>(null);
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
@@ -333,6 +341,8 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
     started.current = true;
     if (startWith === 'photo') void pickFiles('image/*').then(addFiles);
     if (startWith === 'draw') setSketching(true);
+    if (naming1st && !fixed) toTitle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startWith, addFiles, editor]);
 
   const ctx = useMemo<EditorCtx>(
@@ -385,11 +395,43 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
     onClose();
   };
 
+  const print = () => {
+    if (!editor) return;
+    toast('인쇄 화면이 열리면 프린터를 ‘PDF로 저장’으로 고르세요');
+    const path = folderPath(getState().meta.folders, note.folderId).replaceAll('/', ' / ');
+    void printNote({ title: title.trim(), sub: [path, `${dayKey(new Date(note.createdAt))} 작성`].filter(Boolean).join(' · '), html: editor.getHTML(), attachments: note.attachments })
+      .catch((e: Error) => toast(e.message || 'PDF로 내보내지 못했습니다'));
+  };
+
   useLayoutEffect(() => {
     const me: EditorHandle = {
       leave,
       flush,
       find: again,
+      replace: () => { if (!fixed) again(true); return !fixed; },
+      step: (d) => {
+        if (!editor) return;
+        if (finding && findState(editor).q) return setFind(editor, { at: findState(editor).at + d });
+        const got = stepFind(editor, d);
+        if (got === null) again();
+        else if (got !== true) toast(`이 메모에 ‘${got}’${josa(got, '이')} 없습니다`);
+        else if (!fixed) editor.view.focus();
+      },
+      rename: () => { if (!fixed) toTitle(); return !fixed; },
+      add: (what) => {
+        if (fixed) return false;
+        if (what === 'sketch') setSketching(true);
+        else if (!busy) void pickFiles(what === 'photo' ? 'image/*' : '').then(addFiles);
+        return true;
+      },
+      table: () => {
+        if (fixed || !editor) return false;
+        editor.view.focus();
+        const c = editor.view.coordsAtPos(editor.state.selection.head);
+        openSpot({ x: c.left, y: c.bottom + 6 }, '표', (done) => <TableMenu editor={editor} close={done} />, true);
+        return true;
+      },
+      print,
       insert: (text) => {
         if (fixed || !editor) return false;
         // 한 번도 누르지 않은 메모면 맨 끝에 넣는다
@@ -433,17 +475,10 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
     return () => { if (editors.get(id) === me) editors.delete(id); };
   });
 
-  const print = () => {
-    if (!editor) return;
-    toast('인쇄 화면이 열리면 프린터를 ‘PDF로 저장’으로 고르세요');
-    const path = folderPath(getState().meta.folders, note.folderId).replaceAll('/', ' / ');
-    void printNote({ title: title.trim(), sub: [path, `${dayKey(new Date(note.createdAt))} 작성`].filter(Boolean).join(' · '), html: editor.getHTML(), attachments: note.attachments })
-      .catch((e: Error) => toast(e.message || 'PDF로 내보내지 못했습니다'));
-  };
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} open={{ leave, flush, find: again, choose: setChoosing, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, replace: fixed ? undefined : () => again(true), choose: setChoosing, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
     </>
   );
 
@@ -468,12 +503,13 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
           ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} />
           : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
         {editor && choosing && <ChooseBar key={choosing} editor={editor} how={choosing} close={() => setChoosing(null)} />}
-        {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
+        {editor && finding > 0 && <FindBar editor={editor} again={finding} swap={swapping && !fixed} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
           {fork && !note.trashed && <ForkBar fork={fork} id={id} open={() => void flush().then(() => setComparing([fork.note.id, fork.copy.id]))} />}
           <Marks note={note} />
           {odd && !note.trashed && <p className="notice">더 새로운 Journal에서 쓴 서식이 있어 글자만 보입니다. 이 기기의 Journal을 새 버전으로 바꾸면 고칠 수 있습니다.</p>}
           <div className="title-row"><input
+            ref={titleBox}
             className="title-input"
             value={title}
             placeholder="제목"

@@ -26,6 +26,13 @@ export function useDusk(on: boolean) {
   }, [on]);
 }
 
+let hidden = false;
+/** 시계와 전지 표시, 아래쪽 이동 막대를 감추거나 다시 보인다. 앱에서만 쓴다. 브라우저는 F11을 스스로 맡는다. */
+export function fullScreen() {
+  hidden = !hidden;
+  void (hidden ? SystemBars.hide() : SystemBars.show());
+}
+
 /** 화면의 크기나 방향이 그 조건에 맞는지 */
 export const useMedia = (q: string) => {
   const [m, setM] = useState(() => matchMedia(q).matches);

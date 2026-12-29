@@ -26,12 +26,12 @@ export function PhoneMenu({ view, setView, sort, setSort: pick, add }: { view: V
   );
 }
 
-/** 새 폴더의 이름 */
-export function NewFolder({ done }: { done: (name: string) => void }) {
-  const [name, setName] = useState('');
+/** 새 폴더의 이름. initial이 있으면 그 이름을 고친다 */
+export function NewFolder({ done, initial = '' }: { done: (name: string) => void; initial?: string }) {
+  const [name, setName] = useState(initial);
   return (
     <form className="menu" onSubmit={(e) => { e.preventDefault(); if (name.trim()) done(name.trim()); }}>
-      <div className="field-row"><input data-focus value={name} onChange={(e) => setName(e.target.value)} placeholder="폴더 이름" aria-label="폴더 이름" enterKeyHint="done" /><button type="submit" className="btn" disabled={!name.trim()}>만들기</button></div>
+      <div className="field-row"><input data-focus value={name} onFocus={(e) => initial && e.target.select()} onChange={(e) => setName(e.target.value)} placeholder="폴더 이름" aria-label="폴더 이름" enterKeyHint="done" /><button type="submit" className="btn" disabled={!name.trim()}>{initial ? '바꾸기' : '만들기'}</button></div>
     </form>
   );
 }

@@ -191,15 +191,18 @@ await step('찾기 칸에 바로 커서가 들어간다', async () => {
 await step('메모 단축키', async () => {
   await P.evaluate(() => document.activeElement.blur());
   await card('가구').click();
-  await key('Control+p');
-  ok('Ctrl+P로 고정한다', await editor.getByRole('button', { name: '상단 고정 해제' }).count() === 1 && await editor.count() === 1);
-  await key('Control+p');
+  await key('Alt+q');
+  ok('Alt+Q로 고정한다', await editor.getByRole('button', { name: '상단 고정 해제' }).count() === 1 && await editor.count() === 1);
+  await key('Alt+q');
   ok('다시 누르면 풀린다', await editor.getByRole('button', { name: '상단 고정', exact: true }).count() === 1);
   await key('Alt+r');
-  ok('Alt+R로 읽기 모드를 켠다', await P.locator('.ProseMirror').getAttribute('contenteditable') === 'false');
+  ok('Alt+R은 이제 리마인더다', await P.locator('.popover').getAttribute('aria-label') === '리마인더' && await P.locator('.ProseMirror').getAttribute('contenteditable') === 'true');
+  await key('Escape');
+  await editor.getByRole('button', { name: '읽기 모드', exact: true }).click();
+  ok('읽기 모드는 단추로 켠다', await P.locator('.ProseMirror').getAttribute('contenteditable') === 'false');
   await key('Control+;');
   ok('읽기 모드에는 날짜를 넣지 않는다', await P.getByText('넣을 수 없습니다').count() === 1);
-  await key('Alt+r');
+  await editor.getByRole('button', { name: '읽기 모드 끄기' }).click();
   await P.locator('.ProseMirror').click();
   await key('Control+End');
   await P.keyboard.type(' ');
@@ -231,10 +234,10 @@ await step('메모 단축키', async () => {
   await key('Control+z');
   ok('Ctrl+Z로 되돌린다', (await titles()).includes('가구!') && await P.getByText('되돌렸습니다').count() === 1, (await titles()).join());
   await ctrlClick('조명', '바닥');
-  await key('Control+p');
+  await key('Alt+q');
   ok('고른 메모를 한꺼번에 고정한다', (await P.locator('.notes h2').first().innerText()).includes('고정됨') && (await titles()).slice(0, 2).sort().join() === '바닥,조명' && await picked() === '', (await titles()).join());
   await ctrlClick('조명', '바닥');
-  await key('Control+p');
+  await key('Alt+q');
   await ctrlClick('조명', '바닥');
   await key('Control+m');
   ok('고른 메모도 Ctrl+M으로 옮긴다', await P.locator('.popover .folder-menu').count() === 1);
@@ -256,14 +259,14 @@ await step('화면 옮기기', async () => {
   ok('Alt+1~5로 화면을 바꾼다', seen.join() === 'Reminders,Recent,Calendar,Proposal,Inbox', seen.join());
   await P.getByRole('button', { name: '목록형' }).click();
   const order = await titles();
-  await key('Alt+ArrowDown');
-  await key('Alt+ArrowDown');
+  await key('Alt+PageDown');
+  await key('Alt+PageDown');
   ok('목록에서는 커서가 움직인다', await P.evaluate(() => document.activeElement.getAttribute('aria-label')) === order[1] && await editor.count() === 0);
   await key('Enter');
-  await key('Alt+ArrowDown');
+  await key('Alt+PageDown');
   ok('메모를 연 상태에서는 다음 메모가 열린다', await opened() === order[2], `${await opened()} ${order}`);
-  await key('Alt+ArrowUp');
-  await key('Alt+ArrowUp');
+  await key('Alt+PageUp');
+  await key('Alt+PageUp');
   const first = await opened() || (await editor.locator('.ProseMirror').innerText()).trim(); // 제목이 없으면 첫 줄이 제목이다
   ok('이전 메모로도 간다', first === order[0], first);
   await key('Alt+4');
@@ -283,13 +286,13 @@ await step('편집 단축키가 소개한 대로 움직인다', async () => {
   const html = () => P.locator('.ProseMirror').innerHTML();
   await P.keyboard.type('글');
   const made = {};
-  for (const [k, tag] of [['Control+b', '<strong>'], ['Control+i', '<em>'], ['Control+u', '<u>'], ['Control+Shift+S', '<s>'], ['Control+Shift+H', '<mark']]) {
+  for (const [k, tag] of [['Control+b', '<strong>'], ['Control+i', '<em>'], ['Control+u', '<u>'], ['Alt+Shift+Digit5', '<s>'], ['Control+Shift+H', '<mark']]) {
     await key('Control+a');
     await key(k);
     made[k] = (await html()).includes(tag);
     await key(k);
   }
-  for (const [k, tag] of [['Control+Alt+2', '<h2>'], ['Control+Shift+Digit7', '<ol'], ['Control+Shift+Digit8', '<ul'], ['Control+Shift+Digit9', 'data-type="taskList"'], ['Control+Shift+B', '<blockquote>']]) {
+  for (const [k, tag] of [['Control+Alt+2', '<h2>'], ['Control+Shift+Digit7', '<ol'], ['Control+Shift+Digit8', '<ul'], ['Control+Shift+Digit9', 'data-type="taskList"'], ['Control+Shift+B', '<blockquote>'], ['Control+Shift+L', '<ul']]) {
     await key(k);
     made[k] = (await html()).includes(tag);
     await key(k);
@@ -302,7 +305,7 @@ await step('편집 단축키가 소개한 대로 움직인다', async () => {
 
 await step('Setting', async () => {
   await key('Control+/');
-  ok('Ctrl+/로 단축키 탭을 바로 연다', await settings.locator('.key-group').count() === 7 && await settings.getByText('Ctrl + Shift + F').isVisible());
+  ok('Ctrl+/로 단축키 탭을 바로 연다', await settings.locator('.key-group').count() === 9 && await settings.getByText('Ctrl + Shift + F').isVisible());
   await pc.shot('302-keys');
   await key('Control+n');
   ok('설정이 떠 있으면 메모를 건드리지 않는다', await editor.count() === 0);

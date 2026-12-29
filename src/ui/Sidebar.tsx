@@ -4,22 +4,24 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { lockWeb, webLock } from '../core/lock';
-import { allowed, folderOrder, insideOf, isRoot, NOTES, placeOf, TODO, type Note, type SortKey } from '../core/model';
+import { allowed, insideOf, isRoot, NOTES, placeOf, TODO, type Note, type SortKey, type Tag } from '../core/model';
 import { rankOf } from '../core/rank';
 import { nextDue } from '../core/reminders';
 import {
-  addTag, canNest, getState, moveToFolder, orderFolder, putAway, removeTag, renameFolder, renameTag, setSettings,
+  addTag, canNest, getState, moveToFolder, putAway, removeTag, renameFolder, renameTag, setSettings,
   setTrashed, tagNotes, useNotes, useStore
 } from '../core/store';
 import { isPending } from '../core/wiki';
 import { TABS, type WikiTab } from '../core/wikiDocs';
 import { clickSuppressed, installTouchGuard, useDrag } from './dnd';
 import { pickFolder, pressFolder, type FolderPicks } from './folderPick';
-import { FolderBar, RemoveFolders } from './app/FolderBar';
+import { FolderBar } from './app/FolderBar';
+import { FolderItems, folderSpot } from './app/FolderItems';
 import { CalMenu } from './CalMenu';
 import { flatFolders } from './menus';
 import { PopButton } from './Popover';
 import { askLogout } from './logout';
+import { openSpot, rightClick } from './spot';
 import { useSuggestions } from './SuggestView';
 import { SyncItem } from './Sync';
 import { useForks } from './useForks';
@@ -50,10 +52,6 @@ export const compareNotes = (sort: SortKey) => (a: Note, b: Note) =>
   : sort === 'created' ? b.createdAt - a.createdAt
   : sort === 'manual' ? rankOf(b) - rankOf(a) || b.createdAt - a.createdAt || a.id.localeCompare(b.id)
   : b.editedAt - a.editedAt;
-
-/** 다시 그려도 같은 묶음이 되게 */
-const singles = new Map<string, string[]>();
-const one = (id: string) => singles.get(id) ?? singles.set(id, [id]).get(id)!;
 
 /** 접힌 폴더 위에 끌고 이만큼 머물면 잠깐 펼친다 */
 const HOVER_MS = 650;
@@ -102,8 +100,6 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   const dragging = useDrag((d) => d?.kind ?? null);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  /** 폴더 메뉴에서 지우기를 눌러 안에 든 것을 어떻게 할지 묻는 중 */
-  const [dropping, setDropping] = useState<string | null>(null);
   /** 화살표를 눌러 펼친 폴더. 앱을 다시 열거나 휴대폰에서 목록을 닫으면 다시 접혀 있다. */
   const [wide, setWide] = useState<string[]>([]);
   /** 메모나 폴더를 끌어다 대고 있어 잠깐 펼친 폴더 */
@@ -196,14 +192,14 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   for (const { f } of folders) if (f.parentId && (!opened.has(f.parentId) || hidden.has(f.parentId)) && folders.some((x) => x.f.id === f.parentId)) hidden.add(f.id);
   const tags = meta.tags.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const confirmDelete = (text: string, run: () => void) => { if (window.confirm(text)) run(); };
+  const tagItems = (t: Tag, close: () => void) => (
+        <div className="menu">
+          <button type="button" className="menu-item" onClick={() => { close(); setRenaming(t.id); }}>이름 바꾸기</button>
+          <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`#${t.name} 태그를 지울까요? 메모는 지워지지 않습니다.`, () => { void removeTag(t.id); if (section.k === 'tag' && section.id === t.id) go({ k: 'inbox' }); }); }}>태그 지우기</button>
+        </div>
+  );
   /** To do와 Notes는 제목 줄이므로 그 아래 폴더부터 들여쓰기를 센다 */
   const indent = (depth: number) => ({ paddingLeft: Math.min(Math.max(depth - 1, 0), 10) * 14 });
-
-  /** 같은 자리에서 바로 위(-1)나 아래(1)에 있는 폴더 */
-  const beside = (id: string, d: number) => {
-    const row = folders.filter((x) => x.f.parentId === folders.find((y) => y.f.id === id)?.f.parentId).map((x) => x.f).sort(folderOrder);
-    return row[row.findIndex((f) => f.id === id) + d]?.id;
-  };
 
   const seen = folders.filter(({ f }) => !hidden.has(f.id)).map(({ f }) => f.id);
   const tree: ReactNode[] = [];
@@ -232,29 +228,17 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
     else
       tree.push(
         <div key={f.id}>
-          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${picks.ids.has(f.id) ? ' picked' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-order={on && kids ? 'up' : 'both'} style={indent(depth)}>
+          <div className={`side-item${section.k === 'folder' && section.id === f.id ? ' on' : ''}${picks.ids.has(f.id) ? ' picked' : ''}${over === target ? ' over' : ''}${edge && near === f.id ? ` drop-${edge}` : ''}`} data-drop={target} data-folder={f.id} onContextMenu={(e) => { const m = rightClick(e); if (m) folderSpot(f.id, picks, m.at, m.keyboard, () => setRenaming(f.id)); }} data-order={on && kids ? 'up' : 'both'} style={indent(depth)}>
             <button type="button" className={`twist${kids ? '' : ' none'}`} aria-label={`${f.name} ${on ? '접기' : '펼치기'}`} aria-expanded={on} tabIndex={kids ? 0 : -1} onClick={() => setFolderOpen(f.id, !on)}>
               {on ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
             <button type="button" className="side-link" title={tip(f.name)} data-drag-ok
               onClick={(e) => !clickSuppressed() && !(!room && pickFolder(e, f.id, seen, picks)) && go({ k: 'folder', id: f.id })}
-              onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => !room && pressFolder(e, f.id, f.name, picks)}>
               {on && kids ? <FolderOpen size={18} /> : <FolderIcon size={18} />}
               <span className="grow">{f.name}</span>
             </button>
-            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} className={moreClass(count[f.id])} icon={more(count[f.id])} shut={() => setDropping(null)}>
-              {(close) => dropping === f.id ? <RemoveFolders ids={one(f.id)} done={close} /> : (
-                <div className="menu">
-                  <button type="button" className="menu-item" onClick={() => { close(); setRenaming(f.id); }}>이름 바꾸기</button>
-                  {([[-1, '한 칸 위로'], [1, '한 칸 아래로']] as const).map(([d, label]) => {
-                    const to = beside(f.id, d);
-                    return <button type="button" key={label} className="menu-item" disabled={!to} onClick={() => { close(); if (to) void orderFolder(f.id, to, d > 0); }}>{label}</button>;
-                  })}
-                  <button type="button" className="menu-item" onClick={() => setDropping(f.id)}>폴더 지우기</button>
-                </div>
-              )}
-            </PopButton>}
+            {room ? tally(count[f.id]) : <PopButton label={`${f.name} 폴더 메뉴`} className={moreClass(count[f.id])} icon={more(count[f.id])}>{(close) => <FolderItems id={f.id} rename={() => setRenaming(f.id)} close={close} />}</PopButton>}
           </div>
         </div>
       );
@@ -296,18 +280,13 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
         renaming === t.id ? (
           <NameInput key={t.id} initial={t.name} placeholder="태그 이름" onDone={(v) => { setRenaming(null); if (v) void renameTag(t.id, v); }} />
         ) : (
-          <div key={t.id} className={`side-item${section.k === 'tag' && section.id === t.id ? ' on' : ''}${over === `tag:${t.id}` ? ' over' : ''}`} data-drop={`tag:${t.id}`}>
+          <div key={t.id} className={`side-item${section.k === 'tag' && section.id === t.id ? ' on' : ''}${over === `tag:${t.id}` ? ' over' : ''}`} data-drop={`tag:${t.id}`} onContextMenu={(e) => { const m = rightClick(e); if (m) openSpot(m.at, '태그 메뉴', (close) => tagItems(t, close), m.keyboard); }}>
             <button type="button" className="side-link" title={tip(`#${t.name}`)} onClick={() => !clickSuppressed() && go({ k: 'tag', id: t.id })}>
               <TagIcon size={17} />
               <span className="grow">{t.name}</span>
             </button>
             <PopButton label={`${t.name} 태그 메뉴`} className={moreClass(count[t.id])} icon={more(count[t.id])}>
-              {(close) => (
-                <div className="menu">
-                  <button type="button" className="menu-item" onClick={() => { close(); setRenaming(t.id); }}>이름 바꾸기</button>
-                  <button type="button" className="menu-item" onClick={() => { close(); confirmDelete(`#${t.name} 태그를 지울까요? 메모는 지워지지 않습니다.`, () => { void removeTag(t.id); if (section.k === 'tag' && section.id === t.id) go({ k: 'inbox' }); }); }}>태그 지우기</button>
-                </div>
-              )}
+              {(close) => tagItems(t, close)}
             </PopButton>
           </div>
         )

@@ -13,6 +13,9 @@ const near = (d: Drag) => d.x > innerWidth - Math.min(NEAR.x, innerWidth * 0.6) 
 
 const iconOf = (i: Item) => (i.k === 'note' ? (i.bell ? Bell : FileText) : i.k === 'event' ? CalendarDays : i.k === 'drive' && i.item.folder ? Folder : /\.(jpe?g|png|gif|webp|bmp|avif|heic)$/i.test(faceOf(i)?.name ?? '') ? Image : File);
 
+/** 단축키로 클립보드를 열고 닫는다. 올려 둔 것이 없으면 false */
+export const shelfKey: { current: (() => boolean) | null } = { current: null };
+
 /** 오른쪽 아래의 클립보드. 무엇을 끌면 놓을 자리가, 올려 둔 것이 있으면 단추가 나온다. */
 export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: boolean }) {
   const all = useShelf();
@@ -26,6 +29,8 @@ export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: 
   const [open, setOpen] = useState(false);
   useEffect(() => void openShelf(), []);
   useEffect(() => { if (!items.length) setOpen(false); }, [items.length]);
+  shelfKey.current = () => { if (items.length) setOpen(!open); return items.length > 0; };
+  useEffect(() => () => { shelfKey.current = null; }, []);
   if (taking)
     return (
       <div className={`shelf-zone${taking === 2 ? ' near' : ''}${over ? ' over' : ''}`} data-drop="shelf">
@@ -62,7 +67,7 @@ export function Shelf({ open: visit, phone }: { open: (i: Item) => void; phone: 
           <p className="dim">놓을 곳을 연 다음 여기에서 끌어다 놓으세요</p>
         </section>
       )}
-      <button type="button" className="shelf-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`클립보드, ${items.length}개`} title="클립보드"><ClipboardList size={22} /><span className="shelf-count">{items.length}</span></button>
+      <button type="button" className="shelf-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`클립보드, ${items.length}개`} title="클립보드 (Alt+V)"><ClipboardList size={22} /><span className="shelf-count">{items.length}</span></button>
     </div>
   );
 }

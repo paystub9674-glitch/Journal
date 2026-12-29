@@ -159,6 +159,8 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .bar-note .place-box { flex: 0 1000 auto; min-width: 34px; } .bar-note .place-box.with { gap: 2px; min-width: 66px; }
 .bar-note .top-actions { gap: 2px; margin-inline: auto; } .bar-note .editor-top > .grow { flex: 0 0 0; }
 .new-note { padding: 0 14px 0 10px; }
+.spot { position: fixed; pointer-events: none; }
+:is(.card, .row).cut { opacity: 0.45; }
 .topbar.picking { padding-block: 0; background: var(--accent-soft); } .topbar .head.select { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 2px; min-height: 57px; padding: 0; background: none; }
 .head.select b { white-space: nowrap; } .topbar .head.select .icon { flex: 0 1 40px; min-width: 28px; }
 .search-box { position: relative; flex: 1 1 0; min-width: 42px; margin-right: auto; }
@@ -462,6 +464,7 @@ html[data-keys] {
 .find-bar svg { flex: none; }
 .choose-bar { display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 18px; background: var(--accent-soft); font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .find-bar input { flex: 1; min-width: 0; height: 34px; }
+.find-bar.swap { flex-wrap: wrap; } .swap-row { flex: 1 0 100%; display: flex; align-items: center; gap: 6px; } .swap-row .btn { height: 34px; padding: 0 12px; white-space: nowrap; }
 .find-count { min-width: 48px; text-align: center; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .find-hit { background: color-mix(in srgb, var(--text) 24%, transparent); border-radius: 2px; }
 .find-hit.now { background: var(--accent); color: var(--accent-text); }

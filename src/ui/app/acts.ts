@@ -1,7 +1,7 @@
 /* 단축키로 하는 일 가운데 화면과 상관없는 것 */
 import { editors } from '../../editor/current';
 import type { Note } from '../../core/model';
-import { getState, toast, syncNow, setTrashed, isAway, takeOut, putAway, setPinned, setFav, setReadOnly } from '../../core/store';
+import { getState, toast, syncNow, setTrashed, isAway, takeOut, putAway, setPinned, setFav } from '../../core/store';
 import type { Cmd } from '../keys';
 
 /** 치던 글까지 저장하고 동기화한 뒤 어떻게 되었는지 알린다 */
@@ -30,16 +30,11 @@ export function insertText(text: string, id: string | undefined) {
   if (!editors.get(id)?.insert(text)) toast('읽기 모드이거나 잠겨진 메모라 넣을 수 없습니다');
 }
 
-type Act = Extract<Cmd, 'trash' | 'archive' | 'pin' | 'fav' | 'read'>;
-/** 단축키로 메모에 하는 일. 모두 그렇게 되어 있으면 되돌린다. say: 화면에 보이지 않는 메모라 말로 알린다 */
-export async function actOn(c: Act, ids: string[], list: Note[], say: boolean) {
+export type Act = Extract<Cmd, 'trash' | 'archive' | 'pin' | 'fav'>;
+/** 단축키로 메모에 하는 일. 모두 그렇게 되어 있으면 되돌린다 */
+export async function actOn(c: Act, ids: string[], list: Note[]) {
   if (c === 'trash') await setTrashed(ids, true);
   else if (c === 'archive') await (list.every(isAway) ? takeOut(ids) : putAway(ids));
   else if (c === 'pin') await setPinned(ids, !list.every((n) => n.pinned));
-  else if (c === 'fav') await setFav(ids, !list.every((n) => n.fav));
-  else {
-    const on = !list.every((n) => n.readOnly);
-    await Promise.all(ids.map((id) => setReadOnly(id, on)));
-    if (say) toast(on ? '읽기 모드로 바꿨습니다' : '읽기 모드를 껐습니다');
-  }
+  else await setFav(ids, !list.every((n) => n.fav));
 }

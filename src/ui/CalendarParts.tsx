@@ -85,16 +85,16 @@ function Row({ x, openNote, grab, view }: { x: CalItem; openNote: (id: string) =
   );
   if (x.event)
     return (
-      <div className={`cal-row ${t.cls}`} style={t.style} data-drop={`event:${x.key}`}>
+      <div className={`cal-row ${t.cls}`} style={t.style} data-item={x.key} data-drop={`event:${x.key}`}>
         <i className="cal-stripe" />
-        <button type="button" className="cal-open" aria-haspopup="dialog" data-drag-ok onPointerDown={(e) => grab(e, x)} onContextMenu={(e) => e.preventDefault()} onClick={() => !clickSuppressed() && view(x.event!)}>{text}</button>
+        <button type="button" className="cal-open" aria-haspopup="dialog" data-drag-ok onPointerDown={(e) => grab(e, x)} onClick={() => !clickSuppressed() && view(x.event!)}>{text}</button>
       </div>
     );
   const id = x.note!.id;
   return (
-    <div className={`cal-row ${x.kind}`}>
+    <div className={`cal-row ${x.kind}`} data-item={x.key}>
       <I size={17} className="cal-icon" />
-      <button type="button" className="cal-open" data-drag-ok={canDrag(x) || undefined} onPointerDown={(e) => grab(e, x)} onContextMenu={(e) => { if (canDrag(x)) e.preventDefault(); }} onClick={() => !clickSuppressed() && openNote(id)}>{text}</button>
+      <button type="button" className="cal-open" data-drag-ok={canDrag(x) || undefined} onPointerDown={(e) => grab(e, x)} onClick={() => !clickSuppressed() && openNote(id)}>{text}</button>
     </div>
   );
 }
@@ -110,7 +110,7 @@ function hours(x: CalItem): string {
  * 날짜를 누르면 뜨는 그날의 목록. 카드형에서 메모를 열 때와 같은 크기의 창이다.
  * J와 왼쪽 화살표는 전날, L과 오른쪽 화살표는 다음 날, 위아래 화살표는 고르기, Enter는 열기, C는 새 일정, E는 고른 일정 고치기
  */
-export function DayPop({ day, today, items, page, keys, go, openNote, view, edit, add, remind, close }: {
+export function DayPop({ day, today, items, page, keys, go, openNote, view, edit, add, remind, menu, close }: {
   day: string;
   today: string;
   items: CalItem[];
@@ -124,6 +124,8 @@ export function DayPop({ day, today, items, page, keys, go, openNote, view, edit
   edit: (e: FeedEvent) => void;
   add?: (date: string) => void;
   remind?: (date: string) => void;
+  /** 일정을 우클릭했을 때 */
+  menu: (e: React.MouseEvent) => void;
   close: () => void;
 }) {
   const notes = useNotes();
@@ -178,12 +180,12 @@ export function DayPop({ day, today, items, page, keys, go, openNote, view, edit
           {remind && <button type="button" className="icon" onClick={() => remind(day)} aria-label="이날 알림" title="그날 08시에 알림이 울리는 메모를 씁니다"><BellPlus size={20} /></button>}
           {add && <button type="button" className="icon" onClick={() => add(day)} aria-label="새 일정" title={page ? '새 일정' : '새 일정 (C)'}><CalendarPlus size={20} /></button>}
         </div>
-        <div className="day-list" ref={list}>
+        <div className="day-list" ref={list} onContextMenu={menu}>
           {items.map((x) => {
             const t = tone(x);
             const tied = x.event ? tiedNotes(notes, x.event).length : 0;
             return (
-              <button type="button" key={x.key} className={`day-row ${x.kind} ${t.cls}${x.key === at ? ' on' : ''}`} style={t.style} aria-current={x.key === at || undefined} onFocus={() => setAt(x.key)} onClick={() => open(x)}>
+              <button type="button" key={x.key} data-item={x.key} className={`day-row ${x.kind} ${t.cls}${x.key === at ? ' on' : ''}`} style={t.style} aria-current={x.key === at || undefined} onFocus={() => setAt(x.key)} onClick={() => open(x)}>
                 <span className="day-time">{hours(x)}</span>
                 <i className="cal-stripe" />
                 <span className="grow"><b>{x.title}</b>{(x.from || x.event?.where || x.kind === 'reminder') && <span className="dim">{[x.kind === 'reminder' && '리마인더', x.event?.where, x.from].filter(Boolean).join(' · ')}</span>}</span>
@@ -193,7 +195,7 @@ export function DayPop({ day, today, items, page, keys, go, openNote, view, edit
           })}
           {!items.length && <p className="empty">일정이 없습니다</p>}
         </div>
-        {!page && <p className="dim day-keys"><kbd>J</kbd> 전날 <kbd>L</kbd> 다음 날 <kbd>↑</kbd><kbd>↓</kbd> 고르기 {add && <><kbd>C</kbd> 새 일정 <kbd>E</kbd> 고치기</>}</p>}
+        {!page && <p className="dim day-keys"><kbd>J</kbd> 전날 <kbd>L</kbd> 다음 날 <kbd>↑</kbd><kbd>↓</kbd> 고르기 {add && <><kbd>C</kbd> 새 일정 <kbd>E</kbd> 고치기 <kbd>Delete</kbd> 지우기</>}</p>}
       </section>
     </Backdrop>
   );

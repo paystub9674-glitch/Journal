@@ -25,6 +25,7 @@ import { MoveBox } from './MoveBox';
 import { PopButton } from './Popover';
 import { saveAs } from './saveStream';
 import { carryItems, driveItem } from './shelf';
+import { openSpot, rightClick, type At } from './spot';
 
 const SORTS: Record<DriveSort, string> = { name: '이름순', new: '최근 수정순', big: '크기순' };
 /** 이보다 긴 글은 화면에서 고치기에 너무 느리다 */
@@ -50,6 +51,9 @@ function iconOf(x: DriveItem) {
   const way = wayOf(x.name);
   return m.startsWith('image/') ? FileImage : m.startsWith('video/') ? Film : m.startsWith('audio/') ? Music : way === 'page' || /\.csv$/i.test(x.name) ? FileSpreadsheet : way === 'other' ? FileIcon : FileText;
 }
+
+/** 단축키가 고르거나 커서를 둔 파일에 하는 일. 할 것이 없으면 false. Drive가 떠 있을 때만 있다 */
+export const driveKeys: { current: { remove: () => boolean; rename: () => boolean; more: () => boolean } | null } = { current: null };
 
 /** 드롭박스의 폴더와 파일. 파일은 누를 때 이 기기로 받는다. */
 export function DriveView({ path, go, bar, tools: toolBar, openSettings }: {
@@ -278,6 +282,68 @@ export function DriveView({ path, go, bar, tools: toolBar, openSettings }: {
     void change('옮기는 중', async () => { await moveDrive(x, dir); unpick(); return `‘${x.name}’${josa(x.name, '을')} ${to}`; });
   };
 
+  /** 파일이나 폴더 하나에 하는 일 */
+  const rowMenu = (x: DriveItem, close: () => void) => {
+    const have = !x.folder && kept.get(driveKey(x.path))?.rev === x.rev;
+    const item = (I: typeof Folder, label: string, f: () => void, danger = false) => <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={() => { close(); f(); }}><I size={17} /> {label}</button>;
+    return (
+      <div className="menu">
+        {!x.folder && !x.web && item(Download, '다운로드', () => download(x))}
+        {!x.folder && !x.web && isNative && item(Share2, '다른 앱으로 보내기', () => share(x))}
+        {!isFixed(x.path) && item(Pencil, '이름 바꾸기', () => setNaming(x))}
+        {!isFixed(x.path) && item(FolderInput, '다른 폴더로 옮기기', () => setMoving([x]))}
+        {have && item(HardDriveDownload, '이 기기에서만 비우기', () => void dropKept(x.path).then(reload))}
+        {!isFixed(x.path) && item(Trash2, '삭제', () => remove(x), true)}
+      </div>
+    );
+  };
+  /** 고른 것 여럿에 하는 일 */
+  const pickedMenu = (close: () => void) => {
+    const item = (I: typeof Folder, label: string, f: () => void, danger = false) => <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={() => { close(); f(); }}><I size={17} /> {label}</button>;
+    return (
+      <div className="menu">
+        <p className="menu-title">고른 것 {chosen.length}개</p>
+        {chosen.some((x) => !x.folder && !x.web) && item(Download, '다운로드', () => downloadAll(chosen))}
+        {!ours && item(FolderInput, '다른 폴더로 옮기기', () => setMoving(chosen))}
+        {!ours && item(Trash2, '삭제', () => removeAll(chosen), true)}
+      </div>
+    );
+  };
+  /** 우클릭하거나 단축키를 누른 자리에 메뉴를 연다. 고른 것 가운데 하나면 고른 것 모두의 메뉴다 */
+  const openMenu = (x: DriveItem, at: At, keyboard: boolean) => {
+    if (chosen.length > 1 && picked.has(x.path)) openSpot(at, '고른 것 메뉴', pickedMenu, keyboard);
+    else if (!x.folder || !isFixed(x.path)) openSpot(at, `${x.name} 메뉴`, (close) => rowMenu(x, close), keyboard);
+  };
+  /** 고른 것, 없으면 커서가 있는 줄 */
+  const aimed = () => {
+    if (chosen.length) return chosen;
+    const at = document.activeElement?.closest<HTMLElement>('.drive-list [data-id]')?.dataset.id;
+    return (items ?? []).filter((x) => x.path === at);
+  };
+  driveKeys.current = {
+    remove: () => {
+      const list = aimed();
+      if (!list.length) return false;
+      if (list.some((x) => isFixed(x.path))) toast('Journal이 쓰는 것은 지울 수 없습니다');
+      else removeAll(list);
+      return true;
+    },
+    rename: () => {
+      const [x, more] = aimed();
+      if (!x || more) return false;
+      if (isFixed(x.path)) toast('Journal이 쓰는 것은 이름을 바꿀 수 없습니다');
+      else setNaming(x);
+      return true;
+    },
+    more: () => {
+      const [x] = aimed();
+      const row = x && [...document.querySelectorAll<HTMLElement>('.drive-list [data-id]')].find((e) => e.dataset.id === x.path);
+      if (row) openMenu(x, row, true);
+      return !!row;
+    }
+  };
+  useEffect(() => () => { driveKeys.current = null; }, []);
+
   const parts = path.split('/').slice(1);
   const crumbs = (
     <nav className="crumbs" aria-label="지금 폴더">
@@ -391,12 +457,12 @@ export function DriveView({ path, go, bar, tools: toolBar, openSettings }: {
                   const I = iconOf(x);
                   const have = !x.folder && kept.get(driveKey(x.path))?.rev === x.rev;
                   return (
-                    <div className={`row drive-row${picked.has(x.path) ? ' picked' : ''}`} key={x.path} {...(canPick(x) && { 'data-id': x.path })} {...(x.folder && !isOurs(x.path) && { 'data-dir': x.path })}>
+                    <div className={`row drive-row${picked.has(x.path) ? ' picked' : ''}`} key={x.path} {...(canPick(x) && { 'data-id': x.path })} {...(x.folder && !isOurs(x.path) && { 'data-dir': x.path })} onContextMenu={(e) => { const m = rightClick(e); if (m) openMenu(x, m.at, m.keyboard); }}>
                       {canPick(x) ? (
                         <label className="drive-pick"><input type="checkbox" checked={picked.has(x.path)} aria-label={`${x.name} 고르기`}
                           onChange={() => {}} onClick={(e) => setPicked(pickByClick({ shiftKey: e.shiftKey, ctrlKey: true, metaKey: false }, x.path, order, picked, anchor)!)} /></label>
                       ) : <span className="drive-pick" />}
-                      <button type="button" className="drive-open" data-drag-ok onClick={(e) => click(e, x)} onPointerDown={(e) => press(e, x)} onContextMenu={(e) => { if (canPick(x) && !isMouse.current) e.preventDefault(); }}>
+                      <button type="button" className="drive-open" data-drag-ok onClick={(e) => click(e, x)} onPointerDown={(e) => press(e, x)}>
                         <I size={21} />
                         <span className="row-main">
                           <b>{x.name}</b>
@@ -405,19 +471,7 @@ export function DriveView({ path, go, bar, tools: toolBar, openSettings }: {
                       </button>
                       {(!x.folder || !isFixed(x.path)) && (
                         <PopButton label={`${x.name} 메뉴`} icon={<MoreVertical size={18} />}>
-                          {(close) => {
-                            const item = (I: typeof Folder, label: string, f: () => void, danger = false) => <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={() => { close(); f(); }}><I size={17} /> {label}</button>;
-                            return (
-                              <div className="menu">
-                                {!x.folder && !x.web && item(Download, '다운로드', () => download(x))}
-                                {!x.folder && !x.web && isNative && item(Share2, '다른 앱으로 보내기', () => share(x))}
-                                {!isFixed(x.path) && item(Pencil, '이름 바꾸기', () => setNaming(x))}
-                                {!isFixed(x.path) && item(FolderInput, '다른 폴더로 옮기기', () => setMoving([x]))}
-                                {have && item(HardDriveDownload, '이 기기에서만 비우기', () => void dropKept(x.path).then(reload))}
-                                {!isFixed(x.path) && item(Trash2, '삭제', () => remove(x), true)}
-                              </div>
-                            );
-                          }}
+                          {(close) => rowMenu(x, close)}
                         </PopButton>
                       )}
                     </div>

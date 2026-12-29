@@ -2,7 +2,8 @@
 import { useEffect, useRef } from 'react';
 import { isNative } from '../../core/native';
 
-const web = !isNative && typeof location !== 'undefined' && location.protocol.startsWith('http');
+/** 주소가 있는 화면. 뒤로 가기 글쇠(Alt+←)도 여기서 받는다 */
+export const web = !isNative && typeof location !== 'undefined' && location.protocol.startsWith('http');
 /** 방문 기록의 자리마다 적어 두는 차례. 처음 연 자리가 0이다 */
 const at = () => (history.state as { step?: number } | null)?.step;
 const label = (step: number) => ({ ...(history.state as object | null), step });

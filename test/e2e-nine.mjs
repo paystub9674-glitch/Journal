@@ -51,9 +51,9 @@ await step('계층형의 고정한 메모', async () => {
 await step('계층형에서 가운데 창으로 열기', async () => {
   await card('보통 메모').click();
   ok('처음에는 옆 칸에 열린다', await P.locator('.edit-pane .editor').count() === 1 && await P.locator('.modal').count() === 0);
-  await P.keyboard.press('Alt+t');
+  await P.keyboard.press('Control+Shift+T');
   await P.locator('.modal .editor').waitFor();
-  ok('Alt+T를 누르면 가운데 창으로 바뀐다', await P.locator('.edit-pane').count() === 0);
+  ok('Ctrl+Shift+T를 누르면 가운데 창으로 바뀐다', await P.locator('.edit-pane').count() === 0);
   await pc.shot('901-float');
   await P.keyboard.press('Escape');
   await P.waitForTimeout(200);
