@@ -179,7 +179,7 @@ const NOTE: Record<string, Fix> = {
   ledger: some(shape({ date: opt(isDay), time: some(opt(isClock)), kind: one('out', 'in', 'cancel'), amount: (v) => (isNum(v) ? v : isText(v) && /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replaceAll(',', '')) : undefined), cur: optText, shop: text, read: optText, item: optText, category: optText, method: optText, transfer: flag }, ['date', 'kind', 'amount'])),
   asked: some(list(shape({ id: opt(isText), at: time, what: text, why: optText, undo: opt(isObj), want: (v) => (v === undefined ? v : shape({ title: optText, body: optText, append: flag, trash: flag })(v)) }, ['id']))),
   heard: some(shape({ app: opt(isText), at: time }, ['app'])),
-  room: some(shape({ h: some(table(opt(isText))), rev: optText, s: optText, of: optText, past: some(texts) })), born: optText
+  room: some(shape({ h: some(table(opt(isText))), rev: optText, s: optText, of: optText, past: some(texts) })), born: optText, copyOf: optText
 };
 const noteOf = shape(NOTE, ['tags', 'attachments']);
 /** 때가 없던 옛 메모는 아는 것으로 채운다 */

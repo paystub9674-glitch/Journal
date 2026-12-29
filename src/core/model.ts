@@ -262,6 +262,8 @@ export interface Note {
   heard?: { app: string; at: number };
   /** 1차 로그인한 화면에 건넨 메모에 붙는 표. 원래 메모에는 없다 */
   room?: Stamp;
+  /** 겹친 수정본이면 원래 메모의 id. 견주어 보고 둘 다 남기기로 했으면 빈 글자다(forks.ts) */
+  copyOf?: string;
   /** 1차 로그인한 화면에서 만든 메모면 그 방(room/info.ts) */
   born?: string;
   createdAt: number;

@@ -22,6 +22,7 @@ import { PopButton } from './Popover';
 import { askLogout } from './logout';
 import { useSuggestions } from './SuggestView';
 import { SyncItem } from './Sync';
+import { useForks } from './useForks';
 
 export type Section =
   | { k: 'inbox' } | { k: 'reminders' } | { k: 'favourite' } | { k: 'recent' } | { k: 'calendar' } | { k: 'suggest' } | { k: 'archive' } | { k: 'trash' }
@@ -142,6 +143,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   }, [over, near, edge, dragging]);
 
   const auth = useStore((s) => !!s.auth);
+  const forks = useForks().length;
   /** 8.7까지 QR로 모든 메모를 열어 둔 기기도 2차 로그인을 할 수 있게 한다 */
   const lite = useStore((s) => s.safe.lite);
   const folders = useMemo(() => flatFolders(meta.folders), [meta.folders]);
@@ -328,7 +330,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
       {item({ k: 'trash' }, <Trash2 size={19} />, 'Deleted', 'trash')}
       <SyncItem openSettings={openSettings} />
       {webLock() && <div className="side-item"><button type="button" className="side-link" title={tip('잠그기')} onClick={() => lockWeb()}><LockKeyhole size={19} /><span className="grow">잠그기</span></button></div>}
-      <div className="side-item"><button type="button" className="side-link" title={tip('Setting')} onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span></button></div>
+      <div className="side-item"><button type="button" className="side-link" title={tip('Setting')} onClick={() => openSettings()}><Gear size={19} /><span className="grow">Setting</span>{forks > 0 && <span className="count" title={`겹친 글 ${forks}개`} aria-label={`겹친 글 ${forks}개`}>{forks}</span>}</button></div>
       {door}
     </nav>
   );

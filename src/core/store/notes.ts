@@ -2,6 +2,7 @@
 import type { JSONContent } from '@tiptap/core';
 import { getRec, updateRec, putRecs, versionsOf, dropFile, type Rec, type VersionBody } from '../db';
 import { diaryOf, newDiary, ledgerTitle } from '../diary';
+import { copyTitle } from '../forks';
 import { unbury, bury } from '../gone';
 import { loadBody, heldByVersions } from '../history';
 import { log } from '../log';
@@ -103,7 +104,7 @@ export const setReadOnly = (id: string, readOnly: boolean) => mutate(id, (n) => 
 
 /** 입력을 저장하기 직전에 다른 기기의 수정이 들어와 있으면, 덮어쓰기 전에 사본으로 남긴다 */
 export const forkCopy = (n: Note) =>
-  addNote({ ...n, id: uid(), title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined });
+  addNote({ ...n, id: uid(), copyOf: n.id, title: copyTitle(n.title), reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined });
 
 /** 직접 정한 순서에서 anchor 메모의 바로 위나 아래로 옮긴다. order는 지금 보이는 차례 */
 export const placeNotes = async (ids: string[], anchor: string, after: boolean, order: string[]) => {

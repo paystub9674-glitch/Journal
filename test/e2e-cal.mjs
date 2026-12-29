@@ -197,6 +197,32 @@ await step('왼쪽 메뉴', async () => {
   await settle(P);
 });
 
+await step('기기마다 켜 둔 프리셋을 기억한다', async () => {
+  const box = (p) => p.locator('.cal-menu').getByLabel('업무만');
+  const again = async (p) => { await p.reload(); await link(p, 'Calendar').click(); await box(p).waitFor(); };
+  await box(P).uncheck();
+  await P.waitForTimeout(200);
+  await again(P);
+  ok('다시 열어도 끈 것이 꺼져 있다', !await box(P).isChecked());
+  // 창을 하나 더 열어 거기서 켜고, 먼저 연 창에서는 다른 설정을 바꾼다
+  const W = await pc.ctx.newPage();
+  await W.goto(P.url());
+  await link(W, 'Calendar').click();
+  await box(W).check();
+  await W.waitForTimeout(200);
+  await P.locator('.cal-menu').getByRole('button', { name: '연간 보기' }).click();
+  await P.locator('.cal-mini').first().waitFor();
+  await P.waitForTimeout(200);
+  await W.close();
+  await again(P);
+  ok('다른 창에서 켠 것을 이 창이 되돌리지 않는다', await box(P).isChecked());
+  ok('보던 보기도 기억한다', await P.locator('.cal-mini').count() > 0);
+  await P.locator('.cal-menu').getByRole('button', { name: '월간 보기' }).click();
+  await P.getByRole('button', { name: '오늘', exact: true }).click();
+  await chip(P, '현장 확인').waitFor();
+  await settle(P);
+});
+
 await step('PC에서 일정 고치기', async () => {
   await chip(P, '현장 확인').click();
   await P.locator('.event-card').waitFor();

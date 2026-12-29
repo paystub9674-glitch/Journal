@@ -2,6 +2,7 @@
 import { getFile, putFile, updateRec, allRecs, dropFile, getRec, kvGet, kvUpdate, type Rec } from '../db';
 import { Dropbox, DbxError, pool } from '../dropbox';
 import { updateGone, mergeGone, sameGone, loadGone, mark, isDead, wrote, isRisen, revive, putGone, keepLost, loadGraves, isNews, isOld, dropGraves, type GoneMap, type GoneRec } from '../gone';
+import { copyTitle } from '../forks';
 import { dropHistory, heldByVersions } from '../history';
 import { log } from '../log';
 import { undelete } from '../lost';
@@ -166,7 +167,7 @@ export async function takeStray(path: string, n: Note): Promise<void> {
   const twin = (await getRec(n.id))?.note;
   if (!twin || mark(twin) !== mark(n)) {
     const id = `copy-${hash(`${path}\n${mark(n)}`)}`;
-    const copy: Note = { ...n, id, title: `${n.title || '제목 없음'} (겹친 수정본)`, reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined };
+    const copy: Note = { ...n, id, copyOf: n.id, title: copyTitle(n.title), reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined };
     if (!isDead((await loadGone()).gone[id])) {
       await updateRec(id, (r) => r ?? { id, note: copy, base: null, rev: null, dirty: true });
       await log('copy', [copy], '드롭박스에 이름이 다른 사본이 있어 따로 남겼습니다');

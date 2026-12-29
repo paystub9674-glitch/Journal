@@ -171,7 +171,7 @@ async function takeNote(c: Crossing, id: string): Promise<boolean> {
   const g = c.gone[id];
   const copy = async (n: Note, key: Note, why: string) => {
     const at = `copy-${hash(`${c.room.id}\n${id}\n${mark(key)}`)}`;
-    if (!isBlank(n) && !isDead(c.gone[at])) await leaveCopy(housed(c, { ...n, born: c.room.id }), n.web, at, why);
+    if (!isBlank(n) && !isDead(c.gone[at])) await leaveCopy(housed(c, { ...n, id, born: c.room.id }), n.web, at, why);
   };
   const plain = async (from: Note | null) => {
     const had = new Set(from ? noteFiles(from) : []);

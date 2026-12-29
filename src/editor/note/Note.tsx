@@ -23,6 +23,8 @@ import { SheetView } from '../../sheet/SheetView';
 import { nodeFor, filesIn } from '../../ui/carry';
 import { LinkedEvents } from '../../ui/EventLinks';
 import { pickFiles, saveBlob } from '../../ui/files';
+import { Compare, ForkBar } from '../../ui/Forks';
+import { useForkOf } from '../../ui/useForks';
 import { Chips } from '../../ui/NoteView';
 import { printNote } from '../../ui/printNote';
 import { VaultForm } from '../../ui/VaultForm';
@@ -144,6 +146,9 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
   const [choosing, setChoosing] = useState<Choosing | null>(null);
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
   const [past, setPast] = useState(false);
+  /** 두 기기에서 함께 고쳐 겹친 글과, 그것을 견주는 중인 짝 */
+  const fork = useForkOf(id);
+  const [comparing, setComparing] = useState<[string, string] | null>(null);
   /** 제목과 본문을 고칠 수 없는지 */
   /** 이 앱이 모르는 서식이 들어 있어 글자만 보이는지 */
   const [odd, setOdd] = useState(() => isOdd(initial));
@@ -456,7 +461,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
 
   return (
     <EditorContext.Provider value={ctx}>
-      <div className={`editor${inline ? ' inline' : ''}`} data-note={id} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past}>
+      <div className={`editor${inline ? ' inline' : ''}`} data-note={id} data-color={note.color} role={inline ? undefined : 'dialog'} aria-label="메모 편집" inert={!!sheet || !!page || past || !!comparing}>
         {top && !sheet && !page && !past ? createPortal(head, top) : head}
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
@@ -465,6 +470,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
         {editor && choosing && <ChooseBar key={choosing} editor={editor} how={choosing} close={() => setChoosing(null)} />}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
+          {fork && !note.trashed && <ForkBar fork={fork} id={id} open={() => void flush().then(() => setComparing([fork.note.id, fork.copy.id]))} />}
           <Marks note={note} />
           {odd && !note.trashed && <p className="notice">더 새로운 Journal에서 쓴 서식이 있어 글자만 보입니다. 이 기기의 Journal을 새 버전으로 바꾸면 고칠 수 있습니다.</p>}
           <div className="title-row"><input
@@ -497,6 +503,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
       {sketching && createPortal(<AskSketch pick={(m, under) => void addDrawing(m, under)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
       {dropping && editor && <DropCard note={id} url={dropping} web={web?.[dropping]} name={web?.[dropping]?.title ?? hostOf(dropping)} editor={editor} flush={flush} close={() => setDropping(null)} />}
       {past && <Fence where="이전 버전" close={() => setPast(false)}><Versions note={note} phone={phone} close={() => setPast(false)} /></Fence>}
+      {comparing && <Fence where="겹친 글 견주기" close={() => setComparing(null)}><Compare at={comparing} close={() => setComparing(null)} settled={(how) => { if (how !== 'both' && id === comparing[1]) openNote(comparing[0]); }} /></Fence>}
       {page && web?.[page] && <Fence where="저장한 페이지" close={() => setPage(null)}><PageView url={page} page={web[page]} onClose={() => setPage(null)} /></Fence>}
       {pics && <Fence where="페이지의 이미지" close={() => setPics(null)}><PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} /></Fence>}
     </EditorContext.Provider>

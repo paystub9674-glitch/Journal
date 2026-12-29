@@ -1,6 +1,6 @@
 /* 화면이 보는 상태 하나와 설정, 화면 아래에 뜨는 말. 다른 부분이 모두 여기에 기댄다 */
 import { useSyncExternalStore } from 'react';
-import { kvSet, type FeedRec, type WikiFile } from '../db';
+import { kvUpdate, type FeedRec, type WikiFile } from '../db';
 import type { Auth } from '../dropbox';
 import type { Where } from '../keys';
 import { allowed, emptyMeta, folderTree, inReach, insideOf, type SortKey, type Note, type Meta } from '../model';
@@ -215,6 +215,7 @@ let carryLook: () => void = () => {};
 export const onLook = (f: () => void) => (carryLook = f);
 export async function setSettings(p: Partial<Settings>) {
   set({ settings: { ...state.settings, ...p } });
-  await kvSet('settings', state.settings);
+  // 창을 두 개 열어 두었을 때 다른 창에서 바꾼 설정을 이 창이 들고 있던 옛것으로 되돌리지 않게, 바꾼 것만 적는다
+  await kvUpdate<Partial<Settings>>('settings', state.settings, (s) => ({ ...s, ...p }));
   if (state.safe.room) carryLook();
 }

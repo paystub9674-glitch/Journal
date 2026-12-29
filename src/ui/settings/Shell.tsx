@@ -6,6 +6,8 @@ import { useStore, setSettings, type Theme } from '../../core/store';
 import { BackupPart } from '../BackupPart';
 import { useDevice } from '../device';
 import { TwinPart, LostPart, LogPart } from '../FindPart';
+import { ForkPart } from '../Forks';
+import { useForks } from '../useForks';
 import { TrashPart } from './trash';
 import { FingerPart } from '../FingerPart';
 import { FeedSettings } from '../FeedSettings';
@@ -26,7 +28,7 @@ export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe' | 'find';
 type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'claude' | 'phone' | 'keys';
 const TABS: [Tab, string, LucideIcon, string][] = [
   ['look', '일반', Palette, '화면 테마, 버전'],
-  ['sync', '동기화', Cloud, '드롭박스, 이 기기의 이름'],
+  ['sync', '동기화', Cloud, '드롭박스, 겹친 글, 이 기기의 이름'],
   ['notes', '메모', NotebookPen, '웹페이지 저장, 글자 인식'],
   ['cal', '캘린더', CalendarDays, '보여 줄 캘린더와 구독'],
   ['bell', '알림', Bell, '알림 허용, 프로그램 알림'],
@@ -48,6 +50,9 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
   const off = useStore((s) => s.sync.status === 'off' || s.sync.status === 'lost');
   const bad = useStore((s) => s.bad.length > 0 || s.sync.status === 'error' || s.sync.status === 'lost');
   const { phone } = useDevice();
+  const forks = useForks().length;
+  /** 겹친 글이 있으면 맨 위에 보인다. 다 고른 뒤에도 창을 닫을 때까지는 그 자리에 둔다 */
+  const first = useRef(forks > 0);
   /** 1차 로그인한 화면에서는 단축키 소개만 연다 */
   const room = useStore((s) => !!s.safe.room);
   const tabs = room ? TABS.filter(([k]) => k === 'keys') : TABS;
@@ -82,7 +87,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
             <div className="settings-tabs" role={phone ? undefined : 'tablist'} aria-orientation={phone ? undefined : 'vertical'} aria-label="설정 갈래" onKeyDown={phone ? undefined : move}>
               {tabs.map(([k, l, Icon, what]) => (
                 <button type="button" key={k} role={phone ? undefined : 'tab'} aria-selected={phone ? undefined : at === k} tabIndex={phone || at === k ? 0 : -1} className={at === k ? 'on' : ''} onClick={() => setTab(k)}>
-                  <Icon size={18} /><span className="grow">{l}{phone && <small className="dim">{what}</small>}</span>{k === 'sync' && bad && <i className="dot-bad" aria-label="확인할 것이 있습니다" />}
+                  <Icon size={18} /><span className="grow">{l}{phone && <small className="dim">{what}</small>}</span>{k === 'sync' && forks > 0 && <span className="count" title={`겹친 글 ${forks}개`}>{forks}</span>}{k === 'sync' && bad && <i className="dot-bad" aria-label="확인할 것이 있습니다" />}
                 </button>
               ))}
             </div>
@@ -102,7 +107,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
                   <VersionPart />
                 </>
               )}
-              {at === 'sync' && <><DropboxPart /><BadPart /><DevicePart /></>}
+              {at === 'sync' && <>{first.current && <ForkPart open={open} />}<DropboxPart /><BadPart />{!first.current && <ForkPart open={open} />}<DevicePart /></>}
               {at === 'notes' && <><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
               {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}<AlertPart /></>}

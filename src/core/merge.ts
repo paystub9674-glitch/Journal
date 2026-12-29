@@ -18,7 +18,8 @@ const GROUPS: (keyof Note)[][] = [
   ['unseen'],
   ['alert'],
   ['ledger'],
-  ['asked']
+  ['asked'],
+  ['copyOf']
 ];
 /** 두 기기에서 더하고 뺀 것을 모두 살리는 묶음 */
 const SETS = ['tags', 'keywords', 'autoKeywords', 'hiddenKeywords', 'related'] as const;

@@ -1,6 +1,7 @@
 /* 메모와 첨부 받기, 합치기, 올리기 */
 import { updateRec, dropFile, kvGet, markFilesPending, kvSet, getRec, editRecs, allRecs, pendingFileIds, getFile, putFile } from '../db';
 import { Dropbox, DbxError, pool, type WriteMode } from '../dropbox';
+import { copyTitle } from '../forks';
 import { loadGone, mark, loadGraves, isDead, isRisen, wrote, revive, type GoneMap } from '../gone';
 import { log } from '../log';
 import { sameNote, mergeNote } from '../merge';
@@ -31,7 +32,8 @@ export async function leaveCopy(l: Note, web: Note['web'], id: string = uid(), w
   const copy: Note = {
     ...l,
     id,
-    title: `${l.title || '제목 없음'} (겹친 수정본)`,
+    copyOf: l.id,
+    title: copyTitle(l.title),
     reminder: null,
     snoozeAt: null,
     firedAt: null,
