@@ -1,15 +1,15 @@
-import { BookOpen, Download, ExternalLink, Globe, Images, RotateCw, Save, Trash2 } from 'lucide-react';
+import { BookOpen, Download, ExternalLink, Eye, Globe, Images, RotateCw, Save, Trash2 } from 'lucide-react';
 import { useEffect, useReducer } from 'react';
 import type { Note, WebPage } from '../core/model';
-import { dropPage } from '../core/store';
+import { dropPage, setWeb, showWeb, unlinked } from '../core/store';
 import { isUrlOnly, urlsOf } from '../core/urls';
 import { fileSize } from '../editor/nodeViews';
 import { PopButton } from '../ui/Popover';
-import { askFull, capturing, onCapture } from './capture';
+import { askFull, capturing, onCapture, webSoon } from './capture';
 import { canGrab, useGrabber } from './grab';
 import { InlinePage } from './PageView';
 
-const hostOf = (url: string) => {
+export const hostOf = (url: string) => {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
   } catch {
@@ -17,9 +17,9 @@ const hostOf = (url: string) => {
   }
 };
 
-/** 이 메모에서 보여 줄 주소: 본문에 있는 것과, 본문에서는 뺐지만 저장해 둔 것 */
+/** 이 메모에서 보여 줄 주소: 본문에 있는 것과, 예전에 본문에서는 뺐지만 저장해 둔 것 */
 export const webOf = (note: Note, web: Note['web']): [string, WebPage | undefined][] => {
-  const urls = new Set([...urlsOf(note), ...Object.entries(web ?? {}).filter(([, w]) => w.file || note.locked).map(([u]) => u)]);
+  const urls = new Set([...urlsOf(note), ...Object.entries(web ?? {}).filter(([u, w]) => (w.file || note.locked) && !unlinked(note.id, u)).map(([u]) => u)]);
   return [...urls].map((u) => [u, web?.[u]]);
 };
 
@@ -40,10 +40,10 @@ function stateText(note: Note, w: WebPage | undefined, busy: boolean): string {
 }
 
 /** 본문 아래에 붙는 웹페이지 카드 */
-export function WebCards({ note, web, open, pics }: { note: Note; web: Note['web']; open: (url: string) => void; /** 페이지의 이미지를 골라 저장한다 */ pics: (url: string) => void }) {
+export function WebCards({ note, web, open, pics, drop }: { note: Note; web: Note['web']; open: (url: string) => void; /** 페이지의 이미지를 골라 저장한다 */ pics: (url: string) => void; /** 썸네일을 지울지 묻는다 */ drop: (url: string) => void }) {
   useGrabber();
   const now = useCapturing();
-  const all = webOf(note, web);
+  const all = webOf(note, web).filter(([, w]) => !w?.hide);
   if (!all.length) return null;
   // 본문이 주소뿐이면 저장한 페이지가 곧 본문이다. 첨부처럼 따로 열지 않고 바로 펼쳐 보인다.
   const pages = isUrlOnly(note) ? all.filter(([, w]) => w?.file) : [];
@@ -70,11 +70,13 @@ export function WebCards({ note, web, open, pics }: { note: Note; web: Note['web
             {w?.file ? <button type="button" className="web-main" onClick={() => open(url)} aria-label={`${w.title ?? hostOf(url)} 저장한 페이지 보기`}>{main}</button>
               : <a className="web-main" href={url} target="_blank" rel="noopener noreferrer">{main}</a>}
             <span className="web-tools">
+            {w?.error && !busy && !note.trashed && canGrab() && <button type="button" className="icon small" onClick={() => void setWeb(note.id, url, { error: undefined, tries: undefined, refused: undefined }).then(() => webSoon(0))} aria-label="다시 가져오기" title="다시 가져오기"><RotateCw size={17} /></button>}
             {!note.trashed && !note.locked && !w?.file && !w?.want && (
               <button type="button" className="icon small" onClick={() => void askFull(note.id, url)} disabled={busy} aria-label="페이지 저장" title="페이지 전체 저장 (MHTML)"><Save size={17} /></button>
             )}
             {w?.file && <a className="icon small" href={url} target="_blank" rel="noopener noreferrer" aria-label="인터넷에서 열기" title="인터넷에서 열기"><ExternalLink size={17} /></a>}
             {!note.trashed && <button type="button" className="icon small" onClick={() => pics(url)} aria-label="페이지 이미지 일괄 저장" title="페이지에 있는 이미지를 골라 한꺼번에 저장"><Images size={17} /></button>}
+            {!note.trashed && !note.locked && <button type="button" className="icon small" onClick={() => drop(url)} aria-label="썸네일 지우기" title="썸네일 지우기"><Trash2 size={17} /></button>}
             </span>
           </div>
         );
@@ -84,7 +86,7 @@ export function WebCards({ note, web, open, pics }: { note: Note; web: Note['web
 }
 
 /** 메모 맨 위의 웹페이지 메뉴 */
-export function WebMenu({ note, web, open, pics, save }: { note: Note; web: Note['web']; open: (url: string) => void; pics: (url: string) => void; save: (url: string, w: WebPage) => void }) {
+export function WebMenu({ note, web, open, pics, save, drop }: { note: Note; web: Note['web']; open: (url: string) => void; pics: (url: string) => void; save: (url: string, w: WebPage) => void; drop: (url: string) => void }) {
   useGrabber();
   const now = useCapturing();
   const list = webOf(note, web);
@@ -112,6 +114,7 @@ export function WebMenu({ note, web, open, pics, save }: { note: Note; web: Note
                 ) : !note.locked ? item(<Save size={17} />, busy ? '저장하는 중…' : w?.want ? '저장을 기다리는 중' : '페이지 전체 저장 (MHTML)', () => void askFull(note.id, url), busy || !!w?.want)
                   : <p className="dim pad">잠금을 해제하면 저장할 수 있습니다</p>}
                 {!note.trashed && item(<Images size={17} />, '페이지 이미지 일괄 저장', () => pics(url))}
+                {!note.trashed && !note.locked && (w?.hide ? item(<Eye size={17} />, '썸네일 다시 보이기', () => void showWeb(note.id, url).then(() => webSoon(0))) : item(<Trash2 size={17} />, '썸네일 지우기', () => drop(url)))}
               </div>
             );
           })}

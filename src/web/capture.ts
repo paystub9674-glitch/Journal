@@ -2,12 +2,22 @@ import type { Note, WebPage } from '../core/model';
 import { getState, savePage, setWeb } from '../core/store';
 import { isUrlOnly, urlsOf } from '../core/urls';
 import { canGrab, get, snap, type Got } from './grab';
-import { biggestImage, pageText, parseMhtml, type Archive } from './mhtml';
+import { biggestImage, pageText, parseMhtml, textOf, type Archive } from './mhtml';
 
 /** 아직 쓰고 있는 메모의 주소는 다 적을 때까지 기다린다 */
 const TYPING = 5000;
 const RETRY = 30 * 60_000;
 const TRIES = 3;
+/** 사이트가 막으면 몇 시간 뒤, 다음 날에 다시 해 본다 */
+const LATER = [3 * 3_600_000, 24 * 3_600_000];
+/** 같은 사이트의 페이지를 잇달아 열지 않는다. 막은 적이 있는 사이트는 더 띄운다. */
+const GAP = 2000;
+const WALL_GAP = 60_000;
+/** 9.0 전에 막혀서 그만둔 것. 이제는 다른 방법이 있으므로 한 번 더 해 본다. */
+const GAVE_UP = /^사이트가 거절했습니다\(오류 \d+\)$/;
+
+const resting = (w: WebPage, now: number) =>
+  !!w.error && !GAVE_UP.test(w.error) && ((w.tries ?? 0) >= TRIES || now - w.at < (w.refused ? LATER[(w.tries ?? 1) - 1] ?? RETRY : RETRY));
 
 export interface Job {
   id: string;
@@ -30,11 +40,12 @@ export function pickJobs(notes: Note[], now: number, from: number, opened: Set<s
     const only = isUrlOnly(n);
     for (const url of urls) {
       const w = n.web?.[url];
+      if (w?.hide) continue;
       const full = w?.want === true || (!w?.file && (w?.want ?? only));
       const info = !w || (!w.title && !w.site);
       if (!full && !info) continue;
       if (n.editedAt < from && !opened.has(n.id) && !w?.want) continue;
-      if (w?.error && ((w.tries ?? 0) >= TRIES || now - w.at < RETRY)) continue;
+      if (w && resting(w, now)) continue;
       if (now - n.editedAt < TYPING && !w?.want) {
         wait = true;
         continue;
@@ -121,43 +132,76 @@ const fileName = (url: string) => {
 
 /** 없는 페이지. 통째로 저장해도 안내 화면만 남으므로 저장하지 않는다. */
 class Gone extends Error {}
+/** 사람이 연 것이 아니라고 보고 막았다. 429와 430(Shopify)이 많다. */
+class Refused extends Error {
+  constructor(readonly status?: number) { super('사이트가 막고 있습니다'); }
+}
+const WALL = /^(just a moment|attention required|access denied|pardon our interruption|robot check|request rejected|security check|verify(ing)? (you are|your connection)|are you (a )?(human|robot)|(403|429|430) |잠시만 기다리)/i;
+const WALL_TEXT = /connection needs to be verified before you can proceed|checking (if the site connection is secure|your browser before)|verify you are (a )?human/i;
+/** 페이지 대신 나온 '사람인지 확인하는 중' 화면인지 */
+export const isWall = (title: string | undefined, text = '') => text.length < 2000 && (WALL.test(title?.trim() ?? '') || WALL_TEXT.test(text));
 
 async function info(url: string): Promise<Partial<WebPage> & { html: boolean }> {
   const g = await get(url, HTML_MAX);
   if (g.status === 404 || g.status === 410) throw new Gone('없는 페이지입니다');
-  if (g.status >= 400) throw new Error(`사이트가 거절했습니다(오류 ${g.status})`);
+  if (g.status >= 400) throw new Refused(g.status);
   const site = new URL(g.url).hostname.replace(/^www\./, '');
   if (/^image\//.test(g.type)) return { title: fileName(g.url), site, thumb: await shrink(g.body), html: false };
   if (g.type && !/html|xml/i.test(g.type)) return { title: fileName(g.url), site, html: false };
   const { image, ...x } = readInfo(await decodeHtml(g), g.url);
+  if (isWall(x.title)) throw new Refused();
   const pic = image && (await get(image, IMAGE_MAX).catch(() => null));
   return { ...x, thumb: pic && pic.status < 400 ? await shrink(pic.body) : undefined, html: true };
 }
 
-/** 주소 하나를 가져와 메모에 적는다 */
+/** 막은 적이 있는 사이트. 다음부터는 바로 브라우저로 연다. */
+const tough = new Set<string>();
+/** 사이트마다 다음에 열어도 되는 때 */
+const free = new Map<string, number>();
+const hostAt = (url: string) => new URL(url).hostname;
+
+/** 통째로 받은 페이지에서 제목과 그림을 읽는다 */
+async function infoIn(a: Archive, url: string, pictured: boolean): Promise<Partial<WebPage>> {
+  const { image, ...x } = readInfo(textOf(a.root), a.url && /^https?:/.test(a.url) ? a.url : url);
+  if (isWall(x.title ?? a.title, pageText(a, 2000))) throw new Refused();
+  if (pictured) return x;
+  const own = image && a.parts.find((p) => p.loc === image && /^image\//.test(p.type));
+  const pic = own ? new Blob([own.bytes], { type: own.type }) : image && (await get(image, IMAGE_MAX).then((g) => (g.status < 400 ? g.body : null), () => null));
+  const big = pic ? null : biggestImage(a);
+  return { ...x, title: x.title ?? (a.title || undefined), thumb: (pic && (await shrink(pic))) || (big ? await shrink(big) : undefined) };
+}
+
+/** 주소 하나를 가져와 메모에 적는다. 사이트가 막으면 사람이 여는 것과 같은 브라우저 화면으로 다시 연다. */
 export async function grabOne({ id, url, full }: Job): Promise<void> {
   const had = getState().notes.find((n) => n.id === id)?.web?.[url];
+  const host = hostAt(url);
+  const clean = { error: undefined, tries: undefined, refused: undefined };
+  let status: number | undefined;
   try {
-    // 로그인해야 보이는 페이지는 제목을 따로 읽지 못해도 통째로는 저장할 수 있다
-    const x = await info(url).catch((e: Error) => {
+    const x = tough.has(host) ? null : await info(url).catch((e: Error) => {
+      if (e instanceof Refused) {
+        tough.add(host);
+        status = e.status;
+        return null;
+      }
+      // 로그인해야 보이는 페이지는 제목을 따로 읽지 못해도 통째로는 저장할 수 있다
       if (full && !(e instanceof Gone)) return { html: true } as Awaited<ReturnType<typeof info>>;
       throw e;
     });
-    const { html, ...found } = x;
-    if (full && !html) return await setWeb(id, url, { ...found, want: false, error: undefined });
-    if (!full) return await setWeb(id, url, { ...found, error: undefined, tries: undefined });
+    const { html, ...found } = x ?? { html: true };
+    if (full && !html) return await setWeb(id, url, { ...found, ...clean, want: false });
+    if (!full && x) return await setWeb(id, url, { ...found, ...clean });
     const page = await snap(url);
-    const a: Archive = parseMhtml(new Uint8Array(await page.arrayBuffer()));
-    const big = found.thumb ? null : biggestImage(a);
-    await savePage(id, url, page, {
-      ...found,
-      title: found.title ?? (a.title || undefined),
-      site: found.site ?? new URL(url).hostname.replace(/^www\./, ''),
-      ...(big ? { thumb: await shrink(big) } : {}),
-      text: pageText(a)
-    });
+    const a = parseMhtml(new Uint8Array(await page.arrayBuffer()));
+    const inside = await infoIn(a, url, !!found.thumb);
+    const all = { ...inside, ...Object.fromEntries(Object.entries(found).filter(([, v]) => v)), site: found.site ?? inside.site ?? host.replace(/^www\./, '') };
+    if (!full) return await setWeb(id, url, { ...all, ...clean });
+    await savePage(id, url, page, { ...all, refused: undefined, text: pageText(a) });
   } catch (e) {
-    await setWeb(id, url, { error: (e as Error).message || '가져오지 못했습니다', tries: (had?.tries ?? 0) + 1 });
+    const tries = (had?.tries ?? 0) + 1;
+    const refused = e instanceof Refused || status !== undefined || tough.has(host);
+    const why = !refused ? (e as Error).message || '가져오지 못했습니다' : `사이트가 막고 있습니다${status ? `(${status})` : ''}. ${['몇 시간 뒤에 다시 해 봅니다', '내일 다시 해 봅니다'][tries - 1] ?? '여러 번 해 보았지만 가져오지 못했습니다'}`;
+    await setWeb(id, url, { error: why, tries, refused: refused || undefined });
   }
 }
 
@@ -189,7 +233,7 @@ export function captureAll() {
   webSoon(0);
 }
 export async function askFull(id: string, url: string) {
-  await setWeb(id, url, { want: true, error: undefined, tries: undefined });
+  await setWeb(id, url, { want: true, hide: undefined, error: undefined, tries: undefined, refused: undefined });
   webSoon(0);
 }
 
@@ -211,11 +255,16 @@ async function run() {
         if (again) continue;
         return;
       }
-      current = jobs[0];
+      const now = Date.now();
+      const job = jobs.find((j) => j.full && getState().notes.find((n) => n.id === j.id)?.web?.[j.url]?.want) ?? jobs.find((j) => (free.get(hostAt(j.url)) ?? 0) <= now);
+      if (!job) return webSoon(Math.max(300, Math.min(...jobs.map((j) => free.get(hostAt(j.url)) ?? 0)) - now));
+      current = job;
       subs.forEach((f) => f());
       // 다른 탭과 같은 페이지를 두 번 저장하지 않는다
-      const one = () => (pickJobs(getState().notes, Date.now(), 0, opened).jobs.some((j) => j.id === jobs[0].id && j.url === jobs[0].url) ? grabOne(jobs[0]) : Promise.resolve());
+      const one = () => (pickJobs(getState().notes, Date.now(), 0, opened).jobs.some((j) => j.id === job.id && j.url === job.url) ? grabOne(job) : Promise.resolve());
       await (navigator.locks ? navigator.locks.request('journal-web', one) : one());
+      const host = hostAt(job.url);
+      free.set(host, Date.now() + (tough.has(host) ? WALL_GAP : GAP));
     }
   } finally {
     busy = false;

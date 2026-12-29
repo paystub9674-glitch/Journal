@@ -16,6 +16,7 @@ import { notInRoom, set, state, toast } from './state';
 import { announce, findNote, mutate, parted, reload, unsent, writing } from './disk';
 import { dropSame, keeping, remember } from './history';
 import { belled } from './bells';
+import { dropUnlinked, noteUrls } from './links';
 import { pushNativeSoon } from './phone';
 import { labelFolder, openFolders } from './folders';
 import { key } from './vault';
@@ -88,10 +89,13 @@ export async function setContent(id: string, content: JSONContent) {
   if (n.locked) {
     if (!key) return;
     // 함께 감춰 둔 웹페이지는 그대로 둔다
-    const enc = await seal(key, { ...(n.enc && (await unseal(key, n.enc))), content, text });
+    const was = n.enc && (await unseal(key, n.enc));
+    noteUrls(id, was?.content);
+    const enc = await seal(key, { ...was, content, text });
     remember(id, enc.ct.length);
     return mutate(id, (x) => ({ ...x, ...live, enc, content: null, text: '', editedAt: Date.now() }));
   }
+  noteUrls(id, n.content);
   remember(id, text.length);
   return mutate(id, (x) => ({ ...x, ...live, content, text, editedAt: Date.now() }));
 }
@@ -344,11 +348,12 @@ export async function finishEditing(id: string, isNew: boolean) {
     if (await clearBlanks([id], '글을 모두 지웠습니다')) toast('글을 모두 지운 메모를 Deleted로 옮겼습니다', { label: '되돌리기', run: () => void setTrashed([id], false) });
     return;
   }
-  // 본문에서 빠진 주소는 카드도 치운다. 통째로 저장해 둔 페이지는 직접 지울 때까지 남긴다.
+  // 본문에서 빠진 주소는 썸네일도 저장한 페이지도 함께 지운다. 9.0 전에 빼고 남겨 둔 페이지는 직접 지울 때까지 둔다.
+  await dropUnlinked(id);
   if (!n.locked && n.web) {
     const urls = new Set(urlsOf(n));
-    const web = Object.fromEntries(Object.entries(n.web).filter(([u, w]) => urls.has(u) || w.file));
-    if (Object.keys(web).length < Object.keys(n.web).length) await mutate(id, (x) => ({ ...x, web }), false);
+    const left = (web: Note['web']) => Object.entries(web ?? {}).filter(([u, w]) => urls.has(u) || w.file);
+    if (left(findNote(id)?.web).length < Object.keys(findNote(id)?.web ?? {}).length) await mutate(id, (x) => ({ ...x, web: Object.fromEntries(left(x.web)) }), false);
   }
   await dropSame(n);
   const extra = n.attachments.filter((a) => !used.has(a.id));

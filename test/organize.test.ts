@@ -8,7 +8,7 @@ import { allowed, docText, emptyMeta, keepDays, newNote, placeOf, trashExpired, 
 import { settle } from '../src/core/reminders';
 import { openSuggestions, readSuggestions } from '../src/core/suggest';
 import { isUrlOnly, urlsOf } from '../src/core/urls';
-import { pickJobs } from '../src/web/capture';
+import { isWall, pickJobs } from '../src/web/capture';
 import { parseMhtml } from '../src/web/mhtml';
 
 const doc = (...lines: string[]): JSONContent => ({ type: 'doc', content: lines.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) });
@@ -132,6 +132,22 @@ describe('주소', () => {
     expect(pickJobs([done], now, 0, new Set()).jobs).toEqual([]);
     const failed = { ...only, web: { 'https://example.com/a': { error: '없음', tries: 3, at: 0 } } };
     expect(pickJobs([failed], now, 0, new Set()).jobs).toEqual([]);
+  });
+  it('막은 사이트는 세 시간 뒤와 다음 날에 다시 해 보고, 썸네일을 지운 주소는 하지 않는다', () => {
+    const now = Date.now();
+    const at = (web: object) => pickJobs([note({ id: 'a', editedAt: now - 10_000, web: { 'https://example.com/b': web } } as Partial<Note>, '볼 것 https://example.com/b')], now, 0, new Set()).jobs.length;
+    const h = 3_600_000;
+    expect([1, 4].map((x) => at({ error: 'x', refused: true, tries: 1, at: now - x * h }))).toEqual([0, 1]);
+    expect([4, 25].map((x) => at({ error: 'x', refused: true, tries: 2, at: now - x * h }))).toEqual([0, 1]);
+    expect(at({ error: 'x', refused: true, tries: 3, at: 0 })).toBe(0);
+    expect(at({ error: '사이트가 거절했습니다(오류 430)', tries: 3, at: 0 })).toBe(1);
+    expect(at({ hide: true, want: false, at: 0 })).toBe(0);
+  });
+  it('사람인지 확인하는 화면을 페이지로 잘못 보지 않는다', () => {
+    expect(isWall('Just a moment...')).toBe(true);
+    expect(isWall('의자', 'Your connection needs to be verified before you can proceed')).toBe(true);
+    expect(isWall('Access Denied: 어느 소설', '긴 글 '.repeat(800))).toBe(false);
+    expect(isWall('의자')).toBe(false);
   });
 });
 

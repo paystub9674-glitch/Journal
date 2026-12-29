@@ -12,7 +12,7 @@ import { docText, folderPath, type Note, type EventLink, type WebPage } from '..
 import { isNative } from '../../core/native';
 import {
   useStore, readSecret, toast, getState, reviveNote, forkCopy, setContent, setTitle, attach, addPaper, beginEditing, bring, openHere, finishEditing, readAttachment, saveInk,
-  readPage, setTrashed, setSettings, awayFolder
+  readPage, dropUnlinked, setTrashed, setSettings, awayFolder
 } from '../../core/store';
 import { Fence } from '../../ui/Fence';
 import { deriveAll } from '../../sheet/derive';
@@ -29,7 +29,8 @@ import { VaultForm } from '../../ui/VaultForm';
 import { openedNote, webSoon } from '../../web/capture';
 import { PageImages } from '../../web/PageImages';
 import { PageView } from '../../web/PageView';
-import { WebMenu, WebCards } from '../../web/WebCards';
+import { DropCard } from '../../web/DropCard';
+import { WebMenu, WebCards, hostOf } from '../../web/WebCards';
 import { editors, type EditorHandle } from '../current';
 import { extensions } from '../extensions';
 import { EMPTY, isOdd, shown } from '../fit';
@@ -133,6 +134,8 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
   const [page, setPage] = useState<string | null>(null);
   /** 이미지를 골라 저장하는 웹페이지의 주소 */
   const [pics, setPics] = useState<string | null>(null);
+  /** 썸네일을 지울지 묻는 주소 */
+  const [dropping, setDropping] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
@@ -305,7 +308,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
     beginEditing(id);
     // 새 기기에서는 글만 먼저 받아 둔다. 연 메모의 나머지는 바로 받는다.
     void bring(id).catch(() => {});
-    const hide = () => void flush();
+    const hide = () => void flush().then(() => (document.hidden ? dropUnlinked(id) : undefined));
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);
     openHere.set(id, (openHere.get(id) ?? 0) + 1);
@@ -445,7 +448,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
     <div className="editor-top">
       <button type="button" className="icon" onClick={onClose} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
       {!note.trashed ? <Place note={note}>{beside}</Place> : beside}
-      <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} />
+      <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} drop={setDropping} />
       {note.trashed && <span className="grow" />}
       <span className="top-actions">{actions}</span>
     </div>
@@ -477,7 +480,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
           /></div>
           <EditorContent editor={editor} />
           <Fence small where="메모 아래쪽" of={note}>
-          <WebCards note={note} web={web} open={setPage} pics={setPics} />
+          <WebCards note={note} web={web} open={setPage} pics={setPics} drop={setDropping} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
           <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
@@ -492,6 +495,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
       </div>
       {sheet && <Fence key={sheet} where="필기장" close={() => closeSheet(false)}><SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} under={made?.id === sheet && made.under} onClose={closeSheet} /></Fence>}
       {sketching && createPortal(<AskSketch pick={(m, under) => void addDrawing(m, under)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
+      {dropping && editor && <DropCard note={id} url={dropping} web={web?.[dropping]} name={web?.[dropping]?.title ?? hostOf(dropping)} editor={editor} flush={flush} close={() => setDropping(null)} />}
       {past && <Fence where="이전 버전" close={() => setPast(false)}><Versions note={note} phone={phone} close={() => setPast(false)} /></Fence>}
       {page && web?.[page] && <Fence where="저장한 페이지" close={() => setPage(null)}><PageView url={page} page={web[page]} onClose={() => setPage(null)} /></Fence>}
       {pics && <Fence where="페이지의 이미지" close={() => setPics(null)}><PageImages key={pics} url={pics} page={web?.[pics]} onClose={() => setPics(null)} /></Fence>}

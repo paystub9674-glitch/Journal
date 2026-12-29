@@ -164,7 +164,7 @@ export function Chips({ note, showFolder = true }: { note: Note; showFolder?: bo
 
 /** 본문 아래에 보여 줄 웹페이지. 카드에서는 두 개까지만 */
 function WebMini({ note }: { note: Note }) {
-  const list = urlsOf(note).filter((u) => note.web?.[u]?.title || note.web?.[u]?.thumb || awaits(note.web?.[u])).slice(0, 2);
+  const list = urlsOf(note).filter((u) => !note.web?.[u]?.hide).filter((u) => note.web?.[u]?.title || note.web?.[u]?.thumb || awaits(note.web?.[u])).slice(0, 2);
   return list.map((u) => {
     const w = note.web![u];
     return (

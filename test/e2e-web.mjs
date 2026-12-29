@@ -29,6 +29,10 @@ const site = createServer((q, r) => {
   if (/\.png/.test(q.url)) return send('image/png', png);
   if (q.url === '/old') return send('text/html', Buffer.concat([Buffer.from('<html><head><meta http-equiv="content-type" content="text/html; charset=euc-kr"><title>'), Buffer.from([0xc7, 0xd1, 0xb1, 0xdb, 0x20, 0xc1, 0xa6, 0xb8, 0xf1]), Buffer.from('</title></head><body>x</body></html>')]));
   if (q.url === '/go') return send('text/plain', '', 302, { location: '/old' });
+  // 사람이 여는 브라우저가 아니면 막는 사이트(Shopify의 430)와, 언제나 막는 사이트
+  if (q.url === '/shop' && !q.headers.accept?.includes('text/html')) return send('text/html', '<title>Security Rejection</title>', 430);
+  if (q.url === '/shop') return send('text/html; charset=utf-8', '<title>x</title><meta property="og:title" content="막힌 가게의 의자"><meta property="og:image" content="/pic.png"><p>의자 설명</p>');
+  if (q.url === '/hard') return send('text/html', '<title>x</title><p>Your connection needs to be verified before you can proceed</p>', 430);
   if (q.url === '/gone') return send('text/html', '<title>404</title>', 404);
   send('text/html', '<title>다른 글</title>');
 }).listen(8813);
@@ -163,6 +167,75 @@ await step('지우기와 실패', async () => {
   await P.locator('.web-card', { hasText: '없는 페이지입니다' }).waitFor({ timeout: 15000 });
   ok('없는 페이지는 까닭을 알려 준다', true);
   await P.keyboard.press('Escape');
+});
+
+const webIn = (title) => { const f = [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => JSON.parse(mock.text(k))).find((n) => n.title === title); return f?.web ?? {}; };
+await step('막는 사이트', async () => {
+  hits = [];
+  await write('가게', `의자 http://wall.test:8813/shop 그리고 http://wall.test:8813/hard`);
+  const c = P.locator('.web-card', { hasText: '막힌 가게의 의자' });
+  await c.waitFor({ timeout: 30000 });
+  ok('430으로 막으면 브라우저 화면으로 열어 제목과 그림을 가져온다', (await c.locator('img').getAttribute('src'))?.startsWith('data:image/') && hits.filter((h) => h.endsWith('/shop')).length === 2, hits.join());
+  ok('통째로 저장하지는 않는다', !(await c.innerText()).includes('저장됨'));
+  // 막은 사이트는 1분을 띄우고 연다. 다시 가져오기를 누르면 기다리지 않게 시계를 앞으로 돌린다.
+  await P.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  const h = P.locator('.web-card', { hasText: '사이트가 막고 있습니다' });
+  await h.waitFor({ timeout: 90000 });
+  ok('그래도 막으면 언제 다시 하는지 알린다', (await h.innerText()).includes('몇 시간 뒤에 다시 해 봅니다'), await h.innerText());
+  ok('바로 다시 해 보는 단추가 있다', await h.getByRole('button', { name: '다시 가져오기' }).count() === 1);
+  await pc.shot('74-web-wall');
+  await P.keyboard.press('Escape');
+});
+
+await step('썸네일 지우기', async () => {
+  await write('단가', `자재 ${S}/old 와 ${S}/old 두 곳`);
+  const c = P.locator('.web-card', { hasText: '한글 제목' });
+  await c.waitFor({ timeout: 15000 });
+  const tools = await c.locator('.web-tools button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
+  ok('클리핑과 이미지 저장 밑에 지우기 단추가 있다', tools.join() === '페이지 저장,페이지 이미지 일괄 저장,썸네일 지우기', tools.join());
+  await c.getByRole('button', { name: '썸네일 지우기' }).click();
+  const box = P.getByRole('dialog', { name: '썸네일 지우기' });
+  ok('본문의 주소도 지울지, 몇 곳인지 묻는다', (await box.innerText()).includes('2곳') && await box.getByRole('button', { name: '썸네일만 지우기' }).count() === 1);
+  await pc.shot('75-web-drop');
+  await box.getByRole('button', { name: '썸네일만 지우기' }).click();
+  await P.waitForTimeout(6500);
+  ok('썸네일만 지우면 주소는 남고 다시 생기지 않는다', await c.count() === 0 && (await P.locator('.ProseMirror').innerText()).split('/old').length === 3);
+  await P.getByRole('button', { name: '웹페이지', exact: true }).click();
+  await P.getByRole('button', { name: '썸네일 다시 보이기' }).click();
+  await c.waitFor({ timeout: 15000 });
+  await c.getByRole('button', { name: '썸네일 지우기' }).click();
+  await box.getByRole('button', { name: '본문의 주소도 지우기' }).click();
+  await P.waitForTimeout(500);
+  ok('주소도 지우면 본문의 두 곳이 모두 빠진다', await c.count() === 0 && /^자재\s+와\s+두 곳$/.test((await P.locator('.ProseMirror').innerText()).trim()), await P.locator('.ProseMirror').innerText());
+  await P.keyboard.press('Escape');
+  await synced(P);
+  ok('드롭박스에도 남지 않는다', Object.keys(webIn('단가')).length === 0, JSON.stringify(webIn('단가')).slice(0, 200));
+});
+
+await step('본문에서 주소 지우기', async () => {
+  const before = files().length;
+  await write('지울 것', `보기 ${S}/next`);
+  const c = P.locator('.web-card', { hasText: '다른 글' });
+  await c.waitFor({ timeout: 15000 });
+  await c.getByRole('button', { name: '페이지 저장' }).click();
+  await c.getByText('저장됨').waitFor({ timeout: 25000 });
+  await synced(P);
+  ok('저장한 페이지가 드롭박스에 있다', files().length === before + 1, `${before} ${files().length}`);
+  await P.locator('.ProseMirror').click();
+  await P.keyboard.press('Control+a');
+  await P.keyboard.press('Control+x');
+  await P.waitForTimeout(700);
+  ok('본문에서 빼면 썸네일이 바로 사라진다', await P.locator('.web-card').count() === 0);
+  await P.keyboard.press('Control+v');
+  await P.waitForTimeout(700);
+  ok('잘라 내어 다시 붙이면 저장한 페이지까지 그대로다', await c.getByText('저장됨').count() === 1);
+  await P.keyboard.press('Control+a');
+  await P.keyboard.type('주소를 지웠다');
+  await P.waitForTimeout(700);
+  await P.keyboard.press('Escape');
+  await P.waitForTimeout(500);
+  await synced(P);
+  ok('닫으면 저장한 페이지도 묻지 않고 함께 지운다', files().length === before && Object.keys(webIn('지울 것')).length === 0, `${before} ${files().length} ${JSON.stringify(webIn('지울 것')).slice(0, 200)}`);
 });
 
 await step('다른 기기와 잠금', async () => {

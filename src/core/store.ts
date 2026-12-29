@@ -17,7 +17,7 @@ export { setFinder, setOpenHandler, setSearchHandler, setGoHandler, setPairHandl
 export { setSort, addFolder, ensureFolder, labelFolder, renameFolder, canNest, nestFolder, nestFolders, orderFolder, removeFolders, mergeFolders, keptIn, allowFolders, setKeep, addTag, renameTag, removeTag, tagNotes } from './store/folders';
 export { putFeed, editPresets, removeFeed, saveFeed, readPhone, connectPhone, changeEvent, setTidy } from './store/feeds';
 export { attach, addPaper, giveAttachment, saveInk, rescueInk, readInk, setDerived, learnHand, clearHand, saveSymbols, removeSymbols, saveTune, dropUnused, readAttachment } from './store/files';
-export { setWeb, savePage, dropPage, readPage, addKeywords, removeKeyword, addAutoKeywords, linkNotes, unlinkNotes, tieEvent, untieEvent, healTie, moveTies, answer, mergeNotes } from './store/links';
+export { setWeb, savePage, dropPage, readPage, hideWeb, showWeb, unlinked, dropUnlinked, addKeywords, removeKeyword, addAutoKeywords, linkNotes, unlinkNotes, tieEvent, untieEvent, healTie, moveTies, answer, mergeNotes } from './store/links';
 export { clearAsked, acceptAsked, undoAsked, askedList } from './store/asked';
 export { lockNow, touchVault, setupVault, unlockVault, keepFinger, openFinger, changeVaultPassword, readSecret, duplicate, setLocked } from './store/vault';
 export { syncNow, online, outside, safeRoot } from './store/session';

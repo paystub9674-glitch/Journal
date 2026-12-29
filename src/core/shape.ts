@@ -158,7 +158,7 @@ const later = one('text', 'thumb');
 const inkLine = shape({ k: opt(isText), t: text, r: (v) => (v === undefined ? v : texts(v)), fixed: one(true) }, ['k']);
 const derived = shape({ thumb: picture, thumbOf: optText, pages: optNum, text: optText, scan: flag, inkText: optText, inkOf: optText, inkLines: (v) => (v === undefined ? v : list(inkLine)(v)), later, at: time });
 const page = shape({
-  title: optText, desc: optText, site: optText, thumb: picture, text: optText, want: flag, error: optText, tries: optNum, later, at: time,
+  title: optText, desc: optText, site: optText, thumb: picture, text: optText, want: flag, error: optText, tries: optNum, refused: flag, hide: flag, later, at: time,
   file: (v) => (v === undefined ? v : shape({ id: opt(isId), size: or(isNum, 0), at: time, enc: flag }, ['id'])(v))
 });
 const sealed = shape({ iv: opt(isText), ct: opt(isText) }, ['iv', 'ct']);

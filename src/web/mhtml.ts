@@ -108,7 +108,7 @@ export function parseMhtml(raw: Uint8Array): Archive {
   return { title: word(head['subject'] ?? ''), url: head['snapshot-content-location'] ?? root.loc, parts, root };
 }
 
-const textOf = (p: Part) => {
+export const textOf = (p: Part) => {
   try {
     return new TextDecoder(p.charset).decode(p.bytes);
   } catch {

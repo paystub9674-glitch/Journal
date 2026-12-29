@@ -1,12 +1,13 @@
 /* 메모에 딸린 웹페이지, 키워드, 이어 둔 메모와 일정, 병합 */
+import type { JSONContent } from '@tiptap/core';
 import { putFile } from '../db';
 import { keepFor, uid, type WebPage, type EventLink, type Note } from '../model';
 import { isTied, tieOf, tieKey, retie } from '../ties';
 import type { FeedEvent, EventFields, EventEdit } from '../ics';
 import { whyNotJoin, joinNotes } from '../join';
 import { queueDelete } from '../sync';
-import { unsealBlob } from '../vault';
-import { urlsOf } from '../urls';
+import { urlsIn, urlsOf } from '../urls';
+import { seal, unseal, unsealBlob } from '../vault';
 import { state, toast } from './state';
 import { complete, findNote, mutate } from './disk';
 import { addNote, deleteForever, releaseFiles } from './notes';
@@ -42,6 +43,66 @@ export async function dropPage(noteId: string, url: string) {
     return { ...x, web: urlsOf(x).includes(url) ? { ...rest, [url]: { ...info, at: Date.now() } } : rest };
   });
   await queueDelete(await releaseFiles([file.id]));
+}
+/** 썸네일과 저장한 페이지를 지운다. 본문에 주소가 남아 있어도 다시 가져오지 않는다. */
+export async function hideWeb(noteId: string, url: string) {
+  const file = findNote(noteId)?.web?.[url]?.file;
+  await mutate(noteId, (x) => {
+    if (x.locked) return x;
+    const { [url]: _, ...rest } = x.web ?? {};
+    return { ...x, web: urlsOf(x).includes(url) ? { ...rest, [url]: { hide: true, want: false, at: Date.now() } } : rest };
+  }, false);
+  if (file) await queueDelete(await releaseFiles([file.id], noteId));
+}
+/** 지운 썸네일을 다시 보인다. 제목과 그림은 새로 가져온다. */
+export const showWeb = (noteId: string, url: string) =>
+  mutate(noteId, (x) => {
+    const { [url]: w, ...rest } = x.web ?? {};
+    return w?.hide && !x.locked ? { ...x, web: rest } : x;
+  }, false);
+
+/** 고치는 동안 본문에 있던 주소. 잘라 내어 다른 자리에 붙이는 중일 수 있어 바로 지우지 않는다. */
+const linked = new Map<string, Set<string>>();
+const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+const CUT = 20_000;
+/** 본문에서 막 빠진 주소인지. 썸네일은 곧바로 감춘다. */
+export const unlinked = (noteId: string, url: string) => !!linked.get(noteId)?.has(url);
+/** 본문을 바꾸기 직전에 부른다 */
+export function noteUrls(id: string, was: JSONContent | null | undefined) {
+  const urls = urlsIn(was ?? null);
+  if (!urls.length) return;
+  const all = linked.get(id) ?? new Set();
+  for (const u of urls) all.add(u);
+  linked.set(id, all);
+  clearTimeout(waiting.get(id));
+  waiting.set(id, setTimeout(() => void dropUnlinked(id).catch(() => {}), CUT));
+}
+/** 고치는 동안 본문에서 빠진 주소의 썸네일과 저장한 페이지를 함께 지운다 */
+export async function dropUnlinked(id: string) {
+  clearTimeout(waiting.get(id));
+  waiting.delete(id);
+  const had = linked.get(id);
+  const n = findNote(id);
+  if (!had) return;
+  if (!n || (n.locked && (!key || !n.enc))) return void linked.delete(id);
+  const body = n.locked ? await unseal(key!, n.enc!) : null;
+  const now = new Set(body ? urlsIn(body.content) : urlsOf(n));
+  const web = body ? body.web : n.web;
+  const gone = Object.keys(web ?? {}).filter((u) => had.has(u) && !now.has(u));
+  linked.delete(id);
+  if (!gone.length) return;
+  const files = gone.flatMap((u) => web![u].file?.id ?? []);
+  const rest = Object.fromEntries(Object.entries(web!).filter(([u]) => !gone.includes(u)));
+  const enc = body && (await seal(key!, { ...body, web: rest }));
+  let done = false;
+  await mutate(id, (x) => {
+    // 그 사이 잠갔거나 고쳤으면 다음에 다시 한다
+    if (body ? x.enc !== n.enc : x.locked) return x;
+    done = true;
+    return body ? { ...x, enc, lockedFiles: x.lockedFiles?.filter((f) => !files.includes(f)) } : { ...x, web: Object.fromEntries(Object.entries(x.web ?? {}).filter(([u]) => !gone.includes(u) || urlsOf(x).includes(u))) };
+  }, false);
+  if (!done) return void linked.set(id, had);
+  if (files.length) await queueDelete(await releaseFiles(files, id));
 }
 export async function readPage(w: WebPage): Promise<Blob> {
   if (!w.file) throw new Error('저장한 페이지가 없습니다');

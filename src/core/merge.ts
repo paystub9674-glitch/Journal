@@ -77,12 +77,13 @@ function mergeDerived(base: Note | null, local: Note, remote: Note, keep: Set<st
   return Object.keys(out).length ? out : undefined;
 }
 
-/** 통째로 저장한 페이지가 있는 쪽을, 둘 다 있거나 없으면 나중 것을 쓴다 */
+/** 한쪽만 바꿨으면 바꾼 쪽을 쓴다. 둘 다 바꿨으면 통째로 저장한 페이지가 있는 쪽을, 둘 다 있거나 없으면 나중 것을 쓴다. */
 function mergeWeb(base: Note | null, local: Note, remote: Note): Note['web'] {
   const out: Record<string, WebPage> = {};
   for (const url of new Set([...Object.keys(local.web ?? {}), ...Object.keys(remote.web ?? {})])) {
     const [b, l, r] = [base?.web?.[url], local.web?.[url], remote.web?.[url]];
-    if (l && r) out[url] = !l.file === !r.file ? (l.at > r.at ? l : r) : l.file ? l : r;
+    if (l && r && b && eq(l, b) !== eq(r, b)) out[url] = eq(l, b) ? r : l;
+    else if (l && r) out[url] = !l.file === !r.file ? (l.at > r.at ? l : r) : l.file ? l : r;
     // 한쪽에만 있으면 새로 생긴 것이거나 다른 쪽에서 지운 것이다
     else if (!b || !eq(l ?? r, b)) out[url] = (l ?? r)!;
   }

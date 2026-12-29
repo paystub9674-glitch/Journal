@@ -124,6 +124,10 @@ export interface WebPage {
   /** 실패한 까닭과 횟수 */
   error?: string;
   tries?: number;
+  /** 사이트가 막았다. 몇 시간 뒤와 다음 날에 다시 해 본다. */
+  refused?: boolean;
+  /** 썸네일을 지웠다. 본문에 주소가 있어도 보이지 않고 다시 가져오지 않는다. */
+  hide?: boolean;
   later?: Later;
   at: number;
 }

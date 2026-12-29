@@ -539,7 +539,7 @@ describe('고른 폴더만 열기', () => {
     await pc.store.renameFolder(work, '바꿈');
     await pc.store.nestFolder(inner, 'todo');
     await pc.store.orderFolder(inner, work, true);
-    await pc.store.removeFolder(inner);
+    await pc.store.removeFolders([inner], false);
     expect(JSON.stringify(pc.s().meta.folders)).toBe(was);
     await pc.store.setUnseen([a], true);
     expect(pc.on(a)!.unseen).toBeFalsy();
@@ -585,7 +585,7 @@ describe('고른 폴더만 열기', () => {
     const { phone, work, secret } = await home();
     expect(await phone.store.lastPick()).toEqual({ folders: [], files: true });
     await open(phone, [work, secret], false);
-    await phone.store.removeFolder(secret);
+    await phone.store.removeFolders([secret], false);
     expect(await phone.store.lastPick()).toEqual({ folders: [work], files: false });
   });
 
