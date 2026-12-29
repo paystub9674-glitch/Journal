@@ -568,6 +568,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     if (valuesNow() !== was) then();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pad]);
+  // 고르기를 기다리는 동안에는 하나를 눌러도 고른다
+  useEffect(() => { if (board.current) board.current.choosing = !!verb; }, [verb]);
   if (lost) return null;
   const ready = state === 'ready';
   const inks = dusk || atop ? CAD_INKS : INKS;
@@ -861,8 +863,6 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     osnap: () => { set({ snaps: { ...o.snaps, on: !o.snaps.on } }); toast(o.snaps.on ? 'OSNAP을 껐습니다' : 'OSNAP을 켰습니다'); },
     dia: () => set({ dia: !o.dia })
   };
-  // 고르기를 기다리는 동안에는 하나를 눌러도 고른다
-  useEffect(() => { if (board.current) board.current.choosing = !!verb; }, [verb]);
   const undo = () => board.current?.undo();
   const redo = () => board.current?.redo();
   const fill = () => board.current?.fill();

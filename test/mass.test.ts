@@ -161,7 +161,7 @@ describe('메모가 한꺼번에 없어지려 할 때', () => {
     await pc.sync.answerHeld('keep');
     const real = globalThis.fetch;
     let cut = 0;
-    globalThis.fetch = (u, o) => (/upload/.test(String(u)) ? (cut++, Promise.reject(new TypeError('끊김'))) : real(u, o));
+    globalThis.fetch = (u, o) => (/upload/.test(u as string) ? (cut++, Promise.reject(new TypeError('끊김'))) : real(u, o));
     await pc.run().catch(() => {});
     globalThis.fetch = real;
     expect([cut > 0, await pc.count(), onServer()]).toEqual([true, 14, 2]);
