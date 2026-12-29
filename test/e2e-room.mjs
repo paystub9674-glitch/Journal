@@ -557,6 +557,13 @@ if (RELAY && !process.env.REAL_RELAY) await step('전달함이 막힌 곳에서 
 
 await step('1차 로그인한 화면에서 2차 로그인', async () => {
   if (!RELAY) { await newPc(); await reopen(); }
+  // 진짜 전달함을 거칠 때는 바로 앞의 코드 단계가 없어 로그아웃된 채다
+  if (process.env.REAL_RELAY) {
+    await allow(await scan(W), W);
+    await shut(M);
+    await side().getByRole('button', { name: /^Inbox/ }).waitFor({ timeout: 20000 });
+    await settle(W);
+  }
   await openDeep('방화문 기록');
   await type(W, ' 2차 로그인 직전에 쓴 글');
   await shutNote();

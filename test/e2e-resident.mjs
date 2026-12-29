@@ -56,7 +56,7 @@ const init = `if (location.protocol.startsWith('http')) { (${fakeAndroid})();(${
 const phone = () => device({ ...devices['Pixel 7'], init });
 const ph = await phone();
 const P = ph.page;
-const HOME = new URL(P.url()).origin;
+const HOME = new URL('.', P.url()).href;
 const row = (p, t) => p.locator('article', { hasText: t });
 const sealed = () => [...mock.files.keys()].filter((k) => k.startsWith(`${BOX.toLowerCase()}/notes/`)).length;
 let spare = '';
@@ -71,7 +71,7 @@ async function quiet(ctx) {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => ok('화면 없는 페이지의 오류', false, e.message));
   p.on('console', (m) => m.type() === 'error' && !m.text().includes('status of 4') && ok('화면 없는 페이지의 오류', false, m.text()));
-  await p.goto(`${HOME}/resident.html`);
+  await p.goto(`${HOME}resident.html`);
   await p.waitForFunction(() => window.did.ready, null, { timeout: 15000 });
   return p;
 }
@@ -270,8 +270,8 @@ await step('다른 기기에서 보고 바꾸기', async () => {
 
 await step('브라우저에서 열면 Journal로 보낸다', async () => {
   const w = await device({});
-  await w.page.goto(`${HOME}/resident.html`);
-  await w.page.waitForURL(`${HOME}/`);
+  await w.page.goto(`${HOME}resident.html`);
+  await w.page.waitForURL(HOME);
   ok('Journal로 간다', true);
 });
 
