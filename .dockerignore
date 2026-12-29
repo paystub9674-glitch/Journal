@@ -6,6 +6,7 @@
 !tsconfig.json
 !vite.config.ts
 !index.html
+!resident.html
 !capacitor.config.json
 !public
 !src
@@ -13,6 +14,7 @@
 !extension
 !tools
 !android/app/build.gradle
+!android/app/src/main/java
 **/node_modules
 **/dist*
 **/__pycache__
