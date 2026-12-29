@@ -1,6 +1,6 @@
 /* 메모 화면의 작은 부분들: 저장된 상태, 폴더 자리, 태그, 가계부 줄, 이어 둔 메모, 위쪽 단추 */
 import { NotebookPen, Folder, Archive, Inbox, ChevronDown, Lock, BookOpenText, Unlink, Pin, Star, Bell } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { nameOf } from '../../core/calendar';
 import { filler, LEDGER_KIND, signed } from '../../core/diary';
 import { inDiary, folderPath, type Note, type Ledger } from '../../core/model';
@@ -10,16 +10,23 @@ import { LedgerForm } from '../../ui/Ledger';
 import { FolderMenu, offered, ReminderMenu } from '../../ui/menus';
 import { ArchiveIcon } from '../../ui/icons';
 import { PopButton } from '../../ui/Popover';
+import { useSnug } from '../../ui/snug';
 
 /** 뒤로 가기 단추 옆의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
-export function Place({ note }: { note: Note }) {
+/** 메모가 든 폴더와 그 옆의 단추. 자리가 모자라면 위 폴더의 이름, 그림 순서로 빼고, 그래도 폴더 이름을 다 적지 못하면 ∨만 남긴다. */
+export function Place({ note, children }: { note: Note; children?: ReactNode }) {
   const folders = useStore((s) => s.meta.folders);
   const path = folderPath(folders, note.folderId);
+  const box = useRef<HTMLDivElement>(null);
+  useSnug(box, 3, `${path}|${note.archived}|${note.diary}|${!!children}`);
+  return <div ref={box} className={`place-box${children ? ' with' : ''}`}><PlaceName note={note} path={path} />{children}</div>;
+}
+
+function PlaceName({ note, path }: { note: Note; path: string }) {
   if (inDiary(note)) {
     const where = note.diary ? '일기' : '가계부';
     return <span className="place"><NotebookPen size={15} /><span className="up">Diary /</span><span>{where}</span></span>;
   }
-  // 자리가 모자라면 위 폴더들의 이름(up)부터 줄이고 메모가 든 폴더의 이름은 끝까지 남긴다
   const steps = path ? path.split('/') : [note.archived ? 'Archive' : 'Inbox'];
   const name = steps.pop()!;
   return (

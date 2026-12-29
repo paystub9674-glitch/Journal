@@ -17,6 +17,7 @@ import { Fence } from './ui/Fence';
 import { LockScreen } from './ui/LockScreen';
 import { installCarry } from './ui/carry';
 import { followKeyboard } from './ui/keyboard';
+import { stretchSelection } from './ui/stretch';
 import { installNames } from './ui/names';
 import { webSoon } from './web/capture';
 import { refreshFeeds } from './web/feeds';
@@ -29,6 +30,7 @@ followErrors();
 followSteps();
 installNames();
 followKeyboard();
+stretchSelection();
 installCarry();
 const root = createRoot(passing ? document.createElement('div') : document.getElementById('root')!, {
   // 막아 둔 자리(Fence)에서 난 것은 그쪽에서 적는다

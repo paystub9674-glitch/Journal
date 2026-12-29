@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Eye, EyeOff, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Search, Sigma, Star, Tag, Trash2, X } from 'lucide-react';
+import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Eye, EyeOff, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Pilcrow, Search, Sigma, Star, Tag, TextSelect, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
 import { letterText, lettersOf } from '../core/letters';
@@ -12,6 +12,7 @@ import { isPhone } from '../ui/device';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
 import { findState, setFind } from './find';
+import type { Choosing } from './note/Choose';
 
 type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words' | 'event';
 const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', tag: '태그', lock: '메모 잠금', words: '키워드', event: '일정 잇기' };
@@ -26,6 +27,8 @@ interface Props {
     flush: () => Promise<void>;
     find: () => void;
     print: () => void;
+    /** 긴 글을 손가락으로 고른다 */
+    choose: (how: Choosing) => void;
     /** 지금 화면에 있는 글. 골라 둔 글이 있으면 그것도 */
     text: () => { all: string; picked: string };
     /** 이전 버전을 연다 */
@@ -74,6 +77,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       </>
     );
   const phone = isPhone();
+  const touch = matchMedia('(any-pointer: coarse)').matches;
   const item = (icon: ReactNode, label: string, run: () => void, value?: string, more = false, danger = false) => (
     <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={run}>
       {icon}<span className="grow">{label}</span>{value && <span className="dim menu-value">{value}</span>}{more && <ChevronRight size={16} className="dim" />}
@@ -91,6 +95,8 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {item(<CopyPlus size={18} />, '메모 사본 만들기', () => void copy())}
       {open && item(<FileDown size={18} />, 'PDF로 내보내기', () => { close(); open.print(); })}
       {open && item(<Search size={18} />, '메모에서 찾기', () => { close(); open.find(); }, phone ? '' : 'Ctrl+F')}
+      {open && touch && !!letters && item(<TextSelect size={18} />, '여기부터 선택', () => { close(); open.choose('from'); })}
+      {open && touch && !!letters && item(<Pilcrow size={18} />, '문단 선택', () => { close(); open.choose('para'); })}
       {!open && item(<Star size={18} />, note.fav ? 'Favourite 해제' : 'Favourite', () => { close(); void setFav([note.id], !note.fav); })}
       {!open && item(<BookOpenText size={18} />, note.readOnly ? '읽기 모드 끄기' : '읽기 모드', () => { close(); void setReadOnly(note.id, !note.readOnly); })}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}

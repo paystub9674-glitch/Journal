@@ -37,6 +37,7 @@ import { NoteMenu, FindBar } from '../NoteMenu';
 import { EditorContext, type EditorCtx } from '../nodeViews';
 import { toPlain, fromPlain } from '../plain';
 import { Versions } from '../Versions';
+import { ChooseBar, type Choosing } from './Choose';
 import { LedgerBar, Marks, Place, Related, TopActions } from './parts';
 import { Toolbar } from './Toolbar';
 
@@ -136,6 +137,8 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
   const again = () => setFinding((n) => n + 1);
+  /** 손가락으로 긴 글을 고르는 중 */
+  const [choosing, setChoosing] = useState<Choosing | null>(null);
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
   const [past, setPast] = useState(false);
   /** 제목과 본문을 고칠 수 없는지 */
@@ -432,7 +435,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} open={{ leave, flush, find: again, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, choose: setChoosing, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
     </>
   );
 
@@ -441,7 +444,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
   const head = (
     <div className="editor-top">
       <button type="button" className="icon" onClick={onClose} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
-      {!note.trashed ? <div className={`place-box${beside ? ' with' : ''}`}><Place note={note} />{beside}</div> : beside}
+      {!note.trashed ? <Place note={note}>{beside}</Place> : beside}
       <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} />
       {note.trashed && <span className="grow" />}
       <span className="top-actions">{actions}</span>
@@ -456,6 +459,7 @@ function Body({ note, isNew, startWith, find, top, onClose, inline, openNote, op
         {editor && !fixed && (tools
           ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} />
           : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
+        {editor && choosing && <ChooseBar key={choosing} editor={editor} how={choosing} close={() => setChoosing(null)} />}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
         <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
           <Marks note={note} />

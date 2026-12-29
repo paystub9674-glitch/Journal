@@ -156,10 +156,8 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .bar-note .editor-top { gap: 2px; padding: 0; }
 /* 단추의 너비는 폴더 이름의 자리를 남기고 여덟이 나눠 쓴다. 그래도 넘치면 폴더 이름부터 줄어 단추가 새 메모 밑으로 들어가지 않는다. */
 .bar-note .editor-top .icon { width: clamp(30px, (100cqi - 30px - 84px * var(--tz)) / 8, 40px); }
-.bar-note .place-box { flex: 0 1000 auto; container-type: normal; min-width: 34px; } .bar-note .place-box.with { gap: 2px; min-width: 66px; }
+.bar-note .place-box { flex: 0 1000 auto; min-width: 34px; } .bar-note .place-box.with { gap: 2px; min-width: 66px; }
 .bar-note .top-actions { gap: 2px; margin-inline: auto; } .bar-note .editor-top > .grow { flex: 0 0 0; }
-@container bar-note (max-width: 580px) { .place .up { display: none; } }
-@container bar-note (max-width: 460px) { .place { gap: 3px; padding: 0 7px; } button.place > svg:first-child { display: none; } }
 .new-note { padding: 0 14px 0 10px; }
 .topbar.picking { padding-block: 0; background: var(--accent-soft); } .topbar .head.select { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 2px; min-height: 57px; padding: 0; background: none; }
 .head.select b { white-space: nowrap; } .topbar .head.select .icon { flex: 0 1 40px; min-width: 28px; }
@@ -449,24 +447,20 @@ html[data-keys] {
 .editor-top { display: flex; align-items: center; gap: 4px; padding: 8px 8px 4px; }
 .editor-top .icon { flex: 0 1 auto; min-width: 26px; padding-inline: 0; }
 .top-actions { flex: 0 1 auto; min-width: 0; display: flex; gap: 4px; margin-left: auto; }
-.place-box { flex: 1 1 0; min-width: 34px; container: place / inline-size; }
+.place-box { flex: 1 1 0; min-width: 34px; }
 /* 옆에 다른 메모 열기는 폴더 이름 바로 옆에 붙인다 */
-.place-box.with { display: flex; align-items: center; gap: 4px; min-width: 72px; container-name: beside; }
+.place-box.with { display: flex; align-items: center; gap: 4px; min-width: 72px; }
 .place-box.with .icon { flex: none; }
-/* 위 폴더의 이름, 그림, 여백 순서로 내주어 메모가 든 폴더의 이름을 끝까지 적는다 */
-.place .up { flex: 1 1 0; min-width: 0; max-width: max-content; color: var(--dim); }
-@container place (max-width: 210px) { .place .up { display: none; } }
-@container beside (max-width: 250px) { .place .up { display: none; } }
-@container place (max-width: 150px) { .place { gap: 3px; padding: 0 7px; } button.place > svg:first-child { display: none; } }
-@container beside (max-width: 190px) { .place { gap: 3px; padding: 0 7px; } button.place > svg:first-child { display: none; } }
-@container place (max-width: 70px) {
-  .place { justify-content: center; width: 34px; padding: 0; }
-  button.place > :not(:last-child), span.place > span { display: none; }
-}
+/* 자리가 모자라면 단계마다 하나씩 뺀다(ui/snug.ts). 이름을 '…'로 줄이지 않는다. */
+.place .up { flex: 0 1 auto; color: var(--dim); }
+.place-box:not([data-snug="0"]) .up { display: none; }
+.place-box:is([data-snug="2"], [data-snug="3"]) .place { gap: 3px; padding: 0 7px; > svg:first-child { display: none; } }
+.place-box[data-snug="3"] .place { justify-content: center; width: 34px; padding: 0; > span { display: none; } }
 .editor-top h2 { padding-left: 12px; font-size: 18px; }
 .title-input { flex: none; width: 100%; border: 0 !important; border-radius: 0 !important; background: none !important; font-size: 21px !important; font-weight: 700; padding: 0 !important; }
 .find-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px 6px 16px; border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
 .find-bar svg { flex: none; }
+.choose-bar { display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 18px; background: var(--accent-soft); font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .find-bar input { flex: 1; min-width: 0; height: 34px; }
 .find-count { min-width: 48px; text-align: center; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .find-hit { background: color-mix(in srgb, var(--text) 24%, transparent); border-radius: 2px; }
@@ -569,7 +563,7 @@ html[data-keys] {
 .place-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding-bottom: 4px; font-size: 14px; }
 .lock-note { display: inline-flex; align-items: center; gap: 4px; }
 .place { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; padding: 0 10px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-.place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place span { overflow: hidden; white-space: nowrap; }
 .place svg { flex: none; }
 .folder-now { padding: 8px 12px 4px; font-size: 14px; }
 .keywords { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: min(300px, calc(100vw - 18px)); padding: 12px; color: var(--dim); }

@@ -1,0 +1,103 @@
+import { TextSelection } from '@tiptap/pm/state';
+import type { Editor } from '@tiptap/react';
+import { useEditorState } from '@tiptap/react';
+import { Copy, ChevronDown, ChevronUp, Scissors, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { toast } from '../../core/store';
+
+/** 손가락으로 긴 글을 고르는 방법. from은 시작한 곳을 두고 끝날 곳을 기다리는 것이고, para는 문단씩 넓히는 것이다. */
+export type Choosing = 'from' | 'para';
+
+/** 고른 범위를 화면에도 보인다. 고칠 수 없는 메모에서는 편집기가 화면의 범위를 바꾸지 않는다. */
+function choose(ed: Editor, from: number, to: number, look?: number) {
+  const { view, state } = ed;
+  view.dispatch(state.tr.setSelection(TextSelection.between(state.doc.resolve(from), state.doc.resolve(to))));
+  view.focus();
+  const { anchor, head } = view.state.selection;
+  if (!view.editable) {
+    const [a, h] = [view.domAtPos(anchor), view.domAtPos(head)];
+    getSelection()?.setBaseAndExtent(a.node, a.offset, h.node, h.offset);
+  }
+  if (look === undefined) return;
+  const at = view.domAtPos(look).node;
+  (at instanceof Element ? at : at.parentElement)?.scrollIntoView({ block: 'nearest' });
+}
+
+/** 글이 든 문단들의 자리. 목록과 표의 칸 안에 든 것도 하나씩 센다. */
+function blocks(ed: Editor) {
+  const out: { from: number; to: number }[] = [];
+  ed.state.doc.descendants((n, pos) => {
+    if (!n.isTextblock) return true;
+    out.push({ from: pos + 1, to: pos + 1 + n.content.size });
+    return false;
+  });
+  return out;
+}
+
+/** 고른 글을 위나 아래로 한 문단 넓힌다. 문단의 일부만 골랐으면 그 문단부터 다 고른다. */
+export function widen(ed: Editor, by: -1 | 0 | 1) {
+  const all = blocks(ed);
+  const { from, to } = ed.state.selection;
+  let first = all.findIndex((b) => b.to >= from);
+  let last = all.findLastIndex((b) => b.from <= to);
+  if (first < 0 || last < 0) return;
+  if (first > last) [first, last] = [last, first];
+  const full = from <= all[first].from && to >= all[last].to;
+  if (by < 0 && full) first = Math.max(0, first - 1);
+  if (by > 0 && full) last = Math.min(all.length - 1, last + 1);
+  choose(ed, all[first].from, all[last].to, by < 0 ? all[first].from : all[last].to);
+}
+
+/** 길게 눌러 고른 것이 아니면 안드로이드가 복사 단추를 띄우지 않으므로 여기에 둔다 */
+export function ChooseBar({ editor, how, close }: { editor: Editor; how: Choosing; close: () => void }) {
+  /** 고르기 시작한 자리. 끝날 곳을 누르면 비운다. */
+  const from = useRef<{ from: number; to: number } | null>(how === 'from' ? { from: editor.state.selection.from, to: editor.state.selection.to } : null);
+  const s = useEditorState({ editor, selector: ({ editor: e }) => ({ n: e.state.selection.empty ? 0 : [...e.state.doc.textBetween(e.state.selection.from, e.state.selection.to, '\n')].length, edit: e.isEditable }) });
+
+  useEffect(() => {
+    const dom = editor.view.dom;
+    // 고르는 동안에는 화면 자판이 올라와 글을 가리지 않게 한다
+    dom.setAttribute('inputmode', 'none');
+    const box = dom.closest<HTMLElement>('.editor-scroll');
+    const pick = (e: MouseEvent) => {
+      const start = from.current;
+      if (!start) return;
+      const pos = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos;
+      if (pos === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      from.current = null;
+      if (pos < start.from) choose(editor, start.to, pos);
+      else choose(editor, start.from, pos);
+    };
+    // 누르는 순간 커서가 옮겨 가면 시작한 곳이 풀려 보인다
+    const hold = (e: MouseEvent) => { if (from.current) { e.preventDefault(); e.stopPropagation(); } };
+    box?.addEventListener('click', pick, true);
+    box?.addEventListener('mousedown', hold, true);
+    if (how === 'para') widen(editor, 0);
+    return () => {
+      if (!editor.isDestroyed) dom.removeAttribute('inputmode');
+      box?.removeEventListener('click', pick, true);
+      box?.removeEventListener('mousedown', hold, true);
+    };
+  }, [editor, how]);
+
+  const take = (cut: boolean) => {
+    const { from: a, to: b } = editor.state.selection;
+    choose(editor, a, b);
+    if (!document.execCommand(cut ? 'cut' : 'copy')) return toast(cut ? '잘라내지 못했습니다' : '복사하지 못했습니다');
+    toast(cut ? '잘라냈습니다' : '복사했습니다');
+    close();
+  };
+  const keep = (e: React.SyntheticEvent) => e.preventDefault();
+  return (
+    <div className="choose-bar" role="toolbar" aria-label="글 고르기" onMouseDown={keep}>
+      <span className="grow" role="status">{s.n ? `${s.n.toLocaleString()}자` : '끝날 곳을 누르세요'}</span>
+      <button type="button" className="icon" onClick={() => { from.current = null; widen(editor, -1); }} aria-label="위 문단까지" title="위 문단까지"><ChevronUp size={20} /></button>
+      <button type="button" className="icon" onClick={() => { from.current = null; widen(editor, 1); }} aria-label="아래 문단까지" title="아래 문단까지"><ChevronDown size={20} /></button>
+      <button type="button" className="icon" disabled={!s.n} onClick={() => take(false)} aria-label="복사" title="복사"><Copy size={19} /></button>
+      {s.edit && <button type="button" className="icon" disabled={!s.n} onClick={() => take(true)} aria-label="잘라내기" title="잘라내기"><Scissors size={19} /></button>}
+      <button type="button" className="icon" onClick={close} aria-label="고르기 끝내기" title="고르기 끝내기"><X size={20} /></button>
+    </div>
+  );
+}
