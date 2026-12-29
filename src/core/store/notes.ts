@@ -214,6 +214,11 @@ export async function setUnseen(ids: string[], unseen: boolean) {
   await patchNotes(ids, { unseen });
   toast(unseen ? 'Claude에게 보이지 않게 했습니다. 드롭박스의 Claude용 사본에서도 뺍니다' : '이제 Claude가 읽을 수 있습니다');
 }
+/** 이 메모의 주소에서 썸네일을 만들지 않게 하거나 다시 만들게 한다 */
+export async function setNoWeb(ids: string[], noWeb: boolean) {
+  await patchNotes(ids, { noWeb });
+  toast(noWeb ? '이 메모에는 썸네일을 추가하지 않고 페이지도 저절로 저장하지 않습니다. 있던 썸네일은 그대로 둡니다' : '이 메모의 주소에서 다시 썸네일을 만듭니다');
+}
 
 /** 이 기기에서 버린 메모. 버린 뒤에 남은 글자를 마저 적어도 되살리지 않는다. */
 const binnedHere = new Set<string>();

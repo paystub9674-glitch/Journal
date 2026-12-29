@@ -143,6 +143,14 @@ describe('주소', () => {
     expect(at({ error: '사이트가 거절했습니다(오류 430)', tries: 3, at: 0 })).toBe(1);
     expect(at({ hide: true, want: false, at: 0 })).toBe(0);
   });
+  it('썸네일을 추가하지 않기로 한 메모는 직접 시킨 것만 한다', () => {
+    const now = Date.now();
+    const url = 'https://example.com/a';
+    const jobs = (web?: object) => pickJobs([note({ id: 'a', editedAt: now - 10_000, noWeb: true, ...(web && { web: { [url]: web } }) } as Partial<Note>, url)], now, 0, new Set(['a']));
+    expect(jobs()).toEqual({ jobs: [], wait: false });
+    expect(jobs({ title: 'A', at: 0 }).jobs).toEqual([]);
+    expect(jobs({ want: true, at: 0 }).jobs).toEqual([{ id: 'a', url, full: true }]);
+  });
   it('사람인지 확인하는 화면을 페이지로 잘못 보지 않는다', () => {
     expect(isWall('Just a moment...')).toBe(true);
     expect(isWall('의자', 'Your connection needs to be verified before you can proceed')).toBe(true);

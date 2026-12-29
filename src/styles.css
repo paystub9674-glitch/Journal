@@ -1140,7 +1140,8 @@ textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); borde
 .menu-item input { margin: 0 1px; }
 .menu-item .dim { font-size: 13px; }
 .menu-item svg { flex: none; }
-.menu-item.said { margin: 0; cursor: default; } .menu-item.said:hover { background: none !important; }
+.letter-list { width: 248px; padding: 2px 12px 10px; } .letter-list dl { margin: 0; } .letter-list dl div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); } .letter-list dt { color: var(--dim); } .letter-list dd { margin: 0; font-weight: 600; user-select: text; } .letter-list p { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; }
+.drop-names { white-space: pre-line; overflow-wrap: anywhere; }
 .menu-item.danger { color: var(--red); font-weight: 600; }
 .menu-value { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-menu { min-width: 260px; }

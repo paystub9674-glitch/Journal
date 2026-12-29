@@ -1,10 +1,11 @@
-import { BookOpen, Download, ExternalLink, Eye, Globe, Images, RotateCw, Save, Trash2 } from 'lucide-react';
+import { BookOpen, Copy, Download, ExternalLink, Eye, Globe, Images, RotateCw, Save, Trash2 } from 'lucide-react';
 import { useEffect, useReducer } from 'react';
 import type { Note, WebPage } from '../core/model';
-import { dropPage, setWeb, showWeb, unlinked } from '../core/store';
+import { dropPage, setWeb, showWeb, toast, unlinked } from '../core/store';
 import { isUrlOnly, urlsOf } from '../core/urls';
 import { fileSize } from '../editor/nodeViews';
 import { PopButton } from '../ui/Popover';
+import { openSpot, rightClick } from '../ui/spot';
 import { askFull, capturing, onCapture, webSoon } from './capture';
 import { canGrab, useGrabber } from './grab';
 import { InlinePage } from './PageView';
@@ -23,6 +24,10 @@ export const webOf = (note: Note, web: Note['web']): [string, WebPage | undefine
   return [...urls].map((u) => [u, web?.[u]]);
 };
 
+/** 본문 아래에 카드로 보일 것인지. 썸네일을 추가하지 않기로 한 메모에서는 이미 가져온 것과 직접 시킨 것만 보인다 */
+const shown = (note: Note, w: WebPage | undefined) => !w?.hide && (!note.noWeb || !!w && !!(w.title || w.thumb || w.file || w.want));
+export const cardsOf = (note: Note, web: Note['web']) => webOf(note, web).filter(([, w]) => shown(note, w));
+
 function useCapturing() {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onCapture(tick), []);
@@ -39,12 +44,29 @@ function stateText(note: Note, w: WebPage | undefined, busy: boolean): string {
   return '';
 }
 
+interface Doing {
+  open: (url: string) => void;
+  /** 페이지의 이미지를 골라 저장한다 */
+  pics: (url: string) => void;
+  /** 저장한 페이지를 파일로 받는다 */
+  save: (url: string, w: WebPage) => void;
+  /** 썸네일을 지울지 묻는다 */
+  drop: (url: string) => void;
+}
+
 /** 본문 아래에 붙는 웹페이지 카드 */
-export function WebCards({ note, web, open, pics, drop }: { note: Note; web: Note['web']; open: (url: string) => void; /** 페이지의 이미지를 골라 저장한다 */ pics: (url: string) => void; /** 썸네일을 지울지 묻는다 */ drop: (url: string) => void }) {
+export function WebCards({ note, web, ...doing }: Doing & { note: Note; web: Note['web'] }) {
+  const { open, pics, drop } = doing;
   useGrabber();
   const now = useCapturing();
-  const all = webOf(note, web).filter(([, w]) => !w?.hide);
+  const all = cardsOf(note, web);
   if (!all.length) return null;
+  // 마우스로 우클릭하면 카드의 단추에 없는 일까지 모두 보인다. 손가락으로 길게 누른 것은 브라우저에 맡긴다
+  const menu = (e: React.MouseEvent, url: string, w: WebPage | undefined) => {
+    if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') return;
+    const m = rightClick(e);
+    if (m) openSpot(m.at, w?.title ?? hostOf(url), (close) => <div className="menu"><WebItems note={note} url={url} w={w} {...doing} close={close} link /></div>, m.keyboard);
+  };
   // 본문이 주소뿐이면 저장한 페이지가 곧 본문이다. 첨부처럼 따로 열지 않고 바로 펼쳐 보인다.
   const pages = isUrlOnly(note) ? all.filter(([, w]) => w?.file) : [];
   const list = all.filter(([, w]) => !pages.length || !w?.file);
@@ -66,7 +88,7 @@ export function WebCards({ note, web, open, pics, drop }: { note: Note; web: Not
           </>
         );
         return (
-          <div className="web-card" key={url}>
+          <div className="web-card" key={url} onContextMenu={(e) => menu(e, url, w)}>
             {w?.file ? <button type="button" className="web-main" onClick={() => open(url)} aria-label={`${w.title ?? hostOf(url)} 저장한 페이지 보기`}>{main}</button>
               : <a className="web-main" href={url} target="_blank" rel="noopener noreferrer">{main}</a>}
             <span className="web-tools">
@@ -85,10 +107,36 @@ export function WebCards({ note, web, open, pics, drop }: { note: Note; web: Not
   );
 }
 
-/** 메모 맨 위의 웹페이지 메뉴 */
-export function WebMenu({ note, web, open, pics, save, drop }: { note: Note; web: Note['web']; open: (url: string) => void; pics: (url: string) => void; save: (url: string, w: WebPage) => void; drop: (url: string) => void }) {
-  useGrabber();
+
+/** 주소 하나에 하는 일 */
+function WebItems({ note, url, w, open, pics, save, drop, close, link }: Doing & { note: Note; url: string; w: WebPage | undefined; close: () => void; /** 주소를 열고 복사하는 것도 넣을지 */ link?: boolean }) {
   const now = useCapturing();
+  const busy = now?.id === note.id && now.url === url;
+  const item = (icon: React.ReactNode, label: string, run: () => void, off = false) => (
+    <button type="button" className="menu-item" key={label} disabled={off} onClick={() => { close(); run(); }}>{icon} {label}</button>
+  );
+  return (
+    <>
+      {link && item(<ExternalLink size={17} />, '인터넷에서 열기', () => void window.open(url, '_blank', 'noopener,noreferrer'))}
+      {link && item(<Copy size={17} />, '주소 복사', () => void navigator.clipboard.writeText(url).then(() => toast('주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')))}
+      {w?.file ? (
+        <>
+          {item(<BookOpen size={17} />, '저장한 페이지 보기', () => open(url))}
+          {item(<Download size={17} />, 'MHTML 파일로 받기', () => save(url, w))}
+          {!note.locked && item(<RotateCw size={17} />, '지금 모습으로 다시 저장', () => void askFull(note.id, url), busy)}
+          {!note.locked && item(<Trash2 size={17} />, '저장한 페이지 지우기', () => window.confirm('저장한 페이지를 지울까요? 원래 사이트가 사라졌으면 되돌릴 수 없습니다.') && void dropPage(note.id, url))}
+        </>
+      ) : note.trashed && link ? null : !note.locked ? item(<Save size={17} />, busy ? '저장하는 중…' : w?.want ? '저장을 기다리는 중' : '페이지 전체 저장 (MHTML)', () => void askFull(note.id, url), busy || !!w?.want)
+        : <p className="dim pad">잠금을 해제하면 저장할 수 있습니다</p>}
+      {!note.trashed && item(<Images size={17} />, '페이지 이미지 일괄 저장', () => pics(url))}
+      {!note.trashed && !note.locked && (w?.hide ? item(<Eye size={17} />, '썸네일 다시 보이기', () => void showWeb(note.id, url).then(() => webSoon(0))) : shown(note, w) && item(<Trash2 size={17} />, '썸네일 지우기', () => drop(url)))}
+    </>
+  );
+}
+
+/** 메모 맨 위의 웹페이지 메뉴 */
+export function WebMenu({ note, web, ...doing }: Doing & { note: Note; web: Note['web'] }) {
+  useGrabber();
   const list = webOf(note, web);
   if (!list.length) return null;
   const saved = list.some(([, w]) => w?.file);
@@ -96,28 +144,12 @@ export function WebMenu({ note, web, open, pics, save, drop }: { note: Note; web
     <PopButton label="웹페이지" className={`icon${saved ? ' on' : ''}`} icon={<Globe size={20} />}>
       {(close) => (
         <div className="menu web-menu">
-          {list.map(([url, w]) => {
-            const busy = now?.id === note.id && now.url === url;
-            const item = (icon: React.ReactNode, label: string, run: () => void, off = false) => (
-              <button type="button" className="menu-item" key={label} disabled={off} onClick={() => { close(); run(); }}>{icon} {label}</button>
-            );
-            return (
-              <div key={url} role="group" aria-label={w?.title ?? hostOf(url)}>
-                {list.length > 1 && <p className="menu-title">{w?.title ?? hostOf(url)}</p>}
-                {w?.file ? (
-                  <>
-                    {item(<BookOpen size={17} />, '저장한 페이지 보기', () => open(url))}
-                    {item(<Download size={17} />, 'MHTML 파일로 받기', () => save(url, w))}
-                    {!note.locked && item(<RotateCw size={17} />, '지금 모습으로 다시 저장', () => void askFull(note.id, url), busy)}
-                    {!note.locked && item(<Trash2 size={17} />, '저장한 페이지 지우기', () => window.confirm('저장한 페이지를 지울까요? 원래 사이트가 사라졌으면 되돌릴 수 없습니다.') && void dropPage(note.id, url))}
-                  </>
-                ) : !note.locked ? item(<Save size={17} />, busy ? '저장하는 중…' : w?.want ? '저장을 기다리는 중' : '페이지 전체 저장 (MHTML)', () => void askFull(note.id, url), busy || !!w?.want)
-                  : <p className="dim pad">잠금을 해제하면 저장할 수 있습니다</p>}
-                {!note.trashed && item(<Images size={17} />, '페이지 이미지 일괄 저장', () => pics(url))}
-                {!note.trashed && !note.locked && (w?.hide ? item(<Eye size={17} />, '썸네일 다시 보이기', () => void showWeb(note.id, url).then(() => webSoon(0))) : item(<Trash2 size={17} />, '썸네일 지우기', () => drop(url)))}
-              </div>
-            );
-          })}
+          {list.map(([url, w]) => (
+            <div key={url} role="group" aria-label={w?.title ?? hostOf(url)}>
+              {list.length > 1 && <p className="menu-title">{w?.title ?? hostOf(url)}</p>}
+              <WebItems note={note} url={url} w={w} {...doing} close={close} />
+            </div>
+          ))}
         </div>
       )}
     </PopButton>

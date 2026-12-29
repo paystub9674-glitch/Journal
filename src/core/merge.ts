@@ -16,6 +16,7 @@ const GROUPS: (keyof Note)[][] = [
   ['readOnly'],
   ['fav'],
   ['unseen'],
+  ['noWeb'],
   ['alert'],
   ['ledger'],
   ['asked'],

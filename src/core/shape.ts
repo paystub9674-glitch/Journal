@@ -165,7 +165,7 @@ const page = shape({
 const sealed = shape({ iv: opt(isText), ct: opt(isText) }, ['iv', 'ct']);
 const NOTE: Record<string, Fix> = {
   text, color: or(isText, 'default'),
-  pinned: flag, archived: flag, trashed: flag, locked: flag, readOnly: flag, fav: flag, unseen: flag,
+  pinned: flag, archived: flag, trashed: flag, locked: flag, readOnly: flag, fav: flag, unseen: flag, noWeb: flag,
   archivedAt: maybe(opt(isTime)), trashedAt: maybe(opt(isTime)), snoozeAt: maybe(opt(isTime)), firedAt: maybe(opt(isTime)), filedAt: maybe(opt(isTime)),
   folderId: maybe(opt(isText)), rank: some(opt(isNum)), surfaced: maybe(one('folder', 'archive')),
   tags: texts, keywords: some(texts), autoKeywords: some(texts), hiddenKeywords: some(texts), related: some(texts), lockedFiles: some(list(opt(isId))),

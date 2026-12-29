@@ -28,10 +28,10 @@ export function spotsOf(ed: Editor, url: string): Spot[] {
 }
 
 /** 적힌 주소는 글자까지 지우고, 글자에 걸어 둔 링크는 글자를 남기고 링크만 푼다. 주소만 있던 줄은 줄도 지운다. */
-export function dropUrl(ed: Editor, url: string) {
+export function dropUrls(ed: Editor, urls: string[]) {
   const { tr } = ed.state;
   const link = ed.schema.marks.link;
-  for (const s of spotsOf(ed, url).reverse()) {
+  for (const s of urls.flatMap((u) => spotsOf(ed, u)).sort((a, b) => b.from - a.from)) {
     if (!s.text) {
       tr.removeMark(s.from, s.to, link);
       continue;

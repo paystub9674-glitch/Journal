@@ -1,22 +1,25 @@
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
-import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Eye, EyeOff, FileDown, Folder, History, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Pilcrow, Replace, Search, Sigma, Star, Tag, TextSelect, Trash2, X } from 'lucide-react';
+import { BookOpenText, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CopyPlus, Eye, EyeOff, FileDown, Folder, History, Image, ImageOff, Images, KeyRound, Link2, Lock, LockOpen, MoreVertical, Palette, Pilcrow, Replace, Search, Sigma, Star, Tag, TextSelect, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { addressOf } from '../core/address';
 import { isNative } from '../core/native';
-import { letterText, lettersOf } from '../core/letters';
-import { allKeywords, COLORS, folderPath, inDiary, type Note } from '../core/model';
-import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setReadOnly, setTrashed, setUnseen, toast, useStore } from '../core/store';
+import { lettersOf, say } from '../core/letters';
+import { allKeywords, COLORS, docText, folderPath, inDiary, type Note } from '../core/model';
+import { duplicate, isAway, moveToFolder, setColor, setFav, setLocked, setNoWeb, setReadOnly, setTrashed, setUnseen, toast, useStore } from '../core/store';
 import { EventPicker } from '../ui/EventLinks';
 import { ColorMenu, FolderMenu, Keywords, TagMenu } from '../ui/menus';
 import { isPhone } from '../ui/device';
+import { LetterList } from '../ui/Letters';
 import { PopButton } from '../ui/Popover';
 import { VaultForm } from '../ui/VaultForm';
 import { endFind, findState, replaceAll, replaceOne, setFind } from './find';
 import type { Choosing } from './note/Choose';
+import { webSoon } from '../web/capture';
+import { cardsOf } from '../web/WebCards';
 
-type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words' | 'event';
-const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', tag: '태그', lock: '메모 잠금', words: '키워드', event: '일정 잇기' };
+type Page = 'color' | 'folder' | 'tag' | 'lock' | 'words' | 'event' | 'letters';
+const TITLE: Record<Page, string> = { color: '메모 색상', folder: '폴더', tag: '태그', lock: '메모 잠금', words: '키워드', event: '일정 잇기', letters: '글자 수' };
 
 interface Props {
   note: Note;
@@ -36,6 +39,8 @@ interface Props {
     text: () => { all: string; picked: string };
     /** 이전 버전을 연다 */
     past: () => void;
+    /** 이 메모의 썸네일을 모두 지울지 묻는다 */
+    dropCards: (urls: string[]) => void;
   };
 }
 
@@ -53,8 +58,8 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
   const [page, setPage] = useState<Page | null>(null);
   // 메뉴를 연 때의 글로 한 번만 센다
   const [letters] = useState(() => {
-    const t = open ? open.text() : note.locked ? null : { all: note.text, picked: '' };
-    return t && { picked: !!t.picked, said: letterText(lettersOf(t.picked || t.all)) };
+    const t = open ? open.text() : note.locked ? null : { all: docText(note.content, true), picked: '' };
+    return t && { picked: !!t.picked, text: t.picked || t.all, said: `${say(lettersOf(t.picked || t.all).all)}자` };
   });
   const lock = async () => {
     close();
@@ -70,7 +75,8 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
   if (page)
     return (
       <>
-        <button type="button" className="menu-back" onClick={() => setPage(null)}><ChevronLeft size={17} /> {TITLE[page]}</button>
+        <button type="button" className="menu-back" onClick={() => setPage(null)}><ChevronLeft size={17} /> {page === 'letters' && letters?.picked ? '고른 글자 수' : TITLE[page]}</button>
+        {page === 'letters' && letters && <LetterList text={letters.text} />}
         {page === 'color' && <ColorMenu value={note.color} onPick={(c) => { close(); void setColor([note.id], c); }} />}
         {page === 'folder' && <FolderMenu value={folderPath(meta.folders, note.folderId) ? note.folderId : null} onPick={(f) => { close(); if (f !== note.folderId || !isAway(note)) void moveToFolder([note.id], f); }} />}
         {page === 'tag' && <TagMenu notes={[note]} />}
@@ -86,6 +92,7 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {icon}<span className="grow">{label}</span>{value && <span className="dim menu-value">{value}</span>}{more && <ChevronRight size={16} className="dim" />}
     </button>
   );
+  const cards = note.locked || note.trashed ? [] : cardsOf(note, note.web).map(([u]) => u);
   const tags = meta.tags.filter((t) => !t.deleted && note.tags.includes(t.id));
   const path = folderPath(meta.folders, note.folderId);
   return (
@@ -104,8 +111,10 @@ export function NoteItems({ note, open, openNote, close }: Props & { close: () =
       {!open && item(<Star size={18} />, note.fav ? 'Favourite 해제' : 'Favourite', () => { close(); void setFav([note.id], !note.fav); })}
       {!open && item(<BookOpenText size={18} />, note.readOnly ? '읽기 모드 끄기' : '읽기 모드', () => { close(); void setReadOnly(note.id, !note.readOnly); })}
       {item(<Link2 size={18} />, '메모 주소 복사', () => { close(); void navigator.clipboard.writeText(addressOf(note.id)).then(() => toast('이 메모의 주소를 복사했습니다'), () => toast('주소를 복사하지 못했습니다')); })}
+      {!note.locked && !note.alert && item(note.noWeb ? <Image size={18} /> : <ImageOff size={18} />, note.noWeb ? 'URL 썸네일 다시 추가하기' : 'URL 썸네일 추가하지 않기', () => { close(); void setNoWeb([note.id], !note.noWeb).then(() => webSoon(0)); })}
+      {open && cards.length > 0 && item(<Images size={18} />, 'URL 썸네일 모두 지우기', () => { close(); open.dropCards(cards); }, `${cards.length}개`)}
       {!room && (note.events?.length || meta.feeds.some((f) => !f.deleted)) && item(<CalendarDays size={18} />, '일정 잇기', () => setPage('event'), note.events?.length ? `${note.events.length}개` : '', true)}
-      {letters && <p className="menu-item said"><Sigma size={18} /><span className="grow">{letters.picked ? '고른 글자 수' : '글자 수'}</span><span className="dim">{letters.said}</span></p>}
+      {letters && item(<Sigma size={18} />, letters.picked ? '고른 글자 수' : '글자 수', () => setPage('letters'), letters.said, true)}
       {item(<KeyRound size={18} />, '키워드', () => setPage('words'), allKeywords(note).join(', '), true)}
       {open && item(<History size={18} />, '이전 버전', () => { close(); open.past(); })}
       {item(<Trash2 size={18} />, '메모 삭제', () => { close(); const drop = () => setTrashed([note.id], true); void (open ? open.leave(drop) : drop()); }, phone || !open ? '' : 'Alt+D', false, true)}

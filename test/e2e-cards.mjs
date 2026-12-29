@@ -59,14 +59,18 @@ for (const [q, who] of [[P, 'PC'], [M, '휴대폰']])
 await step('글자 수', async () => {
   await P.locator('.card', { hasText: '짧은 글' }).first().hover();
   await P.locator('.card', { hasText: '짧은 글' }).first().getByRole('button', { name: '메모 메뉴' }).click();
-  ok('목록의 더보기에 글자 수가 나온다', (await P.locator('.menu-item.said').innerText()).replace(/\s+/g, ' ').includes('3자 (띄어쓰기 빼고 2자)'), await P.locator('.menu-item.said').innerText());
+  const count = P.locator('.menu-item', { hasText: '글자 수' });
+  ok('목록의 더보기에 띄어쓰기를 넣은 글자 수가 나온다', (await count.innerText()).replace(/\s+/g, ' ').trim() === '글자 수 3자', await count.innerText());
   await P.keyboard.press('Escape');
   await P.locator('.card', { hasText: '짧은 글' }).first().click();
   await P.locator('.ProseMirror').click();
   await P.keyboard.press('End');
   await P.keyboard.type(' 더 적음');
   await P.locator('.editor').getByRole('button', { name: '메뉴', exact: true }).click();
-  ok('열어 둔 메모는 지금 적은 글까지 센다', (await P.locator('.menu-item.said').innerText()).includes('8자 (띄어쓰기 빼고 5자)'), await P.locator('.menu-item.said').innerText());
+  ok('열어 둔 메모는 지금 적은 글까지 센다', (await count.innerText()).includes('8자'), await count.innerText());
+  await count.click();
+  const list = (await P.locator('.letter-list dl div').evaluateAll((l) => l.map((d) => [...d.children].map((x) => x.textContent).join(' ')))).join();
+  ok('누르면 자세히 보인다', list === '띄어쓰기 포함 8자,띄어쓰기 제외 5자,단어 4개,줄 1줄,문단 1개,바이트 (한글 2, EUC-KR) 13B,바이트 (한글 3, UTF-8) 18B,200자 원고지 0.1매', list);
   await shot(P, 'cards-count');
   await P.keyboard.press('Escape');
   await P.keyboard.press('Escape');

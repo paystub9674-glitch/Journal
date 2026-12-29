@@ -253,6 +253,8 @@ export interface Note {
   fav?: boolean;
   /** Claude에게 보이지 않는다. 드롭박스의 Claude용 사본과 업무 기록에 넣지 않는다 */
   unseen?: boolean;
+  /** 이 메모의 주소에서 썸네일을 만들거나 페이지를 저절로 저장하지 않는다. 있던 것은 그대로 둔다 */
+  noWeb?: boolean;
   alert?: AlertInfo;
   /** 일기를 쓴 날(YYYY-MM-DD). 하루에 하나이고 id도 날짜로 정한다. */
   diary?: string;
@@ -484,7 +486,8 @@ function hasStructure(doc: JSONContent | null): boolean {
 }
 
 /** 문서에서 검색용 텍스트를 뽑는다 */
-export function docText(doc: JSONContent | null): string {
+/** @param rows 표의 행마다 줄을 바꾼다. 줄 수를 셀 때만 쓴다 */
+export function docText(doc: JSONContent | null, rows = false): string {
   if (!doc) return '';
   const out: string[] = [];
   const walk = (n: JSONContent) => {
@@ -494,6 +497,7 @@ export function docText(doc: JSONContent | null): string {
     else {
       (n.content ?? []).forEach(walk);
       if (n.type === 'tableCell' || n.type === 'tableHeader') out.push('\t');
+      else if (rows && n.type === 'tableRow') out.push('\n');
       else if (n.type === 'paragraph' || n.type === 'heading' || n.type === 'codeBlock') out.push('\n');
     }
   };

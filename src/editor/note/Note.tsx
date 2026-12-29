@@ -34,7 +34,7 @@ import { openedNote, webSoon } from '../../web/capture';
 import { PageImages } from '../../web/PageImages';
 import { PageView } from '../../web/PageView';
 import { DropCard } from '../../web/DropCard';
-import { WebMenu, WebCards, hostOf } from '../../web/WebCards';
+import { WebMenu, WebCards } from '../../web/WebCards';
 import { editors, type EditorHandle } from '../current';
 import { extensions } from '../extensions';
 import { EMPTY, isOdd, shown } from '../fit';
@@ -143,7 +143,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
   /** 이미지를 골라 저장하는 웹페이지의 주소 */
   const [pics, setPics] = useState<string | null>(null);
   /** 썸네일을 지울지 묻는 주소 */
-  const [dropping, setDropping] = useState<string | null>(null);
+  const [dropping, setDropping] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   /** 이 메모 안에서 찾는 중이면 1 이상. 찾기를 다시 누르면 늘어난다. */
   const [finding, setFinding] = useState(find ? 1 : 0);
@@ -476,10 +476,19 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
     return () => { if (editors.get(id) === me) editors.delete(id); };
   });
 
+  /** 글자 수를 셀 글. 골라 둔 글이 있으면 그것도 */
+  const said = () => {
+    if (!editor) return { all: '', picked: '' };
+    const { doc, selection: s } = editor.state;
+    // 고른 것이 사진이나 파일뿐이면 고른 글로 보지 않는다
+    const some = !!doc.textBetween(s.from, s.to, '\n').trim();
+    return { all: docText(editor.getJSON(), true), picked: some ? docText({ type: 'doc', content: s.content().content.toJSON() as JSONContent[] }, true) : '' };
+  };
+
   const actions = !note.trashed && (
     <>
       <TopActions note={note} leave={leave} flush={flush} />
-      <NoteMenu note={note} open={{ leave, flush, find: again, replace: fixed ? undefined : () => again(true), choose: setChoosing, print, text: () => ({ all: editor ? docText(editor.getJSON()) : '', picked: editor ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, '\n') : '' }), past: () => void flush().then(() => setPast(true)) }} openNote={openNote} />
+      <NoteMenu note={note} open={{ leave, flush, find: again, replace: fixed ? undefined : () => again(true), choose: setChoosing, print, text: said, past: () => void flush().then(() => setPast(true)), dropCards: (urls) => void flush().then(() => setDropping(urls)) }} openNote={openNote} />
     </>
   );
 
@@ -489,7 +498,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
     <div className="editor-top">
       <button type="button" className="icon" onClick={onClose} aria-label="닫기" title="닫기 (Esc)"><ArrowLeft size={20} /></button>
       {!note.trashed ? <Place note={note}>{beside}</Place> : beside}
-      <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} drop={setDropping} />
+      <WebMenu note={note} web={web} open={setPage} pics={setPics} save={savePageFile} drop={(u) => setDropping([u])} />
       {note.trashed && <span className="grow" />}
       <span className="top-actions">{actions}</span>
     </div>
@@ -524,7 +533,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
           {editor && !fixed && <TableTools key={String(editor.instanceId)} editor={editor} />}
           <EditorContent editor={editor} />
           <Fence small where="메모 아래쪽" of={note}>
-          <WebCards note={note} web={web} open={setPage} pics={setPics} drop={setDropping} />
+          <WebCards note={note} web={web} open={setPage} pics={setPics} save={savePageFile} drop={(u) => setDropping([u])} />
           <Chips note={note} showFolder={!!awayFolder(note)} />
           <Related note={note} openNote={openNote} />
           <LinkedEvents note={note} open={(l) => void flush().then(() => openEvent(l))} />
@@ -539,7 +548,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
       </div>
       {sheet && <Fence key={sheet} where="필기장" close={() => closeSheet(false)}><SheetView key={sheet} noteId={id} attId={sheet} mode={made?.id === sheet ? made.mode : undefined} under={made?.id === sheet && made.under} onClose={closeSheet} /></Fence>}
       {sketching && createPortal(<AskSketch pick={(m, under) => void addDrawing(m, under)} close={() => { setSketching(false); if (isNew && startWith === 'draw') onClose(); }} />, document.body)}
-      {dropping && editor && <DropCard note={id} url={dropping} web={web?.[dropping]} name={web?.[dropping]?.title ?? hostOf(dropping)} editor={editor} flush={flush} close={() => setDropping(null)} />}
+      {dropping && editor && <DropCard note={id} urls={dropping} web={web} editor={editor} flush={flush} close={() => setDropping(null)} />}
       {past && <Fence where="이전 버전" close={() => setPast(false)}><Versions note={note} phone={phone} close={() => setPast(false)} /></Fence>}
       {comparing && <Fence where="겹친 글 견주기" close={() => setComparing(null)}><Compare at={comparing} close={() => setComparing(null)} settled={(how) => { if (how !== 'both' && id === comparing[1]) openNote(comparing[0]); }} /></Fence>}
       {page && web?.[page] && <Fence where="저장한 페이지" close={() => setPage(null)}><PageView url={page} page={web[page]} onClose={() => setPage(null)} /></Fence>}

@@ -110,6 +110,27 @@ export async function openAttachment(a: Attachment) {
   }
 }
 
+/** 화면에 보이는 사진을 다른 프로그램에 붙여 넣을 수 있게 복사한다. 클립보드는 PNG만 받는다. */
+export async function copyPicture(url: string) {
+  const png = async () => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    c.getContext('2d')!.drawImage(img, 0, 0);
+    return new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('사진을 복사하지 못했습니다'))), 'image/png'));
+  };
+  try {
+    // 그림을 만드는 동안 누른 일로 쳐 주는 시간이 지나지 않게 먼저 맡긴다
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]);
+    toast('사진을 복사했습니다');
+  } catch {
+    toast('사진을 복사하지 못했습니다');
+  }
+}
+
 export function pickFiles(accept: string): Promise<File[]> {
   return new Promise((ok) => {
     const i = document.createElement('input');

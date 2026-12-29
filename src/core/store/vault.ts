@@ -128,6 +128,7 @@ export async function duplicate(id: string, to?: Partial<Note>): Promise<string>
     tags: n.tags,
     keywords: n.keywords,
     ...(n.unseen ? { unseen: true } : {}),
+    ...(n.noWeb ? { noWeb: true } : {}),
     attachments,
     locked: n.locked,
     ...(body

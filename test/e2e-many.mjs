@@ -38,8 +38,12 @@ await step('마우스로 길게 누르기', async () => {
   await more(P, '전체 선택');
   ok('더보기의 전체 선택은 아직 그리지 않은 것까지 고른다', await said(P) === '70개 선택', await said(P));
   await bar(P).getByRole('button', { name: '더보기' }).click();
-  ok('고른 메모의 글자 수를 보여 준다', (await P.locator('.menu .said').innerText()).replace(/\s+/g, ' ').includes('글자 수 420자 (띄어쓰기 빼고 350자)'), await P.locator('.menu .said').innerText());
+  const count = P.locator('.menu-item', { hasText: '글자 수' });
+  ok('고른 메모의 글자 수를 보여 준다', (await count.innerText()).replace(/\s+/g, ' ').includes('글자 수 420자'), await count.innerText());
   await pc.shot('many-more');
+  await count.click();
+  ok('누르면 자세히 보이고, 뒤로 가면 메뉴로 돌아온다', (await P.locator('.letter-list').innerText()).replace(/\s+/g, ' ').includes('띄어쓰기 제외 350자'), await P.locator('.letter-list').innerText());
+  await P.locator('.menu-back').click();
   await P.locator('.menu').getByRole('button', { name: '전체 선택 해제' }).click();
   ok('다시 누르면 모두 푼다', await said(P) === '');
   await press(P, P.locator('article').nth(1), 60);

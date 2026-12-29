@@ -41,6 +41,8 @@ export function pickJobs(notes: Note[], now: number, from: number, opened: Set<s
     for (const url of urls) {
       const w = n.web?.[url];
       if (w?.hide) continue;
+      // 썸네일을 추가하지 않기로 한 메모는 직접 시킨 것만 한다
+      if (n.noWeb && !w?.want) continue;
       const full = w?.want === true || (!w?.file && (w?.want ?? only));
       const info = !w || (!w.title && !w.site);
       if (!full && !info) continue;
@@ -174,7 +176,10 @@ async function infoIn(a: Archive, url: string, pictured: boolean, walled: boolea
 
 /** 주소 하나를 가져와 메모에 적는다. 사이트가 막으면 사람이 여는 것과 같은 브라우저 화면으로 다시 연다. */
 export async function grabOne({ id, url, full }: Job): Promise<void> {
-  const had = getState().notes.find((n) => n.id === id)?.web?.[url];
+  const noteNow = () => getState().notes.find((n) => n.id === id);
+  const had = noteNow()?.web?.[url];
+  // 가져오는 사이에 썸네일을 추가하지 않기로 했으면 더 접속하지 않고, 가져온 것도 적지 않는다
+  const off = () => !had?.want && !!noteNow()?.noWeb;
   const host = hostAt(url);
   const clean = { error: undefined, tries: undefined, refused: undefined };
   let status: number | undefined;
@@ -189,6 +194,7 @@ export async function grabOne({ id, url, full }: Job): Promise<void> {
       if (full && !(e instanceof Gone)) return { html: true } as Awaited<ReturnType<typeof info>>;
       throw e;
     });
+    if (off()) return;
     const { html, ...found } = x ?? { html: true };
     if (full && !html) return await setWeb(id, url, { ...found, ...clean, want: false });
     if (!full && x) return await setWeb(id, url, { ...found, ...clean });
@@ -198,12 +204,14 @@ export async function grabOne({ id, url, full }: Job): Promise<void> {
       tough.add(host);
       throw new Refused(e.status);
     });
+    if (off()) return;
     const a = parseMhtml(new Uint8Array(await page.arrayBuffer()));
     const inside = await infoIn(a, url, !!found.thumb, tough.has(host));
     const all = { ...inside, ...Object.fromEntries(Object.entries(found).filter(([, v]) => v)), site: found.site ?? inside.site ?? host.replace(/^www\./, '') };
     if (!full) return await setWeb(id, url, { ...all, ...clean });
     await savePage(id, url, page, { ...all, refused: undefined, text: pageText(a) });
   } catch (e) {
+    if (off()) return;
     const tries = (had?.tries ?? 0) + 1;
     if (e instanceof Refused) status ??= e.status;
     const refused = e instanceof Refused || status !== undefined || tough.has(host);

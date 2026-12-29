@@ -1,11 +1,12 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { Download, FileText, PenLine, Ruler, X } from 'lucide-react';
+import { Copy, Download, FileText, FolderOpen, PenLine, Ruler, Trash2, X } from 'lucide-react';
 import { createContext, useContext } from 'react';
 import type { Attachment, Derived } from '../core/model';
 import { sheetKind } from '../sheet/kind';
 import { carryPress, prepare } from '../ui/carry';
 import { clickSuppressed } from '../ui/dnd';
-import { openAttachment, useAttachmentUrl } from '../ui/files';
+import { copyPicture, openAttachment, useAttachmentUrl } from '../ui/files';
+import { openSpot, rightClick } from '../ui/spot';
 
 export interface EditorCtx {
   noteId: string;
@@ -28,6 +29,27 @@ const grip = (ctx: EditorCtx, a: Attachment | undefined, old = false) => ({
   onPointerDown: (e: React.PointerEvent) => carryPress(e, a && !old && !ctx.fixed ? { noteId: ctx.noteId, a } : null)
 });
 
+interface Doing { name: string; /** 여는 단추의 이름과 하는 일 */ open?: [string, () => void]; /** 원본을 파일로 받는다 */ save?: () => void; copy?: () => void; drop?: () => void }
+/** 마우스로 첨부를 우클릭한 때의 메뉴. 손가락으로 길게 누르는 것은 끌어 옮기기에 쓴다 */
+const attMenu = (d: Doing) => (e: React.MouseEvent) => {
+  if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') return;
+  const m = rightClick(e);
+  if (!m) return;
+  openSpot(m.at, d.name, (close) => {
+    const item = (icon: React.ReactNode, label: string, run: () => void, danger = false) => (
+      <button type="button" className={`menu-item${danger ? ' danger' : ''}`} onClick={() => { close(); run(); }}>{icon} {label}</button>
+    );
+    return (
+      <div className="menu">
+        {d.open && item(<FolderOpen size={17} />, ...d.open)}
+        {d.copy && item(<Copy size={17} />, '사진 복사', d.copy)}
+        {d.save && item(<Download size={17} />, '파일로 저장', d.save)}
+        {d.drop && item(<Trash2 size={17} />, '메모에서 빼기', d.drop, true)}
+      </div>
+    );
+  }, m.keyboard);
+};
+
 export function PhotoView({ node, deleteNode, getPos, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
@@ -37,7 +59,8 @@ export function PhotoView({ node, deleteNode, getPos, selected }: NodeViewProps)
   const inked = a?.ink ? ctx.derived[a.id]?.thumb : '';
   const open = () => clickSuppressed() ? undefined : (strokesId && !ctx.fixed ? ctx.editDrawing(getPos() ?? 0, strokesId) : a && ctx.open(a));
   return (
-    <NodeViewWrapper className={`photo${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a, !!strokesId)}>
+    <NodeViewWrapper className={`photo${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a, !!strokesId)}
+      onContextMenu={attMenu({ name: '사진', open: a || strokesId ? [strokesId ? '그림 고치기' : '열기', open] : undefined, copy: url ? () => void copyPicture(inked || url) : undefined, save: a && !strokesId ? () => void openAttachment(a) : undefined, drop: ctx.fixed ? undefined : deleteNode })}>
       {url ? (
         <img src={inked || url} alt={strokesId ? '그림' : (a?.name ?? '사진')} onClick={open} />
       ) : (
@@ -64,7 +87,8 @@ export function FileChipView({ node, deleteNode, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
   return (
-    <NodeViewWrapper className={`file-chip${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a)}>
+    <NodeViewWrapper className={`file-chip${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a)}
+      onContextMenu={attMenu({ name: a?.name ?? '파일', open: a && sheetKind(a) ? ['열기', () => ctx.open(a)] : undefined, save: a && (() => void openAttachment(a)), drop: ctx.fixed ? undefined : deleteNode })}>
       <FileText size={18} />
       {a && sheetKind(a) ? (
         <button type="button" className="file-name wide" data-drag-ok onClick={() => ctx.open(a)}>{a.name}</button>
@@ -94,7 +118,8 @@ export function SheetBox({ node, deleteNode, selected }: NodeViewProps) {
   const paper = kind === 'paper';
   const label = paper ? '스케치' : (a?.name ?? (node.attrs.name as string | undefined));
   return (
-    <NodeViewWrapper className={`sheet-box${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a)}>
+    <NodeViewWrapper className={`sheet-box${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a)}
+      onContextMenu={attMenu({ name: label ?? '첨부', open: a && ['열기', () => ctx.open(a)], save: a && !paper ? () => void openAttachment(a) : undefined, drop: ctx.fixed ? undefined : deleteNode })}>
       <button type="button" className="sheet-open" data-drag-ok onClick={() => a && !clickSuppressed() && ctx.open(a)} aria-label={`${label} 열기`} disabled={!a}>
         {d?.thumb ? <img src={d.thumb} alt="" draggable={false} /> : (
           <span className="sheet-blank">

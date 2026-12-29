@@ -45,14 +45,15 @@ export async function dropPage(noteId: string, url: string) {
   await queueDelete(await releaseFiles([file.id]));
 }
 /** 썸네일과 저장한 페이지를 지운다. 본문에 주소가 남아 있어도 다시 가져오지 않는다. */
-export async function hideWeb(noteId: string, url: string) {
-  const file = findNote(noteId)?.web?.[url]?.file;
+export async function hideWeb(noteId: string, gone: string[]) {
+  const files = gone.flatMap((u) => findNote(noteId)?.web?.[u]?.file?.id ?? []);
   await mutate(noteId, (x) => {
     if (x.locked) return x;
-    const { [url]: _, ...rest } = x.web ?? {};
-    return { ...x, web: urlsOf(x).includes(url) ? { ...rest, [url]: { hide: true, want: false, at: Date.now() } } : rest };
+    const [here, web, at] = [new Set(urlsOf(x)), { ...x.web }, Date.now()];
+    for (const u of gone) if (here.has(u)) web[u] = { hide: true, want: false, at }; else delete web[u];
+    return { ...x, web };
   }, false);
-  if (file) await queueDelete(await releaseFiles([file.id], noteId));
+  if (files.length) await queueDelete(await releaseFiles(files, noteId));
 }
 /** 지운 썸네일을 다시 보인다. 제목과 그림은 새로 가져온다. */
 export const showWeb = (noteId: string, url: string) =>

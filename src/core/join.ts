@@ -50,6 +50,7 @@ export function joinNotes(list: Note[]): { note: Partial<Note>; left: number } {
       pinned: list.some((n) => n.pinned),
       ...(list.some((n) => n.fav) ? { fav: true } : {}),
       ...(list.some((n) => n.unseen) ? { unseen: true } : {}),
+      ...(list.some((n) => n.noWeb) ? { noWeb: true } : {}),
       ...(list.every((n) => n.archived) ? { archived: true, archivedAt: Date.now() } : {}),
       folderId: list.find((n) => n.folderId)?.folderId ?? null,
       filedAt: Date.now(),

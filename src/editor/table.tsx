@@ -209,7 +209,7 @@ export function TableTools({ editor }: { editor: Editor }) {
     const menu = (e: MouseEvent) => {
       const el = e.target as Element;
       const cell = el.closest?.('td, th');
-      if ((e as PointerEvent).pointerType !== 'mouse' || !cell || el.closest('a, [data-photo], [data-file], .photo, .file-chip')) return;
+      if ((e as PointerEvent).pointerType !== 'mouse' || !cell || el.closest('a, .photo, .file-chip, .sheet-box')) return;
       const { selection } = editor.state;
       const cells = selection instanceof CellSelection;
       if (!cells && !selection.empty) return;
