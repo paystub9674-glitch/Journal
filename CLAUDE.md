@@ -61,15 +61,16 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 | 곳 | 하는 일 |
 |---|---|
 | `src/core/model.ts`, `db.ts`, `shape.ts` | 자료의 모양, 기기 저장소, 받은 자료의 모양 검사 |
-| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더 |
+| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 한꺼번에 없어진 메모를 묻는 것은 `sync/held.ts` |
 | `src/core/store/` | 화면이 부르는 일(메모, 폴더, 파일, 설정, 시작) |
 | `src/core/claude.ts`, `alerts.ts`, `routine.ts` | Claude용 글 사본과 지시, 프로그램 알림, 예약 정리 |
 | `src/core/room/`, `relay*.ts`, `pair.ts` | QR 1차 로그인 |
 | `src/ui/app/Journal.tsx`, `NoteList.tsx`, `SelectionBar.tsx` | 주 화면, 목록, 여러 개 고른 때의 막대 |
 | `src/ui/HoverTools.tsx`, `Sidebar.tsx`, `Popover.tsx` | 메모의 단추와 더보기, 폴더 메뉴, 작은 창 |
-| `src/editor/` | 메모 편집기(TipTap), 메모 메뉴, 서식 도구 |
+| `src/ui/keys.ts`, `spot.tsx`, `clip.ts`, `app/NoteSpot.tsx`, `app/FolderItems.tsx` | 단축키, 우클릭 메뉴, 메모 잘라 내기와 복사 |
+| `src/editor/` | 메모 편집기(TipTap), 메모 메뉴, 서식 도구. 표는 `table.tsx`(화면)와 `rows.ts`(셈) |
 | `src/web/` | 주소의 썸네일, 페이지 저장 |
-| `src/sheet/` | 스케치, 필기, 제도, PDF, DWG. `board.ts`가 중심이고 나누지 않는다 |
+| `src/sheet/` | 스케치, 필기, 제도, PDF, DWG. `board.ts`가 중심이고 나누지 않는다. 원은 `circle.ts`, 제도의 명령은 `keys.ts` |
 | `src/ui/Calendar*.tsx`, `Months.tsx`, `EventSheet.tsx` | 캘린더 |
 | `android/app/src/main/java/` | 동기화 일꾼, 위젯, 알림, 상주 기기, 캘린더 |
 | `src/styles.css` | 모든 모양 |
@@ -88,8 +89,11 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 
 ## 겪은 실수
 
-- 드롭박스 `/Journal`에 파일을 직접 두지 않는다. 9.0까지는 암호화한 뒤 앱이 모르는 파일을 지운다(`move.ts`의 `takeLate`). 인계 문서가 그렇게 사라졌다. `app`, `claude`, `alerts` 폴더만 괜찮다.
+- 드롭박스 `/Journal`에 파일을 직접 두지 않는다. 9.0까지는 암호화한 뒤 앱이 모르는 파일을 지웠고, 인계 문서가 그렇게 사라졌다. 9.1에서 고쳤지만 9.0을 쓰는 기기가 하나라도 남아 있으면 지워진다. `app`, `claude`, `alerts` 폴더만 괜찮다.
 - 지속 시간을 잴 때는 `performance.now()`를 쓴다.
 - 줄바꿈이 CRLF인 파일이 있다. 파이썬으로 고칠 때 `open(newline='')`.
 - `rm -rf $변수/…`는 막힌다. 내가 만든 것만 구체적인 경로로 지운다.
+- 되돌리기는 0.5초 안의 일을 한 묶음으로 본다. 표를 고치는 일처럼 하나씩 되돌려야 하면 앞뒤를 `closeHistory`로 나눈다.
+- 한 트랜잭션에서 표의 행과 열을 여러 번 고치면 자리를 두 번 옮겨 셈한다. `rows.ts`의 `once`를 쓴다.
+- 스케치 화면은 메모 창(`.modal`) 안에 그려진다. 글쇠를 받을지 가릴 때 `.modal`로 막지 않는다.
 - `e2e web`은 여럿이 함께 돌 때 첫 화면이 늦어 떨어질 수 있다. 혼자 다시 돌려 본다.

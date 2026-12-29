@@ -24,6 +24,8 @@ export interface Gone {
   u: number;
   /** 지우기 전에 Deleted에 있었다 */
   t?: 1;
+  /** 앱에서 완전히 지웠거나, 한꺼번에 없어진 것을 지워도 된다고 답했다. 다른 기기가 다시 묻지 않는다(sync/held.ts). 9.0까지는 적지 않았다 */
+  ok?: 1;
   /** 지운 기기 */
   by: string;
 }
@@ -64,21 +66,21 @@ export function mergeGone(a: GoneMap, b: GoneMap, now = Date.now()): GoneMap {
     const last = y.at > x.at ? y : x;
     const back = Math.max(x.back ?? 0, y.back ?? 0);
     const o = union(last.o, x.o, y.o).slice(0, OLD);
-    out[id] = { ...last, h: union(last.h, x.h, y.h).slice(0, 8), ...(o.length ? { o } : {}), e: Math.max(x.e, y.e), u: Math.max(x.u, y.u), ...(x.t || y.t ? { t: 1 } : {}), ...(back ? { back } : {}) };
+    out[id] = { ...last, h: union(last.h, x.h, y.h).slice(0, 8), ...(o.length ? { o } : {}), e: Math.max(x.e, y.e), u: Math.max(x.u, y.u), ...(x.t || y.t ? { t: 1 } : {}), ...(x.ok || y.ok ? { ok: 1 } : {}), ...(back ? { back } : {}) };
   }
   return prune(out, now);
 }
 export const sameGone = (a: GoneMap, b: GoneMap) => {
   const ids = Object.keys(a);
   const all = (x: string[] = [], y: string[] = []) => x.length === y.length && x.every((h) => y.includes(h));
-  return ids.length === Object.keys(b).length && ids.every((id) => b[id] && a[id].at === b[id].at && a[id].back === b[id].back && a[id].e === b[id].e && a[id].u === b[id].u && a[id].t === b[id].t && all(a[id].h, b[id].h) && all(a[id].o, b[id].o));
+  return ids.length === Object.keys(b).length && ids.every((id) => b[id] && a[id].at === b[id].at && a[id].back === b[id].back && a[id].e === b[id].e && a[id].u === b[id].u && a[id].t === b[id].t && a[id].ok === b[id].ok && all(a[id].h, b[id].h) && all(a[id].o, b[id].o));
 };
 
 export const loadGone = async () => (await kvGet<GoneRec>('gone')) ?? none();
 export const updateGone = (fn: (r: GoneRec) => GoneRec) => kvUpdate<GoneRec>('gone', none(), fn);
 
 /** 지웠다고 적는다 */
-export async function putGone(id: string, notes: Note[], hashes: string[], trashed: boolean): Promise<void> {
+export async function putGone(id: string, notes: Note[], hashes: string[], trashed: boolean, ok = false): Promise<void> {
   const by = await deviceId();
   const old = (await versionsOf(id)).sort((a, b) => b.saved - a.saved).flatMap((v) => (v.body ? [mark(v.body)] : []));
   await updateGone((r) => {
@@ -93,6 +95,7 @@ export async function putGone(id: string, notes: Note[], hashes: string[], trash
       e: Math.max(...notes.map((n) => n.editedAt), 0),
       u: Math.max(...notes.map((n) => n.updatedAt), 0),
       ...(trashed ? { t: 1 as const } : {}),
+      ...(ok || had?.ok ? { ok: 1 as const } : {}),
       by
     };
     return { ...r, gone: { ...r.gone, [id]: g }, dirty: true };
@@ -139,7 +142,7 @@ export async function bury(id: string, seen: Note | null, parted = false): Promi
   const sent = !!(r.rev || r.was || r.sent?.length || parted);
   if (sent) {
     const mine = [...new Set([mark(r.note), ...(from ? [mark(from)] : []), ...(r.sent ?? [])])];
-    await putGone(id, [r.note, ...(from ? [from] : [])], mine, !!from?.trashed);
+    await putGone(id, [r.note, ...(from ? [from] : [])], mine, !!from?.trashed, true);
     await editGraves((g) => ({ ...g, [id]: { id, note: r.note, base: from, rev: r.rev, mine } }));
   }
   let late = false;

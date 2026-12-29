@@ -65,7 +65,7 @@ export async function watch(all = false): Promise<number> {
   const facts: Facts = {
     now, app: __APP__, agent: navigator.userAgent, own, place: await Resident.folder(),
     sync: { status: s.sync.status, message: mask(s.sync.message), at: s.sync.at }, need: !!s.safe.need,
-    bad: s.bad.map((b) => ({ path: mask(b.path), at: b.at, why: mask(b.why) })), lost, gone, old: oldOnes(logs, __APP__, now)
+    bad: s.bad.map((b) => ({ path: mask(b.path), at: b.at, why: mask(b.why) })), lost, gone, held: s.held && !s.held.answer ? s.held.ids.length : 0, old: oldOnes(logs, __APP__, now)
   };
   const n = await raiseNew(troubles(facts), now);
   await editOwn((o) => ({ ...o, watched: now, ...(looked && { looked: now, lost: looked }) }));

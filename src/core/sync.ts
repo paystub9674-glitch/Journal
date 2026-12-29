@@ -4,6 +4,7 @@ export { loadMeta, editMeta, queueDelete, remapMeta } from './sync/meta';
 export { loadBad, parseNote, type Bad } from './sync/bad';
 export { leaveCopy, fetchNote, markSent } from './sync/notes';
 export { letGo } from './sync/gone';
+export { loadHeld, answerHeld, type Held } from './sync/held';
 export { waitingEdits, queueEdit, onEdits, type Waiting } from './sync/events';
 export { type Follow } from './sync/pull';
 export { MovedError, MovingError } from './sync/moved';

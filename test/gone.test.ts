@@ -214,6 +214,10 @@ describe('쓴 글이 없어지지 않는다', () => {
     await pc.run(); await phone.run();
     for (const x of (await pc.all()).slice(0, 15)) await pc.dbx.remove(`/journal/notes/${x.id}.json`);
     await phone.run();
+    // 9.1부터는 멈추고 묻는다(test/mass.test.ts). 지워도 된다고 답한 뒤를 본다
+    expect(await phone.all()).toHaveLength(20);
+    await phone.sync.answerHeld('drop');
+    await phone.run();
     expect(await phone.all()).toHaveLength(5);
     expect((await says(phone)).filter((x) => x.startsWith('gone'))).toHaveLength(15);
     const found: string[] = [];

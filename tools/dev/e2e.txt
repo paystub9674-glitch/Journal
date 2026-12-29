@@ -67,3 +67,4 @@ text|node test/e2e-text.mjs $OUT
 pdfplan|node test/e2e-pdfplan.mjs $OUT
 forks|node test/e2e-forks.mjs $OUT
 resident|node test/e2e-resident.mjs $OUT
+held|node test/e2e-held.mjs $OUT

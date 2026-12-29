@@ -8,7 +8,7 @@ import { setCarry } from '../room/bridge';
 import { SafeBox, OffError, RoomLostError } from '../safe';
 import { isOffline } from '../net';
 import { isNative, nativeAuth } from '../native';
-import { loadMeta, syncOnce, loadBad, MovedError, MovingError, type Follow } from '../sync';
+import { loadMeta, syncOnce, loadBad, loadHeld, answerHeld, MovedError, MovingError, type Follow } from '../sync';
 import { set, shape, state, type State } from './state';
 import { announce, channel, findNote, loadFeeds, loadWiki, outdate, reload, revs, unsent, version } from './disk';
 import { sweepVersions } from './history';
@@ -76,6 +76,13 @@ setCarry((carry) => set({ carry }));
 /** 휴대폰의 뒤쪽 동기화가 열쇠를 기다리고 있었으면 이제 기다리지 않아도 된다고 한 번 알린다 */
 let freed: Dropbox | null = null;
 
+/** 한꺼번에 없어진 메모를 남길지 지울지 답한다. 끊겨 있으면 다음에 동기화할 때 한다 */
+export async function settleHeld(answer: 'keep' | 'drop') {
+  await answerHeld(answer);
+  set({ held: await loadHeld() });
+  await syncNow();
+}
+
 export async function runSync() {
   const client = dbx;
   if (!client) return;
@@ -99,7 +106,7 @@ export async function runSync() {
     await settleAll();
     pushNativeSoon();
     await showLeft();
-    set({ sync: { status: 'idle', at: Date.now(), message: '' }, bad: Object.values(await loadBad()) });
+    set({ sync: { status: 'idle', at: Date.now(), message: '' }, bad: Object.values(await loadBad()), held: await loadHeld() });
     if (alerted.length) onAlerted(alerted.map(findNote).filter((n) => !!n));
     // 다른 기기에서 되살린 메모를 지우지 않도록 동기화가 끝난 뒤에만 비운다
     // 1차 로그인한 화면에서는 치울 일이 없다. 원래 메모가 있는 기기가 한다

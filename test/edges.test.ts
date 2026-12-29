@@ -105,7 +105,7 @@ describe('단축키', () => {
     expect(press('', { ctrlKey: true, key: ',' })).toBe('settings');
   });
   it('누르지 않은 것과 다른 조합은 받지 않는다', () => {
-    expect([press('KeyN'), press('KeyN', { ctrlKey: true, altKey: true }), press('KeyN', { ctrlKey: true, metaKey: true }), press('KeyN', { altKey: true, shiftKey: true }), press('', { ctrlKey: true, key: 'ㅜ' }), press('KeyQ', { ctrlKey: true })]).toEqual(Array(6).fill(null));
+    expect([press('KeyN'), press('KeyN', { ctrlKey: true, altKey: true }), press('KeyN', { ctrlKey: true, metaKey: true }), press('KeyQ', { altKey: true, shiftKey: true }), press('', { ctrlKey: true, key: 'ㅜ' }), press('KeyQ', { ctrlKey: true })]).toEqual(Array(6).fill(null));
     // 물건에 처음부터 있는 이름으로 찾아도 엉뚱한 것이 나오지 않는다
     expect(press('constructor', { ctrlKey: true })).toBeNull();
     expect(press('', { ctrlKey: true, key: 'toString' })).toBeNull();

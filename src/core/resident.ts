@@ -138,6 +138,8 @@ export interface Facts {
   lost: { files: number; notes: number };
   /** 지난번에 살핀 뒤로 없어진 메모. 기기마다 몇 개를 지웠는지 */
   gone: { count: number; since: number; by: { name: string; count: number }[] };
+  /** 드롭박스에서 한꺼번에 없어져 지울지 묻고 있는 메모의 수 */
+  held: number;
   /** 이 기기보다 옛 버전을 쓰는 기기 */
   old: { name: string; app: string; seen: number }[];
 }
@@ -201,6 +203,10 @@ export function troubles(f: Facts): Trouble[] {
 
   if (f.lost.files)
     add('lost', '드롭박스에 없는 첨부가 있습니다', `메모 ${f.lost.notes}개에 붙은 사진이나 파일 ${f.lost.files}개가 드롭박스에 없습니다. 드롭박스 웹사이트의 ‘삭제된 파일’에서 되살릴 수 있는지 확인해 주세요. 백업을 만들어 두었으면 백업에서 되살릴 수도 있습니다.`, 'src/core/sync/notes.ts, src/core/store/history.ts의 sweepVersions', `없는 첨부: ${f.lost.files}개, 쓰는 메모: ${f.lost.notes}개`);
+
+  if (f.held)
+    add('held', '메모가 한꺼번에 없어지려 해서 멈췄습니다', `드롭박스에서 메모 파일 ${f.held}개가 지웠다는 기록 없이 사라졌습니다. 지우지 않고 그대로 두었습니다. 아무 기기에서나 Journal을 열고 남길지 지울지 정해 주세요. 정하기 전까지 다른 메모는 계속 동기화합니다.`,
+      'src/core/sync/held.ts', `없어지려 하는 메모: ${f.held}개`);
 
   if (f.gone.count > MANY)
     add('gone', '메모가 한꺼번에 없어졌습니다', `${clock(f.gone.since)}부터 ${clock(f.now)} 사이에 메모 ${f.gone.count}개가 지워졌습니다. 직접 지웠으면 이 메모는 그냥 두어도 됩니다. 지운 기억이 없으면 Deleted에서 되살리고, 거기에 없으면 Setting > 찾기와 복구의 ‘사라진 메모 찾기’를 써 주세요.`, 'src/core/log.ts, src/core/sync/gone.ts',

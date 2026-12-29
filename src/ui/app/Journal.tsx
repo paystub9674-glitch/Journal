@@ -54,6 +54,7 @@ import { FolderMenu } from '../menus';
 import { sectionKey, dropNotes, Sidebar, type Section } from '../Sidebar';
 import { SuggestView } from '../SuggestView';
 import { useSyncTrouble, LoginButton } from '../Sync';
+import { HeldAsk } from '../HeldAsk';
 import { SafeAsk } from '../SafeAsk';
 import { LetIn } from '../LetIn';
 import { onlyIcons, widths, SideGrip, SIDE_ICONS, ListGrip, OneGrip, NoteGrip } from '../Grips';
@@ -80,6 +81,9 @@ const OWN = ['wiki', 'calendar', 'suggest', 'diary', 'ledger', 'drive'];
 
 export function Journal({ asker, answered }: { asker: string | null; answered: () => void }) {
   const s = useStore((x) => x);
+  /** 나중에 정하기로 한 물음. 새로 물을 것이 생기면 다시 묻는다 */
+  const [heldLater, setHeldLater] = useState(0);
+  const held = s.ready && s.held && !s.held.answer ? s.held : null;
   const { meta, settings } = s;
   const notes = s.shown;
   /** room은 1차 로그인한 화면이다. Inbox와 캘린더, 허가한 폴더만 있다. lite면 Drive, 업무위키, Claude용 사본이 없다 */
@@ -1051,6 +1055,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       {needle && !within && !trash && !lite && <button type="button" className="ask-row" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
       {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
       {trash && total > 0 && <p className="dim pane-note">{keepDays(meta) ? `Deleted에 넣은 지 ${keepText(keepDays(meta))}${josa(keepText(keepDays(meta)), '이')} 지난 메모는 완전히 지워집니다` : 'Deleted에 넣은 메모는 직접 지울 때까지 그대로 있습니다'}{!room && <button type="button" className="doc-link" onClick={() => setShowSettings('find')}>기간 바꾸기</button>}</p>}
+      {held && <p className="pane-note" role="status">메모 {held.ids.length}개가 한꺼번에 없어지려 해서 멈췄습니다 <button type="button" className="doc-link" onClick={() => setHeldLater(0)}>정하기</button></p>}
       {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
       {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : list}
       {aside && fab}
@@ -1169,6 +1174,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       {toUpload && <Fence where="Drive 폴더 고르기" close={() => setToUpload(null)}><MoveBox name={toUpload.name} what={toUpload.what} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); toUpload.done(dir); }} /></Fence>}
       <Fence where="새 버전 알림" hide><UpdateAsk /></Fence>
       <Fence where="암호화 안내" hide><SafeAsk /></Fence>
+      {held && held.at !== heldLater && <Fence where="한꺼번에 없어진 메모" close={() => setHeldLater(held.at)}><HeldAsk held={held} close={() => setHeldLater(held.at)} /></Fence>}
       {showSettings && <Fence where="설정" close={() => setShowSettings(false)}><Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} /></Fence>}
       <DragGhost />
       <SpotHost />

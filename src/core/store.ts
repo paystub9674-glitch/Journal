@@ -24,7 +24,7 @@ export { syncNow, online, outside, safeRoot } from './store/session';
 export { openSafe, prepareSafe, startSafe, stopSafe, startUndo, stopUndo, renewSafe, safeDevices } from './store/safe';
 export { shutRoom, unsentNow } from './store/room';
 export { AGAIN, enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, logout, connect, disconnect } from './store/enter';
-export { setAlertHandler, testAlert, setSyncedHandler } from './store/sync';
+export { setAlertHandler, testAlert, setSyncedHandler, settleHeld } from './store/sync';
 export { saveBackup, applyBackup } from './store/backup';
 export { openWiki, editWiki } from './store/wiki';
 export { setResident, forgetResident, residentNow, followResident } from './store/resident';

@@ -10,7 +10,7 @@ import { loadSafe } from '../keys';
 import { log } from '../log';
 import { docText, newNote, isBlank, emptyMeta, type Note, type Meta } from '../model';
 import { isNative, isResident, nativeAuth, Native } from '../native';
-import { loadMeta, editMeta, loadBad, markSent } from '../sync';
+import { loadMeta, editMeta, loadBad, loadHeld, markSent } from '../sync';
 import { saveNote, fixMeta, fixVault, fixSettings } from '../shape';
 import { DEFAULTS, set, setSettings, state, toast, type Settings } from './state';
 import { findNote, loadFeeds, loadWiki, mutate, reload, rescue, unsent, wake } from './disk';
@@ -137,7 +137,7 @@ async function begin() {
   await Promise.all([reload(), soft('업무위키', loadWiki), soft('구독하는 달력', loadFeeds)]);
   // 상주 기기의 페이지는 앱 화면에서 지금 치고 있는 글을 건드리지 않는다
   if (!isResident) await soft('치던 글 되살리기', restoreDrafts);
-  await soft('건너뛴 파일', async () => set({ bad: Object.values(await loadBad()) }));
+  await soft('건너뛴 파일', async () => set({ bad: Object.values(await loadBad()), held: await loadHeld() }));
   // 지난번에 창을 닫으면서 올렸을 수 있는 메모
   if (auth) await soft('올린 메모 표시', async () => markSent((await allRecs()).filter((r) => r.dirty).map((r) => r.note)));
   await soft('알림', settleAll);

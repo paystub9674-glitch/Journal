@@ -15,6 +15,7 @@ import { WIKI, INBOX } from '../wiki';
 import { GONE, filePath, noteIdOf, notePath } from './paths';
 import { queueDelete } from './meta';
 import { apart, parse, parseNote } from './bad';
+import { countLost } from './held';
 import { modeFor, take } from './notes';
 
 /* ---------- 지운 메모 ---------- */
@@ -65,9 +66,10 @@ export const needFiles = (dbx: Dropbox, ids: string[]) =>
  * 드롭박스에 없는 메모를 이 기기에서도 지울지, 이 기기의 글을 살려 다시 올릴지 정한다.
  * 사람이 고친 글이 없으면 지운다. 프로그램이 바꾼 것만으로는 살리지 않는다.
  * quiet: 처음 받는 중이라 묶음에 남아 있던 옛 메모를 치우는 것이다
+ * agreed: 한꺼번에 없어진 것을 지워도 된다고 사용자가 답했다
  * @returns 지웠으면 지운 것
  */
-export async function vanished(dbx: Dropbox, id: string, quiet = false): Promise<Rec | null> {
+export async function vanished(dbx: Dropbox, id: string, { quiet = false, agreed = false } = {}): Promise<Rec | null> {
   const g = (await loadGone()).gone[id];
   let gone: Rec | null = null;
   let kept: Note | null = null;
@@ -97,7 +99,8 @@ export async function vanished(dbx: Dropbox, id: string, quiet = false): Promise
   // 1차 로그인한 화면에서는 볼 수 없는 자리로 옮긴 것일 뿐이다. 지웠다고 적어 두면 되돌아왔을 때 버린 메모가 된다
   if (!quiet && !isRoom(dbx)) {
     // 7.3까지의 앱이나 드롭박스에서 직접 지운 것도 다시 나타나지 않게 적어 둔다
-    if (!g) await putGone(id, [lost.note, ...(lost.base ? [lost.base] : [])], [], !!lost.base?.trashed);
+    if (!g || agreed) await putGone(id, [lost.note, ...(lost.base ? [lost.base] : [])], [], !!lost.base?.trashed, agreed);
+    if (!agreed) await countLost(g, lost);
     await keepLost(lost);
     await log('gone', [lost.note], g ? `by:${g.by}` : '드롭박스에서 파일이 없어졌습니다');
   }

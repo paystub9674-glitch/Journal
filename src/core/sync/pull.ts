@@ -18,6 +18,7 @@ import { freshGone, needFiles, vanished } from './gone';
 import { SHARED, takeShared } from './shared';
 import { replay, seeEdits, takeEdits } from './events';
 import { checkMoved } from './moved';
+import { heldIds, holdBack } from './held';
 import { forgetRemote } from './round';
 
 /** 받는 동안 화면에 바로 보여 줄 수 있게 알린다 */
@@ -82,7 +83,7 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
   // 메모보다 삭제 기록을 먼저 본다
   const tomb = latest.get(GONE);
   if (tomb ? tomb.rev !== (await loadGone()).rev || tomb['.tag'] === 'deleted' : !cursor && !!(await loadGone()).rev) await freshGone(dbx);
-  const { gone } = await loadGone();
+  let { gone } = await loadGone();
   const queued = new Set([...((await kvGet<string[]>('deletes')) ?? []), ...Object.keys(await loadGraves()).map(notePath)]);
 
   /** 이 기기에 있는 메모의 판. 전체 목록을 받았을 때만 견준다 */
@@ -111,6 +112,9 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
     }
     await kvUpdate<Record<string, Bad>>('bad', {}, (b) => Object.fromEntries(Object.entries(b).filter(([p]) => !p.startsWith(`${ROOT}/`) || latest.has(p))));
   }
+  // 지웠다는 기록 없이 한꺼번에 없어진 메모는 지우지 않고 묻는다. 1차 로그인한 화면에서는 볼 수 없는 자리로 옮긴 것일 뿐이다
+  const agreed = fresh || isRoom(dbx) ? [] : await holdBack(dbx, latest, gone, home);
+  gone = (await loadGone()).gone;
   await seePacks(latest.values(), !cursor);
 
   const live = [...latest.values()].filter((e) => !queued.has(e.path_lower));
@@ -122,8 +126,8 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
   await first?.folders;
   const all = live.filter((e) => e['.tag'] === 'file' && noteIdOf(e.path_lower)).length;
   let done = 0;
-  let changed = 0;
-  const news: { note: Note; at: number }[] = [];
+  let changed = agreed.length;
+  const news: { note: Note; at: number }[] = agreed.map((r) => ({ note: r.note, at: Date.now() }));
   await pool(live.filter((e) => !e.path_lower.startsWith(HISTORY)), cursor ? 8 : 16, (e) => apart(e.path_lower, async () => {
     if (e.path_lower === META && e['.tag'] === 'file') {
       if ((await loadMeta()).rev === e.rev) return;
@@ -158,7 +162,7 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
     } else if (e['.tag'] === 'deleted') {
       const had = await getRec(id);
       if (!had?.rev && !(home && had?.was)) return;
-      const lost = await vanished(dbx, id, fresh);
+      const lost = await vanished(dbx, id, { quiet: fresh });
       if (!lost) return;
       changed++;
       news.push({ note: lost.note, at: Date.parse(e.server_modified ?? '') || Date.now() });
@@ -170,7 +174,9 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
   const dead = [...latest.values()].flatMap((e) => (e['.tag'] === 'deleted' && e.path_lower.startsWith(FILES) && !e.path_lower.slice(FILES.length).includes('/') ? [e.path_lower.slice(FILES.length)] : []));
   // 1차 로그인한 화면에는 아직 오지 않은 첨부가 있을 수 있으므로, 없어졌다고 알려 온 것만 본다
   if (isRoom(dbx) ? cursor && dead.length : dead.length || (!cursor && !fresh)) {
-    const used = new Set((await allRecs()).flatMap((r) => noteFiles(r.note)));
+    // 지울지 묻고 있는 메모의 첨부는 남기기로 한 때에 되돌린다
+    const held = await heldIds();
+    const used = new Set((await allRecs()).flatMap((r) => (held.has(r.id) ? [] : noteFiles(r.note))));
     await needFiles(dbx, cursor ? dead.filter((f) => used.has(f)) : [...used].filter((f) => !latest.has(filePath(f))));
   }
   if (news.length) await noteChanged(news);

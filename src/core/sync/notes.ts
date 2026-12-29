@@ -1,5 +1,5 @@
 /* 메모와 첨부 받기, 합치기, 올리기 */
-import { updateRec, dropFile, kvGet, markFilesPending, kvSet, getRec, editRecs, allRecs, pendingFileIds, getFile, putFile } from '../db';
+import { type Rec, updateRec, dropFile, kvGet, markFilesPending, kvSet, getRec, editRecs, allRecs, pendingFileIds, getFile, putFile } from '../db';
 import { Dropbox, DbxError, pool, type WriteMode } from '../dropbox';
 import { copyTitle } from '../forks';
 import { loadGone, mark, loadGraves, isDead, isRisen, wrote, revive, type GoneMap } from '../gone';
@@ -15,6 +15,7 @@ import { FOLDER, OLD, ROOT, filePath, notePath } from './paths';
 import { queueDelete } from './meta';
 import { apart, markBad, onlyThis, parseNote } from './bad';
 import { freshGone, pushGone, takeStray, vanished } from './gone';
+import { heldIds } from './held';
 import { forgetRemote } from './round';
 
 /** 풀리지 않는 파일은 글이 깨진 파일처럼 다룬다. 이 기기에 멀쩡한 것이 있으면 그것으로 고쳐 쓴다. */
@@ -189,18 +190,21 @@ export async function markSent(notes: Note[]): Promise<Set<string>> {
 export async function pushNotes(dbx: Dropbox) {
   /** 드롭박스가 받지 않은 메모. 다음 동기화에서 다시 해 본다 */
   const stuck = new Set<string>();
+  /** 드롭박스에서 없어져 지울지 묻고 있는 메모. 프로그램이 바꾼 것만으로는 올리지 않는다 */
+  const held = await heldIds();
+  const waits = (r: Rec) => held.has(r.id) && !wrote(r.note, r.base ?? r.was ?? r.note);
   const refuse = async (id: string, e: unknown) => {
     if (!onlyThis(e)) throw e;
     stuck.add(id);
     await markBad(notePath(id), e);
   };
   for (let round = 0; round < 4; round++) {
-    let dirty = (await allRecs()).filter((r) => r.dirty);
+    let dirty = (await allRecs()).filter((r) => r.dirty && !waits(r));
     // 덜 받은 메모를 그대로 올리면 빠진 것이 사라진다
     const thin = dirty.filter((r) => isThin(r.note));
     if (thin.length) {
       await pool(thin, 8, (r) => apart(notePath(r.id), () => fetchNote(dbx, r.id)));
-      dirty = (await allRecs()).filter((r) => r.dirty && !isThin(r.note));
+      dirty = (await allRecs()).filter((r) => r.dirty && !waits(r) && !isThin(r.note));
     }
     dirty = dirty.filter((r) => !stuck.has(r.id));
     if (!dirty.length) return;

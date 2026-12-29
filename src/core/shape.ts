@@ -233,7 +233,7 @@ const META = shape({
 /** 폴더 목록의 모양이 아니면 null */
 export const fixMeta = (v: unknown) => (META(v) ?? null) as Meta | null;
 
-const gone = table(shape({ at: opt(isTime), back: some(opt(isTime)), h: (v) => texts(v) ?? [], o: some(texts), e: time, u: time, t: one(1), by: text }, ['at']));
+const gone = table(shape({ at: opt(isTime), back: some(opt(isTime)), h: (v) => texts(v) ?? [], o: some(texts), e: time, u: time, t: one(1), ok: one(1), by: text }, ['at']));
 export const fixGone = (v: unknown) => ((isObj(v) && gone(v.gone)) || {}) as GoneMap;
 
 /* ---------- 필기에서 배운 것과 블록 ---------- */

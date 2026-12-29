@@ -7,7 +7,7 @@ import { allowed, emptyMeta, folderTree, inReach, insideOf, type SortKey, type N
 import type { Step } from '../move';
 import type { Carry } from '../room/bridge';
 import type { Given, Room } from '../room/info';
-import type { Bad } from '../sync';
+import type { Bad, Held } from '../sync';
 
 export type ViewMode = 'cards' | 'list' | 'split';
 export type CalView = 'month' | 'year';
@@ -114,6 +114,8 @@ export interface State {
   sync: SyncState;
   /** 읽거나 올리지 못해 건너뛴 것 */
   bad: Bad[];
+  /** 드롭박스에서 한꺼번에 없어져, 이 기기에서도 지울지 묻고 있는 메모 */
+  held: Held | null;
   unlocked: boolean;
   /** 구독하는 달력에서 받아 둔 일정 */
   feeds: Record<string, FeedRec>;
@@ -141,6 +143,7 @@ export let state: State = {
   auth: null,
   sync: { status: 'off', at: null, message: '' },
   bad: [],
+  held: null,
   unlocked: false,
   feeds: {},
   wiki: { found: null, files: [] }

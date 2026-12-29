@@ -50,7 +50,7 @@ describe('백업할 때', () => {
 const facts = (p: Partial<Facts> = {}): Facts => ({
   now: NOW, app: '9.0.0', agent: 'Android 15', own: own({ backup: kept(NOW - DAY), synced: NOW - HOUR }),
   place: { path: '백업', card: true, ok: true, files: [] }, sync: { status: 'idle', message: '', at: NOW }, need: false,
-  bad: [], lost: { files: 0, notes: 0 }, gone: { count: 0, since: NOW - HOUR, by: [] }, old: [], ...p
+  bad: [], lost: { files: 0, notes: 0 }, gone: { count: 0, since: NOW - HOUR, by: [] }, held: 0, old: [], ...p
 });
 const keys = (p: Partial<Facts>) => troubles(facts(p)).map((t) => t.key);
 
@@ -71,6 +71,7 @@ describe('이상 감시', () => {
       ['sync', { sync: { status: 'error', message: '서버가 답하지 않습니다', at }, own: own({ synced: at }) }],
       ['bad', { bad: [{ path: '/journal/notes/a.json', at, why: '읽을 수 없는 파일' }] }],
       ['lost', { lost: { files: 2, notes: 1 } }],
+      ['held', { held: 12 }],
       ['gone', { gone: { count: 11, since: NOW - HOUR, by: [{ name: '크롬', count: 11 }] } }],
       ['old', { old: [{ name: '태블릿', app: '8.7.2', seen: NOW }] }]
     ];
