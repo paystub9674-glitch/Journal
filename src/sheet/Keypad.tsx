@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Delete, PenLine, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Board } from './board';
+import type { CircleInfo } from './circle';
 import type { LineInfo } from './draft';
 import type { PadInfo } from './pad';
 import { ROOMS, type RoomInfo } from './rooms';
@@ -87,6 +88,26 @@ export function LineCard({ info, board }: { info: LineInfo; board: Board }) {
         <button type="button" className="btn ghost" aria-label="이 선 버리기" title="이 선 버리기" onClick={() => lines.drop()}><Trash2 size={19} /></button>
         <button type="button" className="btn ghost" data-close onClick={() => lines.close()}><Check size={17} /> 끝내기</button>
         <button type="button" className="btn" onClick={() => board.lineNext()}>다음 선 <ArrowRight size={17} /></button>
+      </div>
+    </Panel>
+  );
+}
+
+/** 원의 반지름이나 지름을 적는다. 적지 않으면 끈 만큼 놓인다. */
+export function CircleCard({ info, board, setDia }: { info: CircleInfo; board: Board; setDia: (on: boolean) => void }) {
+  const { circle } = board;
+  const name = info.dia ? '지름' : '반지름';
+  return (
+    <Panel board={board} n={info.n} label="원 크기 적기">
+      <div className={`keypad-value${info.typed ? '' : ' old'}`} aria-live="polite" aria-label="원 크기"><span className="dim">{name}</span><b>{info.text || info.drawn}</b> <span className="dim">mm</span></div>
+      <div className="keypad-part">
+        <button type="button" className={`btn ghost${info.dia ? '' : ' on'}`} aria-pressed={!info.dia} onClick={() => setDia(false)}>반지름</button>
+        <button type="button" className={`btn ghost${info.dia ? ' on' : ''}`} aria-pressed={info.dia} title="지름으로 적기 (D)" onClick={() => setDia(true)}>지름</button>
+      </div>
+      <Keys to={circle} />
+      <div className="keypad-end">
+        <button type="button" className="btn ghost" aria-label="이 원 버리기" title="이 원 버리기" onClick={() => circle.drop()}><Trash2 size={19} /></button>
+        <button type="button" className="btn" data-close onClick={() => circle.close()}><Check size={18} /> 확인</button>
       </div>
     </Panel>
   );

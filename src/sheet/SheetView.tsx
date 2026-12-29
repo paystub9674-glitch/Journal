@@ -1,5 +1,5 @@
 import {
-  Armchair, ArrowLeft, CaseSensitive, ChevronLeft, ChevronRight, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FileText, FileX, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
+  Armchair, ArrowLeft, CaseSensitive, ChevronLeft, ChevronRight, Circle, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FileText, FileX, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
   PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, SquareDashed, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,12 +21,15 @@ import { CadSend, ClashNote } from './CadSend';
 import { deriveAll, loadInk } from './derive';
 import { DimTray } from './DimTray';
 import { DoorKinds, Wides } from './DoorKinds';
+import type { CircleInfo } from './circle';
 import type { LineInfo } from './draft';
+import { commandFor, letterOf, PEN_KEYS, VERBS, type Verb } from './keys';
+import { plusMinus } from '../ui/keys';
 import type { Clash } from './fit';
 import { Gauge, scaleName } from './Gauge';
 import { inkBounds, inkCount, lastUsed, type InkDoc, type Pattern, type Stroke } from './ink';
 import { KitKey } from './Kit';
-import { ApartCard, Keypad, LineCard, MakeCard, RoomCard, WideCard } from './Keypad';
+import { ApartCard, CircleCard, Keypad, LineCard, MakeCard, RoomCard, WideCard } from './Keypad';
 import { sheetKind } from './kind';
 import { CAD_INKS, MM, modeOf, PER, PERS, readable as onPaper, type Mode } from './look';
 import { PT } from './measure';
@@ -140,6 +143,16 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const [room, setRoom] = useState<RoomInfo | null>(null);
   /** 제도펜으로 긋는 중인 선 */
   const [line, setLine] = useState<LineInfo | null>(null);
+  const [round, setRound] = useState<CircleInfo | null>(null);
+  /** 제도에서 치고 있는 명령 */
+  const [typed, setTyped] = useState('');
+  const typing = useRef('');
+  /** 고르기를 기다리는 일 */
+  const [verb, setVerb] = useState<Verb | null>(null);
+  const waiting = useRef<Verb | null>(null);
+  const [carrying, setCarrying] = useState(false);
+  /** 글쇠로 하는 일. 그릴 때마다 새로 담는다 */
+  const act = useRef<{ plan: boolean; pens: boolean; run: (typed: string) => boolean; take: (t: Tool) => void; doVerb: (v: Verb) => void; osnap: () => void; dia: () => void } | null>(null);
   const [mode, setMode] = useState<Mode>('note');
   /** 너비를 직접 적는 중인 문이나 창 */
   const [widing, setWiding] = useState<OpenKind | null>(null);
@@ -372,6 +385,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
           pad: setPad,
           room: setRoom,
           line: setLine,
+          circle: setRound,
+          carry: setCarrying,
           noWall: () => toast('반듯한 벽 위를 눌러 주세요'),
           noSym: () => { if (!shutting.current) setDrawer(true); },
           twin: setTwin,
@@ -381,7 +396,10 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
           back: (id) => shelved.current.get(id)?.back,
           turned: (id, back) => { const s = shelved.current.get(id); if (s && !s.free && s.back !== back) void saveSymbols([{ ...s, back }]); },
           placed: (id) => { setArmed(null); const { syms } = latest.current; if (syms[0] !== id) set({ syms: [id, ...syms.filter((x) => x !== id)].slice(0, 12) }); },
-          pick: (i) => { setPicked(i); setWords(undefined); setMaking(null); setWiding(null); },
+          pick: (i) => {
+            // 한 번에 고르면서 두 번 알릴 때가 있어, 다 고른 다음 한 번만 한다
+            if (i.count && waiting.current) { const v = waiting.current; waiting.current = null; setTimeout(() => act.current?.doVerb(v)); }
+            setPicked(i); setWords(undefined); setMaking(null); setWiding(null); },
           tool: (tool) => set({ tool }),
           changed: () => {
             dirty.current = true;
@@ -429,6 +447,39 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       const b = board.current;
       // 위에 뜬 창에서 누른 글쇠는 그 창의 것이다
       if (document.querySelector('.sheet .reads, .sheet .ask-save')) return;
+      const does = act.current;
+      const free = !!b && !(e.target as Element).closest?.('input, textarea, .popover');
+      const done = (f?: () => unknown) => { e.preventDefault(); e.stopPropagation(); if (f) f(); };
+      if (free && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const way = plusMinus(e);
+        if (way) return done(() => b.zoomBy(way > 0 ? 1.25 : 0.8));
+        if (!e.shiftKey && (e.code === 'Digit0' || e.code === 'Numpad0')) return done(() => b.fit());
+      }
+      if (free && does && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (does.plan && e.key === 'F3') return done(() => !e.repeat && does.osnap());
+        const c = letterOf(e);
+        const type = (t: string) => { typing.current = t; setTyped(t); };
+        if (does.plan && c && !e.shiftKey) {
+          // 원의 크기를 적는 중의 D는 지름으로 바꾼다
+          if (b.circle.asking && c === 'D' && !typing.current) return done(() => !e.repeat && does.dia());
+          return done(() => { if (!e.repeat && typing.current.length < 3) type(typing.current + c); });
+        }
+        if (does.plan && typing.current) {
+          if (e.key === 'Escape') return done(() => type(''));
+          if (e.key === 'Backspace') return done(() => type(typing.current.slice(0, -1)));
+          if (e.key === ' ' || e.key === 'Enter') {
+            const t = typing.current;
+            return done(() => { type(''); if (!does.run(t)) toast(`${t}는 없는 명령입니다`); });
+          }
+        }
+        if (waiting.current && e.key === 'Escape' && !b.strokes.length) return done(() => { waiting.current = null; setVerb(null); });
+        if (does.pens && !e.shiftKey && PEN_KEYS[e.code]) return done(() => !e.repeat && does.take(PEN_KEYS[e.code]!));
+        if (b.circle.asking) {
+          const o = b.circle;
+          const go = /^\d$/.test(e.key) ? () => o.key(e.key) : e.key === 'Backspace' ? () => o.back() : e.key === 'Delete' || e.key === 'Escape' ? () => o.drop() : e.key === 'Enter' || e.key === ' ' ? () => o.close() : null;
+          if (go) return done(go);
+        }
+      }
       if (b?.lines.open && !(e.target as Element).closest?.('input, textarea, .popover') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const l = b.lines;
         const act = !l.asking ? (e.key === 'Escape' || e.key === 'Enter' ? () => l.close() : null)
@@ -706,7 +757,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   );
   const lassoOptions = (
     <>
-      <span className="dim lasso-hint">필기를 둘러싸서 고르세요</span>
+      <span className="dim lasso-hint">{verb && !picked.count ? `${VERBS[verb]} 것을 누르거나 둘러싸세요` : '필기를 둘러싸서 고르세요'}</span>
       {board.current?.canPaste && <button type="button" className="icon" onClick={() => board.current?.paste()} aria-label="필기 붙여넣기" title="붙여넣기"><ClipboardPaste size={19} /></button>}
     </>
   );
@@ -727,7 +778,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
         <button type="button" className="btn ghost" data-close onClick={() => board.current?.lines.close()}>끝내기</button>
       </>
     ) : !used((s) => s.d) && `${by}벽의 방향을 그은 다음 길이를 적으세요`
-  ) : o.tool === 'lasso' ? lassoOptions : o.tool === 'door' ? (
+  ) : o.tool === 'circle' ? !used((s) => s.g?.k === 'ellipse') && `${by}원의 가운데에서 바깥으로 끄세요` : plan && o.tool === 'hand' ? <><span className="dim lasso-hint">끌어서 화면을 옮기세요</span>{quit}</>
+    : o.tool === 'lasso' ? lassoOptions : o.tool === 'door' ? (
     <>
       <DoorKinds now={o.door} pick={(door) => set({ door })} />
       {widths(o.door)}
@@ -764,10 +816,12 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   /** 도구의 설정이 펼쳐져 있는지 */
   const over = !!tray && (tray === o.tool || tray === 'osnap' || tray === 'otrack');
   /** 종이 위에 숫자판이나 창이 떠 있는지 */
-  const busy = !!(pad || room || making || widing || drawer || twin === 'ask' || (line && !line.waiting));
+  const busy = !!(pad || room || making || widing || drawer || round || twin === 'ask' || (line && !line.waiting));
   /** 도구를 고른다. 켜져 있는 것을 한 번 더 누르거나 길게(held) 누르면 설정이 펼쳐진다. 펜은 바로 종류를 고를 수 있게 처음부터 펼친다. */
   const take = (t: Tool, held = false) => {
     if (o.tool !== t) set({ tool: t });
+    waiting.current = null;
+    setVerb(null);
     setWiding(null);
     setArmed(null);
     board.current?.twinStop();
@@ -779,6 +833,36 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const K = (label: string, name: string, I: typeof Pen, run: () => void, off = false) => (
     <button type="button" disabled={off} onClick={run} aria-label={label} title={label}><I size={21} /><span>{name}</span></button>
   );
+  /** 고른 것에 바로 하고, 고른 것이 없으면 고르기를 기다린다 */
+  const doVerb = (v: Verb) => {
+    const b = board.current;
+    if (!b) return;
+    setVerb(null);
+    if (!b.strokes.length) {
+      take('lasso');
+      waiting.current = v;
+      return setVerb(v);
+    }
+    if (v === 'erase') b.pickDelete();
+    else if (v === 'move') b.carryNext(true);
+    else if (v === 'copy') { if (!b.twinAsk()) b.pickTwin(); }
+    else if (!b.pickSpin(v)) toast('문과 창은 벽과 함께 골라야 돌릴 수 있습니다');
+  };
+  act.current = {
+    plan: plan && !readOnly && ready, pens: !plan && !readOnly && ready, take, doVerb,
+    run: (t) => {
+      const c = commandFor(t);
+      if (!c) return false;
+      if ('tool' in c) take(c.tool);
+      else if ('verb' in c) doVerb(c.verb);
+      else board.current?.fill();
+      return true;
+    },
+    osnap: () => { set({ snaps: { ...o.snaps, on: !o.snaps.on } }); toast(o.snaps.on ? 'OSNAP을 껐습니다' : 'OSNAP을 켰습니다'); },
+    dia: () => set({ dia: !o.dia })
+  };
+  // 고르기를 기다리는 동안에는 하나를 눌러도 고른다
+  useEffect(() => { if (board.current) board.current.choosing = !!verb; }, [verb]);
   const undo = () => board.current?.undo();
   const redo = () => board.current?.redo();
   const fill = () => board.current?.fill();
@@ -788,7 +872,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const writers = () => <>{R('pen', Pen, '펜', shade(o.ink))}{R('mark', Highlighter, '형광펜', o.markInk)}{R('erase', Eraser, '지우개')}{R('lasso', Lasso, '올가미')}</>;
   /** AutoCAD처럼 추적은 달라붙을 점이 있어야 하므로, 켜면 OSNAP도 함께 켠다 */
   const tracking = (on: boolean, all = o.track.all) => set({ track: { on, all }, ...(on && !o.snaps.on && { snaps: { ...o.snaps, on: true } }) });
-  const drafts = () => <>{R('line', DraftingCompass, '제도펜', shade(o.ink))}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}
+  const drafts = () => <>{R('line', DraftingCompass, '제도펜', shade(o.ink))}{R('circle', Circle, '원', shade(o.ink))}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}
     <i className="kit-gap" />
     {R('trim', TrimIcon, 'Trim')}{R('extend', ExtendIcon, 'Extend')}{R('fillet', FilletIcon, 'Fillet')}
     <KitKey label="OSNAP" icon={OsnapIcon} lit={o.snaps.on} open={tray === 'osnap'} tap={() => set({ snaps: { ...o.snaps, on: !o.snaps.on } })} hold={() => setTray('osnap')} />
@@ -996,12 +1080,14 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
                 </div>
               )}
               {!busy && !twin && !scaling && !measuring && (picked.count > 0 || hint) && !over && (
-                <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
+                <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{carrying ? <><span className="lasso-hint">옮길 만큼 끄세요</span><button type="button" className="btn ghost" data-close onClick={() => board.current?.carryNext(false)}>취소</button></> : picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
               {survey && <SurveyCard info={survey} board={board.current!} off={info.off > 0} under={beneath && !beneath.off && !readOnly ? tuneUnder : null} close={() => set({ tool: READY.plan[0] })} />}
               {pad && <Keypad info={pad} board={board.current!} />}
               {!pad && room && <RoomCard info={room} board={board.current!} write={() => set({ tool: 'pen' })} />}
               {line && !line.waiting && <LineCard info={line} board={board.current!} />}
+              {round && <CircleCard info={round} board={board.current!} setDia={(dia) => set({ dia })} />}
+              {typed && <div className="typed" role="status" aria-label="명령"><b>{typed}</b> <span className="dim">Space나 Enter</span></div>}
               {widing && !pad && !room && !line && <WideCard label={widing === 'window' ? '창 너비' : '문 너비'} now={o.wide[widing]} board={board.current!} save={(mm) => { set({ wide: { ...o.wide, [widing]: mm } }); setWiding(null); }} close={() => setWiding(null)} />}
               {plan && info.off > 0 && !survey && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><Proportions size={18} /> 치수에 맞추기 <span className="dim">{info.off}곳</span></button>}
               {making && !pad && !room && <MakeCard {...making} sure={plan} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}

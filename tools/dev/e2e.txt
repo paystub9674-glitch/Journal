@@ -7,6 +7,7 @@ plan|node test/e2e-plan.mjs $OUT
 organize|node test/e2e-organize.mjs $OUT
 keys|node test/e2e-keys.mjs $OUT
 keys2|node test/e2e-keys2.mjs $OUT
+circle|node test/e2e-circle.mjs $OUT
 e2e|node test/e2e.mjs $OUT
 wiki|node test/e2e-wiki.mjs $OUT
 web|node test/e2e-web.mjs $OUT
