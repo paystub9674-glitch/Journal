@@ -64,12 +64,14 @@ export interface InkDoc {
   under?: Under;
   /** 제도의 출력 축척(분모). 제도로 쓴 적이 있으면 적혀 있고, 그때는 종이 1이 10 mm다. */
   per?: number;
+  /** PDF의 쪽마다 실제 크기로 그린 것(over.ts) */
+  plans?: Record<number, InkDoc>;
 }
 
 export const A4: [number, number] = [794, 1123];
 export const emptyInk = (): InkDoc => ({ v: 1, pages: {} });
 export const newPaper = (bg: Pattern = 'blank'): InkDoc => ({ v: 1, pages: {}, size: A4, bg, n: 1 });
-export const inkCount = (d: InkDoc) => Object.values(d.pages).reduce((n, s) => n + s.length, 0);
+export const inkCount = (d: InkDoc): number => Object.values(d.pages).reduce((n, s) => n + s.length, 0) + Object.values(d.plans ?? {}).reduce((n, p) => n + inkCount(p), 0);
 
 export type Box = [number, number, number, number];
 interface Shape { path: Path2D; box: Box; line: number; core?: Path2D; /** 치수의 화살촉과 점 */ solid?: Path2D }

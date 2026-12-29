@@ -1,5 +1,5 @@
 import {
-  Armchair, ArrowLeft, CaseSensitive, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FileText, FileX, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
+  Armchair, ArrowLeft, CaseSensitive, ChevronLeft, ChevronRight, ClipboardPaste, Copy, DoorOpen, Download, DraftingCompass, Eraser, FileDown, FileText, FileX, FlipHorizontal2, FlipVertical2, Grid2x2, Hand, Highlighter, ImageDown, Lasso, Maximize, MoreHorizontal, NotebookPen, PanelLeft,
   PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, SquareDashed, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,9 +12,10 @@ import { isNative } from '../core/native';
 import { getState, readAttachment, rescueInk, saveInk, saveSymbols, saveTune, toast, useStore } from '../core/store';
 import { AskSave } from '../ui/AskSave';
 import { useDusk, useMedia } from '../ui/bars';
+import { canLie, useLying } from '../ui/lie';
 import { openAttachment, saveBlob } from '../ui/files';
 import { PopButton } from '../ui/Popover';
-import { Board, NO_PICK, PEN_DEFAULTS, PLAN_DEFAULTS, type BoardInfo, type GaugeInfo, type PenSettings, type PickInfo, type Tool } from './board';
+import { Board, NO_PICK, PEN_DEFAULTS, PLAN_DEFAULTS, type BoardInfo, type GaugeInfo, type Hooks, type PenSettings, type PickInfo, type Tool } from './board';
 import type { Unit } from './cad/snap';
 import { CadSend, ClashNote } from './CadSend';
 import { deriveAll, loadInk } from './derive';
@@ -27,7 +28,7 @@ import { inkBounds, inkCount, lastUsed, type InkDoc, type Pattern, type Stroke }
 import { KitKey } from './Kit';
 import { ApartCard, Keypad, LineCard, MakeCard, RoomCard, WideCard } from './Keypad';
 import { sheetKind } from './kind';
-import { CAD_INKS, MM, modeOf, PER, PERS, type Mode } from './look';
+import { CAD_INKS, MM, modeOf, PER, PERS, readable as onPaper, type Mode } from './look';
 import { PT } from './measure';
 import type { OpenKind } from './opens';
 import type { PadInfo } from './pad';
@@ -36,7 +37,9 @@ import { PenTune } from './PenTune';
 import type { readNow } from './read';
 import { Reads } from './Reads';
 import type { RoomInfo } from './rooms';
-import { openSource, type PageSource } from './source';
+import { bare, joinInk, mmOf, newPlan, perText, rescale } from './over';
+import { ScaleCard } from './ScaleCard';
+import { openSource, planSource, type PageSource } from './source';
 import { shelf } from './symbase';
 import { CutTray, ExtendIcon, FilletIcon, FilletTray, OsnapIcon, OtrackIcon, SnapTray, TrackTray, TrimIcon } from './SnapTray';
 import { SurveyCard } from './SurveyCard';
@@ -86,15 +89,8 @@ function readable(d: InkDoc): InkDoc | null {
     return null;
   }
 }
-/** 다른 기기에서 필기가 바뀐 사이 저장되지 않은 획이 남아 있으면 버리지 않고 합친다 */
-function join(cur: InkDoc, draft: InkDoc): InkDoc {
-  const pages = { ...cur.pages };
-  for (const [k, list] of Object.entries(draft.pages)) {
-    const have = new Set((pages[+k] ?? []).map((s) => s.id));
-    pages[+k] = [...(pages[+k] ?? []), ...list.filter((s) => !have.has(s.id))];
-  }
-  return { ...draft, ...cur, pages };
-}
+/** Drive의 파일을 고쳤는지 견줄 모습 */
+const inked = (d: InkDoc) => { const { pages, plans } = bare(d); return JSON.stringify([pages, plans]); };
 
 /** 메모에 붙은 것이 아니라 드롭박스에 있는 파일 */
 export interface LooseFile {
@@ -172,7 +168,19 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const fixing = useRef<{ was: string; then: () => void } | null>(null);
   /** 직접 그린 것을 블록으로 담는 중 */
   const [making, setMaking] = useState<ReturnType<Board['pickArt']>>(null);
-  const savedSyms = useSymbols(kind === 'paper' && !readOnly);
+  /** PDF 위에 제도하는 중 */
+  const atop = kind === 'pdf' && mode === 'plan';
+  /** 판을 바꿔 끼울 때마다 하나씩 는다 */
+  const [stage, setStage] = useState(0);
+  const hooks = useRef<Hooks | null>(null);
+  /** 층마다 따로 두는 되돌리기 기록. 필기는 -1, 제도는 그 쪽 */
+  const stories = useRef(new Map<number, { per?: number; story: Board['story'] }>());
+  /** 축척을 정하는 중인 쪽과, 정하면 바로 제도로 갈지 */
+  const [scaling, setScaling] = useState<{ page: number; plan: boolean; way: 'card' | 'points' } | null>(null);
+  const [trial, setTrial] = useState<number | null>(null);
+  /** 축척을 맞추려고 서랍에서 고른 블록 */
+  const [probe, setProbe] = useState<string | null>(null);
+  const savedSyms = useSymbols((kind === 'paper' || kind === 'pdf') && !readOnly);
   const symbols = useMemo(() => new Map(shelf(savedSyms ?? []).map((s) => [s.id, s])), [savedSyms]);
   const shelved = useRef(symbols);
   /** 올가미로 고른 글씨를 읽은 글. null이면 읽는 중 */
@@ -182,7 +190,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const [tuning, setTuning] = useState(false);
   const [tune, setTune] = useState<Tune | null>(null);
   const [tuneOwn, setTuneOwn] = useState(true);
-  useEffect(() => { if (board.current) board.current.tune = tune; }, [tune, state]);
+  useEffect(() => { if (board.current) board.current.tune = tune; }, [tune, state, stage]);
   const fitting = refit || gauge.scale === null;
   const [, bump] = useState(0);
   const draftKey = file ? file.key : `draft:${attId}`;
@@ -210,6 +218,11 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   /** 필기와 제도를 오간다. 도구와 색은 그쪽에서 마지막에 쓰던 것으로 바뀐다. */
   const turn = (to: Mode) => {
     if (to === now.current || !board.current) return;
+    if (kind === 'pdf') return to === 'plan' ? drawOn(info.page) : lay(null, info.page);
+    settle(to);
+    board.current.setMode(to);
+  };
+  const settle = (to: Mode) => {
     now.current = to;
     setMode(to);
     setTray(null);
@@ -218,16 +231,75 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     setWiding(null);
     latest.current = pens.current[to];
     setO(latest.current);
-    board.current.use(latest.current);
-    board.current.setMode(to);
+    board.current!.use(latest.current);
   };
+  /** 그 쪽에 제도한다. 축척을 모르면 먼저 정한다. */
+  const drawOn = (page: number) => {
+    if (doc.current!.scale?.[page]) return lay(page, page);
+    if (now.current === 'plan') lay(null, page);
+    setRefit(false);
+    setProbe(null);
+    setScaling({ page, plan: true, way: 'card' });
+  };
+  /** PDF의 판을 바꿔 끼운다. on은 제도할 쪽이고, null이면 필기다. page는 볼 쪽. 보던 자리는 그대로 이어진다. */
+  const lay = (on: number | null, page: number) => {
+    const was = board.current;
+    const d = doc.current!;
+    const pdf = source.current!;
+    if (!was || !host.current) return;
+    was.shut();
+    const old = now.current === 'plan' ? info.page : -1;
+    stories.current.set(old, { per: d.plans?.[old]?.per, story: was.story });
+    let next: Board;
+    if (on === null) next = new Board(host.current, pdf, d, pens.current.note, readOnly, hooks.current!);
+    else {
+      const { w, h } = pdf.pages[on];
+      const mm = d.scale![on];
+      const plan = d.plans?.[on] ?? newPlan(w, h, mm);
+      if (Math.abs(mmOf(plan, w) / mm - 1) > 1e-6) rescale(plan, w, h, mm);
+      d.plans = { ...d.plans, [on]: plan };
+      next = new Board(host.current, planSource({ src: pdf, page: on, ink: d }, plan), plan, pens.current.plan, readOnly, hooks.current!);
+      // 선이 많은 도면은 읽는 데 시간이 걸리므로, 읽는 대로 달라붙을 자리로 쓴다
+      void pdf.plate!(on).then((plate) => { if (plate.fill.length && board.current === next) next.trace({ name: a!.name, page: on, w, h, k: mmOf(plan, w) / MM, at: [0, 0], d: '', plate }); }, quietly('PDF의 선 읽기'));
+    }
+    next.carry(was, page);
+    was.destroy();
+    board.current = next;
+    const kept = stories.current.get(on ?? -1);
+    // 축척이 달라졌으면 예전 좌표로 되돌리게 되므로 이어 쓰지 않는다
+    if (kept && (on === null || kept.per === d.plans![on].per)) next.story = kept.story;
+    setSurvey(null);
+    setPicked(NO_PICK);
+    setStage((n) => n + 1);
+    settle(on === null ? 'note' : 'plan');
+  };
+  /** 정한 축척을 쓴다 */
+  const scaleTo = (mm: number, all: boolean) => {
+    if (!scaling) return;
+    board.current!.setScale(mm, all ? source.current!.pages.map((_, i) => i) : [scaling.page]);
+    settled();
+  };
+  /** 축척을 정했다. 제도하려던 것이면 바로 제도로 간다. */
+  const settled = () => {
+    const was = scaling;
+    setScaling(null);
+    setProbe(null);
+    setDrawer(false);
+    setRefit(false);
+    if (was?.plan && doc.current!.scale?.[was.page]) lay(was.page, was.page);
+    else bump((n) => n + 1);
+  };
+  const unscale = () => { setScaling(null); setProbe(null); setDrawer(false); };
+  /** 판이 부르는 것들은 처음에 한 번 넘기므로, 지금 모습의 turn을 여기로 부른다 */
+  const go = useRef(turn);
+  useEffect(() => { go.current = turn; });
   // 축척을 맞추는 동안에는 면적을 고르고 있어도 두 점 사이를 잰다
-  useEffect(() => board.current?.use({ ...o, area: o.area && !fitting }), [o, fitting, state]);
+  useEffect(() => board.current?.use({ ...o, area: o.area && !fitting }), [o, fitting, state, stage]);
 
   useEffect(() => {
     shelved.current = symbols;
     if (board.current) board.current.symbol = (armed !== null && symbols.get(armed)) || null;
-  }, [symbols, armed, state]);
+  }, [symbols, armed, state, stage]);
 
   const save = useCallback(async () => {
     const d = doc.current;
@@ -235,7 +307,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     if (!d || !dirty.current || file) return;
     dirty.current = false;
     const paper = !!d.size;
-    const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : d;
+    const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : bare(d);
     const had = getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId)?.ink;
     // 그린 것을 모두 지운 제도 종이가 필기로 바뀌지 않게 한다
     const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank') || (paper && !!had && d.mode === 'plan') || !!d.under || !!Object.keys(d.scale ?? {}).length;
@@ -262,13 +334,13 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     secret.current = !!a.enc;
     void (async () => {
       try {
-        const [pen, drafter, tuned, ink, draft, blob] = await Promise.all([
+        const [pen, drafter, tuned, kept, draft, blob] = await Promise.all([
           kvGet<PenSettings>(PENS.note), kvGet<PenSettings>(PENS.plan), tuneHere(), file ? structuredClone(file.ink) : loadInk(a), kvGet<Draft | null>(draftKey), file ? file.blob : kind === 'paper' ? null : readAttachment(a)
         ]);
-        if (file) saved.current.ink = JSON.stringify(ink.pages);
+        if (file) saved.current.ink = inked(kept);
         const left = draft?.doc && !a.enc && !readOnly ? readable(draft.doc) : null;
+        const ink = !left ? kept : draft!.of === (file ? file.rev : (a.ink ?? null)) ? left : joinInk(kept, left);
         if (left) {
-          Object.assign(ink, draft!.of === (file ? file.rev : (a.ink ?? null)) ? left : join(ink, left));
           dirty.current = true;
           if (file) toast('저장하지 않고 닫힌 필기를 되살렸습니다');
         }
@@ -285,8 +357,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
         if (src.frame) ink.frame ??= src.frame;
         const note = fixSettings(pen, PEN_DEFAULTS);
         const plan: PenSettings = { ...fixSettings(drafter, PLAN_DEFAULTS), ...shared(note) };
-        // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다
-        const start = (o: PenSettings, m: Mode): PenSettings => ({ ...o, tool: readOnly || kind !== 'paper' ? 'hand' : READY[m].includes(o.tool) ? o.tool : READY[m][0] });
+        // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다. 펜(S펜)은 그때도 바로 써진다.
+        const start = (o: PenSettings, m: Mode): PenSettings => ({ ...o, tool: readOnly || (kind !== 'paper' && m === 'note') ? 'hand' : READY[m].includes(o.tool) ? o.tool : READY[m][0] });
         pens.current = { note: start(note, 'note'), plan: start(plan, 'plan') };
         const settings = pens.current[now.current];
         source.current = src;
@@ -294,7 +366,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
         doc.current = ink;
         latest.current = settings;
         setO(settings);
-        board.current = new Board(host.current, src, ink, settings, readOnly, {
+        hooks.current = {
           info: setInfo,
           gauge: setGauge,
           pad: setPad,
@@ -315,8 +387,14 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
             dirty.current = true;
             // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠겨진 메모는 풀린 내용을 남기지 않는다.
             if (!a.enc) void keepDraft();
+          },
+          trial: setTrial,
+          other: (where) => {
+            const plan = where === 'plan';
+            toast(plan ? '제도로 그린 것은 제도에서 고칠 수 있습니다' : '필기로 쓴 것은 필기에서 고칠 수 있습니다', { label: plan ? '제도로 바꾸기' : '필기로 바꾸기', run: () => go.current(where) });
           }
-        });
+        };
+        board.current = new Board(host.current, src, ink, settings, readOnly, hooks.current);
         setState('ready');
         if (src.notice) toast(src.notice);
       } catch (e) {
@@ -328,7 +406,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       if (drafting.current !== 'idle') return void (drafting.current = 'again');
       do {
         drafting.current = 'busy';
-        await putNow(draftKey, { of: file ? saved.current.rev : (getInk() ?? null), doc: doc.current } satisfies { of: string | null; doc: InkDoc | null });
+        await putNow(draftKey, { of: file ? saved.current.rev : (getInk() ?? null), doc: doc.current && bare(doc.current) } satisfies { of: string | null; doc: InkDoc | null });
       } while ((drafting.current as string) === 'again' && dirty.current);
       drafting.current = 'idle';
     };
@@ -409,8 +487,14 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     return () => window.removeEventListener('keydown', key, true);
   }, []);
 
-  const plan = kind === 'paper' && mode === 'plan';
-  useDusk(plan);
+  const paper = kind === 'paper';
+  /** 도구줄을 스케치와 같게 두는 것 */
+  const kit = paper || kind === 'pdf';
+  const plan = kit && mode === 'plan';
+  /** 스케치의 제도는 어두운 바탕에, PDF 위의 제도는 흰 종이에 그린다 */
+  const dusk = plan && !atop;
+  useDusk(dusk);
+  const [lying, setLying] = useLying(plan && !readOnly);
   /** 도구를 한 줄에 다 놓을 수 없는 휴대폰 */
   const small = useMedia('(orientation: portrait) and (max-width: 640px), (orientation: landscape) and (max-height: 520px)');
   // 연 사이 다른 기기가 이 첨부를 지웠다. 닫으면서 쓰던 것은 새 스케치로 남는다.
@@ -421,30 +505,35 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     onClose(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lost]);
+  /** 지금 고치고 있는 문서. PDF 위에 제도할 때는 그 쪽의 판이다. */
+  const here = () => (atop ? doc.current!.plans?.[info.page] ?? doc.current! : doc.current!);
   /** 적어 둔 치수의 값들. 고쳤는지 견줄 때 쓴다. */
-  const valuesNow = () => JSON.stringify(Object.values(doc.current!.pages).flatMap((l) => l.flatMap((s) => (s.d ? [[s.id, s.d.v]] : []))));
+  const valuesNow = () => JSON.stringify(Object.values(here().pages).flatMap((l) => l.flatMap((s) => (s.d ? [[s.id, s.d.v]] : []))));
   // 어긋난 치수를 고치고 숫자판을 닫으면 다시 살펴 보인다. 고치지 않고 닫았으면 그만둔 것이다.
   useEffect(() => {
     if (pad || fixing.current === null) return;
     const { was, then } = fixing.current;
     fixing.current = null;
     if (valuesNow() !== was) then();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pad]);
   if (lost) return null;
   const ready = state === 'ready';
-  const inks = plan ? CAD_INKS : INKS;
+  const inks = dusk || atop ? CAD_INKS : INKS;
+  /** 캐드의 색은 어두운 바탕의 색이라, 흰 PDF 위에서는 그려지는 대로 진하게 보인다 */
+  const shade = (c: string) => (atop ? onPaper(c, 'light') : c);
 
   /** 닫기. 드롭박스의 파일에 쓴 것이 있으면 저장할지 묻는다. */
   const leave = () => {
     board.current?.shut();
-    if (file?.save && ready && JSON.stringify(doc.current!.pages) !== saved.current.ink) return setAsking('ask');
+    if (file?.save && ready && inked(doc.current!) !== saved.current.ink) return setAsking('ask');
     if (file) void kvDrop(draftKey);
     onClose(kind === 'paper' && !!doc.current && !a.ink && !inkCount(doc.current) && !doc.current.under);
   };
   const saveFile = async (beside: boolean) => {
     setAsking('busy');
     try {
-      saved.current = { rev: await file!.save!(doc.current!, info.pages, beside), ink: JSON.stringify(doc.current!.pages) };
+      saved.current = { rev: await file!.save!(bare(doc.current!), info.pages, beside), ink: inked(doc.current!) };
       dirty.current = false;
       await kvDrop(draftKey);
       onClose(false);
@@ -477,7 +566,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const openCad = () => {
     board.current?.shut();
     fixing.current = null;
-    setCad({ ...doc.current!, pages: { ...doc.current!.pages } });
+    setCad({ ...here(), pages: { ...here().pages } });
   };
   const fixDim = (id: string, then: () => void) => {
     setCad(null);
@@ -515,7 +604,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   /** 쓰던 필기를 먼저 저장해야 읽은 글이 어느 필기의 것인지 맞는다 */
   const showReads = async () => {
     await save();
-    setReads(structuredClone(doc.current!));
+    setReads(structuredClone(bare(doc.current!)));
   };
 
   const fitSyms = (all: boolean) => {
@@ -551,20 +640,25 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const scaled = (n: number, all: boolean) => {
     board.current?.setScale(n * PT, all ? Array.from({ length: info.pages }, (_, i) => i) : [gauge.page]);
     board.current?.gaugeClear();
-    setRefit(false);
+    settled();
   };
   const setUnit = (u: Unit) => board.current?.setScale(unit!.mm[u], [0]);
   const unitNow = unit && gauge.scale !== null ? (Object.keys(unit.mm) as Unit[]).find((u) => Math.abs(unit.mm[u] / gauge.scale! - 1) < 1e-6) : undefined;
 
-  const paper = kind === 'paper';
   const symNow = armed === null ? undefined : symbols.get(armed);
+  /** 축척을 맞추려고 도면에 대 볼 블록을 고른다 */
+  const pickProbe = (id: string) => {
+    if (!symbols.get(id)?.mm) return toast('크기를 모르는 블록입니다. 크기가 적힌 블록을 골라 주세요');
+    setProbe(id);
+    setDrawer(false);
+  };
   /** 서랍에서 고른 블록을 놓을 차례로 삼는다 */
   const arm = (id: string) => { set({ sym: id }); setArmed(id); board.current?.unpick(); setDrawer(false); };
   const penOptions = (
     <>
-      {!mark && o.tool !== 'line' && <PenTray o={o} set={set} tune={() => setTuning(true)} dark={plan} />}
+      {!mark && o.tool !== 'line' && <PenTray o={o} set={set} tune={() => setTuning(true)} dark={dusk} />}
       {(mark ? MARKS : inks).map((c) => (
-        <button type="button" key={c} className={`ink${(mark ? o.markInk : o.ink) === c ? ' on' : ''}`} style={{ background: c }} onClick={() => set(mark ? { markInk: c } : { ink: c })} aria-label={`색 ${c}`} />
+        <button type="button" key={c} className={`ink${(mark ? o.markInk : o.ink) === c ? ' on' : ''}`} style={{ background: mark ? c : shade(c) }} onClick={() => set(mark ? { markInk: c } : { ink: c })} aria-label={`색 ${c}`} />
       ))}
       <span className="sep" />
       {mark
@@ -606,7 +700,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       <span className="sep" />
       {!picked.dim && !picked.open && <button type="button" className="icon" onClick={() => { if (!plan || !board.current?.twinAsk()) board.current?.pickTwin(); }} aria-label="고른 필기 복사" title="복사"><Copy size={19} /></button>}
       <button type="button" className="icon" onClick={() => board.current?.pickDelete()} aria-label="고른 필기 지우기" title="지우기"><Trash2 size={19} /></button>
-      {paper && picked.art && !picked.open && picked.syms !== 1 && <button type="button" className="btn ghost" onClick={() => { const m = board.current?.pickArt() ?? null; if (m) setMaking(m); else toast('블록으로 담을 그림이 없습니다'); }}><PackagePlus size={18} /> 블록으로 담기</button>}
+      {kit && picked.art && !picked.open && picked.syms !== 1 && <button type="button" className="btn ghost" onClick={() => { const m = board.current?.pickArt() ?? null; if (m) setMaking(m); else toast('블록으로 담을 그림이 없습니다'); }}><PackagePlus size={18} /> 블록으로 담기</button>}
       {isNative && picked.words && <button type="button" className="icon" onClick={() => void readWords()} aria-label="글자로 바꾸기" title="글자로 바꾸기"><CaseSensitive size={22} /></button>}
     </>
   );
@@ -621,7 +715,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
    * 손가락으로 벽을 누르면 치수를 적으므로 펜을 쓰라고 알린다.
    */
   const by = o.finger || !matchMedia('(pointer: coarse)').matches ? '' : '펜으로 ';
-  const used = (f: (s: Stroke) => unknown) => Object.values(doc.current?.pages ?? {}).some((l) => l.some(f));
+  const used = (f: (s: Stroke) => unknown) => Object.values(here().pages).some((l) => l.some(f));
   /** 새로 놓을 문이나 창의 너비 */
   const widths = (k: OpenKind) => plan && <Wides k={k} now={o.wide[k]} pick={(mm) => set({ wide: { ...o.wide, [k]: mm } })} write={() => setWiding(k)} />;
   /** 더 보기에서 고른 도구는 도구줄에 보이지 않으므로 여기서 끝낸다 */
@@ -659,6 +753,14 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       : o.tool === 'trim' ? !cutOnce && `${by}없앨 벽 토막을 누르세요` : o.tool === 'extend' ? !cutOnce && `${by}늘일 끝을 누르세요`
       : o.tool === 'fillet' ? (half || !cutOnce) && `${by}${half ? '이을 다른 벽을' : '이을 첫 벽을'} 누르세요${o.round ? ` · 반지름 ${o.round.toLocaleString('ko-KR')}` : ''}`
       : o.tool === 'dim' && !used((s) => s.d) && '벽을 누르거나, 두 곳 사이를 그으세요';
+  /** PDF를 재는 동안의 설정 */
+  const measureOptions = (
+    <>
+      <button type="button" className={`btn ghost${o.area ? '' : ' on'}`} aria-pressed={!o.area} onClick={() => set({ area: false })}>길이</button>
+      <button type="button" className={`btn ghost${o.area ? ' on' : ''}`} aria-pressed={o.area} onClick={() => set({ area: true })}>면적</button>
+      {gauge.scale !== null && <button type="button" className={`btn ghost${refit ? ' on' : ''}`} title="축척 다시 맞추기" onClick={() => { board.current?.gaugeClear(); setRefit(!refit); }}>{scaleName('pdf', gauge.scale)}</button>}
+    </>
+  );
   /** 도구의 설정이 펼쳐져 있는지 */
   const over = !!tray && (tray === o.tool || tray === 'osnap' || tray === 'otrack');
   /** 종이 위에 숫자판이나 창이 떠 있는지 */
@@ -680,17 +782,33 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const undo = () => board.current?.undo();
   const redo = () => board.current?.redo();
   const fill = () => board.current?.fill();
+  /** PDF는 읽는 일이 먼저라 옮기는 손과 재기를 함께 둔다. 제도에는 제도의 재기가 따로 있다. */
+  const viewers = () => <>{R('hand', Hand, '이동')}{!plan && R('measure', Ruler, '재기')}</>;
   /** 필기의 도구. 제도에서도 그대로 쓴다. */
-  const writers = () => <>{R('pen', Pen, '펜', o.ink)}{R('mark', Highlighter, '형광펜', o.markInk)}{R('erase', Eraser, '지우개')}{R('lasso', Lasso, '올가미')}</>;
+  const writers = () => <>{R('pen', Pen, '펜', shade(o.ink))}{R('mark', Highlighter, '형광펜', o.markInk)}{R('erase', Eraser, '지우개')}{R('lasso', Lasso, '올가미')}</>;
   /** AutoCAD처럼 추적은 달라붙을 점이 있어야 하므로, 켜면 OSNAP도 함께 켠다 */
   const tracking = (on: boolean, all = o.track.all) => set({ track: { on, all }, ...(on && !o.snaps.on && { snaps: { ...o.snaps, on: true } }) });
-  const drafts = () => <>{R('line', DraftingCompass, '제도펜', o.ink)}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}
+  const drafts = () => <>{R('line', DraftingCompass, '제도펜', shade(o.ink))}{R('door', DoorOpen, '문')}{R('sym', Armchair, '블록')}{R('dim', RulerDimensionLine, '치수')}{K('치수에 맞추기', '맞추기', Proportions, alignIt)}
     <i className="kit-gap" />
     {R('trim', TrimIcon, 'Trim')}{R('extend', ExtendIcon, 'Extend')}{R('fillet', FilletIcon, 'Fillet')}
     <KitKey label="OSNAP" icon={OsnapIcon} lit={o.snaps.on} open={tray === 'osnap'} tap={() => set({ snaps: { ...o.snaps, on: !o.snaps.on } })} hold={() => setTray('osnap')} />
     <KitKey label="객체 추적" name="OTRACK" icon={OtrackIcon} lit={o.snaps.on && o.track.on} open={tray === 'otrack'} tap={() => tracking(!(o.snaps.on && o.track.on))} hold={() => setTray('otrack')} /></>;
   /** 밑에 깔린 도면 */
   const beneath = paper ? doc.current?.under : undefined;
+  /** 지금 보는 쪽의 축척. 1pt가 몇 mm인지 */
+  const pageScale = kind === 'pdf' ? doc.current?.scale?.[info.page] : undefined;
+  /** 축척을 (다시) 정한다. 제도하던 중이면 정한 뒤에 제도로 돌아온다. */
+  const askScale = () => {
+    const { page } = info;
+    const back = atop;
+    if (back) lay(null, page);
+    setRefit(false);
+    setProbe(null);
+    setTray(null);
+    if (o.tool === 'measure') set({ tool: 'hand' });
+    setScaling({ page, plan: back, way: 'card' });
+  };
+  const flip = (to: number) => { board.current?.shut(); if (doc.current!.scale?.[to]) lay(to, to); else drawOn(to); };
   /** 밑 도면을 바꾼다. 도면이 바뀌면 이미 적은 종이의 모습도 함께 바뀐다. */
   const relay = (u: Under | null, look = false) => { board.current?.setUnder(u, look); bump((n) => n + 1); };
   const layUnder = (u: Omit<Under, 'at'>) => {
@@ -717,43 +835,46 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   };
   const more = (close: () => void) => (
     <div className="menu">
+      {kind === 'pdf' && <p className="menu-name">{a.name}</p>}
       {plan && !readOnly && (
         <>
           <button type="button" className="menu-item" onClick={() => { close(); take('window'); }}><Grid2x2 size={17} /> 창 놓기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('room'); }}><Tag size={17} /> 방 이름 적기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('dist'); }}><Ruler size={17} /> 거리 재기</button>
           <button type="button" className="menu-item" onClick={() => { close(); take('space'); }}><SquareDashed size={17} /> 면적 재기</button>
-          <button type="button" className="menu-item" onClick={() => { close(); setUnder(true); }}><FileText size={17} /> {beneath ? '밑 도면 바꾸기' : 'PDF 도면 깔기'}</button>
+          {paper && <button type="button" className="menu-item" onClick={() => { close(); setUnder(true); }}><FileText size={17} /> {beneath ? '밑 도면 바꾸기' : 'PDF 도면 깔기'}</button>}
           {beneath && (
             <>
               <label className="menu-item"><input type="checkbox" checked={!beneath.off} onChange={(e) => { const { off: _off, ...rest } = beneath; relay(e.target.checked ? rest : { ...rest, off: true }); }} /> 밑 도면 보이기</label>
               <button type="button" className="menu-item" onClick={() => { close(); relay(null); toast('밑 도면을 뺐습니다', { label: '되돌리기', run: () => relay(beneath) }); }}><FileX size={17} /> 밑 도면 빼기</button>
             </>
           )}
-          <div className="menu-item menu-pick" role="group" aria-label="출력 축척">A4 축척 {PERS.map((n) => <button type="button" key={n} className={`btn ghost${doc.current?.per === n ? ' on' : ''}`} aria-pressed={doc.current?.per === n} onClick={() => { board.current?.setPer(n); bump((x) => x + 1); }}>1/{n}</button>)}</div>
+          {paper && <div className="menu-item menu-pick" role="group" aria-label="출력 축척">A4 축척 {PERS.map((n) => <button type="button" key={n} className={`btn ghost${doc.current?.per === n ? ' on' : ''}`} aria-pressed={doc.current?.per === n} onClick={() => { board.current?.setPer(n); bump((x) => x + 1); }}>1/{n}</button>)}</div>}
+          {canLie && <button type="button" className="menu-item" onClick={() => { close(); setLying(!lying); }}><RotateCw size={17} /> {lying ? '가로 고정 해제' : '가로로 고정'}</button>}
           <hr />
         </>
       )}
+      {kind === 'pdf' && !readOnly && <button type="button" className="menu-item" onClick={() => { close(); askScale(); }}><Proportions size={17} /> 축척 맞추기{pageScale ? ` (${perText(pageScale)})` : ''}</button>}
       <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('pdf'); }}><FileDown size={17} /> {paper ? 'PDF로 저장' : '필기를 얹어 PDF로 저장'}</button>
       {paper && (inkCount(doc.current!) > 0 || (plan && beneath)) && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); void exportIt('png'); }}><ImageDown size={17} /> 사진으로 {isNative ? '보내기' : '저장'}</button>}
-      {plan && (inkCount(doc.current!) > 0 || beneath) && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); openCad(); }}><DraftingCompass size={17} /> AutoCAD(DXF)로 보내기</button>}
+      {plan && (inkCount(here()) > 0 || beneath) && <button type="button" className="menu-item" disabled={!!exporting} onClick={() => { close(); openCad(); }}><DraftingCompass size={17} /> AutoCAD(DXF)로 보내기</button>}
       {!paper && <button type="button" className="menu-item" onClick={() => { close(); download(); }}><Download size={17} /> 원본 파일 저장</button>}
       {!file && !note?.locked && !note?.trashed && inkCount(doc.current!) > 0 && <button type="button" className="menu-item" onClick={() => { close(); void showReads(); }}><SpellCheck size={17} /> 읽은 글 보기·고치기</button>}
       {!readOnly && (
         <>
-          <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(info.page); }}><Trash2 size={17} /> {plan ? '그린 것 모두 지우기' : paper ? '필기 모두 지우기' : '이 쪽의 필기 모두 지우기'}</button>
+          <button type="button" className="menu-item" onClick={() => { close(); board.current?.clearPage(atop ? 0 : info.page); }}><Trash2 size={17} /> {atop ? '이 쪽에 그린 것 모두 지우기' : plan ? '그린 것 모두 지우기' : paper ? '필기 모두 지우기' : '이 쪽의 필기 모두 지우기'}</button>
           <hr />
           <label className="menu-item"><input type="checkbox" checked={o.snap} onChange={(e) => set({ snap: e.target.checked })} /> 펜을 떼지 않고 기다리면 반듯하게</label>
-          {paper && o.snap && (
+          {kit && o.snap && (
             <div className="menu-item menu-pick">멈추는 시간 {HOLDS.map(([ms, name]) => <button type="button" key={ms} className={`btn ghost${o.hold === ms ? ' on' : ''}`} aria-pressed={o.hold === ms} onClick={() => set({ hold: ms })}>{name}</button>)}</div>
           )}
           <label className="menu-item"><input type="checkbox" checked={o.finger} onChange={(e) => set({ finger: e.target.checked })} /> 손가락으로도 쓰기</label>
-          {paper && (
+          {kit && (
             <>
               {plan && board.current?.anySym && <button type="button" className="menu-item" onClick={() => { close(); fitSyms(true); }}><Scaling size={17} /> 블록을 실제 크기로 맞추기</button>}
               <button type="button" className="menu-item kit-side" onClick={() => { close(); set({ right: !o.right }); }}>{o.right ? <PanelLeft size={17} /> : <PanelRight size={17} />} 도구줄을 {o.right ? '왼쪽' : '오른쪽'}으로</button>
-              <hr />
-              {PATTERNS.filter(([id]) => !plan || id !== 'lines').map(([id, label]) => {
+              {paper && <hr />}
+              {paper && PATTERNS.filter(([id]) => !plan || id !== 'lines').map(([id, label]) => {
                 const on = doc.current?.bg === id || (plan && id === 'grid' && doc.current?.bg === 'lines');
                 return <button type="button" key={id} className={`menu-item${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { board.current?.setPattern(id); bump((n) => n + 1); }}>{plan ? '바탕' : '종이'}: {label}</button>;
               })}
@@ -764,8 +885,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     </div>
   );
   return (
-    <div className={`sheet${plan ? ' dusk' : ''}`} role="dialog" aria-label={`${a.name} 보기`}>
-      {!paper && (
+    <div className={`sheet${dusk ? ' dusk' : ''}`} role="dialog" aria-label={`${a.name} 보기`}>
+      {!kit && (
         <div className="sheet-bar">
           <button type="button" className="icon" onClick={leave} aria-label="필기 닫기" title="닫기"><ArrowLeft size={20} /></button>
           <b className="sheet-name"><span>{a.name}</span></b>
@@ -810,10 +931,10 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
           )}
         </div>
       )}
-      <div className={`sheet-body${paper ? ' sketch' : ''}${o.right ? ' right' : ''}`}>
-        {paper && (
+      <div className={`sheet-body${kit ? ' sketch' : ''}${o.right ? ' right' : ''}`}>
+        {kit && (
           <div className={`kit ${mode}${small ? ' small' : ''}`}>
-            <div className="kit-line" role="toolbar" aria-label="스케치 메뉴">
+            <div className="kit-line" role="toolbar" aria-label={paper ? '스케치 메뉴' : '필기장 메뉴'}>
               {K('필기 닫기', '닫기', ArrowLeft, leave)}
               {ready && !readOnly && (
                 <div className="kit-mode" role="group" aria-label="필기와 제도 바꾸기">
@@ -822,6 +943,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
               )}
               {ready && (
                 <>
+                  {kind === 'pdf' && (readOnly || !small) && viewers()}
                   {!readOnly && !small && writers()}
                   {!readOnly && K('필기 되돌리기', '되돌리기', Undo2, undo, !info.undo)}
                   {!readOnly && K('필기 다시 실행', small ? '다시' : '다시 실행', Redo2, redo, !info.redo)}
@@ -833,26 +955,35 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
             {ready && !readOnly && (plan || small) && (
               <div className="kit-line draw" key={mode} role="toolbar" aria-label={plan ? '제도 도구' : '스케치 도구'}>
                 {plan && drafts()}
+                {kind === 'pdf' && small && viewers()}
                 {small && writers()}
               </div>
             )}
           </div>
         )}
         <div className="sheet-desk">
-          <div className={`board${plan ? ' plan' : ''}`} ref={host} onPointerDown={() => { shutting.current = drawer; setTray(null); setDrawer(false); setWiding(null); }}>
+          <div className={`board${dusk ? ' plan' : ''}`} ref={host} onPointerDown={() => { shutting.current = drawer; setTray(null); setDrawer(false); setWiding(null); }}>
             {!ready && <p className="board-note">{state === 'loading' ? '여는 중…' : state}</p>}
             {!ready && state !== 'loading' && !paper && <button type="button" className="btn board-save" onClick={download}>원본 파일 저장</button>}
             {exporting && <p className="board-note busy">{exporting === 'png' ? '사진으로' : 'PDF로'} 만드는 중…</p>}
             {ready && info.pages > 1 && !plan && <span className="board-page">{info.page + 1} / {info.pages}</span>}
           </div>
-          {ready && paper && !readOnly && (
+          {ready && atop && info.pages > 1 && (
+            <div className="board-page turn" role="group" aria-label="쪽 바꾸기">
+              <button type="button" disabled={!info.page} onClick={() => flip(info.page - 1)} aria-label="앞 쪽" title="앞 쪽"><ChevronLeft size={18} /></button>
+              <span>{info.page + 1} / {info.pages}</span>
+              <button type="button" disabled={info.page + 1 >= info.pages} onClick={() => flip(info.page + 1)} aria-label="다음 쪽" title="다음 쪽"><ChevronRight size={18} /></button>
+            </div>
+          )}
+          {ready && kit && measuring && !scaling && <div className="held" role="group" aria-label="재기 설정">{measureOptions}</div>}
+          {ready && kit && !readOnly && (
             <>
               {over && (
                 <div className={`tray${tray === 'line' || tray === 'pen' || tray === 'mark' || tray === 'erase' ? '' : ' dims'}`} role="group" aria-label="도구 설정">
-                  {tray === 'osnap' ? <SnapTray now={o.snaps} set={(snaps) => set({ snaps })} under={!!beneath} /> : tray === 'otrack' ? <TrackTray now={o.track} set={(t) => tracking(true, t.all)} />
+                  {tray === 'osnap' ? <SnapTray now={o.snaps} set={(snaps) => set({ snaps })} under={!!beneath || !!here().under} /> : tray === 'otrack' ? <TrackTray now={o.track} set={(t) => tracking(true, t.all)} />
                     : o.tool === 'trim' || o.tool === 'extend' ? <CutTray now={o.cut} set={(cut) => set({ cut })} extend={o.tool === 'extend'} />
                     : o.tool === 'fillet' ? <FilletTray now={o.round} only={o.roundOnly} set={set} />
-                    : o.tool === 'dim' ? <DimTray dark={plan} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} clear={board.current!.guessed ? () => { board.current?.dropGuessed(); bump((n) => n + 1); } : undefined} />
+                    : o.tool === 'dim' ? <DimTray dark={dusk} now={board.current!.dimStyle} set={({ k, h }) => { set({ dim: k, dimSize: h }); board.current?.pad.restyle(k, h); bump((n) => n + 1); }} clear={board.current!.guessed ? () => { board.current?.dropGuessed(); bump((n) => n + 1); } : undefined} />
                     : o.tool === 'erase' ? eraseOptions : penOptions}
                 </div>
               )}
@@ -864,7 +995,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
                   <button type="button" className="btn ghost" data-close onClick={() => board.current?.twinStop()}>취소</button>
                 </div>
               )}
-              {!busy && !twin && (picked.count > 0 || hint) && !over && (
+              {!busy && !twin && !scaling && !measuring && (picked.count > 0 || hint) && !over && (
                 <div className="held" role="group" aria-label={picked.count ? '고른 것' : '도구 쓰는 법'}>{picked.count ? pickOptions : typeof hint === 'string' ? <span className="dim lasso-hint">{hint}</span> : hint}</div>
               )}
               {survey && <SurveyCard info={survey} board={board.current!} off={info.off > 0} under={beneath && !beneath.off && !readOnly ? tuneUnder : null} close={() => set({ tool: READY.plan[0] })} />}
@@ -874,7 +1005,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
               {widing && !pad && !room && !line && <WideCard label={widing === 'window' ? '창 너비' : '문 너비'} now={o.wide[widing]} board={board.current!} save={(mm) => { set({ wide: { ...o.wide, [widing]: mm } }); setWiding(null); }} close={() => setWiding(null)} />}
               {plan && info.off > 0 && !survey && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><Proportions size={18} /> 치수에 맞추기 <span className="dim">{info.off}곳</span></button>}
               {making && !pad && !room && <MakeCard {...making} sure={plan} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}
-              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
+              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={scaling ? pickProbe : arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
             </>
           )}
         </div>
@@ -900,12 +1031,18 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
           )}
         </div>
       )}
+      {ready && scaling?.way === 'card' && board.current && source.current?.plate && (savedSyms || !kit) && (
+        <ScaleCard key={`${scaling.page} ${stage}`} board={board.current} src={source.current} page={scaling.page} pages={info.pages} now={doc.current?.scale?.[scaling.page] ?? null} symbols={symbols} trial={trial} chosen={probe}
+          choose={() => setDrawer(true)} done={scaleTo} close={unscale}
+          points={() => { setProbe(null); setDrawer(false); set({ tool: 'measure' }); board.current?.gaugeClear(); setRefit(true); setScaling({ ...scaling, way: 'points' }); }} />
+      )}
       {ready && measuring && (
         <Gauge key={fitting ? 'fit' : 'value'} kind={kind} pages={info.pages} info={gauge} area={o.area} fitting={fitting} fixed={readOnly}
           guess={unit && !unit.sure && !doc.current?.scale ? '도면의 단위가 분명하지 않아 mm로 보았습니다. 다르면 위에서 바꾸세요' : null}
           back={() => board.current?.gaugeBack()} clear={() => board.current?.gaugeClear()} keep={() => board.current?.gaugeKeep()}
-          calibrate={(mm, all) => { if (board.current?.calibrate(mm, all)) setRefit(false); }}
-          setRatio={scaled} cancelFit={() => { board.current?.gaugeClear(); setRefit(false); }} />
+          calibrate={(mm, all) => { if (board.current?.calibrate(mm, all)) settled(); }}
+          find={kind === 'pdf' && !readOnly ? askScale : undefined}
+          setRatio={scaled} cancelFit={() => { board.current?.gaugeClear(); setRefit(false); setScaling(null); }} />
       )}
     </div>
   );

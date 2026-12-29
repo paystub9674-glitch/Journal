@@ -175,8 +175,11 @@ await step('PDF에 펜으로 쓰기', async () => {
   await it.locator('.drive-open').click();
   await P.locator('.board-page').waitFor({ timeout: 10000 });
   await P.waitForTimeout(700);
-  await P.locator('.sheet').getByRole('button', { name: '지우개' }).click();
+  const rub = P.locator('.sheet').getByRole('button', { name: '지우개', exact: true });
+  await rub.click();
+  await rub.click();
   await P.locator('.sheet').getByRole('button', { name: /획 전체|닿은 만큼/ }).click();
+  await rub.click();
   await stroke(b.x + 500, b.y + 260, b.x + 500, b.y + 360);
   await P.getByRole('button', { name: '필기 닫기' }).click();
   await ask.getByRole('button', { name: '따로 저장' }).click();

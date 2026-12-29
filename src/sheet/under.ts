@@ -21,7 +21,11 @@ export interface Under {
   off?: boolean;
   /** 줄여 적은 선과 글자 */
   d: string;
+  /** 켜 둔 동안만 쓰는 도면은 줄여 적지 않고 그대로 든다. 저장하지 않는다. */
+  plate?: Plate;
 }
+/** 깔린 도면의 선과 글자 */
+export const plateIn = (u: Under): Plate => u.plate ?? unpack(u.d);
 /** 글자 한 토막. x, y는 글줄의 왼쪽 아래, a는 기울기(라디안), w는 폭 */
 export interface Word { s: string; x: number; y: number; h: number; a: number; w: number; /** 이미 선으로 그려져 있어 따로 쓰지 않는 글 */ shx?: boolean }
 /** PDF 한 쪽의 선과 글자. 길이는 pt이고 왼쪽 위가 0이다. */
@@ -185,13 +189,33 @@ export function segsIn(p: Plate, [x0, y0, x1, y1]: Box, least = 0): Seg[] {
   return out;
 }
 
+/** (x, y)에서 r 안에 있는 가장 가까운 선 끝이나 교점(pt). 비슷하게 가까우면 끝이 먼저다. */
+export function cornerNear(p: Plate, x: number, y: number, r: number): { k: 'end' | 'cross'; x: number; y: number } | null {
+  let l = segsIn(p, [x - r, y - r, x + r, y + r]);
+  // 해칭처럼 빽빽한 데서는 긴 선만 본다
+  if (l.length > 90) l = l.map((s) => [Math.hypot(s[2] - s[0], s[3] - s[1]), s] as const).sort((a, b) => b[0] - a[0]).slice(0, 90).map(([, s]) => s);
+  let best: { k: 'end' | 'cross'; x: number; y: number } | null = null;
+  let least = r;
+  const take = (k: 'end' | 'cross', a: number, b: number) => { const d = Math.hypot(a - x, b - y) + (k === 'cross' ? r * 0.15 : 0); if (d < least) [least, best] = [d, { k, x: a, y: b }]; };
+  for (const [ax, ay, bx, by] of l) { take('end', ax, ay); take('end', bx, by); }
+  for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+    const [[ax, ay, bx, by], [cx, cy, dx, dy]] = [l[i], l[j]];
+    const z = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+    if (Math.abs(z) < 1e-6) continue;
+    const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / z;
+    const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / z;
+    if (t > 0 && t < 1 && u > 0 && u < 1) take('cross', ax + (bx - ax) * t, ay + (by - ay) * t);
+  }
+  return best;
+}
+
 /** 밑 도면이 차지하는 자리(첫 쪽의 좌표). 깔지 않았거나 숨겼으면 null */
 export const underBox = (u: Under | undefined): Box | null => (u && !u.off ? [u.at[0], u.at[1], u.at[0] + u.w * u.k, u.at[1] + u.h * u.k] : null);
 /** 네모(첫 쪽의 좌표) 안을 지나는 밑 도면의 선을 벽처럼 쓴다. 너무 많으면 긴 것부터 고른다. */
 export function underWalls(u: Under | undefined, [x0, y0, x1, y1]: Box, least = 0, most = 160): Wall[] {
   if (!u || u.off) return [];
   const { k, at } = u;
-  let l = segsIn(unpack(u.d), [(x0 - at[0]) / k, (y0 - at[1]) / k, (x1 - at[0]) / k, (y1 - at[1]) / k], least / k);
+  let l = segsIn(plateIn(u), [(x0 - at[0]) / k, (y0 - at[1]) / k, (x1 - at[0]) / k, (y1 - at[1]) / k], least / k);
   if (l.length > most) l = l.map((s) => [Math.hypot(s[2] - s[0], s[3] - s[1]), s] as const).sort((a, b) => b[0] - a[0]).slice(0, most).map(([, s]) => s);
   return l.map((s, i): Wall => ({ page: 0, id: 'under', i, a: [at[0] + s[0] * k, at[1] + s[1] * k], b: [at[0] + s[2] * k, at[1] + s[3] * k], w: 0 }));
 }
@@ -207,7 +231,7 @@ const RUN = 3000;
  * @param view 보이는 자리
  */
 export function paintUnder(g: CanvasRenderingContext2D, u: Under, px: number, tone: Tone, view?: Box) {
-  const p = unpack(u.d);
+  const p = plateIn(u);
   const b = boxesOf(p);
   const { k, at } = u;
   /** 1px이 몇 pt인지 */

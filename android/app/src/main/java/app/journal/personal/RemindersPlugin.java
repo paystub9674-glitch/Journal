@@ -9,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.verify.domain.DomainVerificationManager;
 import android.content.pm.verify.domain.DomainVerificationUserState;
@@ -285,6 +286,14 @@ public class RemindersPlugin extends Plugin {
             page.requestFocus();
             getContext().getSystemService(InputMethodManager.class).showSoftInput(page, InputMethodManager.SHOW_IMPLICIT);
         });
+        call.resolve();
+    }
+
+    /** 제도하는 동안 화면을 가로로 붙잡는다. 어느 쪽으로 눕히든 따라간다. */
+    @PluginMethod
+    public void lie(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on"));
+        getActivity().runOnUiThread(() -> getActivity().setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED));
         call.resolve();
     }
 

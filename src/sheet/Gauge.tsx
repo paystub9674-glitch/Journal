@@ -1,4 +1,4 @@
-import { Check, RotateCcw, Undo2 } from 'lucide-react';
+import { Check, RotateCcw, Search, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { GaugeInfo } from './board';
 import { areaText, mmText, mText, pyeong, ratio } from './measure';
@@ -26,13 +26,15 @@ interface Props {
   /** 종이에 적힌 축척 */
   setRatio: (n: number, all: boolean) => void;
   cancelFit: () => void;
+  /** 적힌 치수와 블록으로 알아서 찾는다 */
+  find?: () => void;
 }
 
 /** 재는 동안 판 아래에 붙는 칸. 값을 보여 주고, 축척을 모르면 먼저 맞추게 한다. */
 export function Gauge(p: Props) {
   const { info: i, area, fitting } = p;
   const [mm, setMm] = useState('');
-  const [all, setAll] = useState(p.pages > 1);
+  const [all, setAll] = useState(false);
   const [own, setOwn] = useState('');
   const value = Number(mm.replace(/,/g, ''));
   const typed = Number(own.replace(/,/g, ''));
@@ -58,10 +60,15 @@ export function Gauge(p: Props) {
             {typed > 0 && <button type="button" className="btn ghost" onClick={() => p.setRatio(typed, all)}>쓰기</button>}
           </div>
         )}
-        {p.pages > 1 && <label><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> 모든 쪽에 같은 축척</label>}
+        {p.pages > 1 && <label><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> 모든 쪽에 적용</label>}
         {p.kind === 'pdf' && !i.points && <small>도면을 다른 크기의 종이로 옮긴 PDF면 적힌 축척과 다릅니다. 치수로 맞추세요.</small>}
         {p.kind === 'image' && <small>비스듬히 찍은 사진은 실제와 다르게 나옵니다</small>}
-        {i.scale !== null && <button type="button" className="btn ghost" onClick={p.cancelFit}>그만두기</button>}
+        {(i.scale !== null || (p.find && !i.points)) && (
+          <div className="gauge-row">
+            {p.find && !i.points && <button type="button" className="btn ghost" onClick={p.find}><Search size={16} /> 알아서 찾기</button>}
+            {i.scale !== null && <button type="button" className="btn ghost" onClick={p.cancelFit}>그만두기</button>}
+          </div>
+        )}
       </form>
     );
   }

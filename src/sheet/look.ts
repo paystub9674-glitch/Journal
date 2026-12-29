@@ -42,7 +42,7 @@ const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
 const bright = (l: number[]) => l.map((v) => v / 255).map((v) => (v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
 const shown = new Map<string, string>();
 /** 바탕과 뚜렷이 구별될 때까지 밝히거나(어두운 바탕) 어둡게 한(흰 바탕) 색 */
-function readable(c: string, tone: 'dark' | 'light'): string {
+export function readable(c: string, tone: 'dark' | 'light'): string {
   const key = tone + c;
   let out = shown.get(key);
   if (out) return out;

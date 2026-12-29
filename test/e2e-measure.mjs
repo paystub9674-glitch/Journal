@@ -39,7 +39,7 @@ const open = async (page, title, name, buffer) => {
   await tool(page, '재기').waitFor();
   await page.waitForTimeout(600);
 };
-const tool = (page, name) => page.locator('.sheet-bar').getByRole('button', { name, exact: true });
+const tool = (page, name) => page.locator(':is(.sheet-bar, .kit, .held)').getByRole('button', { name, exact: true });
 const close = async (page) => {
   await page.getByRole('button', { name: '필기 닫기' }).click();
   await page.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
@@ -139,7 +139,7 @@ await step('단위가 이상한 도면', async () => {
   await P.mouse.click(x0, y1);
   await P.mouse.click(x1, y1);
   ok('mm로 본 값', await value(P) === '6,000 mm', await value(P));
-  await P.locator('.sheet-bar').getByRole('button', { name: '도면 단위' }).click();
+  await P.locator(':is(.sheet-bar, .kit, .held)').getByRole('button', { name: '도면 단위' }).click();
   await P.getByRole('button', { name: '도면의 1이 1 cm' }).click();
   ok('단위를 바꾸면 값도 바뀐다', await value(P) === '60,000 mm', await value(P));
   await close(P);
@@ -190,13 +190,14 @@ await step('PDF', async () => {
   await pc.shot('m7-pdf');
   await P.keyboard.press('Escape');
   // 두 점으로 다시 맞춘다
-  await P.locator('.sheet-bar').getByRole('button', { name: /1:100/ }).click();
+  await P.locator(':is(.sheet-bar, .kit, .held)').getByRole('button', { name: /1:100/ }).click();
   await pc.shot('m7b-refit');
   await P.mouse.click(at(0), y1 - 1);
   await P.mouse.click(at(170.079), y1 - 1);
   await P.getByLabel('실제 길이(mm)').fill('12,000');
+  await P.getByLabel('모든 쪽에 적용').check();
   await P.getByRole('button', { name: '맞추기', exact: true }).click();
-  const name = await P.locator('.sheet-bar').getByRole('button', { name: /^1:/ }).innerText();
+  const name = await P.locator(':is(.sheet-bar, .kit, .held)').getByRole('button', { name: /^1:/ }).innerText();
   ok('아는 치수로 축척을 맞춘다', /^1:(19[7-9]|20[0-3])$/.test(name), name);
   await close(P);
   await synced(P);
@@ -220,7 +221,8 @@ const bars = async (page) => {
   return { h: [...seen], off };
 };
 await step('도구 줄', async () => {
-  await P.locator('article', { hasText: 'PDF 도면' }).click();
+  // PDF는 스케치의 도구줄을 쓴다(e2e-pdfplan). 사진과 캐드 도면은 위쪽의 한 줄이다.
+  await P.locator('article', { hasText: '방 도면' }).click();
   await P.locator('.sheet-open').click();
   await tool(P, '재기').waitFor();
   for (const [w, h, most] of [[1280, 900, 60], [1000, 800, 60], [823, 1271, 60], [660, 900, 60], [393, 800, 110], [320, 640, 110]]) {

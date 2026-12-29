@@ -2,6 +2,8 @@ import type { Box, InkDoc } from './ink';
 import { paintPattern, roomOf } from './ink';
 import type { SheetKind } from './kind';
 import type { Unit } from './cad/snap';
+import type { On } from './over';
+import type { Plate } from './under';
 
 /** 그릴 자리. 쪽 좌표 1이 k px이고, 쪽의 (x, y)가 캔버스 왼쪽 위에 온다. */
 export interface Spot { k: number; x: number; y: number }
@@ -24,11 +26,21 @@ export interface PageSource {
   /** 도면에 적힌 단위. sure가 아니면 짐작한 것이다. mm는 쪽 좌표 1의 실제 길이다. */
   unit?: { unit: Unit; sure: boolean; mm: Record<Unit, number> };
   /** 쪽 좌표 (x, y)에서 r 안에 있는, 잴 만한 자리 */
-  snap?(x: number, y: number, r: number, from?: [number, number]): Catch | null;
+  snap?(x: number, y: number, r: number, from: [number, number] | undefined, page: number): Catch | null;
+  /** 쪽에 그려진 선과 글자. 스캔한 문서면 비어 있다. */
+  plate?(page: number): Promise<Plate & { cut: boolean }>;
+  /** 이 종이가 놓인 PDF의 쪽 */
+  on?: On;
   /** 일부를 그리지 못했을 때 알릴 말 */
   notice?: string;
   close(): void;
 }
+
+/** PDF의 한 쪽을 바탕으로 삼은 종이 */
+export const planSource = (on: On, plan: InkDoc): PageSource => ({
+  kind: 'paper', on, get pages() { return [{ w: plan.size![0], h: plan.size![1] }]; },
+  render: async () => {}, text: async () => ({ text: '', scan: false }), close() {}
+});
 
 export const stopped = () => new DOMException('stopped', 'AbortError');
 

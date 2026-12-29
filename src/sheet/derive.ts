@@ -3,6 +3,7 @@ import { getState, hasFile, readAttachment, readInk, setDerived } from '../core/
 import { emptyInk, inkBounds, inkCount, inkOn, lastUsed, newPaper, pageBox, paintInk, wholeOf, type Box, type InkDoc } from './ink';
 import { sheetKind } from './kind';
 import { frameOf, modeOf, PAPER, type Look, type Tone } from './look';
+import { firstOn, paintPlan, planOn } from './over';
 import { openSource, type PageSource } from './source';
 import { paintUnder } from './under';
 import { quietly } from '../core/errors';
@@ -45,7 +46,8 @@ const planned = (src: PageSource, ink: InkDoc) => src.kind === 'paper' && modeOf
 /** 카드에 보일 작은 그림. 필기가 있으면 처음 필기한 쪽을, 제도면 그린 것 전체를 보여 준다. */
 export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
   if (planned(src, ink)) return planPicture(ink, [640, 640], 1.6, 'dark').toDataURL('image/webp', 0.8);
-  const inked = Object.keys(ink.pages).map(Number).filter((i) => src.pages[i]).sort((a, b) => a - b)[0];
+  const inked = firstOn(ink, (i) => !!src.pages[i]);
+  const plan = planOn(ink, inked ?? 0);
   const i = inked ?? 0;
   const { w, h } = src.pages[i];
   const b = inked === undefined && src.home ? src.home : pageBox(ink, i, w, h);
@@ -60,6 +62,7 @@ export async function makeThumb(src: PageSource, ink: InkDoc): Promise<string> {
     const g = c.getContext('2d')!;
     g.setTransform(k * f, 0, 0, k * f, -b[0] * k * f, -b[1] * k * f);
     paintInk(g, inkOn(ink, i));
+    if (plan) paintPlan(g, plan, w, 1 / k);
     return c;
   };
   // 두 배로 그려 줄이면 가는 선이 끊기지 않는다
@@ -85,7 +88,7 @@ export async function bigPages(a: Attachment): Promise<Blob[]> {
       c.width = c.height = 0;
       return b ? [b] : [];
     }
-    const first = Object.keys(ink.pages).map(Number).filter((i) => src.pages[i] && ink.pages[i]?.length).sort((x, y) => x - y)[0];
+    const first = firstOn(ink, (i) => !!src.pages[i]);
     const list = kind === 'paper' ? Array.from({ length: Math.max(0, lastUsed(ink)) + 1 }, (_, i) => i) : [first ?? 0];
     const out: Blob[] = [];
     for (const i of list) {
@@ -99,6 +102,8 @@ export async function bigPages(a: Attachment): Promise<Blob[]> {
       const g = c.getContext('2d')!;
       g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
       paintInk(g, inkOn(ink, i));
+      const plan = planOn(ink, i);
+      if (plan) paintPlan(g, plan, w, 2.5 / k);
       const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, kind === 'image' ? 'image/jpeg' : 'image/png', 0.92));
       if (b) out.push(b);
       c.width = c.height = 0;

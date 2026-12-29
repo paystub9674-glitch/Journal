@@ -266,15 +266,19 @@ const stroke: Fix = (v) => {
   return plain;
 };
 const page1 = or((v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5000, 1);
-const INK = shape({
+const inkKeys = {
   v: () => 1, pages: table(list(stroke)), frame: box, scale: some(table(opt((v) => isNum(v) && v > 0))), size: opt((v) => Array.isArray(v) && v.length === 2 && v.every((x) => isNum(x) && x > 0)),
   bg: one('blank', 'grid', 'lines'), n: some(page1), mode: one('note', 'plan'), per: opt((v) => isNum(v) && v > 0),
   under: opt((v) => isObj(v) && [v.w, v.h, v.k, v.page].every(isNum) && Array.isArray(v.at) && v.at.length === 2 && v.at.every(isNum) && isText(v.d) && isText(v.name))
-}, ['pages']);
+} satisfies Record<string, Fix>;
+const PLAN = shape(inkKeys, ['pages', 'size', 'per']);
+const INK = shape({ ...inkKeys, plans: some(table(PLAN)) }, ['pages']);
 /** 필기 하나. 쪽을 읽을 수 없으면 Broken을 던진다. 빈 필기로 열면 그 위에 저장해 원래 것을 덮기 때문이다 */
 export function fixInk(v: unknown): InkDoc {
   const d = INK(v);
-  if (!d) throw new Broken('필기 파일이 깨져 있어 열 수 없습니다');
+  // 그려 둔 판을 읽지 못하고도 열면, 저장할 때 그것이 없어진다
+  const lost = d && isObj((v as Obj).plans) && Object.keys((v as Obj).plans as Obj).some((k) => !((d as Obj).plans as Obj)?.[k]);
+  if (!d || lost) throw new Broken('필기 파일이 깨져 있어 열 수 없습니다');
   return d as InkDoc;
 }
 export function parseInk(raw: string): InkDoc {

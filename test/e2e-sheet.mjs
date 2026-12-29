@@ -102,7 +102,11 @@ await step('지우기와 되돌리기', async () => {
   const [cx, cy] = [b.x + b.width / 2, b.y + 260];
   await P.locator('.sheet').getByRole('button', { name: '지우개', exact: true }).click();
   await write(line(cx - 190, cy + 40, cx - 190, cy + 90, 6));
+  // 고른 도구를 한 번 더 누르면 설정이 열린다
+  const rub = P.locator('.sheet').getByRole('button', { name: '지우개', exact: true });
+  await rub.click();
   await P.getByRole('button', { name: '획 전체' }).click();
+  await rub.click();
   await write(line(cx - 50, cy - 20, cx - 50, cy + 20, 6));
   await P.keyboard.press('Control+z');
   await P.keyboard.press('Control+Shift+z');

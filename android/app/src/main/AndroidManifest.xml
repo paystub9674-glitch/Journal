@@ -39,6 +39,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
+        <!-- 안드로이드 16부터 큰 화면(태블릿)은 앱이 정한 방향을 따르지 않는다. 제도에서 가로로 붙잡으려면 예전대로 따르게 해 달라고 적어야 한다. -->
+        <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"

@@ -91,6 +91,8 @@ interface RemindersPlugin {
   takeActions(): Promise<{ actions: NativeAction[]; openId: string | null; query: string | null; go?: Go | null; pair?: string | null }>;
   /** QR의 주소를 브라우저 대신 이 앱이 바로 여는지. 안드로이드 12부터 사용자가 정한다. can이 false면 정할 수 없는 휴대폰이다. */
   linkState(): Promise<{ on: boolean; can: boolean }>;
+  /** 제도하는 동안 화면을 가로로 붙잡아 둔다 */
+  lie(o: { on: boolean }): Promise<void>;
   openLinkSettings(): Promise<void>;
   finderState(): Promise<FinderState>;
   /** on이 false면 넣어 둔 것을 모두 지우고 물어봐도 답하지 않는다 */

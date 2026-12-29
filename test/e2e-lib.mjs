@@ -280,6 +280,7 @@ export function fakeAndroid() {
       pinQuick: async () => { C.quick = (C.quick ?? 0) + 1; return { ok: false }; },
       showKeyboard: async () => { C.keyboard++; },
       haptic: async (o) => { C.haptic.push(o.kind); },
+      lie: async (o) => { (C.lie ??= []).push(o.on); },
       calState: async () => ({ ok: P.cal.ok }),
       calAsk: async () => { P.cal.ok = P.cal.answer; return { ok: P.cal.ok, asked: true }; },
       calRead: async (o) => ({ list: P.cal.list.filter((x) => !o.drop.includes(x.id)).map(({ text, ...x }) => ({ ...x, mark: text, ...(o.have[x.id] === text ? {} : { text }) })) }),

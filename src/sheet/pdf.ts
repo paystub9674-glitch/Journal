@@ -6,7 +6,7 @@ import { loadBin } from './bin';
 import { TEXT_LIMIT } from '../core/model';
 import { plateOf, type Layers, type Ops } from './plate';
 import { stopped, type PageSource } from './source';
-import type { Plate } from './under';
+import { cornerNear, type Plate } from './under';
 
 let parts: Promise<Record<string, Uint8Array>> | null = null;
 /** 한글 코드표, 기본 글꼴, 스캔 문서에 쓰는 압축 해제기 */
@@ -53,6 +53,9 @@ export async function openPdf(blob: Blob): Promise<PageSource> {
   const { doc, close } = await load(blob);
   const pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)));
   const size = pages.map((p) => p.getViewport({ scale: 1 }));
+  const plates = new Map<number, Promise<Plate & { cut: boolean }>>();
+  /** 다 읽은 선들 */
+  const read = new Map<number, Plate>();
   return {
     kind: 'pdf',
     pages: size.map((v) => ({ w: v.width, h: v.height })),
@@ -69,6 +72,19 @@ export async function openPdf(blob: Blob): Promise<PageSource> {
       } finally {
         signal.removeEventListener('abort', stop);
       }
+    },
+    plate(i) {
+      let p = plates.get(i);
+      if (!p) {
+        p = doc.getOptionalContentConfig().then((c) => plateOf(pages[i], pdfjs.OPS as unknown as Ops, c as unknown as Layers));
+        plates.set(i, p);
+        p.then((l) => read.set(i, l), () => plates.delete(i));
+      }
+      return p;
+    },
+    snap(x, y, r, _from, i) {
+      const p = read.get(i);
+      return p ? cornerNear(p, x, y, r) : null;
     },
     async text() {
       const out: string[] = [];

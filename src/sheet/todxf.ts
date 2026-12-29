@@ -10,7 +10,7 @@ import { loopsOf, netArea } from './area';
 import { roomText } from './rooms';
 import { outline } from './shapes';
 import { corners, frameOf, isSym, onSheet, rdp, SIZE, symStroke, touch, type Frame, type Sym, type SymAt } from './symbols';
-import { underBox, unpack, type Under } from './under';
+import { plateIn, underBox, type Under } from './under';
 import { dist, isWall, onWall, TOUCH, unit, type V, type Wall } from './walls';
 
 /*
@@ -125,7 +125,7 @@ function shiftOf(fit: Fit): (p: V) => V {
 /** 밑에 깐 도면의 선과 글자. 끄거나 지우기 쉽게 레이어를 따로 쓴다. */
 function beneath(m: Space, u: Under, to: (p: V) => P) {
   if (u.off) return;
-  const { xy, from, fill, words } = unpack(u.d);
+  const { xy, from, fill, words } = plateIn(u);
   const at = (x: number, y: number): P => to([u.at[0] + x * u.k, u.at[1] + y * u.k]);
   for (let i = 0; i < fill.length; i++) {
     const v: P[] = [];

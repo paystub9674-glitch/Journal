@@ -5,6 +5,7 @@ import { offDims } from './align';
 import { fieldOf } from './field';
 import { colorOf, frameOf, gapOf, isPlan, MM, PER, PERS, printLook, seen, SHEET, wire, type Look } from './look';
 import { isOpen, openEnds } from './opens';
+import { planLook, planOn, toPt } from './over';
 import type { PageSource } from './source';
 import { isSym, symFills, symWide } from './symbols';
 import { paintUnder, type Under } from './under';
@@ -73,7 +74,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   const keep = !!doc;
   const foot = src.kind === 'paper' ? footOf(ink, title || '스케치') : null;
   doc ??= await PDFDocument.create();
-  const font = Object.values(ink.pages).some((l) => l.some((s) => s.n)) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
+  const font = [ink, ...Object.values(ink.plans ?? {})].some(labeled) ? await doc.embedFont(lib.StandardFonts.HelveticaBold) : null;
   if (src.kind === 'paper' && isPlan(ink) && inkBounds(ink)) {
     await planSheet(lib, doc, ink, font, title || '스케치');
     return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
@@ -91,6 +92,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
   for (let i = 0; i <= last; i++) {
     // 종이는 이어져 있으므로 A4 한 장씩 나누고, 경계에 걸친 획은 양쪽에 그린다
     const list = inkOn(ink, i);
+    const plan = src.kind === 'pdf' ? planOn(ink, i) : null;
     // 도면에는 멀리 떨어진 부스러기가 있을 수 있어, 도면이 있는 자리와 필기한 자리만 종이에 담는다
     const [x0, y0, x1, y1] = src.home && src.frame ? [src.home, ...list.map(boxOf)].reduce(around) : [0, 0, src.pages[i].w, src.pages[i].h];
     const [w, h] = [x1 - x0, y1 - y0];
@@ -99,7 +101,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
     let map: Spot;
     if (keep) {
       page = doc.getPage(i);
-      if (!list.length) continue;
+      if (!list.length && !plan) continue;
       map = spotOf(page);
     } else {
       // 도면은 A3에 맞춘다. 종이는 96dpi 기준 크기이므로 pt로 바꾼다.
@@ -120,6 +122,7 @@ export async function exportPdf(src: PageSource, original: Blob | null, ink: Ink
       map = (x, y) => [(x - x0) * f, (y1 - y) * f];
     }
     await lay(lib, doc, page, list, map, font);
+    if (plan) await layPlan(lib, doc, page, plan, w, map, font);
   }
   if (foot) await footer(doc, foot);
   return new Blob([(await doc.save()) as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
@@ -258,6 +261,12 @@ export function spotOf(page: Page): Spot {
     : turn === 270 ? (x, y) => [b.x + b.width - y, b.y + b.height - x]
     : (x, y) => [b.x + x, b.y + b.height - y];
 }
+export const labeled = (d: InkDoc) => Object.values(d.pages).some((l) => l.some((s) => s.n));
+/** PDF의 쪽 위에 제도한 것을 얹는다. w는 쪽의 폭(pt) */
+export function layPlan(lib: Lib, doc: Doc, page: Page, plan: InkDoc, w: number, map: Spot, font: Font | null) {
+  const f = toPt(plan, w);
+  return lay(lib, doc, page, wholeOf(plan), (x, y) => map(x * f, y * f), font, planLook(plan));
+}
 export async function lay(lib: Lib, doc: Doc, page: Page, all: Stroke[], map: Spot, font: Font | null, look?: Look) {
   // 제도는 인쇄할 크기의 치수와 글자로 바꾸고, 반듯한 선은 연필로 그은 것도 선으로 옮긴다
   const list = look ? all.flatMap((s) => seen(s, look) ?? []) : all;
@@ -292,7 +301,7 @@ async function stamp(lib: Lib, doc: Doc, page: Page, list: Stroke[], map: (x: nu
   page.pushOperators(lib.pushGraphicsState(), lib.concatTransformationMatrix(a[0] - o[0], a[1] - o[1], b[0] - o[0], b[1] - o[1], o[0], o[1]), lib.drawObject(key), lib.popGraphicsState());
 }
 
-type Spot = (x: number, y: number) => [number, number];
+export type Spot = (x: number, y: number) => [number, number];
 export type Lib = typeof import('pdf-lib');
 export type Doc = Awaited<ReturnType<Lib['PDFDocument']['create']>>;
 type Page = ReturnType<Awaited<ReturnType<Lib['PDFDocument']['create']>>['addPage']>;
