@@ -518,6 +518,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
           {fork && !note.trashed && <ForkBar fork={fork} id={id} open={() => void flush().then(() => setComparing([fork.note.id, fork.copy.id]))} />}
           <Marks note={note} />
           {odd && !note.trashed && <p className="notice">더 새로운 Journal에서 쓴 서식이 있어 글자만 보입니다. 이 기기의 Journal을 새 버전으로 바꾸면 고칠 수 있습니다.</p>}
+          {editor && !fixed && <TableTools key={String(editor.instanceId)} editor={editor} />}
           <div className="title-row"><input
             ref={titleBox}
             className="title-input"
@@ -530,7 +531,6 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
             onChange={(e) => void rename(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); editor?.commands.focus('start'); } }}
           /></div>
-          {editor && !fixed && <TableTools key={String(editor.instanceId)} editor={editor} />}
           <EditorContent editor={editor} />
           <Fence small where="메모 아래쪽" of={note}>
           <WebCards note={note} web={web} open={setPage} pics={setPics} save={savePageFile} drop={(u) => setDropping([u])} />

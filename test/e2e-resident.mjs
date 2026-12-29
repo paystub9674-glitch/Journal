@@ -218,9 +218,17 @@ await step('이상 감시', async () => {
   await P.locator('.board, main').first().waitFor();
   for (const k of [...mock.files.keys()].filter((x) => x.startsWith(`${BOX.toLowerCase()}/notes/`)).slice(0, 12)) mock.removePath(k);
   await tick(R, { ask: 'watch' });
-  await again().catch(() => {});
+  const held = () => R.evaluate(() => new Promise((yes) => { const q = indexedDB.open('journal'); q.onsuccess = () => { const g = q.result.transaction('kv').objectStore('kv').get('held'); g.onsuccess = () => { q.result.close(); yes(g.result?.ids?.length ?? 0); }; }; }));
+  ok('한꺼번에 없어지면 지우지 않고 멈춘다', await held() === 12, String(await held()));
+  await again();
+  await row(P, '메모가 한꺼번에 없어지려 해서 멈췄습니다').waitFor();
+  ok('한꺼번에 없어지면 알린다', await row(P, '메모가 한꺼번에 없어지려 해서 멈췄습니다').count() === 1);
+  // 휴대폰에서 지워도 된다고 답하면 상주 기기도 따른다
+  await P.getByRole('button', { name: '이 기기에서도 지우기' }).click();
+  await P.getByRole('button', { name: '이 기기에서도 지우기' }).waitFor({ state: 'detached' });
   await synced(P);
-  ok('한꺼번에 없어지면 알린다', await row(P, '메모가 한꺼번에 없어졌습니다').count() === 1);
+  await tick(R, { ask: 'watch' });
+  ok('한 기기에서 답하면 상주 기기도 따른다', await held() === 0, String(await held()));
 });
 
 await step('백업 실패', async () => {
