@@ -29,16 +29,19 @@ const bar = M.locator('.choose-bar');
 await step('손잡이를 끝으로 끌기', async () => {
   await open('긴 메모');
   // 안드로이드의 손잡이처럼, 손가락이 있는 자리까지 범위를 넓히기를 되풀이한다
-  const drag = (y, ms) => M.evaluate(async ({ y, ms }) => {
-    const box = document.querySelector('.editor-scroll').getBoundingClientRect();
+  // leap는 웹 엔진이 고른 끝을 보이려고 스스로 건너뛰는 몫(px). 손가락이 본문 밖에 있으면 움직일 때마다 세 줄씩 건너뛴다
+  const drag = (y, ms, leap = 0) => M.evaluate(async ({ y, ms, leap }) => {
+    const el = document.querySelector('.editor-scroll');
+    const box = el.getBoundingClientRect();
     const at = y < 0 ? box.bottom + y : box.top + y;
     const end = performance.now() + ms;
     while (performance.now() < end) {
       const c = document.caretRangeFromPoint(box.left + 120, at);
       if (c) getSelection().extend(c.startContainer, c.startOffset);
+      if (leap) el.scrollTop += leap;
       await new Promise((r) => setTimeout(r, 40));
     }
-  }, { y, ms });
+  }, { y, ms, leap });
   await M.evaluate(() => { const p = document.querySelectorAll('.ProseMirror p')[1].firstChild; getSelection().setBaseAndExtent(p, 0, p, 3); });
   await M.waitForTimeout(100);
   await drag(-200, 400);
@@ -53,7 +56,10 @@ await step('손잡이를 끝으로 끌기', async () => {
   await M.waitForTimeout(400);
   ok('손을 떼면 곧 멈춘다', await top() === rest && rest - y < 700, `${y} ${rest}`);
   await drag(16, 2500);
-  ok('위 끝으로 끌면 거꾸로 넘어간다', await top() < rest - 80, `${rest} ${await top()}`);
+  const high = await top();
+  ok('위 끝으로 끌면 거꾸로 넘어간다', high < rest - 80, `${rest} ${high}`);
+  await drag(-20, 1200, 82);
+  ok('웹 엔진이 스스로 건너뛰어도 같은 빠르기로 넘어간다', await top() > high && await top() - high <= 6 * 27.2 * 1.2 * 1.2, `${high} ${await top()}`);
   await shut();
 });
 
