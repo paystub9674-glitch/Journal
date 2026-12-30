@@ -17,7 +17,7 @@ import { channel, loadWiki, reload, unsent } from './disk';
 import { clearNative } from './phone';
 import { dbx, inTurn, running, setBox, setUnfinished, soon, syncNow } from './session';
 import { climb, enterRoom, unsentNow } from './room';
-import { boxFor, claude, setGuest, showSafe, unlock, widen } from './safe';
+import { alone, boxFor, claude, setGuest, showSafe, unlock, widen } from './safe';
 
 /* ---------- QR로 로그인하기 ---------- */
 /** QR을 찍은 기기에서 건네받은 것으로 연다. 언제나 1차 로그인이고, 드롭박스에 이미 연결했지만 열쇠가 없던 기기만 열쇠를 받는다 */
@@ -142,20 +142,26 @@ export function disconnect() {
     const old = dbx;
     setBox(null);
     await kvSet('auth', null);
+    // 다른 창과 탭도 함께 끊는다. 두면 거기서 동기화를 이어 간다
+    channel?.postMessage('safe');
     // 인터넷이 없어도 이 기기에서는 바로 끊는다
     const revoked = await Promise.race([
       old?.revoke().then(() => true, (e) => e instanceof AuthLostError) ?? true,
       new Promise<boolean>((r) => setTimeout(r, 8000, false))
     ]);
-    await forgetRemote();
-    await saveSafe(null);
-    setUnfinished(false);
-    await clearDrive(true);
-    await markFilesPending();
+    // 다른 창에서 하던 동기화가 끝난 다음에 지운다. 뒤늦게 적으면 다음에 연결할 때 헷갈린다
+    await alone(async () => {
+      await forgetRemote();
+      await saveSafe(null);
+      setUnfinished(false);
+      await clearDrive(true);
+      await markFilesPending();
+    });
     if (isNative) await nativeAuth(null, null);
     await Promise.all([reload(), loadWiki()]);
     await showSafe();
     set({ auth: null, sync: { status: 'off', at: null, message: '' } });
+    channel?.postMessage('safe');
     toast(revoked ? '드롭박스 연결을 끊었습니다' : '이 기기에서 연결을 끊었습니다. 접근 권한까지 없애려면 드롭박스 홈페이지의 설정 > 연결된 앱에서 Journal용으로 만든 앱을 해제해 주세요');
   });
 }

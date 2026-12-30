@@ -43,9 +43,9 @@ await step('글꼴', async () => {
   const ui = [side('Inbox'), P.locator('.search input'), P.locator('.bar-title h1'), editor.locator('.place')];
   const body = [card('둘').locator('h3'), card('둘').locator('.card-body'), editor.getByLabel('제목', { exact: true }), editor.locator('.ProseMirror')];
   const [a, b] = [await Promise.all(ui.map(font)), await Promise.all(body.map(font))];
-  ok('제목과 본문을 뺀 화면은 나눔스퀘어라운드다', a.every((x) => x === 'NanumSquareRound'), a.join());
-  ok('메모의 제목과 본문도 나눔스퀘어라운드다', b.every((x) => x === 'NanumSquareRound'), b.join());
-  ok('글꼴 파일이 실제로 쓰인다', await P.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.family.includes('NanumSquareRound') && f.status === 'loaded').length; }) === 2);
+  ok('제목과 본문을 뺀 화면은 나눔스퀘어 네오다', a.every((x) => x === 'NanumSquareNeo'), a.join());
+  ok('메모의 제목과 본문도 나눔스퀘어 네오다', b.every((x) => x === 'NanumSquareNeo'), b.join());
+  ok('글꼴 파일이 실제로 쓰인다', await P.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.family.includes('NanumSquareNeo') && f.status === 'loaded').length; }) === 2);
   await close();
 });
 

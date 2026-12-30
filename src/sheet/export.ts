@@ -226,7 +226,7 @@ async function footer(doc: Doc, text: string) {
   const g = c.getContext('2d')!;
   /** 글자 크기(pt)와 1pt에 찍는 점 */
   const [size, k] = [8.5, 5];
-  const font = `${size * k}px 'NanumSquareRound', sans-serif`;
+  const font = `${size * k}px 'NanumSquareNeo', sans-serif`;
   const pages = doc.getPages();
   for (const [i, page] of pages.entries()) {
     const line = pages.length > 1 ? `${text}  ·  ${i + 1}/${pages.length}` : text;

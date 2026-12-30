@@ -172,8 +172,8 @@ describe('빈 메모', () => {
     await pc.store.syncNow(); await phone.store.syncNow();
     wait(2 * 3_600_000);
     const late = await pc.store.addNote({});
-    pc.store.openHere.set(open.id, 1);
-    phone.store.openHere.set(old.id, 1); phone.store.openHere.set(open.id, 1);
+    pc.store.holdNote(open.id);
+    phone.store.holdNote(old.id); phone.store.holdNote(open.id);
     await phone.store.setContent(old.id, text('휴대폰에서 이제 씀'));
     await pc.store.syncNow();
     expect(pc.store.getState().notes.map((n) => n.id).sort()).toEqual([open.id, late.id].sort());

@@ -65,9 +65,8 @@ export interface PenSettings {
   wide: Record<OpenKind, number>;
   /** 스케치의 도구줄을 오른쪽에 둔다 */
   right: boolean;
-  /** 놓을 블록과 최근에 쓴 블록들의 이름표 */
+  /** 놓을 블록의 이름표. 최근에 쓴 것은 core/symbols.ts에 있다 */
   sym: string;
-  syms: string[];
   /** 블록을 늘어놓을 때 하나 걸러 하나씩 거울에 비춘 모습으로 놓는다 */
   mirror: boolean;
   /** 복사할 때 마지막에 적은 거리(mm) */
@@ -84,7 +83,7 @@ export interface PenSettings {
   /** 원을 반지름이 아니라 지름으로 적는다 */
   dia: boolean;
 }
-export const PEN_DEFAULTS: PenSettings = { tool: 'hand', nib: null, favs: [], ink: '#1d2321', size: 2.5, markInk: '#ffd400', markSize: 16, eraser: 14, whole: true, finger: false, snap: true, area: false, hold: 400, dim: 'tick', dimSize: 16, door: 'swing', wide: USUAL, right: false, sym: '', syms: [], mirror: true, apart: null, snaps: SNAPS, track: TRACK, cut: { edge: false, body: false }, round: 0, roundOnly: false, dia: false };
+export const PEN_DEFAULTS: PenSettings = { tool: 'hand', nib: null, favs: [], ink: '#1d2321', size: 2.5, markInk: '#ffd400', markSize: 16, eraser: 14, whole: true, finger: false, snap: true, area: false, hold: 400, dim: 'tick', dimSize: 16, door: 'swing', wide: USUAL, right: false, sym: '', mirror: true, apart: null, snaps: SNAPS, track: TRACK, cut: { edge: false, body: false }, round: 0, roundOnly: false, dia: false };
 /** 제도를 처음 쓸 때의 설정. 필기의 설정과 따로 기억한다. */
 export const PLAN_DEFAULTS: PenSettings = { ...PEN_DEFAULTS, tool: 'line', ink: CAD_INKS[0] };
 /** 제도에서만 쓰는 도구 */
@@ -2236,6 +2235,12 @@ export class Board {
       if (l.length) this.doc.pages[page] = l as Stroke[];
       else delete this.doc.pages[page];
     }
+    this.reread();
+    this.hook.changed();
+    this.redraw();
+  }
+  /** 그린 것이 바뀌었으니 거기서 셈해 둔 것을 버린다 */
+  private reread() {
     this.field = this.offs = this.cut = null;
     if (this.leg) { this.leg = null; this.hook.cut(false); }
     this.letGo();
@@ -2244,8 +2249,23 @@ export class Board {
       this.setPages(Math.max(this.slots.length, lastUsed(this.doc) + 2));
       this.measureRoom();
     }
-    this.hook.changed();
+  }
+  /** 긋거나 끌고 있는 중인지. 이때는 문서를 바꿔 끼우지 않는다. */
+  get busy(): boolean {
+    return this.touches.size > 0 || !!(this.live || this.loop || this.ends || this.lift || this.slide || this.laying || this.rule || this.ring || this.snip || this.surveying || this.naming);
+  }
+  /** 다른 창이나 다른 기기에서 고친 것으로 문서가 바뀌었다. 고친 것으로 치지 않고, 바뀌기 전의 것인 되돌리기는 비운다. */
+  renew(paper: boolean) {
+    this.past = [];
+    this.future = [];
+    this.reread();
+    // 종이의 무늬가 바뀌었으면 바탕부터 다시 그린다
+    if (paper) { this.low.clear(); this.hi.clear(); }
+    this.tellGauge();
+    this.moved();
+    this.drawLive();
     this.redraw();
+    this.tell(this.visible());
   }
   private setPages(n: number) {
     this.doc.n = this.on ? 1 : n;

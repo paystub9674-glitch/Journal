@@ -24,10 +24,17 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends BridgeActivity {
+    /** 열려 있는 창들. 지문을 한 번 대면 모두 함께 열리고, 모두 보이지 않아야 떠난 것으로 친다. */
+    private static final List<MainActivity> windows = new ArrayList<>();
     private final PenButton pen = new PenButton();
+    /** 이 창이 보이는지 */
+    private boolean seen;
+    /** 이 창을 만든 때 */
+    private long born;
     /** 앱 잠금이 켜져 있을 때 지문을 확인하기 전까지 메모를 가리는 것 */
     private View cover;
     private boolean asking;
@@ -54,6 +61,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GooglePlugin.class);
         registerPlugin(LinePlugin.class);
         super.onCreate(savedInstanceState);
+        born = SystemClock.elapsedRealtime();
+        windows.add(this);
         // 나중에 더한 것이 먼저 받으므로, 가려져 있는 동안 뒤로 단추가 메모 화면에 닿지 않는다
         getOnBackPressedDispatcher().addCallback(this, back);
         lockChanged();
@@ -72,7 +81,7 @@ public class MainActivity extends BridgeActivity {
         // 한 번 죽은 것을 두 번 알려 주기도 한다. 또 죽은 것으로 보면 앱이 통째로 꺼진다
         if (gone) return true;
         boolean shown = getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
-        if (!Faults.screen(this, crashed, shown, SystemClock.elapsedRealtime())) return false;
+        if (!Faults.screen(this, crashed, shown, born, SystemClock.elapsedRealtime())) return false;
         gone = true;
         // 보이지 않으면 닫아 두고 다음에 열 때 새로 만든다
         if (shown) recreate();
@@ -116,8 +125,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStart() {
         super.onStart();
+        seen = true;
         asked = false;
         if (Lock.closed(this)) hide();
+        else if (cover == null) Lock.back();
     }
 
     @Override
@@ -127,14 +138,26 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onDestroy() {
+        windows.remove(this);
+        super.onDestroy();
+    }
+
+    @Override
     public void onStop() {
         super.onStop();
-        // 휴대폰의 비밀번호 화면으로 넘어간 것은 떠난 것이 아니다
-        if (!asking) Lock.left(cover != null);
+        seen = false;
+        // 휴대폰의 비밀번호 화면으로 넘어간 것은 떠난 것이 아니다. 다른 창이 아직 보이는 것도 그렇다.
+        for (MainActivity w : windows) if (w.seen || w.asking) return;
+        Lock.left(cover != null);
     }
 
     /** 최근 앱 목록에 메모가 비치지 않게 한다. 안드로이드 12까지는 화면 캡처까지 막아야만 가려진다. */
     void lockChanged() {
+        for (MainActivity w : windows) w.shade();
+    }
+
+    private void shade() {
         boolean on = Lock.app(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!on);
         else if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -172,6 +195,10 @@ public class MainActivity extends BridgeActivity {
 
     private void show() {
         Lock.opened();
+        for (MainActivity w : windows) w.uncover();
+    }
+
+    private void uncover() {
         if (cover == null) return;
         ((ViewGroup) cover.getParent()).removeView(cover);
         cover = null;
@@ -184,7 +211,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void ask() {
-        if (asking || cover == null) return;
+        if (cover == null) return;
+        // 다른 창이 묻는 중에 또 물으면 앞의 것이 취소된다. 그쪽에서 대면 이 창도 함께 열린다.
+        for (MainActivity w : windows) if (w.asking) return;
         asking = asked = true;
         new BiometricPrompt(this, ContextCompat.getMainExecutor(this), new BiometricPrompt.AuthenticationCallback() {
             @Override

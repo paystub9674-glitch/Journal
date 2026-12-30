@@ -10,7 +10,7 @@ export { bring, complete } from './store/disk';
 export { beginEditing, listVersions, readVersion, restoreVersion, allLogs, setDeviceName, searchLost, bringBack } from './store/history';
 export {
   addNote, addNotes, keepTagged, keepTagsToFolders, patchNotes, setTitle, setContent, setReadOnly, forkCopy, placeNotes, setColor, setPinned, placeIn, moveToFolder, isAway,
-  awayFolder, putAway, takeOut, setFav, setUnseen, setNoWeb, setTrashed, deleteForever, openHere, finishEditing, openDiary, putLedger
+  awayFolder, putAway, takeOut, setFav, setUnseen, setNoWeb, setTrashed, deleteForever, holdNote, finishEditing, openDiary, putLedger
 } from './store/notes';
 export { setReminder, remindNotes, clearReminder, acknowledge, snooze, moveBell, setFiredHandler } from './store/bells';
 export { setFinder, setOpenHandler, setSearchHandler, setGoHandler, setPairHandler } from './store/phone';

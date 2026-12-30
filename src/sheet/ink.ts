@@ -92,7 +92,7 @@ const boxes = new WeakMap<Stroke, Box>();
 const halfWide = (l: Label) => l.s.length * l.h * 0.31;
 
 /* ---------- 글자 ---------- */
-const FONT = "'NanumSquareRound', sans-serif";
+const FONT = "'NanumSquareNeo', sans-serif";
 /** 줄과 줄 사이(글자 크기의 배수) */
 const LEAD = 1.4;
 let ruler: CanvasRenderingContext2D | null = null;
@@ -302,7 +302,7 @@ export function paintLabel(g: CanvasRenderingContext2D, l: Label, color: string,
   g.translate(l.x, l.y);
   g.rotate(l.a);
   g.scale(l.h / 100, l.h / 100);
-  g.font = "700 100px 'NanumSquareRound', sans-serif";
+  g.font = "700 100px 'NanumSquareNeo', sans-serif";
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';

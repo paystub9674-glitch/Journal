@@ -11,4 +11,14 @@
             android:targetClass="app.journal.personal.QuickActivity"
             android:targetPackage="app.journal.personal" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/window_icon"
+        android:shortcutId="window"
+        android:shortcutShortLabel="@string/window">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.journal.personal.WindowActivity"
+            android:targetPackage="app.journal.personal" />
+    </shortcut>
 </shortcuts>

@@ -53,7 +53,7 @@ public class SharedTest {
         c = ApplicationProvider.getApplicationContext();
         if (!WorkManager.isInitialized()) WorkManager.initialize(c, new Configuration.Builder().build());
         ShareActivity.worker = Runnable::run;
-        Shared.pageLoaded();
+        Shared.restart();
         server = new MockWebServer();
         server.setDispatcher(new Dispatcher() {
             @Override
@@ -101,7 +101,7 @@ public class SharedTest {
     }
 
     private JSONArray take() throws Exception {
-        return Shared.take(c);
+        return Shared.take(c, this);
     }
 
     @Test
@@ -201,11 +201,16 @@ public class SharedTest {
         assertTrue(files.isEmpty());
         Shared.back(id);
         assertEquals(1, take().length());
-        // 화면이 새로 떴다
-        Shared.pageLoaded();
-        assertEquals(1, take().length());
+        // 창을 하나 더 열어도 먼저 받은 창이 넣는다
+        Object other = new Object();
+        assertEquals(0, Shared.take(c, other).length());
+        Shared.gone(other);
+        assertEquals(0, take().length());
+        // 받은 창이 없어지면 남은 창에 넘긴다
+        Shared.gone(this);
+        assertEquals(1, Shared.take(c, other).length());
         Shared.done(c, id);
-        Shared.pageLoaded();
+        Shared.gone(other);
         assertEquals(0, take().length());
     }
 

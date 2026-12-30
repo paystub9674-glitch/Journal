@@ -64,7 +64,7 @@ await step('색과 글꼴', async () => {
     await pc.shot(`300-gray-${theme}`);
     await key('Escape');
     const font = await P.locator('.ProseMirror').evaluate((e) => getComputedStyle(e).fontFamily);
-    ok(`${name}: 메모의 글꼴은 나눔스퀘어라운드다`, font.replace(/"/g, '').startsWith('NanumSquareRound'), font);
+    ok(`${name}: 메모의 글꼴은 나눔스퀘어 네오다`, font.replace(/"/g, '').startsWith('NanumSquareNeo'), font);
     await key('Escape');
   }
   await key('Control+,');
@@ -90,7 +90,7 @@ await step('서식 없이 붙여넣기', async () => {
     document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
   });
   const s = await P.locator('.ProseMirror p', { hasText: '다른 글꼴의 글' }).evaluate((e) => { const c = getComputedStyle(e.firstElementChild ?? e); return [c.fontFamily.replace(/"/g, '').split(',')[0], c.fontSize]; });
-  ok('다른 곳에서 붙여넣은 글도 나눔스퀘어라운드가 된다', s.join() === 'NanumSquareRound,16px', s.join());
+  ok('다른 곳에서 붙여넣은 글도 나눔스퀘어 네오가 된다', s.join() === 'NanumSquareNeo,16px', s.join());
   await key('Escape');
 });
 

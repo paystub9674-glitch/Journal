@@ -153,6 +153,9 @@ describe('작은 파일들', () => {
     expect(fixHand({ samples: [s, { ...s, shape: 'x' }, { ...s, text: 5 }], cleared: 0 })!.samples).toEqual([s]);
     expect(fixHand([])).toBeNull();
     expect(fixSymbols([null, { id: 'a', at: 1, gone: true }, { id: 'b', at: 1 }])).toEqual([{ id: 'a', at: 1, gone: true }]);
+    // 도면의 블록 이름에는 빗금이 들기도 한다
+    const [slash, back] = ['cad:f/d', 'cad:a\\c'].map((id) => ({ id, n: id, k: 'own', w: 1, h: 1, l: [[0, 0, 1, 1]], at: 5 }));
+    expect(fixSymbols([slash, back, { ...slash, id: '' }, { ...slash, id: 5 }])).toEqual([slash, back]);
     expect(fixEdit({ id: 'e', feed: 'f', uid: 'u', op: 'del', scope: 'one' })).toBeTruthy();
     for (const v of [null, {}, { id: '../e', feed: 'f', uid: 'u', op: 'del', scope: 'one' }, { id: 'e', feed: 'f', uid: 'u', op: 'set', scope: 'one' }, { id: 'e', feed: 'f', uid: 'u', op: 'rm', scope: 'one' }]) expect(fixEdit(v)).toBeNull();
     expect(fixLog({ seen: 1, list: [null, { at: 1, id: 'n', what: 'new', title: 'x' }] })).toEqual({ name: '다른 기기', seen: 1, list: [{ at: 1, id: 'n', what: 'new', title: 'x' }] });

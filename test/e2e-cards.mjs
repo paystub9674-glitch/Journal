@@ -104,10 +104,10 @@ await step('글꼴', async () => {
     const probe = document.createElement('div');
     probe.innerHTML = '<code>a</code><pre>b</pre><kbd>c</kbd><textarea></textarea><button>d</button><input><div class="drive-text"><textarea></textarea></div><div class="doc-edit"><textarea></textarea></div><b class="pair-number">1</b><div class="settings"><pre>e</pre></div>';
     document.body.append(probe);
-    const out = [...document.querySelectorAll('body *')].filter((e) => !/NanumSquareRound/.test(getComputedStyle(e).fontFamily.split(',')[0])).map((e) => `${e.tagName}.${e.className}: ${getComputedStyle(e).fontFamily}`);
+    const out = [...document.querySelectorAll('body *')].filter((e) => !/NanumSquareNeo/.test(getComputedStyle(e).fontFamily.split(',')[0])).map((e) => `${e.tagName}.${e.className}: ${getComputedStyle(e).fontFamily}`);
     probe.remove();
     return [...new Set(out)];
   });
-  ok('화면의 모든 글씨가 나눔스퀘어라운드다', used.filter((x) => !x.includes('zoom-probe')).length === 0, used.join(' | '));
+  ok('화면의 모든 글씨가 나눔스퀘어 네오다', used.filter((x) => !x.includes('zoom-probe')).length === 0, used.join(' | '));
 });
 await finish();

@@ -64,24 +64,41 @@ export async function giveAttachment(fromId: string, attId: string, toId: string
   return b;
 }
 
-/** 필기를 새 파일로 저장하고 첨부에 연결한다. ink가 null이면 필기를 뺀다. */
-export async function saveInk(noteId: string, attId: string, ink: Blob | null): Promise<void> {
+/**
+ * 필기를 새 파일로 저장하고 첨부에 연결한다. ink가 null이면 필기를 뺀다.
+ * @param was 이 필기의 바탕이 된 파일. 주면 그 사이 다른 창이나 다른 기기가 고친 것을 덮어쓰지 않는다.
+ * @returns 저장한 파일. 바탕이 바뀌어 저장하지 않았으면 undefined이고, 그때는 합친 다음 다시 부른다.
+ */
+export async function saveInk(noteId: string, attId: string, ink: Blob | null, was?: string | null): Promise<string | null | undefined> {
   const a = findNote(noteId)?.attachments.find((x) => x.id === attId);
   if (!a) throw new Error('메모에서 빠진 첨부라 필기를 저장하지 못했습니다');
   if (a.enc && !key) throw new Error('잠금을 먼저 풀어 주세요');
   const id = ink ? `${uid()}.ink` : undefined;
   if (ink && id) await putFile({ id, blob: a.enc ? await sealBlob(key!, ink) : ink, uploaded: false });
   remember(noteId);
-  await mutate(noteId, (n) => ({
-    ...n,
-    editedAt: Date.now(),
-    attachments: n.attachments.map((x) => {
-      if (x.id !== attId) return x;
-      const { ink: _old, ...rest } = x;
-      return id ? { ...rest, ink: id } : rest;
-    })
-  }));
-  if (a.ink) await queueDelete(await releaseFiles([a.ink], noteId));
+  let late = false;
+  // 화면에 한 번, 저장소에 한 번 부른다. 나중 것이 저장소의 것이다.
+  await mutate(noteId, (n) => {
+    const at = n.attachments.find((x) => x.id === attId);
+    late = was !== undefined && !!at && (at.ink ?? null) !== was;
+    if (late) return n;
+    return {
+      ...n,
+      editedAt: Date.now(),
+      attachments: n.attachments.map((x) => {
+        if (x.id !== attId) return x;
+        const { ink: _old, ...rest } = x;
+        return id ? { ...rest, ink: id } : rest;
+      })
+    };
+  });
+  if (late) {
+    if (id) await dropFile(id);
+    return undefined;
+  }
+  const old = was ?? a.ink;
+  if (old) await queueDelete(await releaseFiles([old], noteId));
+  return id ?? null;
 }
 /**
  * 필기장을 연 사이 다른 기기가 지운 스케치나 파일에 쓰던 것을 새 스케치로 남긴다. 메모까지 지워졌으면 새 메모를 만든다.

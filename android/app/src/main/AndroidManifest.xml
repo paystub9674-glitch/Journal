@@ -41,13 +41,19 @@
         android:theme="@style/AppTheme">
         <!-- 안드로이드 16부터 큰 화면(태블릿)은 앱이 정한 방향을 따르지 않는다. 제도에서 가로로 붙잡으려면 예전대로 따르게 해 달라고 적어야 한다. -->
         <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
+        <!-- 창을 여러 개 열 수 있는 앱이라고 휴대폰에 알린다. 위는 안드로이드 15부터 보는 것이고, 아래 둘은 갤럭시가 예전부터 보던 것이다. -->
+        <property android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI" android:value="true" />
+        <meta-data android:name="com.samsung.android.sdk.multiwindow.multiinstance.enable" android:value="true" />
+        <meta-data android:name="com.samsung.android.sdk.multiwindow.multiinstance.launchmode" android:value="singleTask" />
 
+        <!-- 알림이나 위젯을 누르면 열려 있던 창으로 가고, 휴대폰에서 새 창을 열면 하나 더 뜬다 -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
-            android:launchMode="singleTask"
+            android:launchMode="singleInstancePerTask"
+            android:resizeableActivity="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -140,6 +146,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
+        <!-- 아이콘을 길게 눌러 고르는 '새 창' -->
+        <activity
+            android:name=".WindowActivity"
+            android:label="@string/window"
+            android:theme="@style/AppTheme.Unseen"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:exported="false" />
         <!-- 위젯의 사진 단추 -->
         <activity
             android:name=".SnapActivity"

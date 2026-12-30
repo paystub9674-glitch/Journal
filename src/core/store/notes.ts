@@ -289,7 +289,30 @@ export async function emptyOldTrash() {
 
 /* ---------- 빈 메모 ---------- */
 /** 지금 열려 있는 편집기의 수. 화면을 나누거나 돌리면 같은 메모의 편집기가 새로 만들어진다. */
-export const openHere = new Map<string, number>();
+const openHere = new Map<string, number>();
+const holding = (id: string) => `journal-note:${id}`;
+/** 창마다, 메모를 열어 둔 동안 쥐고 있는 자물쇠. 창이 꺼지면 저절로 풀린다 */
+const holds = new Map<string, () => Promise<unknown>>();
+/** 메모의 편집기를 열었다. @returns 닫을 때 부른다 */
+export function holdNote(id: string): () => void {
+  openHere.set(id, (openHere.get(id) ?? 0) + 1);
+  if (!holds.has(id) && globalThis.navigator?.locks) {
+    let free = () => {};
+    const till = new Promise<void>((r) => { free = r; });
+    const over = navigator.locks.request(holding(id), { mode: 'shared' }, () => till).catch(() => {});
+    holds.set(id, () => (free(), over));
+  }
+  return () => {
+    const left = openHere.get(id)! - 1;
+    if (left) openHere.set(id, left); else openHere.delete(id);
+  };
+}
+/** 다른 창이 열어 둔 메모. 거기서 막 붙인 첨부나 아직 비어 있는 새 메모를 이 창이 보고 치우면 안 된다 */
+async function elsewhere(): Promise<(id: string) => boolean> {
+  const { held = [] } = (await globalThis.navigator?.locks?.query()) ?? {};
+  const names = new Set(held.map((l) => l.name));
+  return (id) => names.has(holding(id));
+}
 /** 비어 있어도 알림을 걸어 둔 메모는 남긴다 */
 const rings = (n: Note) => !!n.reminder || !!n.snoozeAt || !!n.firedAt;
 /**
@@ -322,7 +345,10 @@ async function clearBlanks(ids: string[], why?: string): Promise<number> {
 /** 열어 두지 않은 빈 메모가 남아 있으면 치운다. 다른 기기에서 막 만들어 쓰려는 것일 수 있으므로 한 시간은 둔다. */
 async function sweepBlanks() {
   const old = Date.now() - 3_600_000;
-  const list = state.notes.filter((n) => isBlank(n) && !n.pinned && !rings(n) && n.updatedAt < old && !openHere.get(n.id)).map((n) => n.id);
+  const blank = state.notes.filter((n) => isBlank(n) && !n.pinned && !rings(n) && n.updatedAt < old && !openHere.has(n.id)).map((n) => n.id);
+  if (!blank.length) return;
+  const far = await elsewhere();
+  const list = blank.filter((id) => !far(id));
   if (list.length) await clearBlanks(list, '글이 없는 메모입니다');
 }
 
@@ -338,8 +364,16 @@ export async function releaseFiles(ids: string[], note?: string): Promise<string
   return free.map(filePath);
 }
 
-/** 편집을 마칠 때: 빈 메모는 지우고, 본문에서 빠진 첨부를 정리한다 */
+/** 편집을 마칠 때: 빈 메모는 지우고, 본문에서 빠진 첨부를 정리한다. 다른 창에서도 열어 두었으면 마지막에 닫는 창이 한다 */
 export async function finishEditing(id: string, isNew: boolean) {
+  // 자리만 옮긴 것이면 아직 빈 메모라도 지우지 않는다
+  if (openHere.has(id)) return;
+  const free = holds.get(id);
+  if (free) {
+    holds.delete(id);
+    await free();
+    if ((await elsewhere())(id) || openHere.has(id)) return;
+  }
   const n = findNote(id);
   if (!n) return;
   const doc = n.locked ? (key && n.enc ? (await unseal(key, n.enc)).content : undefined) : n.content;

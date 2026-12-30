@@ -116,6 +116,13 @@ await step('메모 위쪽 줄', async () => {
     ok(`폭 ${w}에서도 한 줄이다`, l.one && l.inside && l.apart && l.n >= 8, JSON.stringify(l));
     if (w === 600) ok('넓으면 폴더 이름이 보인다', await name.isVisible());
   }
+  // 이름이 자리를 차지한 채로 단추 사이가 좁아지지 않는다
+  for (const w of [430, 384, 360, 344, 300]) {
+    await lay(M, w, 832);
+    const wide = await M.locator('.editor-top').evaluate((e) => Math.min(...[...e.querySelectorAll('.icon')].map((b) => b.getBoundingClientRect().width)));
+    ok(`폭 ${w}: 폴더 이름이 보이면 단추는 제 너비다`, !(await name.isVisible()) || wide > 37.5, `${await name.isVisible()} ${wide}`);
+  }
+  await lay(M, 280, 832);
   ok('좁으면 폴더 이름 없이 아이콘 하나만 보인다', !(await name.isVisible()) && await editor.locator('.place svg:visible').count() === 1);
   await ph.shot('703-narrow');
   await editor.locator('.place').tap();

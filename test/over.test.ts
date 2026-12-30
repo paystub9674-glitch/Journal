@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { fixInk, parseInk } from '../src/core/shape';
 import { dimEnds, dimStroke } from '../src/sheet/dims';
 import { inkCount, type InkDoc, type Stroke } from '../src/sheet/ink';
-import { bare, firstOn, joinInk, mmOf, newPlan, perText, planOn, rescale, tidyScale, toPt } from '../src/sheet/over';
+import { alike, bare, become, firstOn, joinInk, meld, mmOf, newPlan, perText, planOn, rescale, snap, tidyScale, toPt } from '../src/sheet/over';
+import { linkTwin, type Line } from '../src/sheet/twin';
 import { PT_MM } from '../src/sheet/scale';
 import { frameOf, symStroke, type Sym } from '../src/sheet/symbols';
 import { cornerNear, type Plate } from '../src/sheet/under';
@@ -92,5 +93,108 @@ describe('PDF 위의 제도', () => {
     expect(c.k).toBe('cross');
     expect([c.x, c.y]).toEqual([expect.closeTo(50, 6), expect.closeTo(50, 6)]);
     expect(cornerNear(p, 30, 30, 5)).toBeNull();
+  });
+});
+
+describe('두 곳에서 함께 고친 필기', () => {
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id, i) => line(id, [i, 0, i, 9]));
+  const sheet = (l: Stroke[], more: Partial<InkDoc> = {}): InkDoc => ({ v: 1, pages: l.length ? { 0: l } : {}, size: [794, 1123], bg: 'blank', n: 2, ...more });
+  const ids = (x: InkDoc) => (x.pages[0] ?? []).map((s) => s.id);
+  const moved = (s: Stroke): Stroke => ({ ...s, c: '#c0392b' });
+
+  it('각자 더하고 지우고 고친 것이 모두 남는다', () => {
+    const was = sheet([a, b, c]);
+    const out = meld(was, sheet([a, c, d]), structuredClone(sheet([a, b, moved(c)])));
+    expect(ids(out)).toEqual(['a', 'c', 'd']);
+    expect(out.pages[0][1].c).toBe('#c0392b');
+    // 바뀌지 않은 획은 화면에 그려 둔 것을 그대로 쓴다
+    expect(out.pages[0][0]).toBe(a);
+  });
+  it('한쪽에서 지운 획이 되살아나지 않고, 지우는 사이 다른 쪽이 고친 획은 남는다', () => {
+    const was = sheet([a, b]);
+    expect(ids(meld(was, sheet([a, b]), sheet([])))).toEqual([]);
+    expect(ids(meld(was, sheet([]), sheet([a, b])))).toEqual([]);
+    expect(ids(meld(was, sheet([a]), sheet([a, moved(b)])))).toEqual(['a', 'b']);
+    expect(ids(meld(was, sheet([a, moved(b)]), sheet([a])))).toEqual(['a', 'b']);
+  });
+  it('종이의 무늬와 축척은 바꾼 쪽을 따르고, 열면서 채워 넣은 값은 바꾼 것으로 보지 않는다', () => {
+    const out = meld(sheet([]), sheet([], { mode: 'note', bg: 'grid' }), sheet([], { mode: 'plan', per: 50, n: 4 }));
+    expect(out).toMatchObject({ mode: 'plan', bg: 'grid', per: 50, n: 4 });
+    const s = (scale?: Record<number, number>): InkDoc => ({ v: 1, pages: {}, ...(scale && { scale }) });
+    expect(meld(s({ 0: 1 }), s({ 0: 1, 1: 5 }), s({ 0: 2 })).scale).toEqual({ 0: 2, 1: 5 });
+    expect(meld(s(), s(), s())).toEqual(s());
+  });
+  it('PDF 위의 제도도 쪽마다 합치고, 다른 쪽이 축척을 고쳤으면 그 축척에 맞춘다', () => {
+    const [p, q] = [line('p', [400, 400, 800, 400]), line('q', [400, 800, 800, 800])];
+    const doc = (per: number, l: Stroke[]): InkDoc => ({ v: 1, pages: {}, scale: { 0: per }, plans: { 0: plan(per, l) } });
+    const half = (s: Stroke) => ({ ...s, p: s.p.map((n) => n / 2), g: { ...s.g!, p: s.g!.p.map((n) => n / 2) } }) as Stroke;
+    const out = meld(doc(100, [p]), doc(100, [p, q]), doc(50, [half(p)]));
+    expect(out.scale).toEqual({ 0: 50 });
+    expect(out.plans![0].size![0]).toBeCloseTo(plan(50, []).size![0], 6);
+    expect(out.plans![0].pages[0].map((s) => s.id)).toEqual(['p', 'q']);
+    expect(out.plans![0].pages[0][1].g!.p).toEqual([200, 400, 400, 400].map((n) => expect.closeTo(n, 3)));
+    // 다른 쪽이 그 쪽의 것을 모두 지웠으면 빈 판으로 남아, 보고 있던 판이 그대로 이어진다
+    expect(meld(doc(100, [p]), doc(100, [p]), { v: 1, pages: {}, scale: { 0: 100 } }).plans![0].pages).toEqual({});
+  });
+  it('판이 붙들고 있는 것은 그 자리에서 바뀐다', () => {
+    const d0: InkDoc = { v: 1, pages: { 0: [a] }, bg: 'grid', plans: { 0: plan(100, [a]) } };
+    const [kept, held] = [snap(d0), d0.plans![0]];
+    become(d0, { v: 1, pages: { 0: [b] }, plans: { 0: plan(100, [b]), 1: plan(100, [c]) } });
+    expect(d0).not.toHaveProperty('bg');
+    expect(d0.plans![0]).toBe(held);
+    expect(held.pages[0]).toEqual([b]);
+    expect(kept.plans![0].pages[0]).toEqual([a]);
+    expect(alike(d0, { ...snap(d0), n: 9 })).toBe(true);
+    expect(alike(d0, kept)).toBe(false);
+  });
+
+  /** 말이 줄을 서서 가는 두 창 */
+  const pair = () => {
+    const all: (Line & { inbox: unknown[] })[] = [];
+    const open = (start: Stroke[]) => {
+      const me: Line & { inbox: unknown[] } = { inbox: [], onmessage: null, postMessage: (w) => all.forEach((x) => x !== me && x.inbox.push(structuredClone(w))), close: () => void all.splice(all.indexOf(me), 1) };
+      all.push(me);
+      const w = { doc: sheet(start), line: me, twin: null as unknown as ReturnType<typeof linkTwin>, read: () => { for (const x of me.inbox.splice(0)) me.onmessage?.({ data: x } as MessageEvent); } };
+      w.twin = linkTwin('k', () => w.doc, (theirs, was) => { become(w.doc, meld(was, w.doc, theirs)); }, me);
+      return w;
+    };
+    return open;
+  };
+  const wait = () => new Promise((r) => setTimeout(r, 90));
+  const draw = async (w: { doc: InkDoc; twin: { tell: () => void } }, l: Stroke[]) => { w.doc.pages = l.length ? { 0: l } : {}; w.twin.tell(); await wait(); };
+
+  it('다른 창에서 긋고 지운 것이 바로 온다', async () => {
+    const open = pair();
+    const x = open([a]);
+    await draw(x, [a, b]);
+    // 나중에 연 창은 아직 저장하지 않은 것까지 받는다
+    const y = open([a]);
+    x.read(); y.read(); x.read(); y.read();
+    expect(ids(y.doc)).toEqual(['a', 'b']);
+    await draw(y, [b]);
+    x.read();
+    expect(ids(x.doc)).toEqual(['b']);
+    await draw(x, [b, c]);
+    y.read();
+    expect(ids(y.doc)).toEqual(['b', 'c']);
+    // 다른 창이 그은 것도 지울 수 있다
+    await draw(y, [b]);
+    x.read();
+    expect(ids(x.doc)).toEqual(['b']);
+  });
+  it('두 창의 말이 엇갈려도 획을 잃지 않는다', async () => {
+    const open = pair();
+    const [x, y] = [open([a]), open([a])];
+    for (let i = 0; i < 3; i++) { x.read(); y.read(); }
+    await Promise.all([draw(x, [a, b]), draw(y, [c])]);
+    x.read(); y.read(); x.read(); y.read();
+    expect(ids(x.doc).sort()).toEqual(['b', 'c']);
+    expect(ids(y.doc).sort()).toEqual(['b', 'c']);
+    // 닫은 창에는 더 보내지 않는다
+    y.twin.close();
+    x.read();
+    y.line.inbox = [];
+    await draw(x, [b]);
+    expect(y.line.inbox).toEqual([]);
   });
 });

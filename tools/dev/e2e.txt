@@ -69,3 +69,4 @@ forks|node test/e2e-forks.mjs $OUT
 held|node test/e2e-held.mjs $OUT
 fetch|node test/e2e-fetch.mjs $OUT
 mail|node test/e2e-mail.mjs $OUT
+twin|node test/e2e-twin.mjs $OUT

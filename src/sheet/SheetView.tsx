@@ -3,13 +3,14 @@ import {
   PackagePlus, PanelRight, Pen, Pencil, PencilRuler, Proportions, Redo2, RotateCw, Ruler, RulerDimensionLine, Scaling, SpellCheck, SquareDashed, Tag, Trash2, Undo2
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { kvDrop, kvGet, kvSet } from '../core/db';
+import { inMemory, kvDrop, kvGet, kvSet } from '../core/db';
 import { uid, type Attachment } from '../core/model';
 import { putNow } from '../core/draft';
 import { tuneHere } from '../core/hand';
 import { josa } from '../core/josa';
 import { isNative } from '../core/native';
 import { getState, readAttachment, rescueInk, saveInk, saveSymbols, saveTune, toast, useStore } from '../core/store';
+import { adoptUsed, markUsed, recentOf, unmarkUsed } from '../core/symbols';
 import { AskSave } from '../ui/AskSave';
 import { useDusk, useMedia } from '../ui/bars';
 import { canLie, useLying } from '../ui/lie';
@@ -40,7 +41,8 @@ import { PenTune } from './PenTune';
 import type { readNow } from './read';
 import { Reads } from './Reads';
 import type { RoomInfo } from './rooms';
-import { bare, joinInk, mmOf, newPlan, perText, rescale } from './over';
+import { alike, bare, become, joinInk, meld, mmOf, newPlan, perText, rescale, snap } from './over';
+import { linkTwin, type Twin } from './twin';
 import { ScaleCard } from './ScaleCard';
 import { openSource, planSource, type PageSource } from './source';
 import { shelf } from './symbase';
@@ -70,6 +72,14 @@ const PENS: Record<Mode, string> = { note: 'pen', plan: 'pen:plan' };
 /** 쓰는 사람과 기기에 맞춘 것이라 필기와 제도가 함께 쓰는 설정 */
 const SAME = ['finger', 'snap', 'hold', 'right'] as const;
 const shared = (o: PenSettings) => Object.fromEntries(SAME.map((k) => [k, o[k]])) as Pick<PenSettings, (typeof SAME)[number]>;
+/** 9.3까지는 최근에 쓴 블록을 제도의 설정에 함께 적어 이 기기에만 두었다. 옮긴 다음 지운다. */
+async function keepUsed(drafter: PenSettings | undefined) {
+  const old = drafter as { syms?: unknown } | undefined;
+  if (!Array.isArray(old?.syms)) return;
+  await adoptUsed(old.syms.filter((x) => typeof x === 'string'));
+  delete old.syms;
+  await kvSet(PENS.plan, old);
+}
 /** 열자마자 바로 그을 수 있는 도구 */
 const READY: Record<Mode, readonly Tool[]> = { note: ['pen', 'mark', 'erase'], plan: ['line', 'pen', 'mark', 'erase'] };
 
@@ -125,6 +135,13 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const source = useRef<PageSource | null>(null);
   const doc = useRef<InkDoc | null>(null);
   const dirty = useRef(false);
+  /** 지금 쓰는 필기의 바탕이 된 파일과 그때의 모습. 그 사이 다른 창이나 다른 기기가 고쳤으면 이것과 견주어 합친다. */
+  const root = useRef<{ id: string | null; doc: InkDoc } | null>(null);
+  const saves = useRef<Promise<void>>(Promise.resolve());
+  /** 같은 필기를 연 다른 창 */
+  const pair = useRef<Twin | null>(null);
+  /** 다른 쪽에서 고친 것을 옮겨 넣는 중. 이 창에서 고친 것으로 치지 않는다 */
+  const taking = useRef(false);
   /** 잠겨진 메모의 것인지. 여는 동안 메모에서 빠지면 a로는 알 수 없다 */
   const secret = useRef(false);
   /** 초안을 적는 중인지, 적는 사이 더 썼는지 */
@@ -195,6 +212,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const [probe, setProbe] = useState<string | null>(null);
   const savedSyms = useSymbols((kind === 'paper' || kind === 'pdf') && !readOnly);
   const symbols = useMemo(() => new Map(shelf(savedSyms ?? []).map((s) => [s.id, s])), [savedSyms]);
+  const recent = useMemo(() => recentOf(savedSyms ?? []), [savedSyms]);
   const shelved = useRef(symbols);
   /** 올가미로 고른 글씨를 읽은 글. null이면 읽는 중 */
   const [words, setWords] = useState<{ text: string | null; from?: Awaited<ReturnType<typeof readNow>> } | undefined>(undefined);
@@ -305,7 +323,10 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
   const unscale = () => { setScaling(null); setProbe(null); setDrawer(false); };
   /** 판이 부르는 것들은 처음에 한 번 넘기므로, 지금 모습의 turn을 여기로 부른다 */
   const go = useRef(turn);
-  useEffect(() => { go.current = turn; });
+  /** 축척이 바뀐 쪽의 판을 새로 끼운다 */
+  const again = useRef((page: number) => lay(page, page));
+  const seeing = useRef(info);
+  useEffect(() => { go.current = turn; again.current = (page) => lay(page, page); seeing.current = info; });
   // 축척을 맞추는 동안에는 면적을 고르고 있어도 두 점 사이를 잰다
   useEffect(() => board.current?.use({ ...o, area: o.area && !fitting }), [o, fitting, state, stage]);
 
@@ -314,20 +335,69 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
     if (board.current) board.current.symbol = (armed !== null && symbols.get(armed)) || null;
   }, [symbols, armed, state, stage]);
 
-  const save = useCallback(async () => {
+  const mine = () => getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId);
+  /** 다른 창이나 다른 기기에서 고친 것을 지금 쓰는 필기에 옮겨 넣는다. was는 둘이 갈라지기 전의 모습 */
+  const adopt = (theirs: InkDoc, was: InkDoc) => {
+    const d = doc.current!;
+    const b = board.current;
+    // 적던 치수는 남기고, 고른 것은 놓는다
+    b?.shut();
+    b?.unpick();
+    const to = meld(was, d, theirs);
+    if (alike(to, d)) return;
+    const [bg, way, per] = [d.bg, d.mode, d.plans?.[seeing.current.page]?.per];
+    taking.current = true;
+    try {
+      become(d, to);
+      // 필기와 제도를 바꾼 것은 아래에서 판과 함께 바꾼다
+      if (b && way && way !== to.mode) d.mode = way;
+      stories.current.clear();
+      b?.renew(bg !== d.bg);
+      if (b && way && to.mode && way !== to.mode) go.current(to.mode);
+      else if (b && kind === 'pdf' && now.current === 'plan' && per !== d.plans?.[seeing.current.page]?.per) again.current(seeing.current.page);
+    } finally {
+      taking.current = false;
+    }
+    bump((n) => n + 1);
+  };
+  /** 저장된 필기가 이 창이 아는 것과 다르면 받아서 합친다 */
+  const catchUp = async () => {
+    const at = mine();
+    if (!at || !root.current || (at.ink ?? null) === root.current.id) return;
+    const theirs = await loadInk(at);
+    if (!doc.current || (mine()?.ink ?? null) !== (at.ink ?? null)) return catchUp();
+    adopt(theirs, root.current.doc);
+    root.current = { id: at.ink ?? null, doc: snap(theirs) };
+  };
+  const store = async () => {
     const d = doc.current;
     // 드롭박스의 파일은 물어보고 저장한다. 그때까지는 이 기기의 초안에 있다.
     if (!d || !dirty.current || file) return;
     dirty.current = false;
+    try {
+      await catchUp();
+    } catch (e) {
+      dirty.current = true;
+      // 잠겨진 메모는 초안을 남기지 않으므로, 닫는 중이면 따로 남긴다
+      if (!secret.current || board.current) return void toast(tell(e, '다른 기기에서 고친 필기 받기', '다른 기기에서 고친 필기를 아직 받지 못했습니다. 쓰던 것은 이 기기에 있고, 인터넷에 연결된 다음 열면 합쳐집니다'));
+      await rescueInk(noteId, new Blob([JSON.stringify(bare(d))], { type: 'application/json' }), true);
+      dirty.current = false;
+      return void toast('다른 기기에서 고친 필기를 받지 못해, 여기에 쓰던 것을 새 스케치로 남겼습니다');
+    }
     const paper = !!d.size;
     const out: InkDoc = paper ? { ...d, n: lastUsed(d) + 1 || 1 } : bare(d);
     const had = getState().notes.find((n) => n.id === noteId)?.attachments.find((x) => x.id === attId)?.ink;
     // 그린 것을 모두 지운 제도 종이가 필기로 바뀌지 않게 한다
     const worth = inkCount(d) > 0 || (paper && d.bg !== 'blank') || (paper && !!had && d.mode === 'plan') || !!d.under || !!Object.keys(d.scale ?? {}).length;
     const blob = worth ? new Blob([JSON.stringify(out)], { type: 'application/json' }) : null;
+    const now = snap(d);
     try {
-      if (getState().notes.find((n) => n.id === noteId)?.attachments.some((x) => x.id === attId)) await saveInk(noteId, attId, blob);
-      else if (blob) {
+      if (mine()) {
+        const id = await saveInk(noteId, attId, blob, root.current?.id);
+        // 저장하려는 사이 또 바뀌었다. 합쳐서 다시 저장한다
+        if (id === undefined) { dirty.current = true; return store(); }
+        root.current = { id, doc: now };
+      } else if (blob) {
         await rescueInk(noteId, blob, secret.current);
         toast('다른 기기에서 지운 것이라, 여기에 쓰던 필기를 새 스케치로 남겼습니다');
       }
@@ -337,8 +407,31 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       dirty.current = true;
       toast(e instanceof Error ? e.message : '필기를 저장하지 못했습니다');
     }
+  };
+  const doing = useRef({ store, adopt, catchUp });
+  useEffect(() => { doing.current = { store, adopt, catchUp }; });
+  /** 앞의 저장이 끝난 다음에 이어서 한다 */
+  const save = useCallback(() => (saves.current = saves.current.then(() => doing.current.store())), []);
+  const queue = useRef<(() => void)[]>([]);
+  /** 긋는 중이면 다 그은 다음에, 온 차례대로 한다 */
+  const whenFree = useCallback((f: () => void) => {
+    queue.current.push(f);
+    if (queue.current.length > 1) return;
+    const run = () => {
+      while (queue.current.length) {
+        if (board.current?.busy) return void setTimeout(run, 120);
+        queue.current.shift()!();
+      }
+    };
+    run();
+  }, []);
+  // 열어 둔 사이 다른 창이나 다른 기기에서 고친 필기가 들어왔다
+  const at = a?.ink ?? null;
+  useEffect(() => {
+    if (state !== 'ready' || file || at === root.current?.id) return;
+    whenFree(() => void (saves.current = saves.current.then(() => doing.current.catchUp()).catch(quietly('다른 곳에서 고친 필기 받기'))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteId, attId, draftKey]);
+  }, [at, state]);
 
   useEffect(() => {
     if (!a || !kind) return;
@@ -368,6 +461,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
         const src = await openSource(kind, blob, ink, quit.signal);
         if (!live || !host.current) return src.close();
         if (src.frame) ink.frame ??= src.frame;
+        root.current = { id: file ? null : (a.ink ?? null), doc: snap(kept) };
+        await keepUsed(drafter);
         const note = fixSettings(pen, PEN_DEFAULTS);
         const plan: PenSettings = { ...fixSettings(drafter, PLAN_DEFAULTS), ...shared(note) };
         // 종이는 바로 쓸 수 있게, 도면과 문서는 먼저 볼 수 있게 연다. 펜(S펜)은 그때도 바로 써진다.
@@ -395,14 +490,16 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
           cut: (half, done) => { setHalf(half); if (done) setCutOnce(true); },
           back: (id) => shelved.current.get(id)?.back,
           turned: (id, back) => { const s = shelved.current.get(id); if (s && !s.free && s.back !== back) void saveSymbols([{ ...s, back }]); },
-          placed: (id) => { setArmed(null); const { syms } = latest.current; if (syms[0] !== id) set({ syms: [id, ...syms.filter((x) => x !== id)].slice(0, 12) }); },
+          placed: (id) => { setArmed(null); void markUsed(id); },
           pick: (i) => {
             // 한 번에 고르면서 두 번 알릴 때가 있어, 다 고른 다음 한 번만 한다
             if (i.count && waiting.current) { const v = waiting.current; waiting.current = null; setTimeout(() => act.current?.doVerb(v)); }
             setPicked(i); setWords(undefined); setMaking(null); setWiding(null); },
           tool: (tool) => set({ tool }),
           changed: () => {
+            if (taking.current) return;
             dirty.current = true;
+            pair.current?.tell();
             // 갑자기 꺼져도 남도록 획마다 바로 이 기기에 적어 둔다. 잠겨진 메모는 풀린 내용을 남기지 않는다.
             if (!a.enc) void keepDraft();
           },
@@ -414,6 +511,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
         };
         board.current = new Board(host.current, src, ink, settings, readOnly, hooks.current);
         setState('ready');
+        if (!file && !readOnly && !inMemory()) pair.current = linkTwin(attId, () => doc.current && bare(doc.current), (theirs, was) => whenFree(() => doing.current.adopt(theirs, was)));
         if (src.notice) toast(src.notice);
       } catch (e) {
         if (live) setState(e instanceof Error ? e.message : '열지 못했습니다');
@@ -435,6 +533,8 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       live = false;
       quit.abort();
       document.removeEventListener('visibilitychange', hide);
+      pair.current?.close();
+      pair.current = null;
       board.current?.destroy();
       board.current = null;
       void save().then(() => source.current?.close());
@@ -798,7 +898,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
       : o.tool === 'sym' ? (
         <>
           {symNow ? <span className="sym-next"><Thumb y={symNow} /><span className="lasso-hint">{by}놓을 자리를 누르세요</span></span>
-            : o.syms.flatMap((id) => symbols.get(id) ?? []).slice(0, 5).map((s) => (
+            : recent.flatMap((id) => symbols.get(id) ?? []).slice(0, 5).map((s) => (
               <button type="button" key={s.id} className="btn ghost sym-now" aria-label={s.n} title={s.n} onClick={() => arm(s.id)}><Thumb y={s} /></button>
             ))}
           <button type="button" className="btn ghost" onClick={() => setDrawer(true)}>{symNow ? '다른 블록' : '블록 고르기'}</button>
@@ -1091,7 +1191,7 @@ export function SheetView({ noteId = '', attId, file, mode: first, under: laying
               {widing && !pad && !room && !line && <WideCard label={widing === 'window' ? '창 너비' : '문 너비'} now={o.wide[widing]} board={board.current!} save={(mm) => { set({ wide: { ...o.wide, [widing]: mm } }); setWiding(null); }} close={() => setWiding(null)} />}
               {plan && info.off > 0 && !survey && !busy && !line && !over && !picked.count && <button type="button" className="btn align-now" onClick={alignIt}><Proportions size={18} /> 치수에 맞추기 <span className="dim">{info.off}곳</span></button>}
               {making && !pad && !room && <MakeCard {...making} sure={plan} board={board.current!} save={(name, wide) => void keepSym(name, wide)} close={() => setMaking(null)} />}
-              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={o.syms} noteId={noteId} forget={(id) => set({ syms: o.syms.filter((x) => x !== id) })} close={() => setDrawer(false)} pick={scaling ? pickProbe : arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
+              {drawer && savedSyms && <SymDrawer saved={savedSyms} now={o.sym} recent={recent} noteId={noteId} forget={(id) => void unmarkUsed(id)} close={() => setDrawer(false)} pick={scaling ? pickProbe : arm} mirror={o.mirror} setMirror={(mirror) => set({ mirror })} />}
             </>
           )}
         </div>

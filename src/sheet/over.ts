@@ -74,6 +74,85 @@ export function bare(d: InkDoc): InkDoc {
   return keep.length ? { ...rest, plans: Object.fromEntries(keep) } : rest;
 }
 
+/** 글자까지 같은지. 획은 숫자가 많아 글로 바꾸어 견주지 않는다. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [a, b] as Record<string, unknown>[];
+  const k = Object.keys(x).filter((n) => x[n] !== undefined);
+  return k.length === Object.keys(y).filter((n) => y[n] !== undefined).length && k.every((n) => same(x[n], y[n]));
+}
+/** 나중에 견줄 지금의 모습. 획과 목록은 고칠 때 새로 만들므로 겉만 베낀다. */
+export const snap = (d: InkDoc): InkDoc => ({
+  ...d, pages: { ...d.pages }, ...(d.scale && { scale: { ...d.scale } }),
+  ...(d.plans && { plans: Object.fromEntries(Object.entries(d.plans).map(([k, p]) => [k, { ...p, pages: { ...p.pages } }])) })
+});
+
+type Pages = Record<number, Stroke[]>;
+/** 한 쪽에서 갈라진 뒤에 내가 더하고 고치고 지운 것을 다른 쪽의 것에 옮긴다 */
+function blend(was: readonly Stroke[] = [], mine: readonly Stroke[] = [], theirs: readonly Stroke[] = []): Stroke[] {
+  const [old, own, other] = [was, mine, theirs].map((l) => new Map(l.map((s) => [s.id, s])));
+  const out = theirs.flatMap((t) => {
+    const [w, m] = [old.get(t.id), own.get(t.id)];
+    // 그려 둔 그림을 다시 쓰도록, 같은 획이면 내 것을 그대로 둔다
+    if (m) return [same(m, t) || (w && !same(w, m)) ? m : t];
+    // 내가 지웠다. 그 사이 다른 쪽이 고친 것이면 남긴다
+    return w && same(w, t) ? [] : [t];
+  });
+  for (const m of mine) {
+    if (other.has(m.id)) continue;
+    const w = old.get(m.id);
+    if (!w || !same(w, m)) out.push(m);
+  }
+  return out;
+}
+const blendAll = (was: Pages = {}, mine: Pages = {}, theirs: Pages = {}): Pages => Object.fromEntries(
+  [...new Set([mine, theirs].flatMap(Object.keys))].flatMap((k) => { const l = blend(was[+k], mine[+k], theirs[+k]); return l.length ? [[k, l]] : []; }));
+
+/** 축척이 다른 판의 획을 그 크기의 판으로 옮긴 것 */
+const fitted = (p: InkDoc | undefined, to: InkDoc): Pages | undefined => {
+  if (!p) return undefined;
+  const [[w, h], [W]] = [p.size!, to.size!];
+  return Math.abs(W / w - 1) < 1e-9 ? p.pages : rescale({ ...p }, w, h, (W / w) * MM).pages;
+};
+const LOOKS = ['frame', 'size', 'bg', 'mode', 'under', 'per'] as const;
+/**
+ * 같은 필기를 두 곳에서 고친 것을 합친다. 한쪽에서 지운 획은 되살아나지 않는다.
+ * @param was 둘이 갈라지기 전의 모습
+ */
+export function meld(was: InkDoc, mine: InkDoc, theirs: InkDoc): InkDoc {
+  /** 내가 바꾼 것인지. 처음부터 없던 것을 열면서 채워 넣은 것이면 다른 쪽의 것을 따른다 */
+  const ours = (w: unknown, m: unknown, t: unknown) => !same(w, m) && (w !== undefined || t === undefined);
+  const out: InkDoc = { ...theirs, pages: blendAll(was.pages, mine.pages, theirs.pages) };
+  for (const k of LOOKS) {
+    const to = ours(was[k], mine[k], theirs[k]) ? mine[k] : theirs[k];
+    if (to === undefined) delete out[k];
+    else Object.assign(out, { [k]: same(to, mine[k]) ? mine[k] : to });
+  }
+  if (mine.n || theirs.n) out.n = Math.max(mine.n ?? 1, theirs.n ?? 1);
+  const scales = [...new Set([mine, theirs].flatMap((d) => Object.keys(d.scale ?? {})))].map((k) => [k, ours(was.scale?.[+k], mine.scale?.[+k], theirs.scale?.[+k]) ? mine.scale?.[+k] : theirs.scale?.[+k]] as const).filter(([, v]) => v !== undefined);
+  if (scales.length) out.scale = Object.fromEntries(scales) as Record<number, number>;
+  const plans = [...new Set([mine, theirs].flatMap((d) => Object.keys(d.plans ?? {})))].map((k) => {
+    const [w, m, t] = [was, mine, theirs].map((d) => d.plans?.[+k]);
+    // 축척을 내가 새로 맞췄으면 내 판의 크기에, 아니면 다른 쪽 판의 크기에 맞춘다
+    const to = m && (!t || out.scale?.[+k] === mine.scale?.[+k]) ? m : t!;
+    const { under: _, ...rest } = to;
+    return [k, { ...rest, pages: blendAll(fitted(w, to), fitted(m, to), fitted(t, to)), ...(m?.under && m === to && { under: m.under }) }] as const;
+  });
+  if (plans.length) out.plans = Object.fromEntries(plans); else delete out.plans;
+  return out;
+}
+/** 저장하면 같은 필기인지 */
+export const alike = (a: InkDoc, b: InkDoc) => { const [x, y] = [a, b].map((d) => { const { n: _, ...rest } = bare(d); return rest; }); return same(x, y); };
+/** d를 그 자리에서 to의 모습으로 바꾼다. 판이 붙들고 있는 것이라 새로 만들지 않는다. */
+export function become(d: InkDoc, to: InkDoc): InkDoc {
+  const had = d.plans;
+  for (const k of Object.keys(d) as (keyof InkDoc)[]) if (!(k in to)) delete d[k];
+  Object.assign(d, to);
+  if (had && to.plans) d.plans = Object.fromEntries(Object.entries(to.plans).map(([k, p]) => [k, had[+k] ? become(had[+k], p) : p]));
+  return d;
+}
+
 const both = (a: readonly Stroke[] = [], b: readonly Stroke[] = []) => { const have = new Set(a.map((s) => s.id)); return [...a, ...b.filter((s) => !have.has(s.id))]; };
 /** 다른 기기에서 필기가 바뀐 사이 저장되지 않은 획(draft)이 남아 있으면 버리지 않고 합친다 */
 export function joinInk(cur: InkDoc, draft: InkDoc): InkDoc {

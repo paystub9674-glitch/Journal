@@ -1,4 +1,6 @@
-Copyright (c) 2017 NAVER Corporation (http://www.navercorp.com). Font: NanumSquareRound
+Copyright (c) 2022 NAVER Corporation (http://www.navercorp.com). Font: NanumSquareNeo
+Copyright (c) 2017 NAVER Corporation (http://www.navercorp.com). Font: NanumSquareRound (letters NanumSquareNeo does not have)
+Modified by tools/font/make.py: missing letters added from NanumSquareRound, tabular figures added.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

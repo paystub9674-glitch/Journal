@@ -45,13 +45,15 @@ await step('손잡이를 끝으로 끌기', async () => {
   ok('가운데에서는 넘어가지 않는다', await top() === 0, String(await top()));
   await drag(-20, 1800);
   const [y, words] = [await top(), await said()];
-  ok('아래 끝으로 끌면 본문이 넘어가며 더 고른다', y > 300 && words.length > 30 && words[0] === '2번째 문단입니다', `${y} ${words.length}`);
+  ok('아래 끝으로 끌면 본문이 넘어가며 더 고른다', y > 80 && words.length > 15 && words[0] === '2번째 문단입니다', `${y} ${words.length}`);
+  // 1초에 6줄(글줄 하나가 27px)보다 빨리 넘어가면 따라 읽을 수 없다. 처음 자리를 잡는 만큼은 봐준다
+  ok('따라 읽을 수 있는 빠르기로 넘어간다', y <= 6 * 27.2 * 1.8 * 1.1, String(y));
   await M.waitForTimeout(800);
   const rest = await top();
   await M.waitForTimeout(400);
   ok('손을 떼면 곧 멈춘다', await top() === rest && rest - y < 700, `${y} ${rest}`);
   await drag(16, 2500);
-  ok('위 끝으로 끌면 거꾸로 넘어간다', await top() < rest - 300, `${rest} ${await top()}`);
+  ok('위 끝으로 끌면 거꾸로 넘어간다', await top() < rest - 80, `${rest} ${await top()}`);
   await shut();
 });
 
@@ -124,7 +126,7 @@ await step('폴더 이름 칸', async () => {
     if (seen.at(-1)?.step !== l.step) seen.push(l);
   }
   const steps = seen.map((l) => `${l.step}:${+l.up}${+l.icon}${+l.name}`).join(' ');
-  ok('좁아질수록 위 폴더 이름, 그림, 이름 순서로 빠지고 잘린 이름은 없다', steps === '0:111 1:011 2:001 3:000', steps);
+  ok('좁아질수록 위 폴더 이름, 그림 순서로 빠지다가 그림 하나만 남고, 잘린 이름은 없다', steps === '0:111 1:011 2:001 3:010', steps);
   await P.setViewportSize({ width: 1500, height: 860 });
   await P.waitForTimeout(200);
   ok('넓히면 모두 돌아온다', (await look()).step === '0');

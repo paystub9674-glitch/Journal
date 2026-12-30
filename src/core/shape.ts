@@ -253,7 +253,8 @@ const tune: Fix = (v) => (isObj(v) && ['soft', 'mid', 'hard', 'wobble', 'at'].ev
 const HAND = shape({ samples: list(sample), cleared: time, tunes: some(table(shape({ at: opt(isTime), tune: maybe(tune) }, ['at']))) }, ['samples']);
 export const fixHand = (v: unknown) => (HAND(v) ?? null) as (Hand & { samples: Sample[]; tunes?: Record<string, Tuned> }) | null;
 /** 놓을 수 없는 블록은 뺀다 */
-const symbol: Fix = (v) => (isObj(v) && isId(v.id) && isTime(v.at) && ('gone' in v || (Array.isArray(v.l) && isText(v.n) && isText(v.k))) ? v : undefined);
+/** 도면에서 온 블록의 이름표에는 F/D처럼 빗금이 들 수 있다. 파일 이름으로 쓰지 않으므로 막지 않는다. 9.3까지는 여기서 빠져 다른 기기와 백업에서 사라졌다 */
+const symbol: Fix = (v) => (isObj(v) && isText(v.id) && v.id.length > 0 && isTime(v.at) && ('gone' in v || (Array.isArray(v.l) && isText(v.n) && isText(v.k))) ? v : undefined);
 export const fixSymbols = (v: unknown) => (list(symbol)(v) ?? null) as SymSave[] | null;
 
 /* ---------- 필기 ---------- */

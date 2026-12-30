@@ -68,6 +68,11 @@ final class Lock {
         else if (opened) left = SystemClock.elapsedRealtime();
     }
 
+    /** 묻지 않아도 될 만큼 금방 돌아왔다. 이 창을 오래 쓴 다음 다른 창을 보아도 떠나 있던 것으로 치지 않는다. */
+    static void back() {
+        left = -1;
+    }
+
     @VisibleForTesting
     static void restart() {
         opened = false;

@@ -107,8 +107,15 @@ final class Faults {
         return m.length() > 500 ? m.substring(0, 500) : m;
     }
 
-    /** 메모 화면을 그리는 쪽이 죽었다. @return 화면을 새로 만들어도 되면 true. 새로 만들자마자 또 죽었으면 되풀이하지 않게 false */
-    static synchronized boolean screen(Context c, boolean crashed, boolean shown, long now) {
+    /**
+     * 메모 화면을 그리는 쪽이 죽었다.
+     *
+     * @param born 그 창을 만든 때
+     * @return 화면을 새로 만들어도 되면 true. 새로 만들자마자 또 죽었으면 되풀이하지 않게 false
+     */
+    static synchronized boolean screen(Context c, boolean crashed, boolean shown, long born, long now) {
+        // 창이 둘이면 그리는 쪽을 함께 써서 두 창이 모두 알린다. 앞서 죽기 전에 만든 창이면 그때 함께 죽은 것이다
+        if (screenAt >= 0 && born <= screenAt) return true;
         // 보이지 않을 때 메모리가 모자라 치워진 것은 오류가 아니다
         if (crashed || shown) keep(c, "메모 화면", new IllegalStateException(crashed ? "화면을 그리는 쪽이 죽음" : "메모리가 모자라 화면이 치워짐"));
         boolean again = screenAt >= 0 && now - screenAt < 30_000;

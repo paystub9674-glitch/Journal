@@ -45,7 +45,7 @@ public class QuickTest {
     public void start() {
         c = ApplicationProvider.getApplicationContext();
         if (!WorkManager.isInitialized()) WorkManager.initialize(c, new Configuration.Builder().build());
-        Shared.pageLoaded();
+        Shared.restart();
     }
 
     private static ActivityController<QuickActivity> open() {
@@ -65,7 +65,7 @@ public class QuickTest {
         assertTrue(a.get().isFinishing());
         assertEquals(c.getString(R.string.share_saved), ShadowToast.getTextOfLatestToast());
         a.pause().stop().destroy();
-        JSONArray got = Shared.take(c);
+        JSONArray got = Shared.take(c, this);
         assertEquals(1, got.length());
         JSONObject n = got.getJSONObject(0).getJSONObject("note");
         assertEquals("레미콘 6㎥ 추가\nhttps://example.com 확인", n.getString("text"));
@@ -82,7 +82,7 @@ public class QuickTest {
         assertTrue(a.get().isFinishing());
         a.pause().stop().destroy();
         assertEquals(c.getString(R.string.quick_kept), ShadowToast.getTextOfLatestToast());
-        assertEquals(0, Shared.take(c).length());
+        assertEquals(0, Shared.take(c, this).length());
         a = open();
         assertEquals("쓰다 만 글", text(a).getText().toString());
         // 홈으로 나가면 창을 닫고 글은 남긴다
@@ -98,7 +98,7 @@ public class QuickTest {
         text(a).setText("  \n ");
         a.get().findViewById(R.id.quick_save).performClick();
         assertTrue(a.get().isFinishing());
-        assertEquals(0, Shared.take(c).length());
+        assertEquals(0, Shared.take(c, this).length());
     }
 
     @Test

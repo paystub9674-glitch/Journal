@@ -69,13 +69,13 @@ export const resafe = () => inTurn(async () => {
   await running;
   const auth = await kvGet<Auth>('auth');
   setBox(auth ? await boxFor(auth) : null);
-  set({ auth: auth ?? null });
+  set({ auth: auth ?? null, ...(auth ? {} : { sync: { status: 'off', at: null, message: '' } }) });
   await showSafe();
   await Promise.all([reload(), loadWiki()]);
   void syncNow();
 });
 /** 동기화가 끝나기를 기다렸다가, 다른 탭의 동기화도 막고 한다 */
-async function alone<T>(fn: () => Promise<T>): Promise<T> {
+export async function alone<T>(fn: () => Promise<T>): Promise<T> {
   const was = dbx;
   setBox(null);
   clearTimeout(soon);

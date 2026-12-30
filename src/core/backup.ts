@@ -462,8 +462,11 @@ export async function restoreBackup(b: Opened, key: CryptoKey | null, on: (p: Pr
   if (symbols) {
     const list = symbols.filter((s) => !('gone' in s));
     await updateSymbols((r) => {
+      const had = new Set(r.list.map((s) => s.id));
       const out = new Map(r.list.filter((s) => 'gone' in s).map((s) => [s.id, s.at]));
-      return { ...r, list: mergeSymbols(r.list, list.map((s) => (out.has(s.id) ? { ...s, at: Math.max(s.at, out.get(s.id)! + 1) } : s))), dirty: true };
+      // 뺀 블록과 최근에 쓴 것은 이 기기가 모르는 것만 가져온다. 지금 있는 블록을 백업 때문에 빼지 않는다
+      const marks = symbols.filter((s) => 'gone' in s && !had.has(s.id));
+      return { ...r, list: mergeSymbols(r.list, [...marks, ...list.map((s) => (out.has(s.id) ? { ...s, at: Math.max(s.at, out.get(s.id)! + 1) } : s))]), dirty: true };
     });
   }
   if (!have.size) await kvUpdate<object>('settings', {}, (s) => ({ ...s, ...b.settings }));

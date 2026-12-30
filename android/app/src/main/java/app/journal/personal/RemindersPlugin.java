@@ -38,7 +38,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.Set;
 import org.json.JSONArray;
@@ -50,7 +51,8 @@ import org.json.JSONObject;
     @Permission(alias = "calendar", strings = {Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR})
 })
 public class RemindersPlugin extends Plugin {
-    private static WeakReference<RemindersPlugin> live = new WeakReference<>(null);
+    /** 열려 있는 화면들. 마지막에 본 것이 맨 앞이다 */
+    private static final Deque<RemindersPlugin> live = new ArrayDeque<>();
     private String openId;
     private String query;
     /** 위젯에서 누른 것: 새 메모를 무엇으로 시작할지, 어느 화면을 열지 */
@@ -60,15 +62,20 @@ public class RemindersPlugin extends Plugin {
 
     @Override
     public void load() {
-        live = new WeakReference<>(this);
-        Shared.pageLoaded();
+        live.addFirst(this);
         watchCalendar();
         readIntent(getActivity().getIntent());
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
-        if (readIntent(intent)) wake();
+        // 창이 둘이면 눌러서 연 이 창이 받는다
+        if (readIntent(intent)) notifyListeners("wake", new JSObject());
+    }
+
+    @Override
+    protected void handleOnResume() {
+        if (live.remove(this)) live.addFirst(this);
     }
 
     @VisibleForTesting
@@ -115,6 +122,8 @@ public class RemindersPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        live.remove(this);
+        Shared.gone(this);
         if (watcher != null) getContext().getContentResolver().unregisterContentObserver(watcher);
         watcher = null;
     }
@@ -166,7 +175,7 @@ public class RemindersPlugin extends Plugin {
 
     /** 앱 화면이 떠 있으면 알림창에서 누른 동작을 바로 가져가게 한다. */
     static void wake() {
-        RemindersPlugin p = live.get();
+        RemindersPlugin p = live.peekFirst();
         if (p != null) p.notifyListeners("wake", new JSObject());
     }
 
@@ -240,7 +249,7 @@ public class RemindersPlugin extends Plugin {
     public void takeShared(PluginCall call) {
         try {
             JSObject r = new JSObject();
-            r.put("list", Shared.take(getContext()));
+            r.put("list", Shared.take(getContext(), this));
             call.resolve(r);
         } catch (JSONException e) {
             call.reject("공유로 받은 것을 읽지 못했습니다", e);

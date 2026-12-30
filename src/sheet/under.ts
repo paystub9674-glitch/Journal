@@ -273,7 +273,7 @@ export function paintUnder(g: CanvasRenderingContext2D, u: Under, px: number, to
     g.rotate(w.a);
     // 아주 작은 글자 크기는 브라우저가 어림하므로 크게 써서 줄인다
     const f = w.h / 40;
-    g.font = "40px 'NanumSquareRound', sans-serif";
+    g.font = "40px 'NanumSquareNeo', sans-serif";
     const own = g.measureText(w.s).width || 1;
     g.scale(w.w > 0 ? Math.min(f * 1.6, w.w / own) : f, f);
     g.fillText(w.s, 0, 0);

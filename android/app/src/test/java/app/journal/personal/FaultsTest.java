@@ -187,10 +187,12 @@ public class FaultsTest {
     @Test
     public void 메모_화면만_죽으면_새로_만들되_되풀이하지_않는다() throws Exception {
         Faults.screenAt = -1;
-        assertTrue(Faults.screen(c, true, true, 1000));
+        assertTrue(Faults.screen(c, true, true, 500, 1000));
         assertEquals("메모 화면", Faults.take(c).getJSONObject(0).getString("where"));
-        assertFalse("새로 만들자마자 또 죽었다", Faults.screen(c, true, true, 5000));
-        assertTrue(Faults.screen(c, false, false, 100_000));
+        assertTrue("다른 창도 함께 죽었다", Faults.screen(c, true, true, 700, 1003));
+        assertEquals("한 번 죽은 것은 한 번만 적는다", 1, Faults.take(c).length());
+        assertFalse("새로 만들자마자 또 죽었다", Faults.screen(c, true, true, 1200, 5000));
+        assertTrue(Faults.screen(c, false, false, 5200, 100_000));
         assertEquals("보이지 않을 때 메모리가 모자라 치워진 것은 오류로 적지 않는다", 2, Faults.take(c).length());
     }
 }

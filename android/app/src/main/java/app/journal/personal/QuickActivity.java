@@ -63,7 +63,7 @@ public class QuickActivity extends Activity {
         setContentView(R.layout.quick);
         text = findViewById(R.id.quick_text);
         // 위젯은 홈 화면 앱이 그리므로 앱에 든 글꼴을 쓸 수 없다. 이 창은 우리 것이라 앱과 같은 글꼴로 맞춘다.
-        Typeface round = ResourcesCompat.getFont(this, R.font.nanum_square_round);
+        Typeface round = ResourcesCompat.getFont(this, R.font.nanum_square_neo);
         for (int id : new int[] {R.id.quick_text, R.id.quick_close}) ((TextView) findViewById(id)).setTypeface(round);
         ((TextView) findViewById(R.id.quick_save)).setTypeface(round, Typeface.BOLD);
         text.setText(prefs(this).getString(DRAFT, ""));

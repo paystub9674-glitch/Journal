@@ -42,7 +42,8 @@ const HAND: Shared<Hand> = {
 };
 const SYMBOLS: Shared<SymSave[]> = {
   path: `${ROOT}/symbols.json`,
-  seen: 'symbolsAt',
+  // 9.4에서 이름을 바꿨다. 9.3까지 빗금이 든 블록을 빼고 받았으므로 한 번 다시 받는다
+  seen: 'symbolsAt2',
   load: async () => (({ list, rev, dirty }) => ({ body: list, rev, dirty }))(await loadSymbols()),
   absorb: (remote, rev) =>
     updateSymbols((r) => {

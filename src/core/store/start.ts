@@ -33,8 +33,8 @@ export async function restoreDrafts() {
     let later = false;
     for (const d of await allDrafts()) {
       const n = findNote(d.id);
-      if (!isNative && Date.now() - d.at < 3000) {
-        // 다른 탭에서 지금 치고 있는 글일 수 있다
+      if (Date.now() - d.at < 3000) {
+        // 다른 창에서 지금 치고 있는 글일 수 있다. 안드로이드에서도 창을 둘 열 수 있다
         later = true;
         continue;
       }

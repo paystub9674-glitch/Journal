@@ -298,6 +298,35 @@ describe('여러 기기 동기화', () => {
     await a.run();
     expect(file()).toHaveLength(4);
   });
+  it('이름에 빗금이 든 블록과 최근에 쓴 것, 뺀 기본 블록이 다시 설치한 기기에도 그대로 온다', async () => {
+    const one = (id: string) => ({ id, n: id, k: 'desk' as const, w: 4000, h: 2000, l: [[0, 0, 4000, 2000]], mm: 1800, at: 0 });
+    const a = await device();
+    const sa = await import('../src/core/symbols');
+    await sa.putSymbols([one('cad:f/d'), one('cad:문')], 10);
+    await sa.dropSymbols(['std:bed10'], 10);
+    // 9.3까지 이 기기에만 있던 것. 옮긴 뒤에 쓴 것이 언제나 앞에 온다
+    await sa.adoptUsed(['cad:문', 'std:sofa']);
+    await sa.markUsed('cad:f/d', 100);
+    await sa.markUsed('cad:f/d', 200);
+    await sa.adoptUsed(['std:sofa', 'std:tree']);
+    await a.run();
+    expect(sa.recentOf((await sa.loadSymbols()).list)).toEqual(['cad:f/d', 'cad:문', 'std:sofa', 'std:tree']);
+    const b = await device();
+    const sb = await import('../src/core/symbols');
+    const { shelf, lostBase } = await import('../src/sheet/symbase');
+    await b.run();
+    const got = async () => (await sb.loadSymbols()).list;
+    expect(shelf(await got()).filter((s) => s.at).map((s) => s.id).sort()).toEqual(['cad:f/d', 'cad:문'].sort());
+    expect(lostBase(await got()).map((s) => s.id)).toEqual(['std:bed10']);
+    expect(sb.recentOf(await got())).toEqual(['cad:f/d', 'cad:문', 'std:sofa', 'std:tree']);
+    // 한 기기에서 빼면 다른 기기의 목록에서도 빠지고, 다시 옮겨도 돌아오지 않는다
+    await sb.unmarkUsed('cad:문', 300);
+    await b.run();
+    await a.run();
+    await sa.adoptUsed(['cad:문']);
+    expect(sa.recentOf((await sa.loadSymbols()).list)).toEqual(['cad:f/d', 'std:sofa', 'std:tree']);
+    expect(shelf((await sa.loadSymbols()).list).some((s) => s.id === 'cad:문')).toBe(true);
+  });
   it('필압을 맞추지 않은 기기는 다른 기기에서 맞춘 값을 쓴다', async () => {
     const tune = (at: number, soft = 0.1) => ({ soft, mid: 0.3, hard: 0.7, wobble: 0.5, at });
     const a = await device();

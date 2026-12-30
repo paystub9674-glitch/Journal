@@ -12,8 +12,8 @@ import {
   categories, docsOf, entries, isPersonal, isReport, parseDoc, resolveLink, stampOf, tabOf, TABS, type Doc, type Entry, type Hit, type WikiTab
 } from '../core/wikiDocs';
 import { DateField } from './DateField';
-import roundB from '../fonts/NanumSquareRoundB.woff2?url';
-import roundR from '../fonts/NanumSquareRoundR.woff2?url';
+import roundB from '../fonts/NanumSquareNeoB.woff2?url';
+import roundR from '../fonts/NanumSquareNeoR.woff2?url';
 import { saveBlob, toBase64 } from './files';
 import { checkItems, Markdown, type MdHandlers } from './Markdown';
 import { Backdrop } from './Modal';
@@ -165,7 +165,7 @@ function DocView({ file, files, back, openDoc, openRecord }: { file: WikiFile; f
   };
   const html = async () => {
     // 글꼴이 없는 컴퓨터에서 열어도 같은 글꼴로 보이게 파일 안에 넣는다
-    const face = async (url: string, weight: number) => `@font-face{font-family:'NanumSquareRound';font-weight:${weight};src:url(data:font/woff2;base64,${await toBase64(new Blob([await asset(url, '글꼴을 받지 못했습니다')]))}) format('woff2')}`;
+    const face = async (url: string, weight: number) => `@font-face{font-family:'NanumSquareNeo';font-weight:${weight};src:url(data:font/woff2;base64,${await toBase64(new Blob([await asset(url, '글꼴을 받지 못했습니다')]))}) format('woff2')}`;
     const fonts = await Promise.all([face(roundR, 400), face(roundB, 700)]).then((f) => f.join(''), () => '');
     const c = body.current!.cloneNode(true) as HTMLElement;
     c.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
@@ -208,7 +208,7 @@ function DocView({ file, files, back, openDoc, openRecord }: { file: WikiFile; f
   );
 }
 const PRINT_CSS =
-  "body{font:15px/1.7 'NanumSquareRound','Malgun Gothic','Noto Sans KR',sans-serif;max-width:760px;margin:32px auto;padding:0 20px;color:#111;word-break:keep-all}h1{font-size:24px;margin:0}h2{font-size:18px;border-bottom:1px solid #bbb;padding-bottom:4px;margin-top:28px}.s,.evidence{color:#666;font-size:.88em}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:5px 8px;text-align:left;vertical-align:top}ul:has(>.check){list-style:none;padding-left:0}.check span p{display:inline}summary{font-weight:700;margin-top:12px}@page{margin:18mm}";
+  "body{font:15px/1.7 'NanumSquareNeo','Malgun Gothic','Noto Sans KR',sans-serif;max-width:760px;margin:32px auto;padding:0 20px;color:#111;word-break:keep-all}h1{font-size:24px;margin:0}h2{font-size:18px;border-bottom:1px solid #bbb;padding-bottom:4px;margin-top:28px}.s,.evidence{color:#666;font-size:.88em}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:5px 8px;text-align:left;vertical-align:top}ul:has(>.check){list-style:none;padding-left:0}.check span p{display:inline}summary{font-weight:700;margin-top:12px}@page{margin:18mm}";
 
 /** 체크 표시는 이 기기에만 두고, 점검이 끝나면 결과를 메모로 남긴다 */
 function CheckRun({ doc, on, bodyRef }: { doc: Doc; on: MdHandlers; bodyRef: React.RefObject<HTMLDivElement | null> }) {

@@ -7,6 +7,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.content.IntentCompat;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
@@ -25,10 +26,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -55,8 +56,8 @@ final class Shared {
     /** src/core/urls.ts의 URL_RE와 같다 */
     private static final Pattern URL = Pattern.compile("https?://[^\\s<>\"'`{}|\\\\^]+", Pattern.CASE_INSENSITIVE);
     private static final Object RUN = new Object();
-    /** 화면이나 작업 하나가 맡은 것. 앱이 꺼지면 저절로 풀린다. */
-    private static final Set<String> page = new HashSet<>();
+    /** 화면이 맡은 것과 그것을 맡은 화면. 앱이 꺼지면 저절로 풀린다. */
+    private static final Map<String, Object> page = new HashMap<>();
     private static String sending;
 
     private Shared() {}
@@ -206,18 +207,24 @@ final class Shared {
     }
 
     /* ---------- 앱 화면에 넘기기 ---------- */
-    /** 화면이 새로 떴다. 전에 넘기던 것은 다 넣지 못했을 수 있으니 다시 넘긴다. */
-    static synchronized void pageLoaded() {
+    @VisibleForTesting
+    static synchronized void restart() {
         page.clear();
     }
 
-    static synchronized JSONArray take(Context c) throws JSONException {
+    /** 화면이 없어졌다. 거기에 넘기던 것은 다 넣지 못했을 수 있으니 다른 화면에 다시 넘긴다. */
+    static synchronized void gone(Object by) {
+        page.values().removeIf((x) -> x == by);
+    }
+
+    /** @param by 받아 가는 화면 */
+    static synchronized JSONArray take(Context c, Object by) throws JSONException {
         JSONArray out = new JSONArray();
         for (File d : waiting(c)) {
-            if (d.getName().equals(sending) || page.contains(d.getName())) continue;
+            if (d.getName().equals(sending) || page.containsKey(d.getName())) continue;
             JSONObject n = read(d);
             if (n == null) continue;
-            page.add(d.getName());
+            page.put(d.getName(), by);
             out.put(new JSONObject().put("note", n).put("dir", d.getAbsolutePath()));
         }
         return out;
@@ -225,7 +232,7 @@ final class Shared {
 
     /** 화면이 자기 저장소에 넣었다 */
     static synchronized void done(Context c, String id) {
-        if (page.remove(id)) wipe(new File(dir(c), id));
+        if (page.remove(id) != null) wipe(new File(dir(c), id));
     }
 
     static synchronized void back(String id) {
@@ -248,7 +255,7 @@ final class Shared {
     }
 
     private static synchronized boolean claim(File d) {
-        if (page.contains(d.getName()) || !d.exists()) return false;
+        if (page.containsKey(d.getName()) || !d.exists()) return false;
         sending = d.getName();
         return true;
     }

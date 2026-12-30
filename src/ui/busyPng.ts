@@ -31,7 +31,7 @@ export function cellsOf(month: string, b: Pick<Busy, 'days' | 'weekend'>, today:
   });
 }
 
-const FONT = "'NanumSquareRound', sans-serif";
+const FONT = "'NanumSquareNeo', sans-serif";
 const [W, CELL, GAP, PAD] = [434, 62, 40, 44];
 
 /** 미팅할 수 없는 날만 그린다. 일정의 제목이나 시각은 받지도 그리지도 않는다. */

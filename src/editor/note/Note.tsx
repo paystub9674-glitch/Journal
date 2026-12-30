@@ -12,7 +12,7 @@ import { dropDraft, keepDraft, jsonOf } from '../../core/draft';
 import { docText, folderPath, type Note, type EventLink, type WebPage } from '../../core/model';
 import { isNative } from '../../core/native';
 import {
-  useStore, readSecret, toast, getState, reviveNote, forkCopy, setContent, setTitle, attach, addPaper, beginEditing, bring, fetchOpened, openHere, finishEditing, readAttachment, saveInk,
+  useStore, readSecret, toast, getState, reviveNote, forkCopy, setContent, setTitle, attach, addPaper, beginEditing, bring, fetchOpened, holdNote, finishEditing, readAttachment, saveInk,
   readPage, dropUnlinked, setTrashed, setSettings, awayFolder
 } from '../../core/store';
 import { Fence } from '../../ui/Fence';
@@ -326,13 +326,12 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
     const hide = () => void flush().then(() => (document.hidden ? dropUnlinked(id) : undefined));
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);
-    openHere.set(id, (openHere.get(id) ?? 0) + 1);
+    const shut = holdNote(id);
     return () => {
-      openHere.set(id, openHere.get(id)! - 1);
+      shut();
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', hide);
-      // 자리만 옮긴 것이면 아직 빈 메모라도 지우지 않는다
-      void flush().then(() => (openHere.get(id) ? undefined : finishEditing(id, isNew))).then(() => webSoon());
+      void flush().then(() => finishEditing(id, isNew)).then(() => webSoon());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

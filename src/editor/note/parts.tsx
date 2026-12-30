@@ -13,7 +13,7 @@ import { PopButton } from '../../ui/Popover';
 import { useSnug } from '../../ui/snug';
 
 /** 뒤로 가기 단추 옆의 폴더 고르기. 끌어다 놓기 어려운 화면에서도 한 번에 옮긴다. */
-/** 메모가 든 폴더와 그 옆의 단추. 자리가 모자라면 위 폴더의 이름, 그림 순서로 빼고, 그래도 폴더 이름을 다 적지 못하면 ∨만 남긴다. */
+/** 메모가 든 폴더와 그 옆의 단추. 자리가 모자라면 위 폴더의 이름, 그림 순서로 빼고, 그래도 폴더 이름을 다 적지 못하면 그림 하나만 남긴다. */
 export function Place({ note, children }: { note: Note; children?: ReactNode }) {
   const folders = useStore((s) => s.meta.folders);
   const path = folderPath(folders, note.folderId);

@@ -23,6 +23,7 @@
     <string name="share_saved">Journal Inbox에 저장했습니다</string>
     <string name="share_empty">저장할 내용이 없습니다</string>
     <string name="share_failed">Journal에 저장하지 못했습니다</string>
+    <string name="window">새 창</string>
     <string name="quick">빠른 메모</string>
     <string name="quick_save">Inbox에 저장</string>
     <string name="quick_close">닫기</string>

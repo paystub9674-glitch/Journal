@@ -203,6 +203,24 @@ describe('되살리기', () => {
     await d.backup.restoreBackup(await d.backup.openBackup(file, PW), null, () => {});
     expect((await sym.loadSymbols()).list.map((s) => ('gone' in s ? '-' : s.n))).toEqual(['고친 의자', '책상']);
   });
+  it('뺀 기본 블록과 최근에 쓴 것도 새 기기에 되살리고, 지금 쓰는 블록은 빼지 않는다', async () => {
+    const d = await device();
+    await filled(d);
+    let sym = await import('../src/core/symbols');
+    const one = (id: string) => ({ id, n: id, k: 'desk' as const, w: 4000, h: 2000, l: [[0, 0, 4000, 2000]], mm: 1800, at: 0 });
+    await sym.putSymbols([one('cad:f/d')], 10);
+    await sym.dropSymbols(['std:bed10', 'std:tree'], 10);
+    await sym.markUsed('cad:f/d', 20);
+    const { file } = await d.save();
+    const e = await device();
+    sym = await import('../src/core/symbols');
+    await sym.putSymbols([one('std:tree')], 5);
+    await e.load(file);
+    const { list } = await sym.loadSymbols();
+    expect(list.filter((s) => 'gone' in s && !s.in).map((s) => s.id)).toEqual(['std:bed10']);
+    expect(list.filter((s) => !('gone' in s)).map((s) => s.id)).toEqual(['cad:f/d', 'std:tree']);
+    expect(sym.recentOf(list)).toEqual(['cad:f/d']);
+  });
   it('되살린 메모와 첨부는 드롭박스에도 다시 올라간다', async () => {
     const a = await device();
     const ids = await filled(a);

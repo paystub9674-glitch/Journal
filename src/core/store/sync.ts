@@ -1,6 +1,7 @@
 /* 동기화 한 바퀴와 그 결과를 화면에 알리기 */
 import { sendAlert } from '../alerts';
-import { Dropbox, AuthLostError } from '../dropbox';
+import { kvGet } from '../db';
+import { Dropbox, AuthLostError, type Auth } from '../dropbox';
 import { quietly, tell, report } from '../errors';
 import { loadSafe } from '../keys';
 import type { Note } from '../model';
@@ -19,7 +20,7 @@ import { dropUnused } from './files';
 import { followAll } from './asked';
 import { checkFinished, dbx, online, setUnfinished, soon, syncNow, takeFlush } from './session';
 import { outgrow } from './enter';
-import { backHome, setGuest, showLeft, showSafe } from './safe';
+import { backHome, resafe, setGuest, showLeft, showSafe } from './safe';
 
 /** 내가 만든 프로그램이 보낸 알림을 메모에 적은 뒤에 부른다 */
 let onAlerted: (notes: Note[]) => void = () => {};
@@ -94,7 +95,14 @@ export async function runSync() {
     // 탭을 여러 개 열어도 동기화는 한 번에 하나만 한다
     const locks = globalThis.navigator?.locks;
     const all = takeFlush();
-    const { wiki, alerted, orders, mailed } = locks ? await locks.request('journal-sync', () => syncOnce(client, all, firstLook)) : await syncOnce(client, all, firstLook);
+    // 차례를 기다리는 사이 다른 창에서 연결을 끊었거나 바꿨으면 예전 연결로 하지 않는다
+    const go = async () => ((await kvGet<Auth>('auth'))?.refreshToken === client.auth.refreshToken ? syncOnce(client, all, firstLook) : null);
+    const got = await (locks ? locks.request('journal-sync', go) : go());
+    if (!got) {
+      set({ sync: { ...state.sync, status: 'idle' } });
+      return void resafe();
+    }
+    const { wiki, alerted, orders, mailed } = got;
     if (started === version) unsent.clear();
     await Promise.all([reload(), loadFeeds()]);
     if (mailed) toast(`메일의 PDF를 Inbox에 넣었습니다. 새 메모 ${mailed}개`);
