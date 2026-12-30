@@ -28,6 +28,7 @@ public class ResidentPlugin extends Plugin {
                 call.resolve(new JSObject()
                     .put("on", Resident.on(getContext())).put("live", ResidentService.running())
                     .put("wifi", Resident.wifi(getContext())).put("plugged", Resident.plugged(getContext()))
+                    .put("thaws", Resident.thaws(getContext(), System.currentTimeMillis()))
                     .put("folder", BackupFolder.state(getContext())));
             } catch (JSONException | RuntimeException e) {
                 call.reject("상주 기기의 상태를 읽지 못했습니다", e);

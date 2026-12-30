@@ -9,6 +9,7 @@ import { deviceName } from '../core/log';
 import { isResident, Resident } from '../core/native';
 import { BEACON, BEAT, backupDue, editOwn, readBeacon, readOwn, type Beacon, type Own } from '../core/resident';
 import { loadSafe } from '../core/keys';
+import { onMoved } from '../core/net';
 import { getState, init, online, setSyncedHandler, syncNow } from '../core/store';
 import { holdSync } from '../core/store/session';
 import { takeNativeFaults } from '../core/store/phone';
@@ -115,10 +116,19 @@ async function go() {
 declare global {
   interface Window { residentTick?: (t: Tick) => void }
 }
+/** 동기화가 나아가는 동안 멈추지 않았다고 알린다. 다른 화면이 끝나기를 기다리기만 할 때는 알리지 않아, 오래 막히면 서비스가 풀어 준다 */
+let told = 0;
+const alive = () => {
+  if (Date.now() - told < 10_000 && Date.now() >= told) return;
+  told = Date.now();
+  void Resident.alive();
+};
+
 async function start() {
   holdSync(true);
   holdGrab(true);
   followErrors();
+  onMoved(alive);
   setSyncedHandler(() => webSoon());
   if (!(await init())) return;
   window.residentTick = (t) => {

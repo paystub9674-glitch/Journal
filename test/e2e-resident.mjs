@@ -40,6 +40,7 @@ function fakeResident() {
       ready: async () => { window.did.ready = true; }, alive: async () => {},
       done: async (o) => { window.did.done.push(o.said); }, quit: async () => { window.did.quit++; write({ on: false, live: false }); },
       folder: async () => read().folder,
+      thaws: async () => read().thaws ?? { count: 0, last: 0 },
       open: async (o) => { if (window.did.fail) throw Object.assign(new Error('저장할 폴더에 파일을 만들지 못했습니다'), { code: 'IOException' }); window.did.open.push(o.name); parts = []; },
       write: async (o) => { parts.push(Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0))); },
       check: async () => { const u = all(); return { size: u.length, crc: window.did.spoil ? 1 : crc(u) }; },
@@ -229,6 +230,25 @@ await step('이상 감시', async () => {
   await synced(P);
   await tick(R, { ask: 'watch' });
   ok('한 기기에서 답하면 상주 기기도 따른다', await held() === 0, String(await held()));
+});
+
+await step('얼었다가 되살아난 일', async () => {
+  const thaw = (count) => P.evaluate((n) => window.box.write({ thaws: { count: n, last: Date.now() - 60000 } }), count);
+  const told = async () => { await tick(R, { ask: 'watch' }); await P.goto(HOME); await P.locator('article').first().waitFor({ timeout: 15000 }); await synced(P); return row(P, '상주 기기가 자주 멈춥니다').count(); };
+  await own(R, { told: {} });
+  let d = await setting(P, TAB);
+  ok('멈춘 적이 없으면 그 줄이 없다', await d.getByText('스스로 다시 시작함').count() === 0);
+  await thaw(2);
+  await d.getByText('스스로 다시 시작함: 지난 하루 2번').waitFor();
+  ok('몇 번이면 설정에만 보이고 할 일을 시키지 않는다', await d.getByText('절전 예외 앱').count() === 0);
+  ok('몇 번으로는 Inbox에 적지 않는다', await told() === 0);
+  await thaw(6);
+  d = await setting(P, TAB);
+  await d.getByText('스스로 다시 시작함: 지난 하루 6번').waitFor();
+  ok('잦으면 할 일을 알려 준다', await d.getByText('절전 예외 앱').isVisible());
+  await ph.shot('resident-07-thaws');
+  ok('잦으면 Inbox에 적는다', await told() === 1);
+  await thaw(0);
 });
 
 await step('백업 실패', async () => {

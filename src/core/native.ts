@@ -210,7 +210,9 @@ export interface BackupPlace {
   /** 만들어 둔 백업. 새것부터 */
   files: { name: string; size: number; at: number }[];
 }
-export interface ResidentState { on: boolean; live: boolean; wifi: boolean; plugged: boolean; folder: BackupPlace }
+/** 화면 뒤에서 얼어 상주 기기가 스스로 되살린 일. 지난 하루의 횟수와 마지막 때(없으면 0) */
+export interface Thaws { count: number; last: number }
+export interface ResidentState { on: boolean; live: boolean; wifi: boolean; plugged: boolean; thaws?: Thaws; folder: BackupPlace }
 interface ResidentPlugin {
   /* 앱 화면이 부르는 것 */
   state(): Promise<ResidentState>;
@@ -227,6 +229,7 @@ interface ResidentPlugin {
   /** 상주 기기를 그만둔다 */
   quit(): Promise<void>;
   folder(): Promise<BackupPlace>;
+  thaws(): Promise<Thaws>;
   open(o: { name: string }): Promise<void>;
   write(o: { data: string }): Promise<void>;
   check(): Promise<{ size: number; crc: number }>;

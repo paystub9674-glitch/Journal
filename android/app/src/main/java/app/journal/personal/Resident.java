@@ -17,6 +17,10 @@ import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * 상주 기기. 24시간 켜 둔 안드로이드 기기 한 대가 앱을 닫아 둔 동안에도 맡은 일(src/resident)을 한다.
@@ -56,6 +60,34 @@ final class Resident {
             // 배터리 제한을 풀지 않은 기기는 화면 뒤에서 다시 켤 수 없다. 눌러서 앱을 열면 켜진다
             say(c, c.getString(R.string.resident_stopped), c.getString(R.string.resident_stopped_text), false);
         }
+    }
+
+    /* ---------- 얼었다가 되살린 기록 ---------- */
+    private static final String THAWS = "residentThaws";
+
+    /** 지난 하루 동안 되살린 때 */
+    private static List<Long> recent(Context c, long now) {
+        List<Long> out = new ArrayList<>();
+        for (String s : Reminders.prefs(c).getString(THAWS, "").split(","))
+            if (s.matches("\\d{1,15}")) {
+                long t = Long.parseLong(s);
+                // 기기의 시계를 뒤로 돌린 것은 세지 않는다
+                if (t <= now && now - t < 24 * 3_600_000L) out.add(t);
+            }
+        return out;
+    }
+
+    static void thawed(Context c, long now) {
+        List<Long> all = recent(c, now);
+        all.add(now);
+        StringBuilder s = new StringBuilder();
+        for (long t : all) s.append(s.length() == 0 ? "" : ",").append(t);
+        Reminders.prefs(c).edit().putString(THAWS, s.toString()).apply();
+    }
+
+    static JSONObject thaws(Context c, long now) throws JSONException {
+        List<Long> all = recent(c, now);
+        return new JSONObject().put("count", all.size()).put("last", all.isEmpty() ? 0 : all.get(all.size() - 1));
     }
 
     private static PendingIntent wake(Context c) {

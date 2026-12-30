@@ -20,6 +20,7 @@ import androidx.annotation.VisibleForTesting;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import androidx.webkit.WebViewRenderProcess;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -37,8 +38,10 @@ import org.json.JSONObject;
  * 화면 없는 페이지. 앱 화면과 같은 주소(https://localhost)로 앱에 든 resident.html을 열므로 앱과 같은 메모를 본다.
  * 앱 화면의 Capacitor는 화면(Activity)이 있어야 하므로, 여기서는 맡은 일에 쓰는 것만 직접 이어 준다.
  */
-final class ResidentPage {
+final class ResidentPage implements Quiet {
     interface Host {
+        /** 페이지를 새로 여는 중이다 */
+        void loading();
         void ready();
         /** 일하는 중이다 */
         void alive();
@@ -52,7 +55,7 @@ final class ResidentPage {
     private static final String FILES = "/_capacitor_file_";
     /** 페이지가 부를 수 있는 것. src/core/native.ts의 이름과 같다 */
     private static final String[][] CALLS = {
-        {"Resident", "ready", "alive", "done", "quit", "folder", "open", "write", "check", "keep", "cancel"},
+        {"Resident", "ready", "alive", "done", "quit", "folder", "thaws", "open", "write", "check", "keep", "cancel"},
         {"WebPages", "get", "snap", "drop"},
         {"Reminders", "takeFaults", "doneFaults"}
     };
@@ -96,15 +99,33 @@ final class ResidentPage {
         web.loadUrl(HOME + "/resident.html");
     }
 
-    boolean ready() {
+    @Override
+    public boolean ready() {
         return ready;
     }
 
-    void tick(JSONObject what) {
+    @Override
+    public void tick(JSONObject what) {
         if (ready && !closed) web.evaluateJavascript("window.residentTick&&residentTick(" + what + ")", null);
     }
 
-    void close() {
+    @Override
+    public void probe(Runnable answer) {
+        if (!closed) web.evaluateJavascript("1", (v) -> { if (!closed) answer.run(); });
+    }
+
+    /**
+     * 페이지를 그리는 쪽을 끝낸다. 얼어 있어도 끝난다. 앱 화면도 같은 쪽을 쓰므로 함께 사라지고, 그 일은 MainActivity.revive가 받는다.
+     */
+    @Override
+    public boolean terminate() {
+        if (closed || !WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)) return false;
+        WebViewRenderProcess r = WebViewCompat.getWebViewRenderProcess(web);
+        return r != null && r.terminate();
+    }
+
+    @Override
+    public void close() {
         if (closed) return;
         closed = true;
         PageSnap.stop(c);
@@ -177,6 +198,9 @@ final class ResidentPage {
                 break;
             case "Resident.folder":
                 on(disk, reply, id, "저장할 폴더를 읽지 못했습니다", () -> BackupFolder.state(c));
+                break;
+            case "Resident.thaws":
+                on(disk, reply, id, "", () -> Resident.thaws(c, System.currentTimeMillis()));
                 break;
             case "Resident.open":
                 on(disk, reply, id, "저장할 폴더에 파일을 만들지 못했습니다", () -> { folder.open(o.getString("name")); return null; });
@@ -305,6 +329,7 @@ final class ResidentPage {
         public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
             // 다른 화면에서 로그인을 바꾸면 페이지가 스스로 새로 열리기도 한다
             ready = false;
+            if (!closed) host.loading();
         }
 
         @Override

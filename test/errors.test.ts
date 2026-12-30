@@ -31,6 +31,14 @@ const collect = () => {
   return got;
 };
 
+describe('얼었다가 녹은 화면', () => {
+  it('이미 읽은 트랜잭션을 되돌렸다는 뒷소식만 거른다', () => {
+    expect(E.echo(new DOMException('Transaction timed out due to inactivity.', 'TimeoutError'))).toBe(true);
+    for (const e of [new DOMException('signal timed out', 'TimeoutError'), new DOMException('x', 'QuotaExceededError'), new Error('Transaction timed out due to inactivity.'), bug(), null, 'TimeoutError'])
+      expect(E.echo(e)).toBe(false);
+  });
+});
+
 describe('가리기', () => {
   it('메모의 글과 비밀이 될 수 있는 것을 남기지 않는다', () => {
     for (const [raw, gone] of [

@@ -3,8 +3,8 @@ import { Check } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { tell } from '../../core/errors';
 import { deviceId } from '../../core/hand';
-import { isNative, Native, Resident, type NativeStatus, type ResidentState } from '../../core/native';
-import { CYCLES, cycleName, editOwn, KEEP, readOwn, SILENT, type Beacon, type Own } from '../../core/resident';
+import { isNative, Native, Resident, type NativeStatus, type ResidentState, type Thaws } from '../../core/native';
+import { CYCLES, cycleName, editOwn, KEEP, OFTEN, readOwn, SILENT, type Beacon, type Own } from '../../core/resident';
 import { forgetResident, residentNow, setResident, toast, useStore } from '../../core/store';
 import { size } from '../BackupPart';
 import { ensureNotifications } from '../notify';
@@ -82,6 +82,8 @@ export function ResidentPart() {
   );
 }
 
+const thawed = (t: Thaws) => `화면 뒤에서 멈춰 스스로 다시 시작함: 지난 하루 ${t.count}번, 마지막 ${when(t.last)}`;
+
 /** 멈추지 않고 일할 수 있는지 */
 function Ready({ st }: { st: ResidentState }) {
   const [n, setN] = useState<NativeStatus | null>(null);
@@ -98,6 +100,7 @@ function Ready({ st }: { st: ResidentState }) {
       <Line ok={st.wifi} good="Wi-Fi 연결됨" bad="Wi-Fi에 연결되어 있지 않아 쉬고 있습니다" />
       <Line ok={st.plugged} good="충전기 연결됨" bad="충전기를 연결해 두세요. 배터리만으로는 5분에 한 번 일합니다" />
       <Line ok={n.batteryFree} good="배터리 제한 없음" bad="배터리 절약 때문에 멈출 수 있습니다" fix={() => void Native.askBattery()} />
+      {!!st.thaws?.count && <Line ok={st.thaws.count <= OFTEN} good={thawed(st.thaws)} bad={`${thawed(st.thaws)}. 기기의 설정 앱 위쪽의 돋보기에서 ‘절전 예외 앱’을 찾아 Journal을 넣어 주세요`} />}
       <Line ok={n.notifications} good="알림 표시 허용됨" bad="알림 표시가 꺼져 있습니다" fix={() => void Native.askNotifications().then(setN)} />
     </>
   );

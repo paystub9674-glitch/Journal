@@ -50,7 +50,7 @@ describe('백업할 때', () => {
 const facts = (p: Partial<Facts> = {}): Facts => ({
   now: NOW, app: '9.0.0', agent: 'Android 15', own: own({ backup: kept(NOW - DAY), synced: NOW - HOUR }),
   place: { path: '백업', card: true, ok: true, files: [] }, sync: { status: 'idle', message: '', at: NOW }, need: false,
-  bad: [], lost: { files: 0, notes: 0 }, gone: { count: 0, since: NOW - HOUR, by: [] }, held: 0, old: [], ...p
+  bad: [], lost: { files: 0, notes: 0 }, gone: { count: 0, since: NOW - HOUR, by: [] }, held: 0, thaws: { count: 0, last: 0 }, old: [], ...p
 });
 const keys = (p: Partial<Facts>) => troubles(facts(p)).map((t) => t.key);
 
@@ -72,6 +72,7 @@ describe('이상 감시', () => {
       ['bad', { bad: [{ path: '/journal/notes/a.json', at, why: '읽을 수 없는 파일' }] }],
       ['lost', { lost: { files: 2, notes: 1 } }],
       ['held', { held: 12 }],
+      ['frozen', { thaws: { count: 6, last: NOW - HOUR } }],
       ['gone', { gone: { count: 11, since: NOW - HOUR, by: [{ name: '크롬', count: 11 }] } }],
       ['old', { old: [{ name: '태블릿', app: '8.7.2', seen: NOW }] }]
     ];
@@ -93,6 +94,7 @@ describe('이상 감시', () => {
     expect(keys({ own: own({ fails: 1, tried: NOW }) })).toEqual([]);
     expect(keys({ sync: { status: 'error', message: 'x', at: NOW } })).toEqual([]);
     expect(keys({ bad: [{ path: 'x', at: NOW - HOUR, why: '' }] })).toEqual([]);
+    expect(keys({ thaws: { count: 5, last: NOW } })).toEqual([]);
     expect(keys({ gone: { count: 10, since: NOW - HOUR, by: [] } })).toEqual([]);
   });
   it('볼 곳에 적은 파일이 모두 있다', async () => {

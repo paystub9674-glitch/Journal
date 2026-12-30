@@ -17,6 +17,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 import org.json.JSONException;
@@ -30,23 +31,32 @@ public class ResidentService extends Service implements ResidentPage.Host {
     /** 전원에 꽂혀 있을 때와 아닐 때 일하는 간격 */
     private static final long PLUGGED = 30_000;
     private static final long BATTERY = 5 * 60_000;
-    /** 이만큼 소식이 없으면 페이지가 멈춘 것으로 본다. 백업하는 동안에는 한 걸음마다 소식을 보낸다. */
-    private static final long SILENT = 10 * 60_000;
     /** 오래 열어 둔 페이지는 하루에 한 번 새로 연다 */
     private static final long OLD = 24 * 3_600_000L;
     /** Wi-Fi가 끊긴 채 이만큼 지나면 페이지를 닫아 메모리를 비운다 */
     private static final long ALONE = 15 * 60_000;
     /** 페이지가 거듭 죽으면 다시 여는 간격을 늘린다 */
     private static final long[] RETRY = {60_000, 5 * 60_000, 30 * 60_000};
+    /** 멈춘 것 같으면 이만큼 더 기다려 본다. 기기가 막 깨어나 밀린 답이 오는 중일 수 있다 */
+    private static final long SURE = 10_000;
+    /** 앱 화면을 떠난 지 이만큼 지나야 앱 화면까지 함께 닫는다 */
+    private static final long AWAY = 3 * 60_000;
+    /** 되살려도 멈추면 앱을 통째로 다시 시작한다. 되풀이하지 않게 이만큼에 한 번만 한다 */
+    private static final long RESTART = 6 * 3_600_000L;
+    private static final String RESTARTED = "residentRestarted";
+
+    /** 시험에서 바꿔 끼운다 */
+    @VisibleForTesting static Quiet.Opener opener = ResidentPage::new;
+    @VisibleForTesting static Runnable exit = () -> Runtime.getRuntime().exit(0);
 
     private static ResidentService live;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock awake;
-    @Nullable private ResidentPage page;
-    /** 페이지를 연 때, 마지막으로 소식을 들은 때, Wi-Fi가 끊긴 때 */
+    @Nullable private Quiet page;
+    private final Pulse pulse = new Pulse();
+    /** 페이지를 연 때, Wi-Fi가 끊긴 때 */
     private long opened;
-    private long heard;
     private long lost;
     /** 페이지가 일하는 중 */
     private boolean busy;
@@ -163,7 +173,7 @@ public class ResidentService extends Service implements ResidentPage.Host {
         Resident.arm(this);
         soon(plugged ? PLUGGED : BATTERY);
         // 전원에 꽂혀 있으면 잠들지 않게 한다. 아니면 한 번 일할 만큼만 깨어 있는다.
-        awake.acquire(plugged ? SILENT : 3 * 60_000);
+        awake.acquire(plugged ? 10 * 60_000 : 3 * 60_000);
         if (!wifi) {
             if (lost == 0) lost = now;
             tell(getString(R.string.resident_wifi));
@@ -174,21 +184,23 @@ public class ResidentService extends Service implements ResidentPage.Host {
             return;
         }
         lost = 0;
-        if (page != null && busy && now - heard > SILENT) {
-            failed("응답하지 않음");
+        if (page != null && pulse.ask(now)) page.probe(pulse::answer);
+        if (page != null && pulse.stuck(now, busy)) {
+            h.postDelayed(sure, SURE);
             return;
         }
         if (page != null && !busy && now - opened > OLD && !MainActivity.shown()) shut();
         if (page == null) {
             if (now < rest) return;
             try {
-                page = new ResidentPage(this, this);
+                page = opener.open(this, this);
             } catch (RuntimeException e) {
                 // WebView를 업데이트하는 중이거나 이 기기의 것이 너무 낮다
                 failed(e.getMessage());
                 return;
             }
-            opened = heard = now;
+            opened = now;
+            pulse.load(now);
             // 페이지가 준비되면 ready를 부른다
             busy = true;
             return;
@@ -197,7 +209,7 @@ public class ResidentService extends Service implements ResidentPage.Host {
         String x = asked;
         asked = "";
         // 일하는 중이면 끝난 다음에 이어서 한다. 페이지가 겹치지 않게 막는다
-        if (!busy) heard = now;
+        if (!busy) pulse.work(now);
         busy = true;
         page.tick(what(true, plugged, x));
     }
@@ -221,6 +233,53 @@ public class ResidentService extends Service implements ResidentPage.Host {
         busy = false;
     }
 
+    private final Runnable sure = this::sure;
+    /** 그리는 쪽을 일부러 끝내는 중이다 */
+    private boolean ending;
+
+    /** 정말 멈췄는지 한 번 더 보고 되살린다 */
+    private void sure() {
+        long now = SystemClock.elapsedRealtime();
+        if (page == null || !pulse.stuck(now, busy)) return;
+        if (pulse.refused()) {
+            failed("페이지를 시작하지 못함");
+            return;
+        }
+        if (MainActivity.near(now, AWAY)) {
+            // 보고 있는 화면은 건드리지 않는다. 페이지만 새로 열고, 화면을 떠난 뒤에도 멈춰 있으면 그때 되살린다
+            shut();
+            rest = now + RETRY[0];
+            tell(getString(R.string.resident_again));
+            return;
+        }
+        int row = pulse.again();
+        MainActivity.expect();
+        ending = true;
+        boolean ended = page.terminate();
+        ending = false;
+        shut();
+        tell(getString(R.string.resident_again));
+        if (ended && row == 1) {
+            // 흔한 일이다. 세어 두었다가 잦으면 이상 감시가 알린다
+            Resident.thawed(this, System.currentTimeMillis());
+            rest = 0;
+            soon(2000);
+            return;
+        }
+        Faults.keep(this, "상주 기기의 페이지", new IllegalStateException("다시 시작해도 응답하지 않음"));
+        rest = now + RETRY[Math.min(row, RETRY.length - 1)];
+        // 서비스는 안드로이드가 다시 켜고(START_STICKY), 그러지 않아도 걸어 둔 알람이 켠다
+        if (restarts(System.currentTimeMillis())) exit.run();
+    }
+
+    /** 앱을 통째로 다시 시작해도 되는지. 되면 적어 둔다 */
+    private boolean restarts(long now) {
+        long last = Reminders.prefs(this).getLong(RESTARTED, 0);
+        if (last <= now && now - last < RESTART) return false;
+        // 곧바로 꺼지므로 다 적힐 때까지 기다린다
+        return Reminders.prefs(this).edit().putLong(RESTARTED, now).commit();
+    }
+
     private void failed(String why) {
         Faults.keep(this, "상주 기기의 페이지", new IllegalStateException(why));
         shut();
@@ -237,19 +296,27 @@ public class ResidentService extends Service implements ResidentPage.Host {
 
     /* ---------- 페이지가 부르는 것 ---------- */
     @Override
+    public void loading() {
+        pulse.load(SystemClock.elapsedRealtime());
+        busy = true;
+    }
+
+    @Override
     public void ready() {
+        pulse.ready(SystemClock.elapsedRealtime());
         busy = false;
         soon(0);
     }
 
     @Override
     public void alive() {
-        heard = SystemClock.elapsedRealtime();
+        pulse.news(SystemClock.elapsedRealtime());
     }
 
     @Override
     public void done(String said) {
         alive();
+        pulse.done();
         busy = false;
         fails = 0;
         if (!said.isEmpty()) tell(said);
@@ -259,7 +326,7 @@ public class ResidentService extends Service implements ResidentPage.Host {
 
     @Override
     public void gone(String why) {
-        failed(why);
+        if (!ending) failed(why);
     }
 
     /** 다른 기기를 상주 기기로 정했거나 로그아웃했다 */

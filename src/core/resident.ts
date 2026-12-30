@@ -1,6 +1,6 @@
 import { kvGet, kvUpdate } from './db';
 import { DbxError, type Dropbox } from './dropbox';
-import type { BackupPlace } from './native';
+import type { BackupPlace, Thaws } from './native';
 import { fixBeacon, fixOwn, readJson } from './shape';
 import { newer } from './version';
 
@@ -140,11 +140,15 @@ export interface Facts {
   gone: { count: number; since: number; by: { name: string; count: number }[] };
   /** 드롭박스에서 한꺼번에 없어져 지울지 묻고 있는 메모의 수 */
   held: number;
+  /** 화면 뒤에서 얼어 스스로 되살린 일 */
+  thaws: Thaws;
   /** 이 기기보다 옛 버전을 쓰는 기기 */
   old: { name: string; app: string; seen: number }[];
 }
 /** 짧은 때에 이만큼 넘게 없어지면 알린다 */
 export const MANY = 10;
+/** 하루에 이만큼 넘게 얼면 알린다 */
+export const OFTEN = 5;
 /** 같은 문제는 이만큼 지나야 다시 알린다 */
 const WEEK = 7 * DAY;
 
@@ -211,6 +215,10 @@ export function troubles(f: Facts): Trouble[] {
   if (f.gone.count > MANY)
     add('gone', '메모가 한꺼번에 없어졌습니다', `${clock(f.gone.since)}부터 ${clock(f.now)} 사이에 메모 ${f.gone.count}개가 지워졌습니다. 직접 지웠으면 이 메모는 그냥 두어도 됩니다. 지운 기억이 없으면 Deleted에서 되살리고, 거기에 없으면 Setting > 찾기와 복구의 ‘사라진 메모 찾기’를 써 주세요.`, 'src/core/log.ts, src/core/sync/gone.ts',
       `없어진 메모: ${f.gone.count}개`, ...f.gone.by.map((b) => `지운 기기: ${b.name} ${b.count}개`));
+
+  if (f.thaws.count > OFTEN)
+    add('frozen', '상주 기기가 자주 멈춥니다', `지난 하루 동안 화면 뒤에서 ${f.thaws.count}번 멈춰 스스로 다시 시작했습니다. 메모와 백업에는 문제가 없습니다. 그 기기의 설정 앱 위쪽의 돋보기에서 ‘절전 예외 앱’을 찾아 Journal을 넣어 주세요.`,
+      'android/app/src/main/java/app/journal/personal/ResidentService.java의 sure, Pulse.java', `지난 하루에 되살린 수: ${f.thaws.count}, 마지막 ${clock(f.thaws.last)}`);
 
   if (f.old.length)
     add('old', '옛 버전을 쓰는 기기가 있습니다', `${f.old.map((d) => `${d.name}(${d.app || '8.0 이하'})`).join(', ')}에서 옛 버전의 Journal을 쓰고 있습니다. 옛 버전은 지운 메모를 30일 만에 완전히 지우는 등 지금과 다르게 움직입니다. 그 기기에서 웹은 새로 고침, 앱은 새 APK 설치를 해 주세요. 이제 쓰지 않는 기기이면 그냥 두어도 됩니다.`, 'src/core/log.ts의 readLogs',

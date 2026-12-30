@@ -63,7 +63,7 @@ export async function watch(all = false): Promise<number> {
     ? await goneNotes(now, () => Promise.resolve(logs.map((l) => ({ name: l.name, count: new Set(l.list.filter((x) => x.at >= since && (x.what === 'trash' || x.what === 'erase')).map((x) => x.id)).size })).filter((x) => x.count)))
     : { count: 0, since: now, by: [] };
   const facts: Facts = {
-    now, app: __APP__, agent: navigator.userAgent, own, place: await Resident.folder(),
+    now, app: __APP__, agent: navigator.userAgent, own, place: await Resident.folder(), thaws: await Resident.thaws(),
     sync: { status: s.sync.status, message: mask(s.sync.message), at: s.sync.at }, need: !!s.safe.need,
     bad: s.bad.map((b) => ({ path: mask(b.path), at: b.at, why: mask(b.why) })), lost, gone, held: s.held && !s.held.answer ? s.held.ids.length : 0, old: oldOnes(logs, __APP__, now)
   };

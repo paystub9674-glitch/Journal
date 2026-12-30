@@ -104,6 +104,40 @@ describe('열지 못했을 때', () => {
   });
 });
 
+describe('브라우저가 트랜잭션을 되돌렸을 때', () => {
+  /** 화면이 뒤에서 얼어 있던 사이 되돌려진 것처럼, 적던 트랜잭션을 없던 일로 하고 그 오류를 준다 */
+  const undo = async (db: Db, times: number, name = 'TimeoutError') => {
+    await db.db();
+    const raw = (globalThis as unknown as { IDBObjectStore: { prototype: { put: (...a: unknown[]) => unknown } } }).IDBObjectStore.prototype;
+    const put = raw.put;
+    let left = times;
+    vi.spyOn(raw, 'put').mockImplementation(function (this: { transaction: IDBTransaction }, ...a: unknown[]) {
+      if (left-- <= 0) return put.apply(this, a);
+      this.transaction.abort();
+      throw new DOMException('Transaction timed out due to inactivity.', name);
+    });
+  };
+  it('한 번 더 해서 잃지 않고, 두 번 적히지도 않는다', async () => {
+    for (const name of ['TimeoutError', 'AbortError']) {
+      const db = await load();
+      await db.kvSet('n', 1);
+      await undo(db, 1, name);
+      expect(await db.kvUpdate<number>('n', 0, (n) => n + 1)).toBe(2);
+      vi.restoreAllMocks();
+      expect(await db.kvGet('n')).toBe(2);
+    }
+  });
+  it('또 되돌리면 알 수 있는 말로 알리고, 있던 것은 그대로다', async () => {
+    const db = await load();
+    await db.putRecs([note('n1', '처음')]);
+    await undo(db, 9);
+    const e = (await fail(db.updateRec('n1', (r) => ({ ...r!, note: { ...r!.note, title: '고침' } })))) as Error & { why?: string };
+    expect([e.name, e.why]).toEqual(['StoreError', 'slow']);
+    vi.restoreAllMocks();
+    expect((await db.getRec('n1'))!.note.title).toBe('처음');
+  });
+});
+
 describe('공간이 모자랄 때', () => {
   const full = (db: Db, times: number) => {
     let left = times;

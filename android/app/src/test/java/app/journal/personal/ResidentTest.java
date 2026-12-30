@@ -27,7 +27,10 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsProvider;
@@ -39,17 +42,21 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.zip.CRC32;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowNetworkCapabilities;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -188,6 +195,12 @@ public class ResidentTest {
         if (!WorkManager.isInitialized()) WorkManager.initialize(c, new Configuration.Builder().build());
         card = Files.createTempDirectory("card").toFile();
         Disk.out = Disk.full = false;
+    }
+
+    @After
+    public void tearDown() {
+        ResidentService.opener = ResidentPage::new;
+        ResidentService.exit = () -> Runtime.getRuntime().exit(0);
     }
 
     private Uri plug() {
@@ -358,5 +371,229 @@ public class ResidentTest {
         assertEquals("text/html", ResidentPage.typeOf("/resident.html"));
         assertEquals("text/javascript", ResidentPage.typeOf("/assets/a.b.js"));
         assertEquals("application/octet-stream", ResidentPage.typeOf("/x"));
+    }
+
+    /* ---------- 화면 뒤에서 얼었을 때 ---------- */
+    /** 앱 화면과 상주 페이지가 함께 쓰는 그리는 쪽. 얼어 있으면 무엇을 해도 답이 없다 */
+    private static final class Fake implements Quiet {
+        static boolean frozen, killable;
+        static int opened, killed, ticks;
+        /** 일을 받고 마치지 않는다, 살아 있지만 준비되지 않는다 */
+        static boolean hangs, refuses;
+        static Fake last;
+        final ResidentPage.Host host;
+        boolean ready, closed;
+
+        Fake(Context c, ResidentPage.Host host) {
+            this.host = host;
+            last = this;
+            opened++;
+            if (!frozen && !refuses) new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (closed || frozen) return;
+                ready = true;
+                host.ready();
+            }, 2000);
+        }
+
+        static void reset() {
+            frozen = hangs = refuses = false;
+            killable = true;
+            opened = killed = ticks = 0;
+        }
+
+        @Override
+        public boolean ready() {
+            return ready;
+        }
+
+        @Override
+        public void tick(JSONObject what) {
+            if (frozen) return;
+            ticks++;
+            if (!hangs) host.done("동기화와 이상 감시를 하고 있습니다");
+        }
+
+        @Override
+        public void probe(Runnable answer) {
+            if (!frozen) new Handler(Looper.getMainLooper()).post(answer);
+        }
+
+        @Override
+        public boolean terminate() {
+            if (!killable) return false;
+            killed++;
+            frozen = hangs = false;
+            host.gone("일부러 끝냈다");
+            return true;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    private int exits;
+
+    private ServiceController<ResidentService> night() {
+        Fake.reset();
+        exits = 0;
+        ResidentService.opener = Fake::new;
+        ResidentService.exit = () -> exits++;
+        ConnectivityManager m = c.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities k = ShadowNetworkCapabilities.newInstance();
+        shadowOf(k).addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
+        shadowOf(k).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        shadowOf(m).setNetworkCapabilities(m.getActiveNetwork(), k);
+        c.sendStickyBroadcast(new Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_AC));
+        Reminders.prefs(c).edit().putBoolean("resident", true).commit();
+        return Robolectric.buildService(ResidentService.class).create().startCommand(0, 1);
+    }
+
+    private static void pass(long seconds) {
+        for (long i = 0; i < seconds; i += 5) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
+    }
+
+    private int faults() {
+        return Faults.take(c).length();
+    }
+
+    private long thaws() throws Exception {
+        return Resident.thaws(c, System.currentTimeMillis()).getInt("count");
+    }
+
+    @Test
+    public void 화면_뒤에서_얼면_그리는_쪽을_새로_시작해_이어서_일한다() throws Exception {
+        int was = faults();
+        ServiceController<ResidentService> s = night();
+        pass(600);
+        assertEquals("잘 돌면 페이지는 하나다", 1, Fake.opened);
+        assertTrue(Fake.ticks > 15);
+        assertEquals(0, Fake.killed);
+        Fake.frozen = true;
+        int ticks = Fake.ticks;
+        pass(180);
+        assertEquals("3분 안에 되살린다", 1, Fake.killed);
+        pass(120);
+        assertTrue("이어서 일한다", Fake.ticks > ticks);
+        assertEquals(1, thaws());
+        assertEquals("한 번 언 것은 오류로 남기지 않는다", was, faults());
+        // 다시 얼어도 또 되살린다
+        for (int i = 2; i <= 4; i++) {
+            Fake.frozen = true;
+            pass(300);
+            assertEquals(i, Fake.killed);
+        }
+        assertEquals(4, thaws());
+        assertEquals(was, faults());
+        assertEquals(0, exits);
+        s.destroy();
+    }
+
+    @Test
+    public void 일이_막혀_있기만_해도_오래되면_풀어_준다() throws Exception {
+        ServiceController<ResidentService> s = night();
+        pass(60);
+        // 얼지는 않았지만 앱 화면이 자물쇠를 쥔 채 멈춰 기다리기만 한다
+        Fake.hangs = true;
+        pass(8 * 60);
+        assertEquals("동기화가 오래 걸리는 것일 수 있어 기다린다", 0, Fake.killed);
+        pass(4 * 60);
+        assertEquals(1, Fake.killed);
+        s.destroy();
+    }
+
+    @Test
+    public void 시작하지_못한_것은_언_것과_가려_간격을_두고_다시_해_본다() throws Exception {
+        int was = faults();
+        for (boolean plugged : new boolean[] {true, false}) {
+            ServiceController<ResidentService> s = night();
+            if (!plugged) c.sendStickyBroadcast(new Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, 0));
+            pass(20);
+            Fake.refuses = true;
+            // 페이지가 스스로 새로 열리다 멈췄다
+            Fake.last.ready = false;
+            Fake.last.host.loading();
+            pass(3600);
+            assertEquals("살아 있는 화면은 끝내지 않는다", 0, Fake.killed);
+            assertEquals(0, exits);
+            assertTrue("다시 해 보되 잇달아 하지 않는다", Fake.opened >= 3 && Fake.opened <= 6);
+            Fake.refuses = false;
+            int ticks = Fake.ticks;
+            pass(40 * 60);
+            assertTrue(Fake.ticks > ticks);
+            s.destroy();
+        }
+        assertTrue("오류로 남긴다", faults() > was);
+    }
+
+    @Test
+    public void 배터리로_드문드문_깨어도_언_것을_알아챈다() throws Exception {
+        ServiceController<ResidentService> s = night();
+        c.sendStickyBroadcast(new Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, 0));
+        pass(3 * 3600);
+        assertEquals("멀쩡한 것을 끝내지 않는다", 0, Fake.killed);
+        Fake.frozen = true;
+        pass(16 * 60);
+        assertEquals(1, Fake.killed);
+        s.destroy();
+    }
+
+    @Test
+    public void 보고_있는_화면은_건드리지_않는다() throws Exception {
+        ServiceController<ResidentService> s = night();
+        ReflectionHelpers.setStaticField(MainActivity.class, "shown", true);
+        try {
+            pass(60);
+            Fake.frozen = true;
+            pass(20 * 60);
+            assertEquals(0, Fake.killed);
+            assertTrue("페이지만 새로 연다", Fake.opened > 1);
+            ReflectionHelpers.setStaticField(MainActivity.class, "shown", false);
+            ReflectionHelpers.setStaticField(MainActivity.class, "left", SystemClock.elapsedRealtime());
+            pass(120);
+            assertEquals("방금 떠났으면 기다린다", 0, Fake.killed);
+            pass(8 * 60);
+            assertEquals(1, Fake.killed);
+        } finally {
+            ReflectionHelpers.setStaticField(MainActivity.class, "shown", false);
+            ReflectionHelpers.setStaticField(MainActivity.class, "left", -1L);
+        }
+        s.destroy();
+    }
+
+    @Test
+    public void 되살리지_못하면_알리고_앱을_한_번만_다시_시작한다() throws Exception {
+        int was = faults();
+        ServiceController<ResidentService> s = night();
+        pass(60);
+        Fake.killable = false;
+        Fake.frozen = true;
+        pass(4 * 60);
+        assertEquals(1, exits);
+        assertTrue(faults() > was);
+        assertEquals("되살리지 못한 것은 되살린 수에 넣지 않는다", 0, thaws());
+        pass(3 * 3600);
+        assertEquals("여섯 시간에 한 번만 한다", 1, exits);
+        // 풀리면 스스로 이어서 일한다
+        Fake.frozen = false;
+        int ticks = Fake.ticks;
+        pass(40 * 60);
+        assertTrue(Fake.ticks > ticks);
+        s.destroy();
+    }
+
+    @Test
+    public void 되살린_기록은_하루치만_센다() throws Exception {
+        long now = 1_800_000_000_000L, hour = 3_600_000L;
+        Reminders.prefs(c).edit().remove("residentThaws").commit();
+        assertEquals(0, Resident.thaws(c, now).getInt("count"));
+        for (int i = 30; i >= 0; i--) Resident.thawed(c, now - i * hour);
+        assertEquals(24, Resident.thaws(c, now).getInt("count"));
+        assertEquals(now, Resident.thaws(c, now).getLong("last"));
+        assertEquals(0, Resident.thaws(c, now + 25 * hour).getInt("count"));
+        // 시계를 뒤로 돌렸거나 값이 깨져 있어도 멈추지 않는다
+        Reminders.prefs(c).edit().putString("residentThaws", "x,,99999999999999999999," + now).commit();
+        assertEquals(1, Resident.thaws(c, now).getInt("count"));
     }
 }

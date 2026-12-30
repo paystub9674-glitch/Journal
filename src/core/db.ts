@@ -156,7 +156,12 @@ export function lose(d: Base, e: unknown): boolean {
 const nameOf = (e: unknown) => (e as { name?: string } | null)?.name;
 
 /**
- * 저장소에 하는 일은 모두 여기를 거친다. 연결이 끊겨 있으면 새로 열어 한 번 더 하고,
+ * 브라우저가 되돌린 트랜잭션인지. 화면이 뒤에서 얼어 있으면 끝맺지 못한 트랜잭션이 다른 화면을 막으므로 브라우저가 되돌리고,
+ * 녹은 다음에 그 소식(TimeoutError, 딸린 일에는 AbortError)이 온다.
+ */
+const undone = (e: unknown) => nameOf(e) === 'TimeoutError' || nameOf(e) === 'AbortError';
+/**
+ * 저장소에 하는 일은 모두 여기를 거친다. 연결이 끊겨 있으면 새로 열어 한 번 더 하고, 브라우저가 되돌렸으면 한 번 더 하고,
  * 공간이 모자라면 언제든 다시 받을 수 있는 Drive 파일을 비우고 한 번 더 한다.
  * 도중에 실패한 트랜잭션은 통째로 없던 일이 되므로 다시 해도 두 번 적히지 않는다.
  */
@@ -166,8 +171,9 @@ export async function run<T>(fn: (d: Base) => Promise<T>): Promise<T> {
     try {
       return await fn(d);
     } catch (e) {
-      if (i) throw e;
-      if (!lose(d, e) && !(nameOf(e) === 'QuotaExceededError' && (await relieve(d)))) throw e;
+      // 또 되돌렸으면 까닭을 알 수 있는 말로 바꾼다. 읽고 남은 뒷소식과 헷갈리지 않게 한다(errors.ts의 echo)
+      if (i) throw undone(e) ? new StoreError('slow', e) : e;
+      if (!undone(e) && !lose(d, e) && !(nameOf(e) === 'QuotaExceededError' && (await relieve(d)))) throw e;
     }
   }
 }

@@ -356,6 +356,12 @@ export function textOf(f: Fault): string {
   ].join('\n');
 }
 
+/**
+ * 화면이 뒤에서 얼었다가 녹으면, 이미 다 읽은 트랜잭션을 브라우저가 되돌렸다는 소식이 뒤늦게 온다. 받을 곳이 없을 뿐 잃은 것은 없다.
+ * 하던 일이 정말 되돌려졌으면 부른 쪽이 따로 알고 다시 한다(db.ts의 run).
+ */
+export const echo = (e: unknown): boolean => e instanceof DOMException && e.name === 'TimeoutError' && /transaction/i.test(e.message);
+
 /** 놓친 오류를 모두 듣는다 */
 export function followErrors(): void {
   window.addEventListener('error', (e) => {
@@ -363,5 +369,5 @@ export function followErrors(): void {
     if (e.error !== undefined && e.error !== null) report(e.error, '놓친 오류');
     else if (e.message) report(Object.assign(new Error(e.message), { stack: `at ${e.filename}:${e.lineno}:${e.colno}` }), '놓친 오류');
   });
-  window.addEventListener('unhandledrejection', (e) => report(e.reason, '놓친 오류(기다리던 일)'));
+  window.addEventListener('unhandledrejection', (e) => { if (!echo(e.reason)) report(e.reason, '놓친 오류(기다리던 일)'); });
 }
