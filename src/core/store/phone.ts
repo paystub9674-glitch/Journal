@@ -5,7 +5,7 @@ import { dayKey, addDays } from '../dates';
 import { report, quietly, receive, flush } from '../errors';
 import { feedEvents, type FeedEvent } from '../ics';
 import { shownBy, liveFeeds } from '../phonecal';
-import { isNative, isResident, Native, nativeItems, Resident, nativeAlerts, indexItems, nativeLearned, widgetData, nativeAuth, Lock, type Go } from '../native';
+import { isNative, Native, nativeItems, nativeAlerts, indexItems, nativeLearned, widgetData, nativeAuth, Lock, type Go } from '../native';
 import { setSettings, state } from './state';
 import { findNote, mutate } from './disk';
 import { addNote } from './notes';
@@ -15,7 +15,7 @@ import { syncNow, syncSoon } from './session';
 let nativeTimer: ReturnType<typeof setTimeout> | undefined;
 export function pushNativeSoon() {
   // 1차 로그인한 화면의 것은 휴대폰에 남기지 않는다
-  if (!isNative || isResident || inMemory()) return;
+  if (!isNative || inMemory()) return;
   clearTimeout(nativeTimer);
   // 넘기지 못하면 휴대폰의 알림이 옛것으로 남으므로 실패를 적어 둔다
   nativeTimer = setTimeout(() => void pushNative().catch((e) => report(e, '휴대폰에 알림 넘기기')), 200);
@@ -85,7 +85,6 @@ export async function clearNative() {
   await Native.setLearned({ list: [] });
   await Native.setWidget({ items: [], pins: [] });
   await Native.clearTidy();
-  await Resident.set({ on: false });
   await Lock.forgetVault();
 }
 /** 휴대폰의 검색에 메모를 보여 줄지 */

@@ -3,9 +3,12 @@ package app.journal.personal;
 import android.app.usage.NetworkStats;
 import android.app.usage.NetworkStatsManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.Process;
@@ -35,6 +38,12 @@ final class Line {
         return n.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ? WIFI : CELL;
     }
 
+    static boolean plugged(Context c) {
+        // 배터리 보호를 켜 두면 꽂혀 있어도 충전하지 않으므로, 충전 중인지가 아니라 꽂혀 있는지를 본다
+        Intent now = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return now != null && now.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+    }
+
     static boolean saver(Context c) {
         return c.getSystemService(PowerManager.class).isPowerSaveMode();
     }
@@ -48,7 +57,7 @@ final class Line {
     }
 
     static JSONObject state(Context c) throws JSONException {
-        return new JSONObject().put("net", net(c)).put("saver", saver(c)).put("plugged", Resident.plugged(c)).put("free", free(c));
+        return new JSONObject().put("net", net(c)).put("saver", saver(c)).put("plugged", plugged(c)).put("free", free(c));
     }
 
     /* ---------- 화면 뒤의 동기화 ---------- */
@@ -67,13 +76,13 @@ final class Line {
     /** 화면 뒤에서 일한 것을 센다. 충전하는 동안의 것은 세지 않고, 충전기에서 뺀 때부터 새로 센다 */
     static synchronized void worked(Context c, long now, long ms) {
         SharedPreferences p = Reminders.prefs(c);
-        if (Resident.plugged(c)) p.edit().putLong(SINCE, now).putInt(COUNT, 0).putLong(MS, 0).apply();
+        if (plugged(c)) p.edit().putLong(SINCE, now).putInt(COUNT, 0).putLong(MS, 0).apply();
         else p.edit().putLong(SINCE, p.getLong(SINCE, now)).putInt(COUNT, p.getInt(COUNT, 0) + 1).putLong(MS, p.getLong(MS, 0) + Math.max(0, ms)).apply();
     }
 
     static JSONObject worked(Context c, long now) throws JSONException {
         SharedPreferences p = Reminders.prefs(c);
-        boolean plugged = Resident.plugged(c);
+        boolean plugged = plugged(c);
         return new JSONObject().put("since", plugged ? now : p.getLong(SINCE, now)).put("count", plugged ? 0 : p.getInt(COUNT, 0))
             .put("ms", plugged ? 0 : p.getLong(MS, 0)).put("mah", mah(c));
     }

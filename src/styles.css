@@ -187,11 +187,11 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .filter-row .chip { min-height: 30px; }
 .swatch.dot { width: 14px; height: 14px; }
 .view-switch { display: flex; gap: 2px; }
-.sync.bad, .sync.bad .count { color: var(--alert); }
+.sync.bad, .sync.bad .count, .side-link.late, .side-link.late .count { color: var(--alert); }
 .sync-why { display: block; font-size: 12.5px; line-height: 1.35; white-space: normal; }
 /* 동기화에 문제가 있으면 메뉴 단추에 빨간 점을 찍는다 */
 .burger { position: relative; }
-.burger.trouble::after { content: ''; position: absolute; top: 5px; right: 5px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: #e5342a; }
+.burger:is(.trouble, .late)::after { content: ''; position: absolute; top: 5px; right: 5px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: #e5342a; }
 .icon.fav { color: color-mix(in srgb, var(--star) 82%, #000); }
 .icon.fav svg, svg.fav { fill: var(--star); color: color-mix(in srgb, var(--star) 82%, #000); }
 .icon.filled { color: var(--lit); } .icon.filled svg { fill: currentColor; }
@@ -223,7 +223,7 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .twist.none { visibility: hidden; }
 .twist + .side-link { padding-left: 2px; }
 /* 숫자는 줄의 오른쪽 끝에 한 줄로 선다. 폴더와 태그는 그 숫자에 커서를 올리면 설정 단추로 바뀐다. */
-.side .count { flex: none; min-width: 30px; text-align: center; } .side-link .sync .count, .side-link.sync .count { padding-right: 6px; }
+.side .count { flex: none; min-width: 30px; text-align: center; } .side-link .sync .count, .side-link:is(.sync, .late) .count { padding-right: 6px; }
 .side-link:has(> .count) { padding-right: 0; }
 .side-item .more { width: auto; min-width: 30px; padding: 0; color: var(--dim); } .more.has svg { display: none; }
 .more.has:is(:focus-visible, [aria-expanded='true']) { svg { display: block; } .count { display: none; } }

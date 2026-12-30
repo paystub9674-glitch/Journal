@@ -1,8 +1,10 @@
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Made, Opened, Progress, Restored } from '../core/backup';
-import { applyBackup, saveBackup, setSettings, toast, useStore } from '../core/store';
+import { lastBackup } from '../core/model';
+import { applyBackup, backedUp, saveBackup, toast, useStore } from '../core/store';
 import { pickFiles } from './files';
+import { useBackupLate } from './useBackupLate';
 import { VaultForm } from './VaultForm';
 
 const n = (x: number) => x.toLocaleString('ko-KR');
@@ -18,13 +20,15 @@ const Bar = ({ p }: { p: Progress | null }) => (
 
 /** 모든 메모를 암호를 건 zip 하나로 저장하고, 그 파일에서 되살린다 */
 export function BackupPart() {
-  const last = useStore((s) => s.settings.backupAt);
+  const last = useStore((s) => lastBackup(s.meta));
+  const late = useBackupLate();
   const [mode, setMode] = useState<'make' | 'back' | null>(null);
   return (
     <section>
       <h3>백업</h3>
       <p>메모, 첨부, 필기, 이전 버전, 업무위키 문서를 암호(AES-256)를 건 zip 파일 하나에 담습니다. 드롭박스 밖의 외장 디스크나 USB에 두면 드롭박스 계정에 문제가 생겨도 되살릴 수 있습니다.</p>
-      <p className="dim">{last ? `이 기기에서 마지막으로 백업한 때: ${new Date(last).toLocaleString('ko-KR')}` : '이 기기에서는 아직 백업하지 않았습니다.'}</p>
+      <p className={late ? 'warn' : 'dim'}>{last ? `모든 기기에서 마지막으로 백업한 때: ${new Date(last).toLocaleString('ko-KR')}` : '아직 어느 기기에서도 백업하지 않았습니다.'}</p>
+      <p className="dim">한 달이 넘으면 메뉴 단추에 빨간 점이 뜨고 메뉴 맨 위에 백업이 나옵니다. 한 기기에서 백업하면 모든 기기에서 사라집니다.</p>
       {mode === 'make' ? <Make close={() => setMode(null)} /> : mode === 'back' ? <Back close={() => setMode(null)} /> : (
         <div className="field-row">
           <button type="button" className="btn" onClick={() => setMode('make')}>백업 만들기</button>
@@ -71,7 +75,7 @@ function Make({ close }: { close: () => void }) {
       const r = await saveBackup({ password: a, sink: target.sink, history, on: setP, signal: c.signal });
       setP({ what: '확인', done: 0, total: 1 });
       const f = await target.finish();
-      await setSettings({ backupAt: Date.now() });
+      await backedUp();
       setDone({ ...r, ...f });
       setA('');
       setB('');
@@ -202,7 +206,7 @@ function Back({ close }: { close: () => void }) {
         {file && <span className="dim">{file.name}</span>}
       </div>
       {file && <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="백업 암호 또는 복구 열쇠" autoComplete="off" aria-label="백업 암호 또는 복구 열쇠" autoFocus />}
-      {file && <p className="dim">상주 기기가 만든 백업(Journal-auto-…)은 종이에 적어 둔 복구 열쇠로 엽니다.</p>}
+      {file && <p className="dim">9.2까지 상주 기기가 만든 백업(Journal-auto-…)은 종이에 적어 둔 복구 열쇠로 엽니다.</p>}
       {msg && <p className="error">{msg}</p>}
       <div className="field-row">
         <button type="submit" className="btn" disabled={!file || busy}>{busy ? '여는 중…' : '열기'}</button>

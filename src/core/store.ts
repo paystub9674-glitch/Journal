@@ -25,9 +25,8 @@ export { openSafe, prepareSafe, startSafe, stopSafe, startUndo, stopUndo, renewS
 export { shutRoom, unsentNow } from './store/room';
 export { AGAIN, enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, logout, connect, disconnect } from './store/enter';
 export { setAlertHandler, testAlert, setSyncedHandler, settleHeld } from './store/sync';
-export { saveBackup, applyBackup } from './store/backup';
+export { saveBackup, applyBackup, backedUp, sweepResident } from './store/backup';
 export { openWiki, editWiki } from './store/wiki';
-export { setResident, forgetResident, residentNow, followResident } from './store/resident';
 export { settleFork, sideOf, type Settle } from './store/forks';
 export { reviveNote, init } from './store/start';
 export { rulesAt, setRule, resetRules, resting, toFetch, keepUp, setFetchedHandler, fetchOpened, opens, lists, hovers, sendNow, usage, clearSlot, SLOTS, type Slot, type Use, type Rest } from './store/keep';

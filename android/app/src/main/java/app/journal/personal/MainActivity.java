@@ -52,7 +52,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SaverPlugin.class);
         registerPlugin(LockPlugin.class);
         registerPlugin(GooglePlugin.class);
-        registerPlugin(ResidentPlugin.class);
         registerPlugin(LinePlugin.class);
         super.onCreate(savedInstanceState);
         // 나중에 더한 것이 먼저 받으므로, 가려져 있는 동안 뒤로 단추가 메모 화면에 닿지 않는다
@@ -73,9 +72,7 @@ public class MainActivity extends BridgeActivity {
         // 한 번 죽은 것을 두 번 알려 주기도 한다. 또 죽은 것으로 보면 앱이 통째로 꺼진다
         if (gone) return true;
         boolean shown = getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
-        // 상주 기기가 얼어붙은 것을 되살리느라 끝냈으면 오류가 아니다
-        boolean ours = planned >= 0 && SystemClock.elapsedRealtime() - planned < 10_000;
-        if (!ours && !Faults.screen(this, crashed, shown, SystemClock.elapsedRealtime())) return false;
+        if (!Faults.screen(this, crashed, shown, SystemClock.elapsedRealtime())) return false;
         gone = true;
         // 보이지 않으면 닫아 두고 다음에 열 때 새로 만든다
         if (shown) recreate();
@@ -116,31 +113,9 @@ public class MainActivity extends BridgeActivity {
         web.evaluateJavascript("window.journalKeys=" + Math.round(over / getResources().getDisplayMetrics().density) + ";dispatchEvent(new Event('journal-keys'))", null);
     }
 
-    private static boolean shown;
-    /** 화면을 떠난 때. 이 앱이 켜진 뒤로 연 적이 없으면 -1 */
-    private static long left = -1;
-    /** 상주 기기가 그리는 쪽을 일부러 끝낸 때 */
-    private static long planned = -1;
-
-    /** 앱 화면을 보고 있거나 떠난 지 얼마 되지 않았는지. 사진을 고르러 잠깐 나간 것일 수 있다 */
-    static boolean near(long now, long ms) {
-        return shown || (left >= 0 && now - left < ms);
-    }
-
-    /** 곧 그리는 쪽을 일부러 끝낸다 */
-    static void expect() {
-        planned = SystemClock.elapsedRealtime();
-    }
-
-    /** 앱 화면이 보이는 동안에는 동기화를 앱 화면이 한다 */
-    static boolean shown() {
-        return shown;
-    }
-
     @Override
     public void onStart() {
         super.onStart();
-        shown = true;
         asked = false;
         if (Lock.closed(this)) hide();
     }
@@ -154,8 +129,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStop() {
         super.onStop();
-        shown = false;
-        left = SystemClock.elapsedRealtime();
         // 휴대폰의 비밀번호 화면으로 넘어간 것은 떠난 것이 아니다
         if (!asking) Lock.left(cover != null);
     }

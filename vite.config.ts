@@ -2,7 +2,6 @@ import react from '@vitejs/plugin-react';
 import { decode } from '@jridgewell/sourcemap-codec';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { gzipSync, zipSync } from 'fflate';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -178,13 +177,10 @@ const guard = (pages: string[]): Plugin => ({
   }
 });
 
-/** 앱 화면과, 상주 기기의 화면 없는 페이지. 파일 하나짜리 PC판에는 앱 화면만 있다 */
-const PAGES = ['index.html', 'resident.html'];
-
 export default defineConfig(({ mode }) => ({
   base: './',
   define: { __APP__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts()]), guard(mode === 'single' ? ['index.html'] : PAGES)],
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts()]), guard(['index.html'])],
   worker: { plugins: () => [noWasmUrl()] },
-  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', sourcemap: mode === 'single' ? false : 'hidden', chunkSizeWarningLimit: 4000, ...(mode !== 'single' && { rolldownOptions: { input: PAGES.map((p) => fileURLToPath(new URL(p, import.meta.url))) } }) }
+  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', sourcemap: mode === 'single' ? false : 'hidden', chunkSizeWarningLimit: 4000 }
 }));

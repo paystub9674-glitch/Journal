@@ -1,7 +1,7 @@
 /* 지금의 통신과 전원. 앱은 Line.java가 알려 주고, 브라우저는 언제나 Wi-Fi에 있는 것으로 본다 */
 import { useSyncExternalStore } from 'react';
 import type { Net, Place } from './keep';
-import { isNative, isResident, Power } from './native';
+import { isNative, Power } from './native';
 
 export interface Line {
   net: Net;
@@ -27,18 +27,18 @@ export function setLine(p: Partial<Line>) {
 }
 
 const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-export const placeOf = (net: Net): Place => (isNative || isResident ? (net === 'wifi' ? 'wifi' : 'cell') : touch ? 'touch' : 'pc');
+export const placeOf = (net: Net): Place => (isNative ? (net === 'wifi' ? 'wifi' : 'cell') : touch ? 'touch' : 'pc');
 /** 셀룰러이거나 절전 모드라 뜸하게 일할 때 */
 export const calm = () => now.net !== 'wifi' || now.saver;
 
 export async function readLine(): Promise<void> {
-  if (!isNative || isResident) return;
+  if (!isNative) return;
   // 상태를 읽지 못하는 기기라면 9.1까지처럼 Wi-Fi로 본다
   await Power.state().then(setLine, () => {});
 }
 /** 앱을 열 때 한 번 부른다. 처음 값을 안 다음에 돌아온다 */
 export async function watchLine(): Promise<void> {
-  if (!isNative || isResident) return;
+  if (!isNative) return;
   void Power.addListener('line', setLine).catch(() => {});
   // 답이 늦더라도 메모를 여는 일이 막히지 않게 한다
   await Promise.race([readLine(), new Promise((r) => setTimeout(r, 1500))]);

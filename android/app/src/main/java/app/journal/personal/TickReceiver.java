@@ -10,6 +10,5 @@ public class TickReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         Reminders.tick(context);
         Tidy.tick(context);
-        Resident.ensure(context);
     }
 }

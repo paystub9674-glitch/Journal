@@ -37,8 +37,6 @@ final class PageSnap {
     private static final int LOAD_MS = 30_000;
     private static final long PAGE_MAX = 40_000_000;
     private static final String PROFILE = "pages";
-    private static final int WIDE = 1080;
-    private static final int TALL = 1920;
     private static PageSnap now;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -48,8 +46,6 @@ final class PageSnap {
     private boolean saving;
     private boolean done;
     private boolean loaded;
-    /** 뒤에 숨을 앱 화면이 없다 */
-    private boolean alone;
 
     @SuppressLint("SetJavaScriptEnabled")
     private PageSnap(Context c, String agent, Done back) {
@@ -85,9 +81,9 @@ final class PageSnap {
 
     /**
      * 화면을 맡은 스레드에서 부른다.
-     * @param behind 이 화면 뒤에 숨긴다. 앱 화면이 없으면(상주 기기) null
+     * @param behind 이 화면 뒤에 숨긴다
      */
-    static void start(Context c, String url, String agent, @Nullable View behind, Done back) {
+    static void start(Context c, String url, String agent, View behind, Done back) {
         if (!WebPagesPlugin.isWeb(url) || WebPagesPlugin.isOwn(Uri.parse(url))) {
             back.done(null, "열 수 없는 주소입니다");
             return;
@@ -118,14 +114,8 @@ final class PageSnap {
         if (dir(c).equals(f.getParentFile())) f.delete();
     }
 
-    private void open(String url, @Nullable View behind) {
-        if (behind != null) ((ViewGroup) behind.getParent()).addView(web, 0, new ViewGroup.LayoutParams(behind.getWidth(), behind.getHeight()));
-        else {
-            alone = true;
-            // 창이 없으므로 크기를 직접 정한다
-            web.measure(View.MeasureSpec.makeMeasureSpec(WIDE, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(TALL, View.MeasureSpec.EXACTLY));
-            web.layout(0, 0, WIDE, TALL);
-        }
+    private void open(String url, View behind) {
+        ((ViewGroup) behind.getParent()).addView(web, 0, new ViewGroup.LayoutParams(behind.getWidth(), behind.getHeight()));
         ui.postDelayed(late, LOAD_MS);
         web.loadUrl(url);
     }
@@ -227,8 +217,6 @@ final class PageSnap {
 
         @Override
         public void onPageFinished(WebView v, String url) {
-            // 화면에 그려졌다는 소식은 창이 있을 때만 온다
-            if (alone && failed == null) loaded = true;
             // 곧바로 다른 주소로 넘어가는 페이지가 있어 잠시 기다린다
             ui.postDelayed(() -> {
                 if (done || saving) return;

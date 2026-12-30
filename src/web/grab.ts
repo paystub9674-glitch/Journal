@@ -30,10 +30,7 @@ let via: 'app' | 'extension' | 'old' | null = isNative ? 'app' : null;
 const subs = new Set<() => void>();
 export const grabber = () => via;
 export const useGrabber = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => via);
-/** 상주 기기가 Wi-Fi에서 벗어났거나 앱 화면이 대신 하고 있을 때 쉰다 */
-let held = false;
-export const holdGrab = (on: boolean) => void (held = on);
-export const canGrab = () => !held && (via === 'app' || via === 'extension');
+export const canGrab = () => via === 'app' || via === 'extension';
 
 const blobOf = (b64: string, type: string) => {
   const s = atob(b64);

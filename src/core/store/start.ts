@@ -10,7 +10,7 @@ import { loadSafe } from '../keys';
 import { calm, watchLine } from '../line';
 import { log } from '../log';
 import { docText, newNote, isBlank, emptyMeta, type Note, type Meta } from '../model';
-import { isNative, isResident, nativeAuth, Native } from '../native';
+import { isNative, nativeAuth, Native } from '../native';
 import { loadMeta, editMeta, loadBad, loadHeld, markSent } from '../sync';
 import { saveNote, fixMeta, fixVault, fixSettings } from '../shape';
 import { DEFAULTS, set, setSettings, state, toast, type Settings } from './state';
@@ -23,6 +23,7 @@ import { readPhone } from './feeds';
 import { key, touchVault } from './vault';
 import { setBox, setUnfinished, syncNow, syncSoon } from './session';
 import { boxFor, showSafe } from './safe';
+import { gatherBackups } from './backup';
 import { loadKeep } from './keep';
 
 /* ---------- 시작 ---------- */
@@ -137,15 +138,15 @@ async function begin() {
   if (!state.settings.webFrom) await setSettings({ webFrom: Date.now() });
   await soft('저장한 메모 살피기', checkStored);
   await Promise.all([reload(), soft('업무위키', loadWiki), soft('구독하는 달력', loadFeeds)]);
-  // 상주 기기의 페이지는 앱 화면에서 지금 치고 있는 글을 건드리지 않는다
-  if (!isResident) await soft('치던 글 되살리기', restoreDrafts);
+  await soft('치던 글 되살리기', restoreDrafts);
   await soft('건너뛴 파일', async () => set({ bad: Object.values(await loadBad()), held: await loadHeld() }));
   // 지난번에 창을 닫으면서 올렸을 수 있는 메모
   if (auth) await soft('올린 메모 표시', async () => markSent((await allRecs()).filter((r) => r.dirty).map((r) => r.note)));
   await soft('알림', settleAll);
-  if (!isResident) await soft('휴대폰에서 온 일', takeNativeActions);
+  await soft('휴대폰에서 온 일', takeNativeActions);
   if (!auth) await soft('오래된 것 비우기', async () => { await emptyOldTrash(); await sweepVersions(); });
   await soft('이 기기에 있는 첨부', loadKeep);
+  await soft('마지막으로 백업한 때', gatherBackups);
   set({ ready: true });
   startFiling({ file: fileFault, full: toast });
   if (isNative) void takeNativeFaults().catch(quietly('화면 뒤의 오류 가져오기'));
@@ -157,8 +158,6 @@ async function begin() {
     void syncNow();
   }
   pushNativeSoon();
-  // 언제 동기화할지는 상주 기기가 스스로 정한다
-  if (isResident) return;
 
   // 창을 닫으면 pagehide 다음에 visibilitychange가 온다. 편집기가 마지막 글자를 넘긴 뒤에 보내도록 두 번 살핀다.
   let leaving = false;

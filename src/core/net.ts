@@ -98,10 +98,6 @@ const siteOf = (url: string) => {
 };
 export const looksHtml = (s: string) => /^\s*<(?:!doctype|html|head|body|script|\?xml|!--)/i.test(s);
 
-/** 답이 오거나 받는 것이 늘 때마다 부른다. 상주 기기의 페이지가 오래 걸리는 동기화 중에도 멈추지 않았다고 알릴 때 쓴다 */
-let moved = () => {};
-export const onMoved = (f: () => void) => void (moved = f);
-
 /**
  * 한 번 묻는다. 끊기거나 답이 없으면 NetError, 그만두라고 했으면 그 까닭을 그대로 던진다.
  * 답의 상태가 오류여도 던지지 않는다. 본문을 받는 동안에도 멈추면 그만둔다.
@@ -119,7 +115,6 @@ export async function request(url: string, { signal, first, idle = IDLE, ...init
   let r: Response;
   try {
     r = await fetch(url, { ...init, signal: ctrl.signal });
-    moved();
   } catch (e) {
     done();
     throw why(e);
@@ -137,7 +132,6 @@ export async function request(url: string, { signal, first, idle = IDLE, ...init
         const { done: end, value } = await reader.read();
         if (end) break;
         still.again();
-        moved();
         lump.push(value);
         n += value.length;
         if ((held += value.length) >= LUMP) { parts.push(new Blob(lump)); lump = []; held = 0; }

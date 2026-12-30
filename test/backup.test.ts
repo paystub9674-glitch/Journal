@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
 import { strToU8, zipSync } from 'fflate';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { VaultFile } from '../src/core/keys';
 import { startMock } from './mock-dropbox.mjs';
 
 const PW = 'correct-horse-9';
@@ -34,7 +33,7 @@ async function device() {
   const backup = await import('../src/core/backup');
   const note = (id: string) => store.getState().notes.find((n) => n.id === id);
   const link = () => store.connect({ appKey: 'k', refreshToken: 'refresh-ok', account: 'a' });
-  const save = async (o: { password?: string; vault?: VaultFile; history?: boolean; signal?: AbortSignal } = {}) => {
+  const save = async (o: { password?: string; history?: boolean; signal?: AbortSignal } = {}) => {
     const parts: Uint8Array[] = [];
     let ended = '';
     const sink = new WritableStream<Uint8Array>({ write: (u) => void parts.push(u.slice()), close: () => void (ended = 'close'), abort: () => void (ended = 'abort') });
@@ -106,21 +105,17 @@ describe('백업 파일', () => {
     }
   });
 
-  it('상주 기기가 만든 것은 복구 열쇠로 연다', async () => {
+  it('9.2까지 상주 기기가 만든 것도 복구 열쇠로 연다', async () => {
     const d = await device();
-    const { id } = await filled(d);
-    const keys = await import('../src/core/keys');
-    const spare = keys.newSpare();
-    const { vault, raw } = await keys.makeVault(spare);
-    const { ended, file } = await d.save({ password: keys.backupKey(raw), vault });
-    expect(ended).toBe('close');
-    const bytes = Buffer.from(await file.arrayBuffer());
-    for (const s of ['회의', '도면', '고쳐 쓴 글', spare, raw, keys.backupKey(raw)]) expect(bytes.includes(Buffer.from(s))).toBe(false);
-    // 열쇠 파일이 있어도 데이터 열쇠나 백업 암호를 그대로 넣어서는 열리지 않는다
-    for (const wrong of [keys.newSpare(), raw, '']) await expect(d.backup.openBackup(file, wrong)).rejects.toThrow('복구 열쇠가 맞지 않습니다');
-    const e = await device();
-    expect(await e.load(file, keys.showSpare(spare).toLowerCase())).toMatchObject({ added: 2 });
-    expect(e.note(id)).toMatchObject({ title: '회의: 3층/4층' });
+    const file = new Blob([new Uint8Array(readFileSync(new URL('./fixtures/Journal-auto-9.2.zip', import.meta.url)))]);
+    // 지어낸 메모와 열쇠다
+    const spare = 'RDDB-W49C-ED87-64GT-JC9F-ADW0-ATZ5';
+    const { newSpare } = await import('../src/core/keys');
+    for (const wrong of [newSpare(), '']) await expect(d.backup.openBackup(file, wrong)).rejects.toThrow('복구 열쇠가 맞지 않습니다');
+    expect(await d.load(file, spare.toLowerCase())).toMatchObject({ added: 1 });
+    const n = d.store.getState().notes[0];
+    expect(n).toMatchObject({ title: '회의: 3층/4층', text: '상주 기기가 담은 글' });
+    expect((await d.store.readAttachment(n.attachments[0])).size).toBe(300);
     // 바깥에 다른 것이 섞였거나 열쇠 파일이 깨졌으면 백업이 아니라고 한다
     await expect(d.backup.openBackup(new Blob([zipSync({ 'key.json': strToU8('{}'), 'a.zip': strToU8('x') }) as Uint8Array<ArrayBuffer>]), spare)).rejects.toThrow('Journal 백업이 아니거나');
   });
@@ -353,5 +348,54 @@ describe('일부가 깨진 백업', () => {
     const d = await device();
     const p = await parts();
     expect(await d.load(zip({ ...p, 'data/notes.json': [] }), '')).toMatchObject({ added: 0, broken: 0 });
+  });
+});
+
+describe('마지막으로 백업한 때', () => {
+  const DAY = 86_400_000;
+  it('어느 기기에서든 한 달이 넘으면 알린다', async () => {
+    const { backupLate, lastBackup } = await import('../src/core/model');
+    const now = Date.now();
+    const old = [{ createdAt: now - 400 * DAY, trashed: true }, { createdAt: now - 45 * DAY, trashed: false }];
+    expect(backupLate({ backup: now - 30 * DAY }, old, now)).toBeNull();
+    expect(backupLate({ backup: now - 31 * DAY }, old, now)).toEqual({ days: 31, never: false });
+    // 한 번도 하지 않았으면 가장 오래된 메모부터 센다. 지운 메모는 세지 않는다
+    expect(backupLate({}, old, now)).toEqual({ days: 45, never: true });
+    expect(backupLate({}, [{ createdAt: now - DAY, trashed: false }], now)).toBeNull();
+    expect(backupLate({}, [], now)).toBeNull();
+    // 시계가 앞서간 기기가 적은 때는 믿지 않는다
+    expect(lastBackup({ backup: now + 90 * DAY }, now)).toBe(0);
+  });
+  it('한 기기에서 백업하면 다른 기기도 알고, 늦은 쪽이 새것을 되돌리지 않는다', async () => {
+    const pc = await device();
+    await pc.link();
+    await pc.store.backedUp(Date.now() - 40 * DAY);
+    await pc.store.syncNow();
+    const phone = await device();
+    await phone.link();
+    expect(phone.store.getState().meta.backup).toBe(Date.now() - 40 * DAY);
+    await phone.store.backedUp();
+    await phone.store.syncNow();
+    await pc.store.backedUp(Date.now() - 10 * DAY);
+    await pc.store.syncNow();
+    await phone.store.syncNow();
+    for (const d of [pc, phone]) expect(d.store.getState().meta.backup).toBe(Date.now());
+  });
+  it('9.2까지 기기와 상주 기기에 따로 적어 둔 때를 모으고, 상주 기기의 흔적을 치운다', async () => {
+    const d = await device();
+    await d.store.setSettings({ backupAt: Date.now() - 50 * DAY });
+    await d.db.kvSet('resident', { since: 1, days: 7, backup: { at: Date.now() - 3 * DAY, size: 9, card: true, missing: 0 } });
+    const { gatherBackups } = await import('../src/core/store/backup');
+    await gatherBackups();
+    expect(d.store.getState().meta.backup).toBe(Date.now() - 3 * DAY);
+    expect(await d.db.kvGet('resident')).toBeUndefined();
+    mock.put('/Journal/resident.json', '{}');
+    await d.link();
+    await d.store.sweepResident();
+    expect(mock.files.has('/journal/resident.json')).toBe(false);
+    // 한 번만 한다
+    mock.put('/Journal/resident.json', '{}');
+    await d.store.sweepResident();
+    expect(mock.files.has('/journal/resident.json')).toBe(true);
   });
 });

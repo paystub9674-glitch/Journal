@@ -54,6 +54,7 @@ import { FolderMenu } from '../menus';
 import { sectionKey, dropNotes, Sidebar, type Section } from '../Sidebar';
 import { SuggestView } from '../SuggestView';
 import { useSyncTrouble, LoginButton } from '../Sync';
+import { useBackupLate } from '../useBackupLate';
 import { HeldAsk } from '../HeldAsk';
 import { SafeAsk } from '../SafeAsk';
 import { LetIn } from '../LetIn';
@@ -91,6 +92,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const { phone, lying, rail, tablet, zoom } = useDevice();
   const frame = useRef<HTMLDivElement>(null);
   const trouble = useSyncTrouble();
+  const late = useBackupLate();
   const wide = useMedia('(min-width: 900px)');
   const [section, setSection] = useState<Section>({ k: 'inbox' });
   const [q, setQ] = useState('');
@@ -1001,7 +1003,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const editor = (o: Open, n: Note, i: number, inline: boolean) => (
     <Fence key={n.id} where="메모 편집기" of={n.id} close={() => (inline ? closePane(i) : fold())} inline={inline}><NoteEditor note={n} isNew={o.isNew} startWith={o.startWith} find={o.find} rename={o.rename} top={inline && joined ? noteBar : null} onClose={() => (inline ? closePane(i) : fold())} inline={inline} openNote={openNote} openEvent={openEvent} onBeside={beside} phone={phone} /></Fence>
   );
-  const burger = <button type="button" className={`icon burger${trouble ? ' trouble' : ''}`} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : '메뉴'}><Burger size={22} /></button>;
+  const burger = <button type="button" className={`icon burger${trouble ? ' trouble' : ''}${late ? ' late' : ''}`} onClick={menu} aria-pressed={stacked ? halves : undefined} aria-label="메뉴" title={trouble ? '메뉴: 동기화에 문제가 있습니다' : late ? '메뉴: 백업한 지 한 달이 넘었습니다' : '메뉴'}><Burger size={22} /></button>;
   const viewSwitch = !own && !dual && <div className="view-switch" role="group" aria-label="보기 방식">
     {VIEWS.map(([v, I, label]) => (
       <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => setView(v)} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>

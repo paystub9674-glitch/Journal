@@ -31,10 +31,6 @@ export function syncSoon() {
 
 onLook(syncSoon);
 
-/** 상주 기기는 Wi-Fi가 아니면 동기화하지 않는다 */
-let held = false;
-export const holdSync = (on: boolean) => void (held = on);
-
 let flushRecords = false;
 export const takeFlush = () => {
   const all = flushRecords;
@@ -43,7 +39,7 @@ export const takeFlush = () => {
 };
 /** all: 방금 쓴 메모까지 기다리지 않고 업무 기록으로 내보낸다 */
 export function syncNow(all = false): Promise<void> {
-  if (!dbx || held) return Promise.resolve();
+  if (!dbx) return Promise.resolve();
   flushRecords ||= all;
   if (running) {
     again = true;

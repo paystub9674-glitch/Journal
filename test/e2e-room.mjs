@@ -14,6 +14,7 @@ const TAB = '잠금과 암호화';
 const HOUR = 3_600_000;
 mock.state.box = BOX;
 mock.put('/Journal/meta.json', JSON.stringify({
+  backup: Date.now() - 40 * 86_400_000,
   folders: [{ id: 'f-work', name: '현장 점검', parentId: 'root-notes', updatedAt: 1 }, { id: 'f-deep', name: '지하층', parentId: 'f-work', updatedAt: 1 }, { id: 'f-home', name: '집안일', parentId: 'root-notes', updatedAt: 1 }, { id: 'f-bid', name: '입찰 서류', parentId: 'root-notes', updatedAt: 1 }],
   tags: [{ id: 't-a', name: '급함', updatedAt: 1 }, { id: 't-b', name: '비자금', updatedAt: 1 }], updatedAt: 1,
   feeds: [
@@ -205,6 +206,7 @@ await step('첫 화면과 QR 로그인', async () => {
 });
 
 await step('Inbox와 캘린더, 허가한 폴더만 보인다', async () => {
+  ok('백업한 지 한 달이 넘었다는 말은 모든 메모를 여는 기기에만 나온다', await M.locator('.burger.late').count() === 1 && await W.locator('.burger').count() === 1 && await W.locator('.late').count() === 0);
   const body = async () => W.locator('body').innerText();
   await side().locator('.side-head', { hasText: 'Notes' }).locator('.side-fold').click().catch(() => {});
   const menu = (await side().innerText()).replace(/\s+/g, ' ');

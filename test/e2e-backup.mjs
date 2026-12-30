@@ -1,7 +1,14 @@
 // 백업과 되살리기 시험: node test/e2e-backup.mjs [스크린샷 폴더]
 import { readFileSync } from 'node:fs';
 import { devices, setting, start } from './e2e-lib.mjs';
-const { ok, step, device, connect, synced, finish } = await start('backup', 8876);
+const { mock, ok, step, device, connect, synced, finish } = await start('backup', 8876);
+// 다른 기기에서 35일 전에 백업했다
+mock.put('/Journal/meta.json', JSON.stringify({ v: 1, folders: [], tags: [], feeds: [], vault: null, answered: [], tidy: null, backup: Date.now() - 35 * 86_400_000 - 60_000 }));
+/** 메뉴 단추의 빨간 점과 메뉴 맨 위의 백업 */
+const late = (page) => page.evaluate(() => ({
+  dot: getComputedStyle(document.querySelector('.burger'), '::after').backgroundColor === 'rgb(229, 52, 42)', title: document.querySelector('.burger').title,
+  item: document.querySelector('.side-link.late')?.innerText.replace(/\s+/g, ' ') ?? '', first: !!document.querySelector('.side nav .side-link')?.matches('.late')
+}));
 
 const PW = 'long-enough-1';
 /** 저장할 자리를 묻는 창은 시험에서 누를 수 없으므로 브라우저 안의 저장 공간에 있는 파일을 골랐다고 친다 */
@@ -29,6 +36,8 @@ const picked = (page) => page.evaluate(async () => {
 
 const pc = await device({ viewport: { width: 1280, height: 860 } });
 const P = pc.page;
+const tab = await device({ ...devices['Pixel 7'] });
+const T = tab.page;
 let zip;
 await step('백업 만들기', async () => {
   await picks(P);
@@ -48,7 +57,22 @@ await step('백업 만들기', async () => {
     await P.locator('.editor-top').getByRole('button', { name: '닫기' }).click();
   }
   await synced(P);
-  await settings(P);
+  await connect(T);
+  await synced(T);
+  for (const [n, p] of [['PC', P], ['휴대폰', T]]) {
+    await p.locator('.burger.late').waitFor();
+    const l = await late(p);
+    ok(`${n}: 한 달이 넘으면 메뉴 단추에 빨간 점이 뜨고 메뉴에 백업이 생긴다`, l.dot && l.title.includes('백업한 지 한 달') && l.item === '백업 35일 전', l);
+  }
+  await pc.shot('b0-late');
+  await T.locator('.burger').tap();
+  await T.locator('.side-link.late').waitFor();
+  await T.waitForTimeout(350);
+  await tab.shot('b0-late-phone');
+  await T.locator('.side-link.late').tap();
+  ok('누르면 백업하는 자리가 열린다', await seen(T.getByRole('dialog', { name: 'Setting' }).getByRole('button', { name: '백업 만들기' })));
+  await T.getByRole('dialog', { name: 'Setting' }).getByLabel('닫기').click();
+  await P.locator('.side-link.late').click();
   await P.getByRole('button', { name: '백업 만들기' }).click();
   const go = P.getByRole('button', { name: '저장할 곳 고르기' });
   await field(P, '백업 암호').fill('한글로적은암호열두글자입니다');
@@ -81,7 +105,15 @@ await step('백업 만들기', async () => {
   zip = Buffer.from(await picked(P), 'base64');
   ok('제목이 드러나지 않는다', zip.length > 1000 && !zip.includes(Buffer.from('회의')) && !zip.includes(Buffer.from('배관')), zip.length);
   await P.getByRole('button', { name: '닫기', exact: true }).last().click();
-  ok('마지막으로 백업한 때가 남는다', await P.getByText('이 기기에서 마지막으로 백업한 때').isVisible());
+  ok('마지막으로 백업한 때가 남는다', await P.getByText('모든 기기에서 마지막으로 백업한 때').isVisible());
+  const l = await late(P);
+  ok('백업하면 점과 메뉴의 백업이 사라진다', !l.dot && !l.item, l);
+  for (let i = 0; i < 60 && JSON.parse(mock.text('/Journal/meta.json')).backup < Date.now() - 600_000; i++) await P.waitForTimeout(250);
+  await T.reload();
+  await synced(T);
+  await T.locator('.burger.late').waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+  const t = await late(T);
+  ok('다른 기기에서도 사라진다', !t.dot && !t.item, t);
 });
 
 await step('저장할 자리를 고를 수 없는 브라우저', async () => {

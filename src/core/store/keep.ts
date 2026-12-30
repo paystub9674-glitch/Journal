@@ -5,13 +5,13 @@ import { isFull, quietly } from '../errors';
 import { BIG, FIRST, kindOf, KINDS, oldest, partsOf, piecesOf, ROOM, wanted, type Kind, type Piece, type Place, type Rules, type When } from '../keep';
 import { line, onLine, placeOf, readLine } from '../line';
 import { isOffline } from '../net';
-import { isNative, isResident } from '../native';
+import { isNative } from '../native';
 import type { Attachment, Note } from '../model';
 import { ROOT } from '../sync';
 import { rawFile, stopAuto } from './files';
 import { absent, forced, getting, have, loadHave, told } from './have';
 import { dbx, syncNow, unfinished } from './session';
-import { set, setSettings, state, type Settings } from './state';
+import { setSettings, state } from './state';
 
 /* ---------- 기준 ---------- */
 export const rulesAt = (place: Place): Rules => ({ ...FIRST[place], ...(state.safe.room ? {} : state.settings.keep?.[place]) });
@@ -65,7 +65,7 @@ export function resting(): Rest {
   if (l.saver) return 'saver';
   if (l.free !== null && l.free < ROOM) return 'space';
   if (Date.now() - full < AGAIN) return 'full';
-  return isNative && !isResident && document.visibilityState !== 'visible' ? 'hidden' : null;
+  return isNative && document.visibilityState !== 'visible' ? 'hidden' : null;
 }
 const asked = (opened = false) => ({ rules: rulesAt(placeOf(line().net)), net: line().net, old: isOld, opened });
 /** 읽지 못해 이번에는 더 해 보지 않는 파일 */
@@ -105,17 +105,15 @@ export function keepUp(): Promise<void> {
       await round();
     } while (again && !resting());
   };
-  // 탭을 여러 개 열었거나 상주 기기의 페이지가 하고 있으면 맡긴다
+  // 탭을 여러 개 열었으면 하나만 한다
   const locks = globalThis.navigator?.locks;
   return (run = (locks ? locks.request('journal-keep', { ifAvailable: true }, (l) => (l ? go() : undefined)) : go()).catch(quietly('첨부 받아 두기')).finally(() => { run = null; }) as Promise<void>);
 }
 async function round() {
   await markOld();
-  // 다른 탭이나 상주 기기의 페이지가 받거나 비운 것도 안다
+  // 다른 탭이 받거나 비운 것도 안다
   await loadHave();
   for (const id of (await kvGet<string[]>('filesDropped')) ?? []) dropped.add(id);
-  // 하루 종일 열려 있는 상주 기기의 페이지는 앱에서 바꾼 기준을 다시 읽는다
-  if (isResident) set({ settings: { ...state.settings, keep: (await kvGet<Settings>('settings'))?.keep } });
   await readLine();
   let [n, stop] = [0, false];
   await pool(toFetch(), 2, async (p) => {

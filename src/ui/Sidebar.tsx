@@ -1,5 +1,5 @@
 import {
-  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Folder as FolderIcon, FolderOpen, GraduationCap, HardDrive,
+  Archive, Bell, BookHeart, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, DatabaseBackup, Folder as FolderIcon, FolderOpen, GraduationCap, HardDrive,
   Clock, History, Inbox, ListChecks, ListTree, LockKeyhole, LogIn, LogOut, MoreVertical, NotebookPen, NotebookText, Plus, Settings as Gear, Sparkles, Star, Tag as TagIcon, Trash2, Wallet
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -24,6 +24,7 @@ import { askLogout } from './logout';
 import { openSpot, rightClick } from './spot';
 import { useSuggestions } from './SuggestView';
 import { SyncItem } from './Sync';
+import { useBackupLate } from './useBackupLate';
 import { useForks } from './useForks';
 
 export type Section =
@@ -85,7 +86,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   /** 여기서 고른 폴더. bar면 그 폴더에 할 일을 여기 맨 위에 보인다 */
   picks: FolderPicks;
   bar: boolean;
-  openSettings: (part?: 'sync' | 'safe') => void;
+  openSettings: (part?: 'sync' | 'safe' | 'backup') => void;
   openLogin: () => void;
   openPresets: () => void;
   openCalSettings: () => void;
@@ -93,6 +94,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   const notes = useNotes();
   const meta = useStore((s) => s.meta);
   const closedGroups = useStore((s) => s.settings.closedGroups);
+  const late = useBackupLate();
   const waiting = useStore((s) => s.wiki.files.filter((f) => isPending(f.path)).length);
   /** Claude가 찾은 제안과, 시킨 일 가운데 확인해야 하는 것 */
   const suggestions = useSuggestions().length + notes.reduce((k, n) => k + (n.trashed ? 0 : (n.asked?.filter((a) => a.want).length ?? 0)), 0);
@@ -265,6 +267,7 @@ export function Sidebar({ section, go, away, icons, picks, bar, openSettings, op
   return (
     <nav className="side-scroll" data-drag-scroll aria-label="메모 분류" ref={box}>
       {bar && <FolderBar side ids={[...picks.ids]} clear={() => picks.set(new Set())} />}
+      {late && <div className="side-item"><button type="button" className="side-link late" title={tip('백업')} onClick={() => openSettings('backup')}><DatabaseBackup size={19} /><span className="grow">백업</span><span className="count">{late}</span></button></div>}
       {item({ k: 'inbox' }, <Inbox size={19} />, 'Inbox', 'inbox', count.inbox)}
       {item({ k: 'reminders' }, <Bell size={19} />, 'Reminders', undefined, count.reminders)}
       {item({ k: 'favourite' }, <Star size={19} />, 'Favourite', undefined, count.favourite)}

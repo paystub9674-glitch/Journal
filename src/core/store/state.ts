@@ -47,7 +47,7 @@ export interface Settings {
   webFrom: number;
   /** PC에서 Claude에게 물을 때 여는 곳 */
   claudeAt: 'app' | 'web';
-  /** 이 기기에서 마지막으로 백업한 때 */
+  /** 9.2까지 이 기기에서 마지막으로 백업한 때. 이제 폴더 목록(meta.backup)에 적어 모든 기기가 나눈다 */
   backupAt?: number;
   /** 이 기기에서 마지막으로 구글 드라이브에 옮긴 때 */
   googleAt?: number;

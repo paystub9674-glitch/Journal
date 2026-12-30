@@ -50,6 +50,11 @@ describe('폴더 목록', () => {
     // 모르는 칸 때문에 끝없이 다시 올리지도 않는다
     expect(sameMeta(m, meta({}))).toBe(true);
   });
+  it('마지막으로 백업한 때는 새것이 이기고, 앞서간 시계는 버린다', () => {
+    const now = Date.now();
+    for (const [a, b] of [[now - 5, now - 9], [now - 9, now - 5], [now - 5, undefined], [undefined, now - 5], [now + 9e9, now - 5]]) expect(mergeMeta(meta({ backup: a }), meta({ backup: b })).backup).toBe(now - 5);
+    expect(sameMeta(meta({ backup: now }), meta({}))).toBe(false);
+  });
   it('같은 폴더를 두 기기에서 고치면 나중 것이 이긴다', () => {
     const f = (name: string, updatedAt: number) => ({ id: 'f', name, parentId: null, updatedAt });
     expect(mergeMeta(meta({ folders: [f('가', 1)] }), meta({ folders: [f('나', 2)] })).folders).toEqual([f('나', 2)]);

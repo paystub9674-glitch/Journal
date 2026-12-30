@@ -3,7 +3,7 @@ import { dropFeed, editFeed, inMemory, kvGet, kvSet } from '../db';
 import { uid, type Feed, type Preset, type Tidy } from '../model';
 import { editIcs, type EventEdit, type EventFields } from '../ics';
 import { presetsOf, canEdit } from '../phonecal';
-import { isNative, isResident, Native } from '../native';
+import { isNative, Native } from '../native';
 import { queueDelete, feedPath, onEdits, queueEdit } from '../sync';
 import { setSettings, state, toast } from './state';
 import { channel, loadFeeds } from './disk';
@@ -86,7 +86,7 @@ export async function connectPhone(): Promise<boolean> {
   toast('휴대폰의 캘린더를 함께 보여 줍니다');
   return true;
 }
-if (isNative && !isResident) {
+if (isNative) {
   onEdits({
     has: async (feed) => {
       if (!onPhone.size) await readPhone();

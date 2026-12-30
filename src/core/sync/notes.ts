@@ -272,8 +272,6 @@ async function heldUp(): Promise<Set<string>> {
 export async function pushFiles(dbx: Dropbox) {
   const wait = await heldUp();
   setHeld(wait);
-  const ids = [...wait].sort();
-  if (ids.join() !== ((await kvGet<string[]>('filesHeld')) ?? []).join()) await kvSet('filesHeld', ids);
   for (const id of await pendingFileIds()) {
     if (wait.has(id)) continue;
     await apart(filePath(id), async () => {

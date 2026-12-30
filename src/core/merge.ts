@@ -1,5 +1,5 @@
 import { mergeTies } from './ties';
-import { isBlank, lineText, type Derived, type InkLine, type Meta, type Note, type WebPage } from './model';
+import { isBlank, lastBackup, lineText, type Derived, type InkLine, type Meta, type Note, type WebPage } from './model';
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -194,6 +194,7 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     ...(local.sorts || remote.sorts ? { sorts: mergeList(local.sorts ?? [], remote.sorts ?? []) } : {}),
     ...(local.allow || remote.allow ? { allow: mergeList(local.allow ?? [], remote.allow ?? []) } : {}),
     ...(local.keep || remote.keep ? { keep: (local.keep?.updatedAt ?? 0) > (remote.keep?.updatedAt ?? 0) ? local.keep : (remote.keep ?? local.keep) } : {}),
+    ...(local.backup || remote.backup ? { backup: Math.max(lastBackup(local), lastBackup(remote)) || undefined } : {}),
     tidy: (local.tidy?.updatedAt ?? 0) > (remote.tidy?.updatedAt ?? 0) ? local.tidy : (remote.tidy ?? null)
   };
 }
@@ -209,6 +210,7 @@ export const sameMeta = (a: Meta, b: Meta) => {
     o: [...(m.sorts ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     r: m.tidy ?? null,
     k: m.keep ?? null,
+    b: m.backup ?? 0,
     l: [...(m.allow ?? [])].sort((x, y) => x.id.localeCompare(y.id))
   });
   return eq(norm(a), norm(b));

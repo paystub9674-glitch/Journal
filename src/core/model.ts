@@ -367,7 +367,19 @@ export interface Meta {
   sorts?: Sorting[];
   keep?: Keep;
   allow?: Allowed[];
+  /** 어느 기기에서든 마지막으로 백업한 때 */
+  backup?: number;
   tidy: Tidy | null;
+}
+
+const DAY = 86_400_000;
+/** 어느 기기에서든 마지막으로 백업한 때. 없으면 0. 시계가 앞서간 기기가 적은 때는 믿지 않는다 */
+export const lastBackup = (m: Pick<Meta, 'backup'>, now = Date.now()): number => (m.backup && m.backup < now + DAY ? m.backup : 0);
+/** 백업하지 않은 지 한 달이 넘었으면 지난 날 수. 한 번도 하지 않았으면 가장 오래된 메모부터 센다 */
+export function backupLate(m: Pick<Meta, 'backup'>, notes: readonly Pick<Note, 'createdAt' | 'trashed'>[], now = Date.now()): { days: number; never: boolean } | null {
+  const last = lastBackup(m, now);
+  const from = last || notes.reduce((a, n) => (n.trashed ? a : Math.min(a, n.createdAt)), now);
+  return now - from > 30 * DAY ? { days: Math.floor((now - from) / DAY), never: !last } : null;
 }
 
 export const sortOf = (m: Meta, place: string): SortKey => {

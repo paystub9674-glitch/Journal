@@ -70,8 +70,7 @@ export function readSpare(s: string): string | null {
 }
 
 /**
- * 상주 기기가 만드는 백업의 암호. 데이터 열쇠에서 만들므로 이 기기에 암호를 따로 적어 두지 않는다.
- * 백업에는 열쇠 파일(VaultFile)을 함께 넣어, 복구 열쇠만 있으면 드롭박스 없이도 열 수 있다.
+ * 9.2까지 상주 기기가 만든 백업의 암호. 그 백업에는 열쇠 파일(VaultFile)이 함께 들어 있어, 복구 열쇠만 있으면 드롭박스 없이도 연다.
  */
 export const backupKey = (raw: string): string => toB64(hmac(sha256, fromB64(raw), new TextEncoder().encode('journal backup 1')));
 

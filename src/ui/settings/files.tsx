@@ -56,7 +56,7 @@ export function RulesPart() {
       <div className="check-row"><span className="grow" role="status">{status()}</span>{changed && <button type="button" className="btn ghost" onClick={() => void resetRules().then(keepUp)}>처음 값으로</button>}</div>
       {isNative ? (
         <ul className="dim">
-          <li>저절로 받는 것은 앱을 켜 둔 동안 합니다. 상주 기기는 화면이 꺼져 있어도 받습니다.</li>
+          <li>저절로 받는 것은 앱을 켜 둔 동안 합니다.</li>
           <li>셀룰러에서 20MB가 넘는 것은 Wi-Fi를 기다립니다. 휴대폰 핫스팟처럼 요금이 드는 Wi-Fi도 셀룰러로 봅니다.</li>
           <li>셀룰러에서 올리는 것은 사진과 PDF는 20MB, 필기는 1MB까지입니다. 나머지는 Wi-Fi에서 올리고, 급하면 첨부의 ‘지금 올리기’를 누릅니다.</li>
         </ul>
@@ -156,7 +156,7 @@ export function SpentPart() {
         <span className="grow">가장 정확한 숫자는 휴대폰의 배터리 화면에 있습니다</span>
         <button type="button" className="btn ghost" onClick={() => void Power.openBattery().catch(() => setMsg('배터리 화면을 열지 못했습니다'))}>배터리 화면 열기</button>
       </div>
-      <p className="dim">Wi-Fi에서는 15분마다, 셀룰러와 절전 모드에서는 1시간마다 화면 뒤에서 알림과 일정을 가져옵니다. 절전 모드에서는 첨부 받기, 글자 인식, 웹 썸네일, 상주 기기의 일을 쉽니다.</p>
+      <p className="dim">Wi-Fi에서는 15분마다, 셀룰러와 절전 모드에서는 1시간마다 화면 뒤에서 알림과 일정을 가져옵니다. 절전 모드에서는 첨부 받기, 글자 인식, 웹 썸네일을 쉽니다.</p>
     </section>
   );
 }

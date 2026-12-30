@@ -78,6 +78,17 @@ const calm = async (...ds: Device[]) => { for (let i = 0; i < 2; i++) for (const
 /** 끄는 도중에 n번째 요청에서 끊는다 */
 const cutAt = (n: number, what = '') => { let i = 0; mock.state.cut = (url: string) => (url.includes(what) && ++i >= n ? 'before' : null); };
 
+it('암호화한 자리에서도 드롭박스에 있는 것을 확인하고 비운다', async () => {
+  const { pc } = await pair();
+  const [f] = pc.find('회의').attachments;
+  expect(await pc.store.clearSlot('etc')).toEqual({ done: 1, left: 0 });
+  expect(await pc.db.hasFile(f.id)).toBe(false);
+  expect(await (await pc.store.readAttachment(f)).text()).toBe('그림 자료');
+  // 드롭박스에서 사라진 것은 남긴다
+  for (const k of sealed().filter((x) => x.includes('/files/'))) mock.removePath(k);
+  expect(await pc.store.clearSlot('etc')).toEqual({ done: 0, left: 1 });
+}, 60_000);
+
 describe('암호화 끄기', () => {
   it('모두 풀어 원래 자리에 놓고 암호화한 폴더를 비운다. 다른 기기는 묻지 않고 그대로 이어진다', async () => {
     const { pc, phone } = await pair();
