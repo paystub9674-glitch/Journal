@@ -94,8 +94,12 @@ await step('휴대폰', async () => {
   await m.shot('busy-phone-head');
   await Q.getByRole('button', { name: '미팅 불가 날짜 알리기' }).tap();
   await Q.locator('.busy-bar').waitFor();
+  const top = async () => (await day(Q, '2026-12-28').boundingBox()).y;
+  const was = await top();
   for (const k of ['2026-12-28', '2026-12-30', '2026-12-31']) await Q.touchscreen.tap(...await mid(day(Q, k)));
   ok('손가락으로 골라진다', (await picked(Q)).join() === '2026-12-28,2026-12-30,2026-12-31', (await picked(Q)).join());
+  ok('고르는 동안 달력이 밀리지 않는다', await top() === was, `${was} ${await top()}`);
+  ok('달의 첫날도 한 줄이다', await day(Q, '2026-12-01').locator('.cal-num span').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length; }) === 1);
   await m.shot('busy-phone');
   await Q.getByRole('button', { name: '그림 만들기' }).tap();
   await Q.locator('.busy-view img').waitFor();

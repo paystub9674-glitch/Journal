@@ -215,6 +215,7 @@ input:not([type='checkbox'], [type='radio']), select { height: 40px; padding: 0 
 .side-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .side-item.over { border-color: var(--accent); background: var(--accent-soft); }
 .side-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; border-radius: 9px; text-align: left; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+@media (max-width: 899px) { .side-link span.grow { letter-spacing: -0.03em; } }
 .side-link span.grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-link svg { flex: none; }
 .side-item.ghost { border: 1.5px dashed var(--line); color: var(--dim); margin-bottom: 4px; }
@@ -370,6 +371,8 @@ mark { background: #ffe36e; color: #1a1a1a; border-radius: 2px; }
 .thumb-wait { height: 110px; } .thumb-wait:has(svg) { display: grid; place-items: center; color: var(--dim); }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12.5px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+/* 두 줄로 늘어놓은 카드에서 알림 시각이 꺾이지 않게 */
+.chips .chip { letter-spacing: -0.03em; }
 .chip.fired { background: var(--alert-soft); color: var(--alert); font-weight: 600; }
 
 /*
@@ -457,7 +460,7 @@ html[data-keys] {
 .place-box:not([data-snug="0"]) .up { display: none; }
 .place-box[data-snug="2"] .place { gap: 3px; padding: 0 7px; > svg:first-child { display: none; } }
 .place-box[data-snug="3"] .place { justify-content: center; width: 34px; padding: 0; > span, > svg:not(:first-child) { display: none; } > svg { width: 18px; height: 18px; } }
-.editor-top h2 { padding-left: 12px; font-size: 18px; }
+.editor-top h2 { padding-left: 12px; font-size: 18px; letter-spacing: -0.03em; }
 .title-input { flex: none; width: 100%; border: 0 !important; border-radius: 0 !important; background: none !important; font-size: 21px !important; font-weight: 700; padding: 0 !important; }
 .find-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px 6px 16px; border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
 .find-bar svg { flex: none; }
@@ -721,7 +724,10 @@ kbd { flex: none; font: inherit; font-size: 12.5px; font-weight: 400; color: var
 .cal-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 12px 8px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14.5px; }
 .cal-offer p { flex: 1 1 200px; }
 /* 미팅 불가 날짜를 고르는 동안 */
-.busy-bar { padding: 6px 8px 6px 14px; } .busy-bar .check { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px; cursor: pointer; }
+.busy-bar { padding: 6px 8px 6px 14px; }
+/* 휴대폰에서 고른 수가 다음 줄로 넘어가면 누르던 달력이 밀린다 */
+@media (max-width: 480px) { .busy-bar p { font-size: 14px; letter-spacing: -0.03em; b { white-space: nowrap; } } }
+.busy-bar .check { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px; cursor: pointer; }
 .cal-grid.marking { user-select: none; .cal-item { pointer-events: none; } .cal-day.gone { cursor: default; opacity: 0.45; }
   .cal-day.other:not(.gone) > :is(.cal-num, .cal-item), .cal-item.bar.other { opacity: 1; }
   /* 고른 날에서도 일정은 그대로 읽힌다 */
@@ -746,7 +752,7 @@ kbd { flex: none; font: inherit; font-size: 12.5px; font-weight: 400; color: var
 .cal-day.today::after, .cal-day.over::after { content: ''; position: absolute; inset: 0; border: 1.5px solid color-mix(in srgb, var(--text) 55%, transparent); border-radius: 7px; pointer-events: none; }
 .cal-day.over { background: var(--accent-soft); } .cal-day.over::after { border: 2px solid var(--accent); }
 .cal-num { width: 100%; height: var(--num); display: grid; place-items: center; padding: 0; font-size: 15.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: color-mix(in srgb, var(--text) 82%, transparent); }
-.cal-num span { min-width: calc(25px * var(--tz)); padding: 0 5px; border-radius: calc(12px * var(--tz)); line-height: calc(22px * var(--tz)); }
+.cal-num span { white-space: nowrap; min-width: calc(25px * var(--tz)); padding: 0 5px; border-radius: calc(12px * var(--tz)); line-height: calc(22px * var(--tz)); }
 .cal-day.on .cal-num span { background: var(--accent); color: var(--accent-text); }
 .cal-day.sat .cal-num { color: var(--sat); } .cal-day.red .cal-num { color: var(--sun); }
 .cal-item { position: absolute; left: 1px; right: 1px; min-width: 0; padding: 1px 3px; border-radius: 5px; overflow: hidden; overflow: clip; overflow-clip-margin: content-box; word-break: break-all; text-align: left; font-size: var(--fs); font-weight: 400; color: var(--text); background: color-mix(in srgb, var(--kd) 17%, var(--surface)); transition: opacity 0.18s; }
@@ -1028,7 +1034,7 @@ span.drive-pick { visibility: hidden; } .drive-pick input { width: 18px; height:
 .sym-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .sym-tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 3px; min-width: 0; padding: 8px 5px 6px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; line-height: 1.3; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; content-visibility: auto; contain-intrinsic-size: auto 104px; }
 .sym-tile.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); } .sym-tile .sym-art { width: 100%; height: 54px; } .sym-tile small { max-width: 100%; color: var(--dim); font-size: 11.5px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sym-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; overflow-wrap: anywhere; }
+.sym-name { font-size: 12.5px; letter-spacing: -0.03em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; overflow-wrap: anywhere; }
 .sym-check { position: absolute; top: 5px; left: 5px; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--dim); border-radius: 6px; background: var(--surface); } .on > .sym-check { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
 .sym-note { padding: 10px 4px 2px; font-size: 14px; color: var(--dim); } .sym-from { display: grid; justify-items: start; gap: 0; max-width: 340px; text-align: left; } .sym-from > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sym-foot { flex: none; display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px calc(8px + var(--safe-b)); border-top: 1px solid var(--line); } .sym-foot form { flex: 1; display: flex; gap: 6px; } .sym-foot input { flex: 1; min-width: 0; min-height: 40px; padding: 0 10px; } .sym-foot .btn.ghost { border: 1px solid var(--line); }
