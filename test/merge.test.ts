@@ -55,6 +55,13 @@ describe('폴더 목록', () => {
     for (const [a, b] of [[now - 5, now - 9], [now - 9, now - 5], [now - 5, undefined], [undefined, now - 5], [now + 9e9, now - 5]]) expect(mergeMeta(meta({ backup: a }), meta({ backup: b })).backup).toBe(now - 5);
     expect(sameMeta(meta({ backup: now }), meta({}))).toBe(false);
   });
+  it('메일을 받는 폴더는 나중에 고친 쪽이 이긴다', () => {
+    const box = (updatedAt: number, off?: boolean) => ({ root: '/앱/Journal Mail', file: 'id:1', updatedAt, ...(off && { off }) });
+    expect(mergeMeta(meta({ mail: box(1) }), meta({ mail: box(2, true) })).mail).toEqual(box(2, true));
+    expect(mergeMeta(meta({ mail: box(3) }), meta({ mail: box(2, true) })).mail).toEqual(box(3));
+    expect(mergeMeta(meta({}), meta({ mail: box(1) })).mail).toEqual(box(1));
+    expect(sameMeta(meta({ mail: box(1) }), meta({}))).toBe(false);
+  });
   it('같은 폴더를 두 기기에서 고치면 나중 것이 이긴다', () => {
     const f = (name: string, updatedAt: number) => ({ id: 'f', name, parentId: null, updatedAt });
     expect(mergeMeta(meta({ folders: [f('가', 1)] }), meta({ folders: [f('나', 2)] })).folders).toEqual([f('나', 2)]);

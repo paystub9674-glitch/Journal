@@ -7,8 +7,8 @@ android {
         applicationId "app.journal.personal"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 40
-        versionName "9.2.1"
+        versionCode 41
+        versionName "9.3.0"
         // 갤럭시 휴대폰과 탭에 필요한 것만 담는다. PC의 가상 휴대폰에서 돌려 볼 때만 -Pabi=x86_64
         ndk { abiFilters(*(project.hasProperty('abi') ? [project.property('abi')] : ['arm64-v8a', 'armeabi-v7a'])) }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

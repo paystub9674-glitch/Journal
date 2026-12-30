@@ -51,7 +51,7 @@ export function PickedItems({ ids, all, full, trash, merge, clear, close }: Prop
           {item(<Folder size={18} />, '폴더', () => setPage('폴더'), true)}
           {item(<Tag size={18} />, '태그', () => setPage('태그'), true)}
           {item(away ? <ArchiveRestore size={18} /> : <Archive size={18} />, away ? 'Archive에서 꺼내기' : '보관', act(() => (away ? takeOut(ids) : putAway(ids))))}
-          {!lite && item(unseen ? <Eye size={18} /> : <EyeOff size={18} />, unseen ? 'Claude에게 보이기' : 'Claude에게 보이지 않기', act(() => setUnseen(ids, !unseen)))}
+          {!lite && item(unseen ? <Eye size={18} /> : <EyeOff size={18} />, unseen ? 'AI에게 보이기' : 'AI에게 보이지 않기', act(() => setUnseen(ids, !unseen)))}
         </>
       )}
       {item(full ? <X size={18} /> : <CheckCheck size={18} />, full ? '전체 선택 해제' : '전체 선택', () => { close(); if (full) clear(); else all(); })}
@@ -102,7 +102,7 @@ export function SelectionBar({ ids, all, full, trash, merge, clear }: Props) {
         ) : (
           <div className="menu">
             <button type="button" className="menu-item" onClick={() => { close(); if (full) clear(); else all(); }}>{full ? <><X size={17} /> 전체 선택 해제</> : <><CheckCheck size={17} /> 전체 선택</>}</button>
-            {!trash && !lite && <button type="button" className="menu-item" onClick={() => { close(); act(() => setUnseen(ids, !allUnseen))(); }}>{allUnseen ? <><Eye size={17} /> Claude에게 보이기</> : <><EyeOff size={17} /> Claude에게 보이지 않기</>}</button>}
+            {!trash && !lite && <button type="button" className="menu-item" onClick={() => { close(); act(() => setUnseen(ids, !allUnseen))(); }}>{allUnseen ? <><Eye size={17} /> AI에게 보이기</> : <><EyeOff size={17} /> AI에게 보이지 않기</>}</button>}
             <button type="button" className="menu-item" onClick={() => setCounting(true)}><Sigma size={17} /><span className="grow">글자 수</span><span className="dim menu-value">{saidOf(sel)}</span><ChevronRight size={16} className="dim" /></button>
           </div>
         )}

@@ -6,7 +6,7 @@ import { nameOf } from '../core/calendar';
 import { dayOf } from '../core/dates';
 import { markdownDoc } from '../core/fromMarkdown';
 import { docText, type Asked, type Note } from '../core/model';
-import { acceptAsked, addNote, answer, askedList, clearAsked, ensureFolder, linkNotes, moveToFolder, setReminder, toast, undoAsked, useStore } from '../core/store';
+import { acceptAsked, addNote, answer, askedList, clearAsked, denyAsked, ensureFolder, isLight, linkNotes, moveToFolder, setReminder, toast, undoAsked, useStore } from '../core/store';
 import { openSuggestions, readSuggestions, type Suggestion, type SuggestKind } from '../core/suggest';
 import { isPending } from '../core/wiki';
 import { formatWhen } from '../core/reminders';
@@ -28,17 +28,17 @@ export function useSuggestions(): Suggestion[] {
   return useMemo(() => openSuggestions(readSuggestions(files, notes).items, notes, meta), [files, notes, meta]);
 }
 
-/** Claude에게 시킨 일. 본문을 고치거나 지우는 것은 여기에서 확인해야 바뀐다. */
+/** AI에게 시킨 일. 있던 메모를 바꾸는 것은 여기에서 확인해야 바뀐다. */
 function AskedCard({ note, a, openNote }: { note: Note; a: Asked; openNote: (id: string) => void }) {
   const w = a.want;
   const body = w?.body === undefined ? '' : docText(markdownDoc(w.body));
-  const yes = w?.trash ? '지우기' : w?.append ? '덧붙이기' : '바꾸기';
+  const yes = w?.trash ? '지우기' : w?.append ? '덧붙이기' : w?.folder ? '옮기기' : w?.archive ? '보관하기' : w?.bell ? (w.bell.at ? '알림 맞추기' : '알림 끄기') : w?.ledger ? '가계부에 적기' : '바꾸기';
   return (
     <article className="suggestion asked" data-id={note.id}>
       <b>{a.what}</b>
       {a.why && <p className="dim">{a.why}</p>}
       <div className="chips"><button type="button" className="chip" onClick={() => openNote(note.id)}>{nameOf(note)}</button></div>
-      {w && !w.trash && (
+      {w && (w.title !== undefined || w.body !== undefined) && (
         <div className="compare">
           {w.title !== undefined && w.title !== note.title && <><div><h3>지금 제목</h3><p>{note.title || '(없음)'}</p></div><div><h3>바꿀 제목</h3><p>{w.title}</p></div></>}
           {w.body !== undefined && (w.append ? <div className="whole"><h3>뒤에 덧붙일 글</h3><p>{body}</p></div> : <><div><h3>지금 글</h3><p>{note.text || '(없음)'}</p></div><div><h3>바꿀 글</h3><p>{body || '(없음)'}</p></div></>)}
@@ -47,7 +47,7 @@ function AskedCard({ note, a, openNote }: { note: Note; a: Asked; openNote: (id:
       <div className="field-row end">
         {w ? (
           <>
-            <button type="button" className="btn ghost quiet" onClick={() => void clearAsked(note.id, a.id)}>그대로 두기</button>
+            <button type="button" className="btn ghost quiet" onClick={() => void denyAsked(note.id, a.id)}>{w.ledger ? '적지 않기' : '그대로 두기'}</button>
             <button type="button" className={w.trash ? 'btn danger' : 'btn'} onClick={() => void acceptAsked(note.id, a.id).catch((e: Error) => toast(e.message))}>{yes}</button>
           </>
         ) : (
@@ -70,6 +70,16 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
   const asked = useMemo(() => askedList(notes), [notes]);
   const want = asked.filter((x) => x.a.want);
   const did = asked.filter((x) => !x.a.want);
+  const light = want.filter((x) => isLight(x.a));
+  const allLight = async () => {
+    let n = 0;
+    try {
+      for (const x of light) { await acceptAsked(x.note.id, x.a.id, true); n++; }
+      toast(`${n}건을 받아들였습니다`);
+    } catch (e) {
+      toast(`${n}건을 받아들이고 멈췄습니다. ${(e as Error).message}`);
+    }
+  };
 
   const accept = async (s: Suggestion) => {
     if (s.kind === 'bell') {
@@ -97,8 +107,8 @@ export function SuggestView({ openNote, openSettings }: { openNote: (id: string)
       <div className="list-pane">
         <div className="head"><h1>Proposal</h1><span className="count">{all.length + want.length || ''}</span></div>
         <div className="notes list suggest">
-          {want.length > 0 && <section><h2><MessageCircleQuestion size={15} /> Claude가 바꾸려는 것 {want.length}</h2>{want.map((x) => <AskedCard key={x.a.id} {...x} openNote={openNote} />)}</section>}
-          {did.length > 0 && <section><h2><MessageCircleQuestion size={15} /> Claude가 한 일 {did.length}</h2>{did.map((x) => <AskedCard key={x.a.id} {...x} openNote={openNote} />)}</section>}
+          {want.length > 0 && <section><h2><MessageCircleQuestion size={15} /> AI가 바꾸려는 것 {want.length}</h2>{light.length > 1 && <div className="field-row"><button type="button" className="btn ghost" onClick={() => void allLight()}>글을 고치거나 지우지 않는 {light.length}건 모두 받아들이기</button></div>}{want.map((x) => <AskedCard key={x.a.id} {...x} openNote={openNote} />)}</section>}
+          {did.length > 0 && <section><h2><MessageCircleQuestion size={15} /> AI가 한 일 {did.length}</h2>{did.map((x) => <AskedCard key={x.a.id} {...x} openNote={openNote} />)}</section>}
           {found && <TidyBar count={waiting} openSettings={openSettings} suggest />}
           {ORDER.map((k) => {
             const list = all.filter((s) => s.kind === k);

@@ -194,6 +194,7 @@ export function mergeMeta(local: Meta, remote: Meta): Meta {
     ...(local.sorts || remote.sorts ? { sorts: mergeList(local.sorts ?? [], remote.sorts ?? []) } : {}),
     ...(local.allow || remote.allow ? { allow: mergeList(local.allow ?? [], remote.allow ?? []) } : {}),
     ...(local.keep || remote.keep ? { keep: (local.keep?.updatedAt ?? 0) > (remote.keep?.updatedAt ?? 0) ? local.keep : (remote.keep ?? local.keep) } : {}),
+    ...(local.mail || remote.mail ? { mail: (local.mail?.updatedAt ?? 0) > (remote.mail?.updatedAt ?? 0) ? local.mail : (remote.mail ?? local.mail) } : {}),
     ...(local.backup || remote.backup ? { backup: Math.max(lastBackup(local), lastBackup(remote)) || undefined } : {}),
     tidy: (local.tidy?.updatedAt ?? 0) > (remote.tidy?.updatedAt ?? 0) ? local.tidy : (remote.tidy ?? null)
   };
@@ -210,6 +211,7 @@ export const sameMeta = (a: Meta, b: Meta) => {
     o: [...(m.sorts ?? [])].sort((x, y) => x.id.localeCompare(y.id)),
     r: m.tidy ?? null,
     k: m.keep ?? null,
+    m: m.mail ?? null,
     b: m.backup ?? 0,
     l: [...(m.allow ?? [])].sort((x, y) => x.id.localeCompare(y.id))
   });

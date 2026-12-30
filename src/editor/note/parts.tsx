@@ -43,10 +43,12 @@ function PlaceName({ note, path }: { note: Note; path: string }) {
 
 /** 제목 위에 작게 적는 메모의 상태 */
 export function Marks({ note }: { note: Note }) {
+  const lite = useStore((s) => s.safe.lite || !!s.safe.room);
   const path = folderPath(useStore((s) => s.meta.folders), note.folderId);
   const list = [
     note.locked && <span key="lock" className="lock-note"><Lock size={14} /> 잠겨진 메모</span>,
     note.archived && !inDiary(note) && !path && <span key="away">Archive에 있음</span>,
+    note.came?.from === 'ai' && !lite && <span key="came">{note.came.by || 'AI'}에서 만듦</span>,
     note.heard && <span key="heard">{note.heard.app} 알림</span>,
     note.readOnly && <span key="read" className="lock-note"><BookOpenText size={14} /> 읽기 모드</span>
   ].filter(Boolean);

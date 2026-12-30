@@ -18,7 +18,7 @@ export { setSort, addFolder, ensureFolder, labelFolder, renameFolder, canNest, n
 export { putFeed, editPresets, removeFeed, saveFeed, readPhone, connectPhone, changeEvent, setTidy } from './store/feeds';
 export { attach, addPaper, giveAttachment, saveInk, rescueInk, readInk, setDerived, learnHand, clearHand, saveSymbols, removeSymbols, saveTune, dropUnused, readAttachment } from './store/files';
 export { setWeb, savePage, dropPage, readPage, hideWeb, showWeb, unlinked, dropUnlinked, addKeywords, removeKeyword, addAutoKeywords, linkNotes, unlinkNotes, tieEvent, untieEvent, healTie, moveTies, answer, mergeNotes } from './store/links';
-export { clearAsked, acceptAsked, undoAsked, askedList } from './store/asked';
+export { clearAsked, acceptAsked, denyAsked, undoAsked, askedList, isLight } from './store/asked';
 export { lockNow, touchVault, setupVault, unlockVault, keepFinger, openFinger, changeVaultPassword, readSecret, duplicate, setLocked } from './store/vault';
 export { syncNow, online, outside, safeRoot } from './store/session';
 export { openSafe, prepareSafe, startSafe, stopSafe, startUndo, stopUndo, renewSafe, safeDevices } from './store/safe';
@@ -26,6 +26,7 @@ export { shutRoom, unsentNow } from './store/room';
 export { AGAIN, enter, handedToMe, letIn, taken, takeBack, relink, logoutAll, logout, connect, disconnect } from './store/enter';
 export { setAlertHandler, testAlert, setSyncedHandler, settleHeld } from './store/sync';
 export { saveBackup, applyBackup, backedUp, sweepResident } from './store/backup';
+export { fetchMail, holdMail, linkMail } from './store/mail';
 export { openWiki, editWiki } from './store/wiki';
 export { settleFork, sideOf, type Settle } from './store/forks';
 export { reviveNote, init } from './store/start';

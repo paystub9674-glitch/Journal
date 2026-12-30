@@ -309,10 +309,10 @@ await step('Claude에게 시키기', async () => {
   await synced(P);
   const made = all().find((n) => n.title === 'Claude가 만든 메모');
   ok('새 메모는 바로 만든다', made?.content.content.some((b) => b.type === 'taskList') && made.tags.length === 1, JSON.stringify(made?.content));
-  ok('태그는 바로 붙인다', note('n-tag').tags.length === 1);
+  ok('태그도 확인하기 전에는 붙지 않는다', note('n-tag').tags.length === 0 && note('n-tag').asked?.[0].want.tags.add.join() === '타일');
   ok('본문은 확인하기 전에 바뀌지 않는다', note('n-edit').title === '회의 준비' && note('n-edit').text === '참석자 확인\n자료 만들기' && !note('n-trash').trashed);
   ok('잠겨진 메모에는 손대지 못한다', note('n-lock').enc.data === 'y' && !note('n-lock').asked?.length);
-  ok('못 한 일을 Inbox에 알린다', all().some((n) => n.alert && n.alert.source === 'Claude' && n.pinned));
+  ok('못 한 일을 Inbox에 알린다', all().some((n) => n.alert && n.alert.source === 'AI' && n.pinned));
   ok('지시 파일은 처리한 뒤 지운다', ![...mock.files.keys()].some((k) => k.includes('/지시/')));
   await folder('Proposal').click();
   const card = P.locator('.suggestion.asked', { hasText: '맞춤법' });
@@ -323,7 +323,12 @@ await step('Claude에게 시키기', async () => {
   await synced(P);
   ok('확인하면 바뀐다', note('n-edit').title === '회의 준비 (정리)' && note('n-edit').text.includes('자료 만들기') && JSON.stringify(note('n-edit').content).includes('bold') && !note('n-edit').asked?.length, JSON.stringify(note('n-edit').content));
   await P.locator('.suggestion.asked[data-id="n-trash"]').getByRole('button', { name: '그대로 두기' }).click();
-  await P.locator('.suggestion.asked[data-id="n-tag"]').getByRole('button', { name: '되돌리기' }).click();
+  const tag = P.locator('.suggestion.asked[data-id="n-tag"]');
+  ok('무엇을 하려는지 적는다', (await tag.innerText()).includes('#타일 태그를 붙이려고 합니다'), await tag.innerText());
+  await tag.getByRole('button', { name: '바꾸기' }).click();
+  await synced(P);
+  ok('확인하면 태그가 붙는다', note('n-tag').tags.length === 1 && !note('n-tag').asked?.length);
+  await P.locator('.toasts').getByRole('button', { name: '되돌리기' }).last().click();
   await synced(P);
   ok('거절하면 그대로 있다', !note('n-trash').trashed && !note('n-trash').asked?.length);
   ok('되돌리면 태그가 빠진다', note('n-tag').tags.length === 0);

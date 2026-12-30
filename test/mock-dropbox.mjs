@@ -128,7 +128,7 @@ export async function startMock(port = 0) {
           const same = createHash('sha256').update(q.get('code_verifier') ?? '').digest('base64url') === asked.code_challenge && q.get('redirect_uri') === asked.redirect_uri && q.get('client_id') === asked.client_id;
           return same ? send(res, 200, { access_token: 'access-1', refresh_token: state.token, expires_in: 14400, account_id: 'dbid:test' }) : send(res, 400, { error: 'invalid_grant', error_description: 'redirect_uri mismatch' });
         }
-        if (q.get('code') === 'app-code' && q.get('code_verifier')) return send(res, 200, { access_token: 'access-app', refresh_token: 'refresh-app', expires_in: 14400, account_id: 'dbid:test' });
+        if (q.get('code') === 'app-code' && q.get('code_verifier')) return send(res, 200, { access_token: 'access-app', refresh_token: 'refresh-app', expires_in: 14400, account_id: 'dbid:test', ...(state.scope !== undefined && { scope: state.scope }) });
         // 짧은 연결만 달라고 하면(token_access_type=online) 오래가는 연결은 주지 않는다
         if (q.get('code') === 'brief-code' && q.get('code_verifier')) return send(res, 200, { access_token: 'access-app', expires_in: 14400, account_id: 'dbid:test' });
         if (q.get('code') !== 'good-code' || !q.get('code_verifier') || q.has('redirect_uri')) return send(res, 400, { error: 'invalid_grant', error_description: "code doesn't exist or has expired" });

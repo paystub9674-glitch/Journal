@@ -111,13 +111,13 @@ await step('준비', async () => {
   await synced(T);
 });
 
-await step('Claude에게 보이지 않기', async () => {
+await step('AI에게 보이지 않기', async () => {
   await row(P, '비공개 메모').click();
   await P.locator('.title-input').waitFor();
   await P.locator('.editor-top').getByRole('button', { name: '메뉴' }).click();
-  await P.getByRole('button', { name: 'Claude에게 보이지 않기' }).waitFor();
+  await P.getByRole('button', { name: 'AI에게 보이지 않기' }).waitFor();
   await pc.shot('safe-01-menu');
-  await P.getByRole('button', { name: 'Claude에게 보이지 않기' }).click();
+  await P.getByRole('button', { name: 'AI에게 보이지 않기' }).click();
   await P.keyboard.press('Escape');
   await synced(P);
   await P.waitForTimeout(400);

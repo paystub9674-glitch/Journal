@@ -104,7 +104,7 @@ export const setReadOnly = (id: string, readOnly: boolean) => mutate(id, (n) => 
 
 /** 입력을 저장하기 직전에 다른 기기의 수정이 들어와 있으면, 덮어쓰기 전에 사본으로 남긴다 */
 export const forkCopy = (n: Note) =>
-  addNote({ ...n, id: uid(), copyOf: n.id, title: copyTitle(n.title), reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined });
+  addNote({ ...n, id: uid(), copyOf: n.id, title: copyTitle(n.title), reminder: null, snoozeAt: null, firedAt: null, record: null, alert: undefined, ledger: undefined, asked: undefined, came: undefined });
 
 /** 직접 정한 순서에서 anchor 메모의 바로 위나 아래로 옮긴다. order는 지금 보이는 차례 */
 export const placeNotes = async (ids: string[], anchor: string, after: boolean, order: string[]) => {
@@ -208,11 +208,11 @@ export const putAway = (list: string[], archive: boolean | void = false, quiet =
 export const takeOut = (ids: string[], quiet = false) =>
   relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다', quiet);
 export const setFav = (ids: string[], fav: boolean) => patchNotes(ids, { fav });
-/** Claude에게 보이지 않게 하거나 다시 보이게 한다 */
+/** AI에게 보이지 않게 하거나 다시 보이게 한다 */
 export async function setUnseen(ids: string[], unseen: boolean) {
   if (notInRoom()) return;
   await patchNotes(ids, { unseen });
-  toast(unseen ? 'Claude에게 보이지 않게 했습니다. 드롭박스의 Claude용 사본에서도 뺍니다' : '이제 Claude가 읽을 수 있습니다');
+  toast(unseen ? 'AI에게 보이지 않게 했습니다. 드롭박스의 AI용 사본에서도 뺍니다' : '이제 AI가 읽을 수 있습니다');
 }
 /** 이 메모의 주소에서 썸네일을 만들지 않게 하거나 다시 만들게 한다 */
 export async function setNoWeb(ids: string[], noWeb: boolean) {

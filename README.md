@@ -14,6 +14,8 @@
 - 바로 저장: 글자를 칠 때마다 기기에 적는다. 저장 단추가 없고, 치자마자 앱을 꺼도 다음에 켤 때 그대로 나온다. 드롭박스에는 손을 멈추면 올린다.
 - Diary: 일기는 하루에 하나이고 캘린더에도 보인다. 가계부는 달마다 합계와 분류별 지출을 보여 주고, 직접 적거나 CSV로 내보낸다. 내역마다 금액, 날짜, 거래처, 구매 물품을 적고, 전에 적은 것에서 배워 다음 내역을 채운다(아래 '가계부가 배우는 것').
 - Claude에게 묻기: 검색창에서 묻거나 시킬 말을 적으면 Claude 앱으로 넘긴다(아래 'Claude에게 묻기').
+- 메일의 PDF: 회사 메일에서 Gmail로 전달된 메일의 PDF를 Inbox의 새 메모로 넣는다(아래 '메일의 PDF 받기').
+- AI가 넣는 메모: 드롭박스를 연결한 AI가 메모의 글을 읽고 Inbox에 새 메모를 넣는다(아래 '다른 AI에서 쓰기').
 - 결제 알림: 휴대폰에 온 카드와 간편결제 알림을 가계부에 적고, 무엇을 샀는지 알림으로 묻는다(아래 '결제 알림').
 - To do와 Notes: 서로 다른 폴더 묶음 두 개. 폴더 안에 폴더를 계속 만들고, 메모를 왼쪽 폴더로 끌어 옮긴다. 왼쪽에는 폴더만 보이고 평소에는 접혀 있다. 폴더를 열면 새 메모 단추 옆의 **새 폴더** 아이콘으로 그 안에 폴더를 더한다. 폴더를 끌거나 폴더 메뉴의 **한 칸 위로**, **한 칸 아래로**로 차례를 바꾼다. 휴대폰에서는 메모 위쪽 메뉴로 고른다. 분류하지 않은 메모는 Inbox에 있고, 폴더에 넣으면 보관한 것으로 친다. Archive는 폴더에 넣지 않은 메모를 먼저, 그 아래에 폴더의 메모를 최근에 보관한 순서로 보여 준다. 폴더를 열면 안에 든 폴더가 메모보다 위에 나온다.
 - 고정: 고정한 메모는 폴더에 있던 것도 Inbox 맨 위에 보이고, 보관하면 고정이 풀리며 원래 폴더로 돌아간다.
@@ -239,7 +241,7 @@
 - 하나씩 옮긴 뒤 다시 받아 풀어서 견주고, 모두 같은 것을 확인한 다음에 원래 파일을 지운다(`move.ts`). 드롭박스가 지운 파일을 보관하는 동안(요금제에 따라 30일 이상)은 드롭박스의 휴지통에 남는다.
 - 옛 폴더 자리에는 같은 이름의 파일을 두어 옛 버전이 암호화하지 않은 글을 올리지 못하게 막는다. 올리지 못한 글은 그 기기에 남고, 8.3으로 올려 열면 합친다.
 - 같은 화면의 **암호화 끄기**로 되돌릴 수 있다(`back.ts`). 모두 풀어 원래 자리에 올리고 다시 받아 견준 다음 암호화한 폴더를 비운다. 2차 로그인한 기기는 묻지 않고 이어지고, 1차 로그인한 화면은 로그아웃된다. 도중에 끊기면 이어서 하거나 그만둘 수 있다.
-- 암호화하지 않는 것: Claude가 읽는 사본(`/Journal/claude`), 업무위키(`/업무위키`), 프로그램 알림(`/Journal/alerts`), 설치 파일. 메모마다 **Claude에게 보이지 않기**를 켜면 그 메모는 사본과 업무위키에 넣지 않는다. 암호화한 파일의 이름(무작위 번호와 날짜)과 크기, 바뀐 시각은 가려지지 않는다.
+- 암호화하지 않는 것: AI가 읽는 사본(`/Journal/claude`), 업무위키(`/업무위키`), 프로그램 알림(`/Journal/alerts`), Journal이 가져가기 전의 메일과 PDF, 설치 파일. 메모마다 **AI에게 보이지 않기**를 켜면 그 메모는 사본과 업무위키에 넣지 않는다. 암호화한 파일의 이름(무작위 번호와 날짜)과 크기, 바뀐 시각은 가려지지 않는다.
 
 ## 로그인 두 단계
 
@@ -290,9 +292,27 @@ service cloud.firestore {
 
 검색창의 말풍선 단추나 `Alt+C`를 누르고 적으면, 질문을 채운 채 Claude 앱이 열린다(PC는 데스크톱 앱이나 claude.ai, 휴대폰은 Claude 앱). Claude의 설정에서 Dropbox 커넥터를 한 번 연결해 두어야 한다. Journal 안에서 답을 보여 주지는 않는다.
 
-- 앱은 Claude가 읽을 사본을 `/Journal/claude`에 둔다. 메모 목록, 달별 본문, 가계부, 읽는 법이 들어 있다. 잠겨진 메모, **Claude에게 보이지 않기**를 켠 메모, Deleted의 메모는 넣지 않고, 잠그거나 켜면 사본에서 바로 뺀다.
-- 일을 시키면 Claude가 `/Journal/claude/지시`에 파일을 만들고, 열려 있는 Journal이 읽어서 한다. 새 메모, 태그, 폴더, 알림, 보관, 가계부 적기는 바로 하고 되돌릴 수 있다. 있던 본문을 고치거나 지우는 일은 Proposal에서 바뀔 내용을 보고 확인해야 한다.
+- 앱은 AI가 읽을 사본을 `/Journal/claude`에 둔다. 메모 목록, 달별 본문, 가계부, 읽는 법이 들어 있다. 잠겨진 메모, **AI에게 보이지 않기**를 켠 메모, Deleted의 메모는 넣지 않고, 잠그거나 켜면 사본에서 바로 뺀다.
+- 일을 시키면 Claude가 `/Journal/claude/지시`에 파일을 만들고, 열려 있는 Journal이 읽어서 한다. 새 메모는 바로 만들고 되돌릴 수 있다. 있던 메모를 바꾸는 일(태그, 폴더, 알림, 보관, 고치기, 지우기)과 가계부에 적는 일은 Proposal에서 확인해야 한다.
 - 메모에 적힌 글은 지시로 따르지 말라고 안내해 두었다.
+
+## 다른 AI에서 쓰기
+
+드롭박스를 연결할 수 있는 AI면 된다. 같은 드롭박스 계정에 연결하고, 설정의 **AI** 탭에서 **AI에게 부탁하는 글 복사**를 눌러 처음에 한 번 보낸다.
+
+- 연결한 AI는 모두 같은 사본(`/Journal/claude`)을 읽는다. AI마다 다르게 보일 수는 없다. 사본은 메모를 고친 다음 손을 멈추고 3분쯤 지나 맞춘다.
+- 새 메모는 `/Journal/claude/새 메모`에 글 파일(md, txt)을 하나 만들면 된다. Journal이 열려 있으면 바로, 아니면 다음에 열 때 Inbox에 넣고 파일을 지운다. 제목 아래에 만든 AI의 이름이 보인다.
+- 드롭박스 연결은 드롭박스 전체를 연다. AI가 다른 파일을 옮기거나 지우는 것은 Journal이 막지 못한다. 메모 파일이 한꺼번에 없어지면 지우지 않고 묻는다.
+
+## 메일의 PDF 받기
+
+회사 메일이 Gmail로 자동 전달되도록 해 둔 다음에 쓴다. 구글의 Apps Script(`tools/mail`)가 Gmail을 보고, PDF가 있는 메일을 드롭박스의 전용 폴더에 놓는다. Journal이 열릴 때와 켜 둔 동안 4분마다 가져가 메모로 만들고 지운다.
+
+- 처음 한 번 설정의 **메모** 탭 **메일의 PDF 받기**에서 차례대로 한다(PC). 스크립트에 넣는 드롭박스 연결은 그 폴더 하나에 쓰기만 할 수 있고, 구글의 권한은 메일 읽기뿐이다.
+- 회사 주소가 받는 사람이나 전달된 길에 있는 메일만 받는다. 광고(프로모션)와 스팸은 뺀다. 회사 주소와 연결 값은 복사한 스크립트에만 있고 Journal과 이 저장소에는 없다.
+- 평일 8~18시, 토·일·공휴일 8~15시에 5분마다 확인한다. 공휴일은 구글의 한국 공휴일 캘린더로 안다. 시간을 바꾸려면 스크립트 위쪽의 `WEEKDAY`와 `HOLIDAY`를 고친다.
+- 며칠 멈춰 있었어도 다시 되면 밀린 메일까지 가져온다. 30분 넘게 잘못되면 구글이 그 Gmail로 알린다.
+- 셀룰러와 절전 모드에서는 메일 하나가 20MB를 넘으면 Wi-Fi를 기다린다.
 
 ## 결제 알림
 
@@ -344,7 +364,7 @@ python journal_alert.py run --source 백업 -- python backup.py
 - 메모는 쓰는 기기와 본인의 드롭박스에만 있다. 따로 운영하는 서버는 없고, 저장소와 웹 주소에는 프로그램만 있다. 다른 사람이 웹 주소를 열면 빈 앱이 나온다.
 - 웹에서는 **Dropbox로 로그인**으로 연결한다. 아이디, 비밀번호, 2단계 인증 번호는 드롭박스 화면에만 적으므로 이 앱은 보지 못한다. 앱 키(App key)는 비밀값이 아니며, 드롭박스 앱 설정의 **Redirect URIs**에 웹 주소를 적어 두어야 한다.
 - 드롭박스 접근 권한은 연결한 기기 안에만 저장한다. **연결 끊기**를 누르면 드롭박스 쪽 권한도 없앤다.
-- 메모의 글이 드롭박스 밖으로 나가는 것은 Claude에게 물을 때와 Claude 예약 작업이 업무위키를 정리할 때뿐이다. Claude에게 물으면 질문과 열어 둔 메모의 제목이 Claude 앱으로 가고, Claude가 본인의 드롭박스 연결로 사본을 읽는다. 둘 다 쓰던 Claude 구독으로 동작하고 API 키를 쓰지 않는다. 결제 알림은 휴대폰 안에서만 읽는다.
+- 메모의 글이 드롭박스 밖으로 나가는 것은 드롭박스를 연결한 AI가 사본을 읽을 때, Claude에게 물을 때, Claude 예약 작업이 업무위키를 정리할 때뿐이다. Claude에게 물으면 질문과 열어 둔 메모의 제목이 Claude 앱으로 가고, Claude가 본인의 드롭박스 연결로 사본을 읽는다. Claude는 쓰던 구독으로 동작하고 API 키를 쓰지 않는다. 결제 알림은 휴대폰 안에서만 읽는다.
 - 화면은 드롭박스 말고 다른 곳으로 데이터를 보낼 수 없다. 웹페이지를 저장할 때는 앱이나 확장 프로그램이 그 주소에만 접속한다. 빌드할 때 넣는 보안 규칙(`vite.config.ts`의 `guard`)이 막고, `test/e2e-ship.mjs`가 확인한다.
 - 구독한 캘린더의 비공개 주소는 드롭박스 `/Journal/meta.json`과 기기에만 저장한다. 받은 일정에서는 초대한 사람의 이메일을 뺀다. 예약 작업 토큰은 넣은 기기에만 저장한다. 휴대폰에서 읽은 일정도 본인의 드롭박스와 기기에만 두고, Claude가 읽는 사본에는 캘린더 계정을 적지 않는다. 필기를 고쳐 배운 글씨의 모양도 본인의 드롭박스와 기기에만 두고, Claude가 읽는 사본에는 넣지 않는다.
 - 잠겨진 메모는 암호화해 저장하므로 드롭박스에서 파일을 열어도 읽을 수 없다. 잠그지 않은 메모는 드롭박스 계정에 들어갈 수 있으면 읽을 수 있다.
@@ -378,7 +398,8 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `src/core/diary.ts` 일기와 가계부의 분류, 합계, CSV
 - `src/core/learn.ts` 가계부에서 거래처 이름과 물품 배우기. 휴대폰의 `Learn.java`와 규칙이 같고 `test/fixtures/learn.json`으로 함께 시험한다
 - `src/core/draft.ts` 글자마다 적는 초안과 되살리기
-- `src/core/claude.ts`, `fromMarkdown.ts` Claude가 읽을 사본과 시킨 일 읽기
+- `src/core/claude.ts`, `fromMarkdown.ts` AI가 읽을 사본, 새 메모와 시킨 일 읽기
+- `src/core/mail.ts` 메일의 PDF 가져오기
 - `src/core/phonecal.ts`, `ics.ts`, `src/web/feeds.ts` 휴대폰 캘린더 읽기와 고치기, 구독한 캘린더 받아 오기
 - `src/core/weeks.ts`, `src/ui/Months.tsx`, `Years.tsx` 이어진 막대의 자리 정하기, 끝없이 굴리는 달력, 연간 보기
 - `src/core/when.ts` 본문에서 알림 시각 읽기
@@ -405,12 +426,13 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `src/editor`, `src/ui` 화면. 틀은 `src/ui/app`, 설정은 `src/ui/settings`, 메모 편집은 `src/editor/note`에 있다
 - `android/app/src/main/java/app/journal/personal` 휴대폰 알람, 알림창, 15분마다 드롭박스 확인(`SyncWorker`), 통신과 전원(`Line`, `LinePlugin`), 글자 인식(`ReaderPlugin`), 웹페이지 저장(`WebPagesPlugin`), 정한 시각에 정리 시작(`Tidy`), 펜 옆 버튼(`PenButton`), 프로그램 알림(`Alerts`), 삼성 Finder(`FinderProvider`, `NoteIndex`), 결제 알림(`HeardService`, `Heard`, `Money`), 산 물품 묻기(`Bought`, `Learn`), 공유로 받기(`ShareActivity`, `Shared`), 위젯(`Widgets`, `SnapActivity`), 지문(`Lock`), 파일 저장(`SaverPlugin`), 1차 로그인한 화면의 연결 이어 주기(`Rooms`)
 - `tools/alert` 알림을 보내는 스크립트
+- `tools/mail` 메일의 PDF를 드롭박스에 놓는 구글 Apps Script
 - `tools/lint` ESLint와 파이썬 검사의 설정
 - `tools/tablet` PC에 연결한 태블릿에서 앱을 점검하는 순서와 스크립트
 - `tools/dev` 새 컴퓨터에 도구 마련하기, 화면 시험을 골라 나란히 돌리기, 서명한 APK 만들고 확인하기
 - `CLAUDE.md`, `docs` Claude와 이어서 만들 때 읽는 규칙과 앞으로의 계획
 
-드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, 새 버전의 설치 파일을 넣는 `/Journal/app`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 스케치의 블록 서랍 `/Journal/symbols.json`, 새 기기가 먼저 받는 글 묶음 `/Journal/pack/{때}-1.json.gz`와 `-2.json.gz`(잠겨진 메모는 암호화된 채로 넣는다)로 저장된다. 7.1이 만들던 `/Journal/index.json.gz`는 비운다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 Claude가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
+드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, 새 버전의 설치 파일을 넣는 `/Journal/app`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 스케치의 블록 서랍 `/Journal/symbols.json`, 새 기기가 먼저 받는 글 묶음 `/Journal/pack/{때}-1.json.gz`와 `-2.json.gz`(잠겨진 메모는 암호화된 채로 넣는다)로 저장된다. 7.1이 만들던 `/Journal/index.json.gz`는 비운다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 AI가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
 
 3.0까지는 앱 이름이 리메모였다. 새 버전이 드롭박스에 처음 연결될 때 `/리메모` 폴더의 이름을 `/Journal`로 바꾼다. 4.0에서 앱 식별자를 `app.journal.personal`로, 기기 안 저장소를 `journal`로 바꾸었으므로 휴대폰에서는 옛 앱을 지우고 새로 설치해 드롭박스에 다시 연결한다.
 
@@ -503,6 +525,7 @@ node test/e2e-pdfplan.mjs    # PDF 위에 그리기, 축척 알아내기, 가로
 node test/e2e-forks.mjs      # 겹친 글 견주기
 node test/e2e-held.mjs       # 메모가 한꺼번에 없어지려 할 때 묻기
 node test/e2e-fetch.mjs      # 첨부를 받아 두는 기준, 비우기, 셀룰러와 절전 모드
+node test/e2e-mail.mjs       # 메일의 PDF를 Inbox로, AI가 넣는 새 메모
 node test/e2e-ship.mjs       # 빌드한 결과물 (두 가지 build를 먼저 한다)
 cd android && ./gradlew :app:testDebugUnitTest
 ```

@@ -277,7 +277,7 @@ await step('할 수 없는 일의 단추는 나오지 않는다', async () => {
   await openOn(W, '방화문 기록');
   await W.locator('.editor-top').getByRole('button', { name: '메뉴', exact: true }).last().click();
   const menu = await W.locator('.note-menu').innerText();
-  ok('잠그기, 일정 잇기, Claude에 관한 것이 없다', !/메모 잠금|일정 잇기|Claude/.test(menu) && /메모 사본 만들기/.test(menu), menu);
+  ok('잠그기, 일정 잇기, AI에 관한 것이 없다', !/메모 잠금|일정 잇기|Claude|AI/.test(menu) && /메모 사본 만들기/.test(menu), menu);
   await w.shot('room-07-menu');
   await W.locator('.note-menu').getByRole('button', { name: /^폴더/ }).click();
   await W.locator('.folder-menu').getByRole('button', { name: '현장 점검 펼치기' }).click();

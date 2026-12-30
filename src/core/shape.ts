@@ -163,6 +163,13 @@ const page = shape({
   file: (v) => (v === undefined ? v : shape({ id: opt(isId), size: or(isNum, 0), at: time, enc: flag }, ['id'])(v))
 });
 const sealed = shape({ iv: opt(isText), ct: opt(isText) }, ['iv', 'ct']);
+const ledger = shape({ date: opt(isDay), time: some(opt(isClock)), kind: one('out', 'in', 'cancel'), amount: (v) => (isNum(v) ? v : isText(v) && /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replaceAll(',', '')) : undefined), cur: optText, shop: text, read: optText, item: optText, category: optText, method: optText, transfer: flag }, ['date', 'kind', 'amount']);
+const want = shape({
+  title: optText, body: optText, append: flag, trash: flag, archive: flag, folder: some(opt(isText)),
+  tags: some(shape({ add: (v) => texts(v) ?? [], drop: (v) => texts(v) ?? [] })),
+  bell: some(shape({ at: maybe(opt(isTime)), repeat: or((x) => ['none', 'daily', 'weekly', 'monthly', 'yearly'].includes(x as string), 'none'), rule: (r) => (r === undefined ? r : rule(r)) })),
+  ledger: some(shape({ ledger, memo: text }, ['ledger']))
+});
 const NOTE: Record<string, Fix> = {
   text, color: or(isText, 'default'),
   pinned: flag, archived: flag, trashed: flag, locked: flag, readOnly: flag, fav: flag, unseen: flag, noWeb: flag,
@@ -177,8 +184,9 @@ const NOTE: Record<string, Fix> = {
   // 어디서 온 것인지 모르게 되었어도 알림이 온 메모라는 것은 남긴다
   alert: some(shape({ key: text, source: text, at: time, brief: text, count: or(isNum, 1), seen: (v) => texts(v) ?? [] })),
   diary: some(opt(isDay)),
-  ledger: some(shape({ date: opt(isDay), time: some(opt(isClock)), kind: one('out', 'in', 'cancel'), amount: (v) => (isNum(v) ? v : isText(v) && /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replaceAll(',', '')) : undefined), cur: optText, shop: text, read: optText, item: optText, category: optText, method: optText, transfer: flag }, ['date', 'kind', 'amount'])),
-  asked: some(list(shape({ id: opt(isText), at: time, what: text, why: optText, undo: opt(isObj), want: (v) => (v === undefined ? v : shape({ title: optText, body: optText, append: flag, trash: flag })(v)) }, ['id']))),
+  ledger: some(ledger),
+  asked: some(list(shape({ id: opt(isText), at: time, what: text, why: optText, undo: opt(isObj), want: some(want) }, ['id']))),
+  came: some(shape({ from: one('ai', 'mail'), by: text }, ['from'])),
   heard: some(shape({ app: opt(isText), at: time }, ['app'])),
   room: some(shape({ h: some(table(opt(isText))), rev: optText, s: optText, of: optText, past: some(texts) })), born: optText, copyOf: optText
 };
@@ -229,6 +237,7 @@ const META = shape({
   keep: some(shape({ days: opt((d) => Number.isInteger(d) && (d as number) >= 0), updatedAt: time }, ['days'])),
   allow: some(list(shape({ id: opt(isText), on: flag, updatedAt: time }, ['id']))),
   backup: some(opt(isTime)),
+  mail: some(shape({ root: opt(isText), file: opt(isText), updatedAt: time, off: flag }, ['root', 'file'])),
   tidy: maybe(shape({ mode: one('daily', 'weekly'), days: list(opt((d) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)), time: opt(isClock), phone: flag, updatedAt: time }, ['mode', 'days', 'time']))
 }, ['folders', 'tags']);
 /** 폴더 목록의 모양이 아니면 null */

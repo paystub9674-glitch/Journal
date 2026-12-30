@@ -139,6 +139,12 @@ function Body({ note }: { note: Note }) {
   return <div className="card-body">{note.content?.content?.map((c, i) => block(c, [i]))}</div>;
 }
 
+/** AI가 만든 메모면 제목 아래에 작게 적는다. 1차 로그인한 화면에서는 적지 않는다 */
+export function CameBy({ note }: { note: Note }) {
+  const lite = useStore((s) => s.safe.lite || !!s.safe.room);
+  return note.came?.from === 'ai' && !lite ? <p className="came">{note.came.by || 'AI'}에서 만듦</p> : null;
+}
+
 export function Chips({ note, showFolder = true }: { note: Note; showFolder?: boolean }) {
   const meta = useStore((s) => s.meta);
   const folder = showFolder && meta.folders.find((f) => f.id === note.folderId && !f.deleted);
@@ -198,6 +204,7 @@ export const NoteCard = memo(function NoteCard({ note, showFolder }: { note: Not
         </span>
       )}
       {note.title && <h3>{note.title}</h3>}
+      <CameBy note={note} />
       {note.ledger?.item && <p>{note.ledger.item}</p>}
       {note.locked ? <p className="locked-line"><Lock size={15} /> 잠겨진 메모</p> : <Body note={note} />}
       {!note.locked && <WebMini note={note} />}
@@ -229,6 +236,7 @@ export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note
           {note.locked && <Lock size={14} aria-label="잠김" />}
           <span>{title}</span>
         </h3>
+        <CameBy note={note} />
         {!note.locked && lines.length > 0 && <p className="snippet">{lines.join(' ')}</p>}
         <Chips note={note} showFolder={showFolder && !dense} />
       </div>

@@ -396,6 +396,8 @@ mark { background: #ffe36e; color: #1a1a1a; border-radius: 2px; }
 .row h3 span, .snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row h3 svg:not(.lucide-pin) { color: var(--dim); } .row h3 svg { flex: none; }
 .snippet { font-size: 13.5px; color: var(--dim); }
+.mail-ready h4 { margin: 20px 0 4px; font-size: 14.5px; } .mail-ready h4 + p { margin-top: 0; }
+.came { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
 .row time { flex: none; font-size: 12.5px; color: var(--dim); }
 .row .chips { margin-top: 4px; }
 .row-thumb { width: 44px; height: 44px; flex: none; border-radius: 8px; overflow: hidden; }

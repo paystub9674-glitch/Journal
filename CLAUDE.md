@@ -43,6 +43,8 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 - APK는 대화로만 전달한다. GitHub 릴리스에는 올리지 않는다.
 - 저장된 자료는 사용자만 볼 수 있어야 한다. 드롭박스 말고 다른 곳으로 보내지 않는다. 오류 기록과 `/Journal/claude` 사본에 제목, 토큰, 주소, 캘린더 계정, 필기 표본이 새지 않게 한다.
 - 돈이 드는 기능(Claude API 등)을 넣지 않는다.
+- AI가 있던 메모를 바꾸는 일은 모두 Proposal에서 확인받는다. 바로 하는 것은 새 메모 만들기뿐이다.
+- `tools/mail/journal-mail.gs`의 `COMPANY`와 `DROPBOX`는 늘 비워 둔다. 설정의 '스크립트 복사'가 채운다. 이미 붙여 넣은 스크립트는 저절로 바뀌지 않으므로, 놓는 자리와 `mail.json`의 모양을 바꾸면 예전 것도 읽어야 한다.
 - 기기의 자료를 바꾸는 일은 되돌릴 수 있게 한다. 삭제는 견주어 확인한 다음에 한다.
 - 커밋, 코드, 문서에 AI 모델의 이름이나 번호를 적지 않는다(대화의 안내가 시키는 커밋 끝 줄은 예외).
 
@@ -64,7 +66,8 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 | `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 한꺼번에 없어진 메모를 묻는 것은 `sync/held.ts` |
 | `src/core/store/` | 화면이 부르는 일(메모, 폴더, 파일, 설정, 시작) |
 | `src/core/keep.ts`, `line.ts`, `store/keep.ts`, `store/have.ts` | 첨부를 언제 받고 올릴지의 셈, 지금의 통신과 절전 모드, 받기와 비우기, 파일이 이 기기에 있는지 |
-| `src/core/claude.ts`, `alerts.ts`, `routine.ts` | Claude용 글 사본과 지시, 프로그램 알림, 예약 정리 |
+| `src/core/claude.ts`, `alerts.ts`, `routine.ts` | AI용 글 사본, 새 메모와 지시, 프로그램 알림, 예약 정리. 시킨 일을 하는 것은 `store/asked.ts` |
+| `src/core/mail.ts`, `store/mail.ts`, `tools/mail/` | 메일의 PDF. 구글 스크립트가 드롭박스에 놓고 `mail.ts`가 메모로 만든다 |
 | `src/core/room/`, `relay*.ts`, `pair.ts` | QR 1차 로그인 |
 | `src/ui/app/Journal.tsx`, `NoteList.tsx`, `SelectionBar.tsx` | 주 화면, 목록, 여러 개 고른 때의 막대 |
 | `src/ui/HoverTools.tsx`, `Sidebar.tsx`, `Popover.tsx` | 메모의 단추와 더보기, 폴더 메뉴, 작은 창 |

@@ -182,7 +182,7 @@ export interface Ledger {
   transfer?: boolean;
 }
 
-/** Claude에게 시켜서 생긴 일. 이미 한 일이면 undo가, 사용자의 확인을 기다리는 일이면 want가 있다. */
+/** AI에게 시켜서 생긴 일. 이미 한 일이면 undo가, 사용자의 확인을 기다리는 일이면 want가 있다. */
 export interface Asked {
   id: string;
   at: number;
@@ -190,7 +190,17 @@ export interface Asked {
   what: string;
   why?: string;
   /** 바꾸려는 내용. body는 마크다운이고, append면 지금 본문 뒤에 붙인다. */
-  want?: { title?: string; body?: string; append?: boolean; trash?: boolean };
+  want?: {
+    title?: string; body?: string; append?: boolean; trash?: boolean; archive?: boolean;
+    /** 붙이고 뗄 태그의 이름 */
+    tags?: { add: string[]; drop: string[] };
+    /** 옮길 폴더의 경로 */
+    folder?: string;
+    /** at이 null이면 끈다 */
+    bell?: { at: number | null; repeat: Repeat; rule?: Rule };
+    /** 가계부에 적을 것. 이 메모는 확인받으려고 만든 것이라 답하면 없앤다 */
+    ledger?: { ledger: Ledger; memo: string };
+  };
   /** 되돌릴 때 다시 넣을 값 */
   undo?: Partial<Note>;
 }
@@ -255,7 +265,7 @@ export interface Note {
   readOnly?: boolean;
   /** Favourite */
   fav?: boolean;
-  /** Claude에게 보이지 않는다. 드롭박스의 Claude용 사본과 업무 기록에 넣지 않는다 */
+  /** AI에게 보이지 않는다. 드롭박스의 AI용 사본과 업무 기록에 넣지 않는다 */
   unseen?: boolean;
   /** 이 메모의 주소에서 썸네일을 만들거나 페이지를 저절로 저장하지 않는다. 있던 것은 그대로 둔다 */
   noWeb?: boolean;
@@ -264,6 +274,8 @@ export interface Note {
   diary?: string;
   ledger?: Ledger;
   asked?: Asked[];
+  /** AI나 메일에서 온 메모. by는 AI가 스스로 적은 이름이다 */
+  came?: { from: 'ai' | 'mail'; by: string };
   /** 다른 앱의 알림을 적은 메모 */
   heard?: { app: string; at: number };
   /** 1차 로그인한 화면에 건넨 메모에 붙는 표. 원래 메모에는 없다 */
@@ -355,6 +367,16 @@ export interface Keep { days: number; updatedAt: number }
 /** 1차 로그인한 화면에 보여도 되는 폴더. 그 안의 폴더까지 연다 */
 export interface Allowed { id: string; on: boolean; updatedAt: number }
 
+/** 구글 스크립트가 메일을 놓는 앱 폴더. 드롭박스의 언어에 따라 /Apps가 /앱이기도 하다 */
+export interface MailBox {
+  root: string;
+  /** 그 폴더에 둔 표지 파일의 고유 번호(id:…). 폴더를 옮겨도 바뀌지 않는다 */
+  file: string;
+  updatedAt: number;
+  /** 그만 받기로 했다 */
+  off?: boolean;
+}
+
 export interface Meta {
   folders: Folder[];
   tags: Tag[];
@@ -367,6 +389,8 @@ export interface Meta {
   sorts?: Sorting[];
   keep?: Keep;
   allow?: Allowed[];
+  /** 메일의 PDF를 놓는 드롭박스 폴더(mail.ts) */
+  mail?: MailBox;
   /** 어느 기기에서든 마지막으로 백업한 때 */
   backup?: number;
   tidy: Tidy | null;

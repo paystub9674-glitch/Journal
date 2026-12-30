@@ -193,7 +193,7 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
   let orders: OrderFile[] = [];
   // 암호화한 메모만 연결한 기기에서는 그 폴더 밖을 볼 수 없다. 여기부터는 목록에 없으므로 할 일도 없다.
   await apart('프로그램이 보낸 알림', async () => (alerted = await takeAlerts(dbx, live, new Set((await loadMeta()).meta.folders.filter((f) => !f.deleted).map((f) => f.id)))));
-  await apart('Claude가 시킨 일', async () => (orders = await takeOrders(dbx, live)));
+  await apart('AI가 넣은 메모와 시킨 일', async () => (orders = await takeOrders(dbx, live)));
   await kvSet('home', null);
   await kvSet('cursor', page.cursor);
   return { alerted, orders };

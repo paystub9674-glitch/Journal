@@ -9,7 +9,7 @@ import { SafeBox, OffError, RoomLostError } from '../safe';
 import { isOffline } from '../net';
 import { isNative, nativeAuth } from '../native';
 import { loadMeta, syncOnce, loadBad, loadHeld, answerHeld, MovedError, MovingError, type Follow } from '../sync';
-import { set, shape, state, type State } from './state';
+import { set, shape, state, toast, type State } from './state';
 import { announce, channel, findNote, loadFeeds, loadWiki, outdate, reload, revs, unsent, version } from './disk';
 import { sweepVersions } from './history';
 import { emptyOldTrash } from './notes';
@@ -94,9 +94,10 @@ export async function runSync() {
     // 탭을 여러 개 열어도 동기화는 한 번에 하나만 한다
     const locks = globalThis.navigator?.locks;
     const all = takeFlush();
-    const { wiki, alerted, orders } = locks ? await locks.request('journal-sync', () => syncOnce(client, all, firstLook)) : await syncOnce(client, all, firstLook);
+    const { wiki, alerted, orders, mailed } = locks ? await locks.request('journal-sync', () => syncOnce(client, all, firstLook)) : await syncOnce(client, all, firstLook);
     if (started === version) unsent.clear();
     await Promise.all([reload(), loadFeeds()]);
+    if (mailed) toast(`메일의 PDF를 Inbox에 넣었습니다. 새 메모 ${mailed}개`);
     if (orders.length) await followAll(orders);
     announce();
     if (wiki) {

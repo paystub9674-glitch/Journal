@@ -1,4 +1,4 @@
-/* 설정: 드롭박스, 이 기기의 이름, 문제 있는 파일, Claude에게 보이는 글 */
+/* 설정: 드롭박스, 이 기기의 이름, 문제 있는 파일, Claude에게 시키는 일 */
 import { Check } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { isNative } from '../../core/native';
@@ -50,7 +50,7 @@ export function ClaudePart() {
   return (
     <section>
       <h3>Claude에게 묻기</h3>
-      <p>검색창의 말풍선 단추를 누르고 묻거나 시킬 말을 적으면 Claude 앱이 열립니다. Claude가 드롭박스의 메모를 읽어 답하고, 시킨 일은 Journal이 받아서 합니다. 본문을 고치거나 지우는 일은 Proposal에서 확인해야 바뀝니다. 쓰시던 Claude 구독으로 동작하며 API 키나 추가 요금이 필요하지 않습니다.</p>
+      <p>검색창의 말풍선 단추를 누르고 묻거나 시킬 말을 적으면 Claude 앱이 열립니다. Claude가 드롭박스의 메모를 읽어 답하고, 시킨 일은 Journal이 받습니다. 새 메모는 바로 만들고, 있던 메모를 바꾸는 일은 Proposal에서 확인해야 바뀝니다. 쓰시던 Claude 구독으로 동작하며 API 키나 추가 요금이 필요하지 않습니다.</p>
       <details>
         <summary>처음 한 번 준비하기</summary>
         <ol>

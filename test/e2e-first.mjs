@@ -33,8 +33,15 @@ const downloads = () => mock.calls.filter((x) => x === '/2/files/download').leng
 
 const pc = await device({ viewport: { width: 1360, height: 860 } });
 const P = pc.page;
+// 이 기기도 사진을 뒤에서 받아 둔다. 다 받기 전에 새 기기를 열면 두 기기가 받은 것이 섞여 세어진다
+const had = new Set();
+mock.state.delay = (url, arg) => { const p = url.endsWith('/download') ? JSON.parse(arg).path : ''; if (p.includes('/files/p')) had.add(p); return 0; };
 await connect(P);
 await synced(P);
+const early = had.size;
+for (let i = 0; i < 300 && had.size < PHOTOS; i++) await P.waitForTimeout(100);
+await P.waitForTimeout(300);
+if (process.env.SHOW) console.log(`     먼저 쓰던 기기가 받은 사진: 동기화 직후 ${early}, 기다린 뒤 ${had.size}`);
 const card = (p, t) => p.locator('article', { hasText: t });
 const seek = async (p, t) => { await p.getByLabel('Search', { exact: true }).fill(t); await p.waitForTimeout(350); };
 

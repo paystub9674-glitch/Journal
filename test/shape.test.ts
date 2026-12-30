@@ -40,6 +40,8 @@ describe('메모', () => {
   it('알림이 온 메모는 온 곳을 모르게 되어도 알림이 왔다는 것을 남긴다', () => {
     expect(fixNote({ ...full(), alert: { at: 9, count: 2 } }).alert).toEqual({ key: '', source: '', at: 9, brief: '', count: 2, seen: [] });
     expect(fixNote({ ...full(), alert: '깨짐' }).alert).toBeUndefined();
+    expect(fixNote({ ...full(), came: { from: 'mail', by: 3 } }).came).toEqual({ from: 'mail', by: '' });
+    expect(fixNote({ ...full(), came: '깨짐' }).came).toBeUndefined();
   });
   it('작은 값은 고치고 나머지는 남긴다', () => {
     const n = fixNote({

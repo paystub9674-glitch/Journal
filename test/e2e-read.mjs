@@ -144,7 +144,7 @@ await step('휴대폰: 데이터 연결', async () => {
 });
 
 await step('휴대폰: 정리 주기 맡기기', async () => {
-  const d = await setting(M, 'Claude');
+  const d = await setting(M, 'AI');
   await d.getByLabel('예약 작업 주소').fill('https://api.anthropic.com/v1/claude_code/routines/trig_01Test/fire');
   await d.getByLabel('예약 작업 토큰').fill('sk-test');
   await d.getByLabel('예약 작업 토큰').locator('..').getByRole('button', { name: '저장' }).click();

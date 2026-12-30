@@ -24,13 +24,14 @@ import { pushDeletes, pushGone, pushGraves } from './gone';
 import { SHARED, checkShared, pushFeeds } from './shared';
 import { pushEdits } from './events';
 import { pull, silent, type Follow } from './pull';
+import { clearMail, takeMail, type Mailed } from '../mail';
 
 /**
  * 받기 → 올리기. 첨부를 메모보다 먼저 올려 다른 기기에서 빈 사진이 보이지 않게 한다.
  * now: 방금 고친 메모도 기다리지 않고 업무 기록으로 내보낸다.
- * @returns wiki: 업무위키 문서가 바뀌었는지, alerted: 프로그램이 보낸 알림이 적힌 메모, orders: Claude가 시킨 일
+ * @returns wiki: 업무위키 문서가 바뀌었는지, alerted: 프로그램이 보낸 알림이 적힌 메모, orders: AI가 넣은 메모와 시킨 일, mailed: 메일로 만든 메모의 수
  */
-export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<{ wiki: boolean; alerted: string[]; orders: OrderFile[] }> {
+export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<{ wiki: boolean; alerted: string[]; orders: OrderFile[]; mailed: number }> {
   if (isRoom(dbx)) return roomRound(dbx, on);
   await moveHome(dbx);
   const { alerted, orders } = await pull(dbx, on);
@@ -39,6 +40,8 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   if (dbx instanceof SafeBox) await apart('암호화하기 전의 파일', async () => (tidyUp = await takeLate(dbx)));
   else await apart('암호화한 폴더에 남은 파일', async () => (tidyUp = await takeSealed(dbx)));
   await apart(META, () => pushMeta(dbx));
+  let mails: Mailed[] = [];
+  if (!lite) await apart('메일의 PDF', async () => (mails = await takeMail(dbx, (await loadMeta()).meta.mail, now)));
   await adoptTune();
   for (const x of SHARED) await apart(x.path, () => checkShared(dbx, x));
   await apart('캘린더', () => pushFeeds(dbx));
@@ -53,6 +56,7 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   await pushGraves(dbx);
   await pushGone(dbx);
   await pushDeletes(dbx);
+  if (mails.length) await apart('메일의 PDF 치우기', () => clearMail(dbx, mails));
   if (dbx instanceof SafeBox && !lite) await apart('1차 로그인', () => bridge(dbx));
   if (tidyUp) await apart('암호화하기 전의 파일', tidyUp);
   let changed = false;
@@ -65,10 +69,10 @@ export async function syncOnce(dbx: Dropbox, now = false, on = silent): Promise<
   });
   const recs = await allRecs();
   await apart('글 묶음', () => keepPacks(dbx, recs));
-  if (!lite) await apart('Claude 사본', async () => pushClaude(dbx, recs.map((r) => r.note), (await loadMeta()).meta, now));
+  if (!lite) await apart('AI용 사본', async () => pushClaude(dbx, recs.map((r) => r.note), (await loadMeta()).meta, now));
   await apart('메모 기록', () => pushLog(dbx));
   await sweepLost();
-  return { wiki: changed, alerted, orders };
+  return { wiki: changed, alerted, orders, mailed: mails.filter((m) => m.fresh).length };
 }
 
 /** 1차 로그인한 화면은 메모와 파일, 고친 일정만 주고받는다. 폴더 목록이나 지우는 일은 원래 열쇠가 있는 기기의 몫이다 */
@@ -79,7 +83,7 @@ async function roomRound(dbx: SafeBox, on: Follow) {
   await pushFiles(dbx);
   await editRecs((await allRecs()).filter((r) => r.dirty).map((r) => r.id), (r) => { const note = withPast(r.note, r.base ?? r.was ?? null); return note === r.note ? undefined : { ...r, note }; });
   await pushNotes(dbx);
-  return { wiki: false, ...got };
+  return { wiki: false, mailed: 0, ...got };
 }
 
 /** 연결할 때 부른다. 전에 쓰던 계정과 다르면 그 계정에서 하던 일은 잊고, 같으면 끊어 둔 사이 지워진 메모를 가려낼 수 있게 한다. */
