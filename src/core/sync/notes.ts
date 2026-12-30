@@ -1,5 +1,5 @@
 /* 메모와 첨부 받기, 합치기, 올리기 */
-import { type Rec, updateRec, dropFile, kvGet, markFilesPending, kvSet, getRec, editRecs, allRecs, pendingFileIds, getFile, putFile } from '../db';
+import { type Rec, updateRec, dropFile, kvGet, markFilesPending, kvSet, getRec, editRecs, allRecs, pendingFileIds, getFile, putFile, allFiles } from '../db';
 import { Dropbox, DbxError, pool, type WriteMode } from '../dropbox';
 import { copyTitle } from '../forks';
 import { loadGone, mark, loadGraves, isDead, isRisen, wrote, revive, type GoneMap } from '../gone';
@@ -11,6 +11,9 @@ import { takeAgain } from '../room/info';
 import { settle } from '../reminders';
 import { SealError, SafeBox } from '../safe';
 import { isThin, fill } from '../thin';
+import { piecesOf, sendable } from '../keep';
+import { line } from '../line';
+import { forced, setHeld } from '../store/have';
 import { FOLDER, OLD, ROOT, filePath, notePath } from './paths';
 import { queueDelete } from './meta';
 import { apart, markBad, onlyThis, parseNote } from './bad';
@@ -256,14 +259,30 @@ export async function pushNotes(dbx: Dropbox) {
   }
 }
 
+/** 셀룰러에서는 사진과 PDF, 작은 필기만 올리고 나머지는 Wi-Fi를 기다린다. 사용자가 지금 올리라고 한 것은 바로 올린다 */
+async function heldUp(): Promise<Set<string>> {
+  const { net } = line();
+  if (net === 'wifi' || net === 'none') return new Set();
+  const wait = (await allFiles()).filter((f) => !f.uploaded && !forced.has(f.id));
+  if (!wait.length) return new Set();
+  const by = new Map((await allRecs()).flatMap((r) => piecesOf(r.note)).map((p) => [p.id, p]));
+  return new Set(wait.filter((f) => !sendable(by.get(f.id), f.size, net)).map((f) => f.id));
+}
+
 export async function pushFiles(dbx: Dropbox) {
+  const wait = await heldUp();
+  setHeld(wait);
+  const ids = [...wait].sort();
+  if (ids.join() !== ((await kvGet<string[]>('filesHeld')) ?? []).join()) await kvSet('filesHeld', ids);
   for (const id of await pendingFileIds()) {
+    if (wait.has(id)) continue;
     await apart(filePath(id), async () => {
       const f = await getFile(id);
       if (!f) return;
       await dbx.upload(filePath(id), f.blob, 'overwrite');
       const now = await getFile(id);
       if (now) await putFile({ ...now, uploaded: true });
+      forced.delete(id);
     });
   }
 }

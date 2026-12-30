@@ -67,6 +67,10 @@ export const lineText = (lines: readonly InkLine[]) => lines.map((l) => l.t).fil
 export interface Derived {
   /** 첫 쪽 미리보기(data URL) */
   thumb?: string;
+  /** 필기가 없는 사진의 작은 그림. 원본을 받기 전에 보인다. 빈 글자는 '만들어 봤지만 없음'이다 */
+  small?: string;
+  /** 원본 사진의 너비와 높이(px) */
+  px?: [number, number];
   /** thumb에 함께 그린 필기 파일. 필기가 없으면 빈 글자 */
   thumbOf?: string;
   pages?: number;

@@ -9,8 +9,9 @@ import { deviceName } from '../core/log';
 import { isResident, Resident } from '../core/native';
 import { BEACON, BEAT, backupDue, editOwn, readBeacon, readOwn, type Beacon, type Own } from '../core/resident';
 import { loadSafe } from '../core/keys';
+import { setLine } from '../core/line';
 import { onMoved } from '../core/net';
-import { getState, init, online, setSyncedHandler, syncNow } from '../core/store';
+import { getState, init, keepUp, online, setSyncedHandler, syncNow, resting } from '../core/store';
 import { holdSync } from '../core/store/session';
 import { takeNativeFaults } from '../core/store/phone';
 import { capturing, webSoon } from '../web/capture';
@@ -21,6 +22,8 @@ import { watch } from './watch';
 interface Tick {
   wifi: boolean;
   plugged: boolean;
+  /** 기기의 빈 공간 */
+  free?: number;
   /** 앱 화면이 보이는 중 */
   shown: boolean;
   /** 화면에서 '지금 하기'를 눌렀다 */
@@ -75,6 +78,14 @@ async function turn(): Promise<string> {
         await sleep(1000);
         void Resident.alive();
       }
+      // 앱을 닫아 둔 동안 첨부를 받아 둔다. 많으면 다음 차례에 이어서 한다
+      if (!resting()) {
+        const going = keepUp();
+        for (const from = Date.now(); Date.now() - from < GRAB && !now.shown && now.wifi; ) {
+          if (await Promise.race([going.then(() => true), sleep(1000).then(() => false)])) break;
+          void Resident.alive();
+        }
+      }
     }
     if (sync.status === 'lost' || safe.need) {
       if (Date.now() - ((await readOwn()).watched ?? 0) > HOUR) await watch();
@@ -127,12 +138,14 @@ const alive = () => {
 async function start() {
   holdSync(true);
   holdGrab(true);
+  setLine({ net: 'none' });
   followErrors();
   onMoved(alive);
   setSyncedHandler(() => webSoon());
   if (!(await init())) return;
   window.residentTick = (t) => {
     now = t;
+    setLine({ net: t.wifi && !t.shown ? 'wifi' : 'none', plugged: t.plugged, free: t.free ?? null });
     if (t.ask) asks.add(t.ask);
     holdSync(!t.wifi || t.shown);
     holdGrab(!t.wifi || t.shown);

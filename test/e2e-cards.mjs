@@ -34,7 +34,14 @@ const { page: M } = await device({ ...devices['Pixel 7'] });
 const shot = (q, n) => q.screenshot({ path: `${process.argv[2] ?? 'test-shots'}/${n}.png` });
 const notes = () => [...mock.files.keys()].filter((k) => k.startsWith('/journal/notes/')).map((k) => mock.json(k));
 const until = async (f) => { for (let i = 0; i < 50; i++) { if (await f()) return true; await P.waitForTimeout(100); } return false; };
-await step('준비', async () => { await connect(P); await synced(P); await connect(M); await synced(M); });
+await step('준비', async () => {
+  await connect(P);
+  // 휴대폰의 브라우저는 사진을 저절로 받지 않으므로 PC가 만든 작은 그림을 보인다
+  const small = () => notes().every((n) => n.attachments.every((a) => a.id === 'ink1' || n.derived?.[a.id]?.small));
+  ok('사진마다 작은 그림이 있다', await until(async () => { await synced(P); return small(); }));
+  await connect(M);
+  await synced(M);
+});
 
 for (const [q, who] of [[P, 'PC'], [M, '휴대폰']])
   await step(`${who}: 카드 크기`, async () => {

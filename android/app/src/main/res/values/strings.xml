@@ -43,6 +43,7 @@
     <string name="resident_title">Journal 상주 기기</string>
     <string name="resident_begin">일할 준비를 하고 있습니다</string>
     <string name="resident_wifi">Wi-Fi에 연결되기를 기다리고 있습니다</string>
+    <string name="resident_saver">절전 모드라 쉬고 있습니다</string>
     <string name="resident_again">잠시 뒤에 다시 시작합니다</string>
     <string name="resident_stopped">상주 기기가 멈췄습니다</string>
     <string name="resident_stopped_text">눌러서 Journal을 열면 다시 시작합니다. 설정의 상주 기기에서 배터리 제한을 풀어 두면 저절로 다시 시작합니다.</string>

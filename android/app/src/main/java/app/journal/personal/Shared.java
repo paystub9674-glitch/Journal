@@ -49,6 +49,8 @@ final class Shared {
     private static final String FILES = "/Journal/files/";
     /** 드롭박스가 한 번에 받는 크기. 더 큰 것은 나눠 올릴 줄 아는 앱 화면에 맡긴다. */
     static final long ONCE = 150L * 1024 * 1024;
+    /** 셀룰러에서 올리는 크기의 끝. src/core/keep.ts의 BIG과 같다 */
+    private static final long BIG = 20L * 1024 * 1024;
     private static final int TEXT_MAX = 200_000;
     /** src/core/urls.ts의 URL_RE와 같다 */
     private static final Pattern URL = Pattern.compile("https?://[^\\s<>\"'`{}|\\\\^]+", Pattern.CASE_INSENSITIVE);
@@ -268,7 +270,7 @@ final class Shared {
                 for (File d : list) {
                     if (!claim(d)) continue;
                     try {
-                        sent |= send(box, d);
+                        sent |= send(box, d, Line.net(c));
                     } catch (JSONException | RuntimeException e) {
                         // 하나가 깨져 있어도 나머지는 보낸다. 남은 것은 화면이 가져간다.
                         Faults.keep(c, "공유로 받은 것 하나를 보내기", e);
@@ -287,11 +289,22 @@ final class Shared {
         }
     }
 
-    private static boolean send(SyncWorker.Box box, File d) throws IOException, JSONException {
+    /** 셀룰러에서는 20MB까지의 사진과 PDF만 올린다. src/core/keep.ts의 sendable과 같다. 남은 것은 15분마다 도는 일이 Wi-Fi에서 보낸다. */
+    private static boolean may(JSONObject f, long size, String net) {
+        if (net.equals(Line.WIFI) || net.equals(Line.NONE)) return true;
+        String mime = f.optString("mime"), name = f.optString("name").toLowerCase(Locale.ROOT);
+        boolean light = mime.equals("application/pdf") || name.endsWith(".pdf") || blockOf(name, mime).equals("photo");
+        return net.equals(Line.CELL) && light && size <= BIG;
+    }
+
+    private static boolean send(SyncWorker.Box box, File d, String net) throws IOException, JSONException {
         JSONObject n = read(d);
         if (n == null) return false;
         JSONArray files = n.getJSONArray("attachments");
-        for (int i = 0; i < files.length(); i++) if (new File(d, files.getJSONObject(i).getString("id")).length() > ONCE) return false;
+        for (int i = 0; i < files.length(); i++) {
+            long size = new File(d, files.getJSONObject(i).getString("id")).length();
+            if (size > ONCE || !may(files.getJSONObject(i), size, net)) return false;
+        }
         for (int i = 0; i < files.length(); i++) {
             String id = files.getJSONObject(i).getString("id");
             // 이름이 겹칠 수 없으므로 이미 있으면 전에 올리다 끊긴 것이다

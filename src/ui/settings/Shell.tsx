@@ -1,5 +1,5 @@
 /* 설정 창의 틀과 탭 */
-import { Palette, Cloud, NotebookPen, CalendarDays, Bell, LockKeyhole, FileSearch, Archive, MessageCircleQuestion, PlugZap, Smartphone, Keyboard, ArrowLeft, X, type LucideIcon } from 'lucide-react';
+import { Palette, Cloud, NotebookPen, CalendarDays, Bell, LockKeyhole, FileSearch, Archive, MessageCircleQuestion, PlugZap, Smartphone, Keyboard, HardDriveDownload, ArrowLeft, X, type LucideIcon } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { isNative } from '../../core/native';
 import { useStore, setSettings, type Theme } from '../../core/store';
@@ -23,14 +23,16 @@ import { BadPart, ClaudePart, DevicePart, DropboxPart } from './sync';
 import { AlertPart, HeardPart, NotifyPart } from './bells';
 import { FinderPart, QuickPart, WidgetPart } from './phone';
 import { KeepPart, ReadPart, SamsungPart, WebPart } from './notes';
+import { RulesPart, SpacePart, SpentPart } from './files';
 import { ResidentPart } from './resident';
 import { VaultPart } from './vault';
 
 export type SettingPart = 'keys' | 'cal' | 'sync' | 'safe' | 'find';
-type Tab = 'look' | 'sync' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'resident' | 'claude' | 'phone' | 'keys';
+type Tab = 'look' | 'sync' | 'files' | 'notes' | 'cal' | 'bell' | 'safe' | 'find' | 'backup' | 'resident' | 'claude' | 'phone' | 'keys';
 const TABS: [Tab, string, LucideIcon, string][] = [
   ['look', '일반', Palette, '화면 테마, 버전'],
   ['sync', '동기화', Cloud, '드롭박스, 겹친 글, 이 기기의 이름'],
+  ['files', isNative ? '받아 두기와 배터리' : '받아 두기', HardDriveDownload, isNative ? '첨부를 받는 기준, 저장 공간, 통신' : '첨부를 받는 기준, 저장 공간'],
   ['notes', '메모', NotebookPen, '웹페이지 저장, 글자 인식'],
   ['cal', '캘린더', CalendarDays, '보여 줄 캘린더와 구독'],
   ['bell', '알림', Bell, '알림 허용, 프로그램 알림'],
@@ -111,6 +113,7 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
                 </>
               )}
               {at === 'sync' && <>{first.current && <ForkPart open={open} />}<DropboxPart /><BadPart />{!first.current && <ForkPart open={open} />}<DevicePart /></>}
+              {at === 'files' && <><RulesPart /><SpacePart />{isNative && <SpentPart />}</>}
               {at === 'notes' && <><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
               {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}<AlertPart /></>}

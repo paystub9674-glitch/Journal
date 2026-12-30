@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { WebPage } from '../core/model';
 import { isNative } from '../core/native';
 import { setSettings, toast, useStore } from '../core/store';
-import { fileSize } from '../editor/nodeViews';
+import { fileSize } from '../ui/FileMark';
 import { saveAs } from '../ui/saveStream';
 import { fitting, pageImages, picName, PIC_MIN, type Pic } from './images';
 

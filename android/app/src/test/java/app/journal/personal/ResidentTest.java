@@ -30,6 +30,7 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
@@ -335,10 +336,12 @@ public class ResidentTest {
     public void 와이파이일_때만_일하고_꽂혀_있는지는_배터리_보호와_상관없이_본다() {
         ConnectivityManager m = c.getSystemService(ConnectivityManager.class);
         Network n = m.getActiveNetwork();
-        for (int[] t : new int[][] {{NetworkCapabilities.TRANSPORT_WIFI, 1}, {NetworkCapabilities.TRANSPORT_CELLULAR, 0}}) {
+        // 요금이 드는 Wi-Fi(휴대폰 핫스팟)도 셀룰러로 본다
+        for (int[] t : new int[][] {{NetworkCapabilities.TRANSPORT_WIFI, 1, 1}, {NetworkCapabilities.TRANSPORT_WIFI, 0, 0}, {NetworkCapabilities.TRANSPORT_CELLULAR, 0, 1}}) {
             NetworkCapabilities k = ShadowNetworkCapabilities.newInstance();
             shadowOf(k).addTransportType(t[0]);
             shadowOf(k).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            if (t[2] == 1) shadowOf(k).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
             shadowOf(m).setNetworkCapabilities(n, k);
             assertEquals(t[1] == 1, Resident.wifi(c));
         }
@@ -444,6 +447,7 @@ public class ResidentTest {
         NetworkCapabilities k = ShadowNetworkCapabilities.newInstance();
         shadowOf(k).addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
         shadowOf(k).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        shadowOf(k).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
         shadowOf(m).setNetworkCapabilities(m.getActiveNetwork(), k);
         c.sendStickyBroadcast(new Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_AC));
         Reminders.prefs(c).edit().putBoolean("resident", true).commit();
@@ -460,6 +464,28 @@ public class ResidentTest {
 
     private long thaws() throws Exception {
         return Resident.thaws(c, System.currentTimeMillis()).getInt("count");
+    }
+
+    @Test
+    public void 절전_모드에서는_충전하고_있어도_쉬고_끄면_이어서_일한다() throws Exception {
+        PowerManager pm = c.getSystemService(PowerManager.class);
+        ServiceController<ResidentService> s = night();
+        pass(60);
+        int done = Fake.ticks;
+        assertTrue(done > 0);
+        shadowOf(pm).setIsPowerSaveMode(true);
+        c.sendBroadcast(new Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+        pass(25 * 60);
+        assertTrue("쉬라고 알릴 뿐이다", Fake.ticks - done <= 5);
+        assertTrue("오래 쉬면 페이지를 닫는다", Fake.last.closed);
+        assertEquals(1, Fake.opened);
+        shadowOf(pm).setIsPowerSaveMode(false);
+        c.sendBroadcast(new Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+        done = Fake.ticks;
+        pass(120);
+        assertEquals(2, Fake.opened);
+        assertTrue(Fake.ticks > done);
+        s.destroy();
     }
 
     @Test
@@ -546,7 +572,7 @@ public class ResidentTest {
         try {
             pass(60);
             Fake.frozen = true;
-            pass(20 * 60);
+            pass(25 * 60);
             assertEquals(0, Fake.killed);
             assertTrue("페이지만 새로 연다", Fake.opened > 1);
             ReflectionHelpers.setStaticField(MainActivity.class, "shown", false);

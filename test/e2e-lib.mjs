@@ -184,6 +184,9 @@ export async function start(name, port, out = process.argv[2] ?? 'test-shots') {
         await f();
       } catch (e) {
         ok(what, false, e.message.split('\n').slice(0, process.env.LONG ? 30 : 4).join(' | '));
+        // 떨어진 순간의 화면을 남긴다. 가끔만 떨어지는 까닭을 찾을 때 본다
+        const pages = [browser, ...extra].flatMap((x) => (x.contexts ? x.contexts() : [x])).flatMap((c) => c.pages());
+        for (const [i, p] of pages.entries()) await p.screenshot({ path: `${out}/fail-${name}-${failed}-${i}.png`, timeout: 3000 }).catch(() => {});
         // 고치면서 볼 때는 첫 실패에서 멈춘다
         if (process.env.STOP) process.exit(1);
       }
@@ -315,8 +318,18 @@ export function fakeAndroid() {
     },
     // 휴대폰에 등록된 구글 계정에서 받는 열쇠. 시험이 미리 넣어 둔다
     Google: { token: async (o) => { (C.google ??= []).push(o); if (P.google) throw Object.assign(new Error('안 됨'), { code: P.google }); return { token: P.tokens.shift() }; } },
+    // 셀룰러와 절전 모드는 turnLine으로 바꾼다
+    Line: {
+      state: async () => ({ ...P.line }),
+      usage: async (o) => { C.spans = o.spans; return { list: [{ cell: 1_500_000, wifi: 30_000_000 }, { cell: 52_428_800, wifi: 900_000_000 }, { cell: 0, wifi: 2_000_000_000 }] }; },
+      worked: async () => ({ since: Date.now() - 3_600_000, count: 4, ms: 130_000, mah: P.mah ?? 0 }),
+      openBattery: async () => { C.battery = (C.battery ?? 0) + 1; }
+    },
     App: { exitApp: async () => {} }
   };
+  P.line = { net: 'wifi', saver: false, plugged: true, free: 100e9, ...JSON.parse(sessionStorage.getItem('line') ?? '{}') };
+  const lines = [];
+  window.turnLine = (x) => { Object.assign(P.line, x); sessionStorage.setItem('line', JSON.stringify(P.line)); for (const cb of lines) cb({ ...P.line }); };
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };
   window.Capacitor = {
     PluginHeaders: Object.entries(plugins).map(([name, m]) => ({
@@ -326,7 +339,7 @@ export function fakeAndroid() {
     // 휴대폰은 기기의 파일을 이 주소로 내준다
     convertFileSrc: (p) => p,
     nativePromise: (p, m, o) => plugins[p][m](o ?? {}),
-    nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); if (o?.eventName === 'calendar') (window.calWakes ??= []).push(cb); if (o?.eventName === 'backButton') window.goBack = () => cb({ canGoBack: false }); return 'listener'; }
+    nativeCallback: (p, m, o, cb) => { if (o?.eventName === 'wake') window.wakes.push(cb); if (o?.eventName === 'line') lines.push(cb); if (o?.eventName === 'calendar') (window.calWakes ??= []).push(cb); if (o?.eventName === 'backButton') window.goBack = () => cb({ canGoBack: false }); return 'listener'; }
   };
 }
 

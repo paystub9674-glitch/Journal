@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { kvUpdate, type FeedRec, type WikiFile } from '../db';
 import type { Auth } from '../dropbox';
+import type { Place, Rules } from '../keep';
 import type { Where } from '../keys';
 import { allowed, emptyMeta, folderTree, inReach, insideOf, type SortKey, type Note, type Meta } from '../model';
 import type { Step } from '../move';
@@ -54,6 +55,8 @@ export interface Settings {
   pair?: { ids: (string | null)[]; list: boolean };
   /** 계층형에서도 메모를 카드형과 목록형처럼 가운데 창에 여는지 */
   float?: boolean;
+  /** 첨부를 받아 두는 기준 가운데 처음 값에서 바꾼 것 */
+  keep?: Partial<Record<Place, Partial<Rules>>>;
   /** 메모의 서식 도구 막대를 펼쳐 둘지. 정하지 않았으면 웹에서는 펼치고 앱에서는 접어 둔다. */
   tools?: boolean;
 }

@@ -2,6 +2,7 @@ package app.journal.personal;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.VisibleForTesting;
 import androidx.work.Constraints;
@@ -65,8 +66,13 @@ public class SyncWorker extends Worker {
     @Override
     public Result doWork() {
         Context c = getApplicationContext();
+        long from = SystemClock.elapsedRealtime();
+        boolean due = Line.due(c, System.currentTimeMillis());
         try {
-            pull(c);
+            if (due) {
+                pull(c);
+                Line.pulled(c, System.currentTimeMillis());
+            }
             return Result.success();
         } catch (IOException e) {
             return Result.retry();
@@ -80,6 +86,7 @@ public class SyncWorker extends Worker {
             Heard.kick(c);
             Shared.kick(c);
             Resident.ensure(c);
+            if (due) Line.worked(c, System.currentTimeMillis(), SystemClock.elapsedRealtime() - from);
         }
     }
 

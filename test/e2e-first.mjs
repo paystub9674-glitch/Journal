@@ -17,7 +17,7 @@ seed(mock, [
   { id: 'lock-1', title: '통장', body: '', at: day(-6), locked: true, content: null, enc: { iv: 'x', data: 'y' } },
   ...Array.from({ length: PHOTOS }, (_, i) => ({
     id: `photo-${i}`, title: `사진 ${i}`, content: pic(`p${i}.png`), text: '', at: new Date(Date.parse(day(560 + i)) + 1_800_000).toISOString(),
-    attachments: [{ id: `p${i}.png`, name: `p${i}.png`, mime: 'image/png', size: PNG.length }], derived: { [`p${i}.png`]: { text: i === 7 ? '비상구 안내판' : '', at: 1 } }
+    attachments: [{ id: `p${i}.png`, name: `p${i}.png`, mime: 'image/png', size: PNG.length }], derived: { [`p${i}.png`]: { text: i === 7 ? '비상구 안내판' : '', small: THUMB, px: [10, 10], at: 1 } }
   })),
   ...[1, 2].map((k) => ({
     id: `sheet-${k}`, title: `도면 ${k}`, content: sheet(`s${k}.pdf`), text: '', at: day(-20 + k), attachments: [{ id: `s${k}.pdf`, name: '도면.pdf', mime: 'application/pdf', size: 9 }],
@@ -94,12 +94,13 @@ await step('새 기기의 첫 동기화', async () => {
   await card(Q, '사진 38').first().locator('img').waitFor({ timeout: 10000 });
   await Q.waitForTimeout(2500);
   const first = files().length;
-  ok('이어서 화면에 보이는 사진만 받는다', first > 3 && first < PHOTOS && !files().some((p) => p.includes('.pdf')), `${first}개`);
-  ok('한 번에 넷까지만 받는다', most <= 4, String(most));
+  // PC는 사진을 모두 받아 두므로, 보이는 것이 먼저인지 본다. 요즘 메모가 위에 있다
+  ok('이어서 화면에 보이는 사진부터 받는다', first > 3 && files().slice(0, 4).every((p) => Number(/p(\d+)\.png/.exec(p)?.[1]) > 25) && !files().some((p) => p.includes('.pdf')), files().slice(0, 6).join());
+  ok('한 번에 여섯까지만 받는다(보이는 것 넷, 뒤에서 둘)', most <= 6, String(most));
   await q.shot('f1b-photos');
   await Q.locator('.notes').evaluate((e) => e.scrollTo(0, 2400));
   await Q.waitForTimeout(3000);
-  ok('내려가면 거기 있는 사진을 받는다', files().length > first && new Set(files()).size === files().length, `${first} → ${files().length}`);
+  ok('같은 사진을 두 번 받지 않고, 나머지도 받아 둔다', files().length === PHOTOS && new Set(files()).size === PHOTOS, `${first} → ${files().length}`);
   await seek(Q, '비상구');
   ok('사진에서 읽은 글자로도 찾는다', await card(Q, '사진 7').count() === 1);
   // 보기 전에는 미리보기 그림을 받지 않고, 보이면 그 메모만 받는다

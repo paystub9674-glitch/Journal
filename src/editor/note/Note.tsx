@@ -12,7 +12,7 @@ import { dropDraft, keepDraft, jsonOf } from '../../core/draft';
 import { docText, folderPath, type Note, type EventLink, type WebPage } from '../../core/model';
 import { isNative } from '../../core/native';
 import {
-  useStore, readSecret, toast, getState, reviveNote, forkCopy, setContent, setTitle, attach, addPaper, beginEditing, bring, openHere, finishEditing, readAttachment, saveInk,
+  useStore, readSecret, toast, getState, reviveNote, forkCopy, setContent, setTitle, attach, addPaper, beginEditing, bring, fetchOpened, openHere, finishEditing, readAttachment, saveInk,
   readPage, dropUnlinked, setTrashed, setSettings, awayFolder
 } from '../../core/store';
 import { Fence } from '../../ui/Fence';
@@ -322,6 +322,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
     beginEditing(id);
     // 새 기기에서는 글만 먼저 받아 둔다. 연 메모의 나머지는 바로 받는다.
     void bring(id).catch(() => {});
+    fetchOpened(note);
     const hide = () => void flush().then(() => (document.hidden ? dropUnlinked(id) : undefined));
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', hide);

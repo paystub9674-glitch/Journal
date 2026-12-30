@@ -30,5 +30,7 @@ export { openWiki, editWiki } from './store/wiki';
 export { setResident, forgetResident, residentNow, followResident } from './store/resident';
 export { settleFork, sideOf, type Settle } from './store/forks';
 export { reviveNote, init } from './store/start';
+export { rulesAt, setRule, resetRules, resting, toFetch, keepUp, setFetchedHandler, fetchOpened, opens, lists, hovers, sendNow, usage, clearSlot, SLOTS, type Slot, type Use, type Rest } from './store/keep';
+export { useWhere, useCount } from './store/have';
 /** 이 첨부를 인터넷 없이 바로 읽을 수 있는지 */
 export { hasFile } from './db';

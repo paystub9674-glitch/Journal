@@ -9,9 +9,14 @@ const TAB = '상주 기기';
 mock.state.box = BOX;
 seed(mock, [
   { title: '배수 펌프 점검', body: '두 대 모두 자동으로 돌려 본다', at: '2026-12-20T10:00:00+09:00' },
-  { title: '방화문 기록', body: '층마다 사진으로 남긴다', at: '2026-12-21T10:00:00+09:00' },
+  {
+    title: '방화문 기록', body: '층마다 사진으로 남긴다', at: '2026-12-21T10:00:00+09:00', attachments: [{ id: 'list-1.zip', name: '층별 목록.zip', mime: 'application/zip', size: 40_000 }],
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '층마다 사진으로 남긴다' }] }, { type: 'fileChip', attrs: { attId: 'list-1.zip', name: '층별 목록.zip' } }] }
+  },
   ...Array.from({ length: 12 }, (_, i) => ({ title: `지울 메모 ${i}`, body: '한꺼번에 지운다', at: '2026-12-22T10:00:00+09:00' }))
 ]);
+
+mock.put('/Journal/files/list-1.zip', Buffer.alloc(40_000, 5));
 
 /** 앱 화면에는 설정 화면이 부르는 것을, 화면 없는 페이지에는 ResidentPage.java가 해 주는 것을 만들어 둔다. 폴더는 두 화면이 함께 본다. */
 function fakeResident() {
@@ -83,6 +88,15 @@ const tick = (p, t = {}) => p.evaluate(async (o) => {
   for (let i = 0; window.did.done.length === n; i++) { if (i > 600) throw new Error('마치지 않음'); await new Promise((r) => setTimeout(r, 50)); }
   return window.did.done.at(-1);
 }, t);
+/** 이 기기에 둔 첨부의 이름. drop이 있으면 하나를 없앤다 */
+const stored = (p, drop) => p.evaluate(async (id) => {
+  const db = await new Promise((r) => { const q = indexedDB.open('journal'); q.onsuccess = () => r(q.result); });
+  const t = db.transaction('files', 'readwrite').objectStore('files');
+  if (id) await new Promise((r) => { const q = t.delete(id); q.onsuccess = r; });
+  const l = await new Promise((r) => { const q = t.getAllKeys(); q.onsuccess = () => r(q.result); });
+  db.close();
+  return l;
+}, drop);
 /** 이 기기에 적어 둔 것을 고친다 */
 const own = (p, set) => p.evaluate(async (s) => {
   const name = (await indexedDB.databases()).map((d) => d.name).find((n) => /journal|rememo/i.test(n));
@@ -148,12 +162,15 @@ await step('앱을 닫아 둔 동안 동기화하고 백업한다', async () => 
   await P.locator('.editor').waitFor({ state: 'detached' });
   await P.waitForTimeout(500);
   const before = sealed();
+  const had = (await stored(P)).includes('list-1.zip');
+  await stored(P, 'list-1.zip');
   R = await quiet(ph.ctx);
   await P.goto('about:blank');
   await P.unrouteAll();
   const quietly = mock.calls.length;
   ok('Wi-Fi가 아니면 아무것도 하지 않는다', await tick(R, { wifi: false }) === '' && sealed() === before && mock.calls.length === quietly && await R.evaluate(() => window.did.open.length) === 0);
   const said = await tick(R);
+  ok('앱을 닫아 둔 동안 첨부도 받아 둔다', had && (await stored(R)).includes('list-1.zip'), `${had} ${(await stored(R)).join()}`);
   ok('앱을 닫아 두어도 쓴 메모를 올린다', sealed() === before + 1, `${before} → ${sealed()}`);
   const { files, open } = await R.evaluate(() => ({ files: Object.fromEntries(Object.entries(window.did.files).map(([k, u]) => { let s = ''; for (let i = 0; i < u.length; i += 30000) s += String.fromCharCode(...u.subarray(i, i + 30000)); return [k, btoa(s)]; })), open: window.did.open }));
   ok('첫 백업을 바로 만든다', open.length === 1 && /^Journal-auto-\d{4}-\d\d-\d\d\.zip$/.test(open[0]) && !!files[open[0]], open.join());
@@ -186,6 +203,18 @@ await step('복구 열쇠로 되살리기', async () => {
   await shut(W);
   ok('드롭박스에 연결하지 않은 PC에서도 되살린다', await row(W, '닫기 직전에 쓴 글').count() === 1 && await row(W, '배수 펌프 점검').count() === 1);
   await w.ctx.close();
+});
+
+await step('암호화한 자리에서 비우기', async () => {
+  await P.goto(HOME);
+  const d = await setting(P, '받아 두기와 배터리');
+  await d.getByRole('button', { name: '그 밖의 첨부 비우기' }).click();
+  await P.getByText('1개를 비웠습니다').waitFor();
+  ok('암호화한 폴더에 있는 것을 확인하고 비운다', !(await stored(P)).includes('list-1.zip'));
+  await shut(P);
+  await P.goto('about:blank');
+  await tick(R);
+  ok('비운 것은 상주 기기도 다시 받지 않는다', !(await stored(R)).includes('list-1.zip'));
 });
 
 await step('이상 감시', async () => {

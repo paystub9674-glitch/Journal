@@ -25,7 +25,7 @@ import org.json.JSONObject;
 
 /**
  * 상주 기기가 일하는 동안 떠 있는 서비스. 화면 없는 페이지(ResidentPage)를 하나 열어 두고, 때마다 일할 차례를 알려 준다.
- * Wi-Fi가 아니면 일하지 않는다. 앱 화면이 열려 있으면 동기화는 그쪽이 하므로 페이지에 그렇다고 알린다.
+ * Wi-Fi가 아니거나 절전 모드이면 일하지 않는다. 앱 화면이 열려 있으면 동기화는 그쪽이 하므로 페이지에 그렇다고 알린다.
  */
 public class ResidentService extends Service implements ResidentPage.Host {
     /** 전원에 꽂혀 있을 때와 아닐 때 일하는 간격 */
@@ -55,9 +55,10 @@ public class ResidentService extends Service implements ResidentPage.Host {
     private PowerManager.WakeLock awake;
     @Nullable private Quiet page;
     private final Pulse pulse = new Pulse();
-    /** 페이지를 연 때, Wi-Fi가 끊긴 때 */
+    /** 페이지를 연 때, Wi-Fi가 끊기거나 절전 모드가 되어 쉬기 시작한 때 */
     private long opened;
     private long lost;
+    private boolean saver;
     /** 페이지가 일하는 중 */
     private boolean busy;
     private int fails;
@@ -99,6 +100,7 @@ public class ResidentService extends Service implements ResidentPage.Host {
         }
         IntentFilter f = new IntentFilter(Intent.ACTION_POWER_CONNECTED);
         f.addAction(Intent.ACTION_POWER_DISCONNECTED);
+        f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         ContextCompat.registerReceiver(this, power, f, ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
@@ -106,7 +108,7 @@ public class ResidentService extends Service implements ResidentPage.Host {
         @Override
         public void onCapabilitiesChanged(@NonNull Network n, @NonNull NetworkCapabilities c) {
             // 신호 세기만 바뀌어도 불린다
-            h.post(() -> { if (lost != 0) soon(1000); });
+            h.post(() -> { if (lost != 0 && !saver) soon(1000); });
         }
 
         @Override
@@ -170,8 +172,18 @@ public class ResidentService extends Service implements ResidentPage.Host {
     private void beat() {
         long now = SystemClock.elapsedRealtime();
         boolean plugged = Resident.plugged(this), wifi = Resident.wifi(this);
+        saver = Line.saver(this);
         Resident.arm(this);
-        soon(plugged ? PLUGGED : BATTERY);
+        soon(plugged && !saver ? PLUGGED : BATTERY);
+        if (saver) {
+            // 충전하고 있어도 쉰다. 절전 모드를 끄면 바로 알게 된다
+            if (lost == 0) lost = now;
+            tell(getString(R.string.resident_saver));
+            if (now - lost > ALONE) shut();
+            if (page != null) page.tick(what(false, plugged, ""));
+            if (awake.isHeld()) awake.release();
+            return;
+        }
         // 전원에 꽂혀 있으면 잠들지 않게 한다. 아니면 한 번 일할 만큼만 깨어 있는다.
         awake.acquire(plugged ? 10 * 60_000 : 3 * 60_000);
         if (!wifi) {
@@ -216,7 +228,7 @@ public class ResidentService extends Service implements ResidentPage.Host {
 
     private JSONObject what(boolean wifi, boolean plugged, String ask) {
         try {
-            return new JSONObject().put("wifi", wifi).put("plugged", plugged).put("shown", MainActivity.shown()).put("ask", ask);
+            return new JSONObject().put("wifi", wifi).put("plugged", plugged).put("free", Line.free(this)).put("shown", MainActivity.shown()).put("ask", ask);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }

@@ -4,9 +4,13 @@ import { emptyInk, inkBounds, inkCount, inkOn, lastUsed, newPaper, pageBox, pain
 import { sheetKind } from './kind';
 import { frameOf, modeOf, PAPER, type Look, type Tone } from './look';
 import { firstOn, paintPlan, planOn } from './over';
+import { smallOf } from './small';
 import { openSource, type PageSource } from './source';
 import { paintUnder } from './under';
 import { quietly } from '../core/errors';
+import { have } from '../core/store/have';
+import { kindOf } from '../core/keep';
+import { calm } from '../core/line';
 import { isOffline } from '../core/net';
 import { parseInk } from '../core/shape';
 
@@ -163,6 +167,32 @@ async function derive(note: Note, a: Attachment) {
   await setDerived(note.id, a.id, p);
 }
 
+/** 필기가 없는 사진에는 작은 그림을 만든다. 필기가 있으면 함께 그린 thumb이 그 일을 한다 */
+const needsSmall = (a: Attachment, d: Derived | undefined) => kindOf(a) === 'image' && !a.ink && !d?.later && d?.small === undefined;
+/** 있던 사진은 1분에 이만큼씩만 만든다. 메모가 다시 올라가므로 한꺼번에 몰리지 않게 한다 */
+const SOME = 20;
+const LATELY = 86_400_000;
+let left = SOME;
+let refill = false;
+async function shrinkPhotos() {
+  const list = getState().notes.filter((n) => !n.locked && !n.trashed && n.attachments.some((a) => needsSmall(a, n.derived?.[a.id]))).sort((a, b) => b.editedAt - a.editedAt);
+  for (const { id, editedAt } of list) {
+    const late = Date.now() - editedAt > LATELY;
+    if (late && (left <= 0 || calm() || getState().safe.room)) return;
+    for (const a of getState().notes.find((n) => n.id === id)?.attachments ?? []) {
+      const d = getState().notes.find((n) => n.id === id)?.derived?.[a.id];
+      if (!needsSmall(a, d) || !have.has(a.id)) continue;
+      await setDerived(id, a.id, { thumbOf: d?.thumbOf ?? '', ...(await smallOf(await readAttachment(a))) });
+      if (!late) continue;
+      left--;
+      if (!refill) {
+        refill = true;
+        setTimeout(() => { refill = false; left = SOME; void deriveAll(); }, 60_000);
+      }
+    }
+  }
+}
+
 let busy: Promise<void> | null = null;
 let more = false;
 
@@ -186,6 +216,7 @@ export function deriveAll(): Promise<void> {
           await derive(n, a);
         }
       }
+      await shrinkPhotos();
       await afterDerive();
     } while (more);
   })().finally(() => (busy = null));

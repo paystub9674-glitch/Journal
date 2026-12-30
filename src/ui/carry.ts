@@ -3,7 +3,7 @@ import { nameOf } from '../core/calendar';
 import { cleanName, uploadDrive } from '../core/drive';
 import { josa } from '../core/josa';
 import { PAPER, type Attachment, type Note } from '../core/model';
-import { getState, giveAttachment, hasFile, readAttachment, readSecret, setContent, toast } from '../core/store';
+import { getState, giveAttachment, hasFile, hovers, readAttachment, readSecret, setContent, toast } from '../core/store';
 import { editors } from '../editor/current';
 import { deriveAll, loadInk } from '../sheet/derive';
 import { isSheet, sheetKind } from '../sheet/kind';
@@ -177,10 +177,11 @@ export function prepare(a?: Attachment) {
   if (!a || a.mime === PAPER || ready.has(a.id) || (a.enc && !getState().unlocked)) return;
   hover = setTimeout(() => void fetchFor(a).catch(quietly('끌 파일 받아 두기')), 200);
 }
-async function fetchFor(a: Attachment) {
+/** @param asked 실제로 끌었다. 커서만 올렸을 때는 저절로 받는 기준에 맞는 것만 받는다 */
+async function fetchFor(a: Attachment, asked = false) {
   // 처음 로그인해 글을 받는 동안에는 파일을 먼저 받지 않는다
   if (getState().first) return;
-  if (a.size > FETCH_MAX && !(await hasFile(a.id))) return;
+  if (!asked && !(await hasFile(a.id)) && (a.size > FETCH_MAX || !hovers(a))) return;
   const blob = await readAttachment(a).catch(() => null);
   if (!blob || ready.has(a.id)) return;
   ready.set(a.id, URL.createObjectURL(blob));
@@ -224,6 +225,7 @@ export function installCarry() {
   let outside = false;
   /** 파일을 아직 받지 못한 채 끌고 있다. 창 밖으로 나가면 true */
   let late: boolean | null = null;
+  let wants: Attachment | null = null;
   const end = () => {
     if (mine || outside) putDrag(null);
     mine = null;
@@ -241,6 +243,7 @@ export function installCarry() {
     if (!n || !a || e.defaultPrevented) return;
     const url = ready.get(a.id);
     late = url || a.mime === PAPER ? null : false;
+    wants = a;
     if (url) e.dataTransfer?.setData('DownloadURL', `${a.mime || 'application/octet-stream'}:${a.name.replace(/[\\/:*?"<>|]/g, '_')}:${url}`);
     if (!n.readOnly && !n.trashed) mine = { noteId: n.id, a };
   });
@@ -293,7 +296,10 @@ export function installCarry() {
     else hands.files(files, t.over.slice(4) || undefined);
   }, true);
   window.addEventListener('dragend', () => {
-    if (late) toast('파일을 아직 받지 못해 바탕 화면에 저장하지 못했습니다. 잠시 뒤 다시 끌어 주세요');
+    if (late) {
+      toast('파일을 아직 받지 못해 바탕 화면에 저장하지 못했습니다. 지금 받으니 잠시 뒤 다시 끌어 주세요');
+      if (wants) void fetchFor(wants, true).catch(quietly('끌 파일 받아 두기'));
+    }
     late = null;
     end();
   });

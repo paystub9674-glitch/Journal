@@ -1,9 +1,9 @@
 import type { JSONContent } from '@tiptap/core';
-import { ArchiveRestore, BellRing, BookOpenText, Clock, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
-import { memo, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { ArchiveRestore, BellRing, BookOpenText, Clock, Cloud, FileText, Folder as FolderIcon, Globe, Lock, Paperclip, Pin, Star, TriangleAlert, Undo2 } from 'lucide-react';
+import { memo, useEffect, useRef, useState, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import { folderPath, keepDays, trashLeft, type Attachment, type Later, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
-import { awayFolder, bring, readAttachment, setContent, toast, useStore } from '../core/store';
+import { awayFolder, bring, lists, readAttachment, setContent, toast, useStore, useWhere } from '../core/store';
 import { urlsOf } from '../core/urls';
 import { sheetKind } from '../sheet/kind';
 import { useInTurn } from './files';
@@ -20,27 +20,32 @@ function Thumb({ note, attId }: { note: Note; attId: string }) {
   const d = note.derived?.[attId];
   const drawn = !!a && (sheetKind(a) !== 'image' || !!a.ink);
   if (drawn && d?.thumb) return <img src={d.thumb} alt="" draggable={false} className="sheet-thumb" onLoad={shape} />;
-  return drawn && d?.later ? <Waiting id={note.id} /> : <Photo a={a} />;
+  // 원본을 저절로 받는 기기에서는 작은 그림을 받으려고 메모를 하나씩 받지 않는다
+  return d?.later && (drawn || (d.small === undefined && !(a && lists(a)))) ? <Waiting id={note.id} /> : <Photo a={a} small={d?.small} />;
 }
 /** 아직 받지 않은 미리보기의 자리. 화면에 보이면 받는다. */
 function Waiting({ id, children }: { id: string; children?: ReactNode }) {
   const box = useInTurn(() => bring(id), id);
   return <span className={children ? 'web-blank' : 'thumb-wait'} ref={box}>{children}</span>;
 }
-function Photo({ a }: { a: Attachment | undefined }) {
+/** 원본이 있으면 원본을, 없으면 작은 그림을 보인다. 작은 그림도 없으면 저절로 받는 기기에서만 원본을 받는다 */
+function Photo({ a, small }: { a: Attachment | undefined; small: string | undefined }) {
   const [url, setUrl] = useState<string>();
   const now = useRef<string>(undefined);
   const id = a?.id;
-  const box = useInTurn(a && !url ? async () => {
+  const here = useWhere(a ? [a.id] : []);
+  const get = !!a && (here === 'here' || here === 'held' || (!small && lists(a)));
+  const box = useInTurn(get && a && !url ? async () => {
     const b = await readAttachment(a);
     if (now.current === id) setUrl((had) => had ?? URL.createObjectURL(b));
-  } : null, id);
+  } : null, id && `${id}${!!small}`);
   useEffect(() => {
     now.current = id;
     return () => { now.current = undefined; setUrl(undefined); };
   }, [id]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  return url ? <img src={url} alt="" draggable={false} onLoad={shape} /> : <span className="thumb-wait" ref={box} />;
+  if (!url && small) return <img src={small} alt="" draggable={false} onLoad={shape} ref={box as RefObject<HTMLImageElement | null>} />;
+  return url ? <img src={url} alt="" draggable={false} onLoad={shape} /> : <span className="thumb-wait" ref={box}>{!get && <Cloud size={18} aria-label="이 기기에 없는 사진" />}</span>;
 }
 
 const collect = (doc: JSONContent | null, type: string): JSONContent[] =>

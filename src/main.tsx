@@ -2,11 +2,12 @@ import { createRoot } from 'react-dom/client';
 import { inMemory } from './core/db';
 import { followErrors, quietly, report, tell } from './core/errors';
 import { isNative } from './core/native';
+import { line, onLine } from './core/line';
 import { loadLock, onHide, watch } from './core/lock';
 import { finishLogin, takePop, takeReply } from './core/login';
 import { followTidy } from './core/routine';
 import { followSteps } from './core/trail';
-import { addAutoKeywords, connect, followResident, getState, init, setSyncedHandler, toast } from './core/store';
+import { addAutoKeywords, connect, followResident, getState, init, keepUp, setFetchedHandler, setSyncedHandler, toast } from './core/store';
 import { readSuggestions } from './core/suggest';
 import { takeGoogle } from './google/login';
 import { deriveAll } from './sheet/derive';
@@ -44,6 +45,7 @@ async function applyKeywords() {
 }
 // 다른 기기나 휴대폰 알림에서 들어온 메모도 미리보기와 찾을 글자를 만들고 웹페이지를 가져온다
 const follow = () => {
+  void keepUp();
   void deriveAll();
   void applyKeywords();
   webSoon();
@@ -52,6 +54,11 @@ const follow = () => {
   void followResident().catch(quietly('상주 기기 살피기'));
 };
 setSyncedHandler(follow);
+setFetchedHandler(() => void deriveAll());
+onLine((was) => {
+  // 절전 모드에서 벗어났거나 충전기를 꽂았거나 Wi-Fi에 연결됐으면 미룬 일을 이어서 한다
+  if ((was.saver && !line().saver) || (!was.plugged && line().plugged) || (was.net !== 'wifi' && line().net === 'wifi')) { void deriveAll(); webSoon(); }
+});
 async function endLogin(q: URLSearchParams) {
   try {
     const got = await finishLogin(q);

@@ -21,13 +21,14 @@ const both = (n: Note, derived: (d: Derived, id: string) => Derived, web: (w: We
 export const slim = (n: Note): Note =>
   both(
     n,
-    ({ thumb, text, inkText, inkLines, later, ...d }) => ({
+    ({ thumb, small, text, inkText, inkLines, later, ...d }) => ({
       ...d,
       // 빈 글자는 '만들어 봤지만 없음'이라 그대로 둔다
       ...(thumb === '' ? { thumb } : {}),
+      ...(small === '' ? { small } : {}),
       ...(text === '' ? { text } : {}),
       ...(inkText === '' ? { inkText } : {}),
-      ...(text || inkText || later === 'text' ? { later: 'text' as const } : thumb || inkLines || later ? { later: 'thumb' as const } : {})
+      ...(text || inkText || later === 'text' ? { later: 'text' as const } : thumb || small || inkLines || later ? { later: 'thumb' as const } : {})
     }),
     ({ thumb, text, later, ...w }) => ({ ...w, ...(text || later === 'text' ? { later: 'text' as const } : thumb || later ? { later: 'thumb' as const } : {}) })
   );
@@ -43,8 +44,8 @@ export interface Words {
 /** slim이 뺀 글자. 뺀 글자가 없으면 null */
 export function wordsOf(n: Note, rev: string): Words | null {
   const w: Words = { id: n.id, rev };
-  for (const [id, { thumb, text, inkText, inkLines, later }] of Object.entries(n.derived ?? {}))
-    if (text || inkText) (w.derived ??= {})[id] = { ...(text ? { text } : {}), ...(inkText ? { inkText } : {}), ...(thumb || inkLines || later ? { later: 'thumb' } : {}) };
+  for (const [id, { thumb, small, text, inkText, inkLines, later }] of Object.entries(n.derived ?? {}))
+    if (text || inkText) (w.derived ??= {})[id] = { ...(text ? { text } : {}), ...(inkText ? { inkText } : {}), ...(thumb || small || inkLines || later ? { later: 'thumb' } : {}) };
   for (const [url, { thumb, text, later }] of Object.entries(n.web ?? {})) if (text) (w.web ??= {})[url] = { text, ...(thumb || later ? { later: 'thumb' } : {}) };
   return w.derived || w.web ? w : null;
 }

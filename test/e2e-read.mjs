@@ -39,6 +39,7 @@ function fakeAndroid() {
       takeActions: async () => ({ actions: [], openId: null }),
       status: async () => ({ notifications: true, exactAlarm: true, batteryFree: true })
     },
+    Line: { state: async () => ({ net: has('wifi') ? 'wifi' : 'cell', saver: false, plugged: true, free: 90e9 }), usage: async () => ({ list: [] }), worked: async () => ({ since: 0, count: 0, ms: 0, mah: 0 }), openBattery: async () => {} },
     App: { exitApp: async () => {} }
   };
   window.CapacitorCustomPlatform = { name: 'android', plugins: {} };

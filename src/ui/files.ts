@@ -21,7 +21,7 @@ function next() {
 }
 /** 화면에 보이는 동안만 차례를 기다린다. 처음 연결해 글을 받는 동안에는 시작하지 않는다. */
 export function useInTurn(run: (() => Promise<unknown>) | null, key: string | undefined) {
-  const box = useRef<HTMLSpanElement>(null);
+  const box = useRef<HTMLElement>(null);
   const wait = useStore((x) => !!x.first);
   const synced = useStore((x) => x.sync.at);
   const [seen, setSeen] = useState(false);

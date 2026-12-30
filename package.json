@@ -1,6 +1,6 @@
 {
   "name": "journal",
-  "version": "9.1.2",
+  "version": "9.2.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",

@@ -9,8 +9,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.net.ConnectivityManager;
-import android.net.NetworkCapabilities;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.SystemClock;
@@ -107,11 +105,9 @@ final class Resident {
         }
     }
 
-    /** Wi-Fi로 이어져 있는지. 데이터 요금이 드는 일을 하지 않게 한다. */
+    /** 요금이 들지 않는 Wi-Fi로 이어져 있는지 */
     static boolean wifi(Context c) {
-        ConnectivityManager m = c.getSystemService(ConnectivityManager.class);
-        NetworkCapabilities n = m.getNetworkCapabilities(m.getActiveNetwork());
-        return n != null && n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        return Line.net(c).equals(Line.WIFI);
     }
 
     static boolean plugged(Context c) {

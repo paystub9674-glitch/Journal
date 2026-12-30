@@ -1,4 +1,5 @@
 /* 첨부와 필기, 배운 글씨, 모양 모음 */
+import { DbxError } from '../dropbox';
 import { putFile, getFile, touchFile, kvGet, kvSet, idleFiles, dropFile } from '../db';
 import { uid, PAPER, newNote, type Attachment, type Derived } from '../model';
 import { isNative } from '../native';
@@ -9,6 +10,8 @@ import { putSymbols, dropSymbols } from '../symbols';
 import { queueDelete, filePath, ROOT } from '../sync';
 import { sealBlob, unsealBlob } from '../vault';
 import { findNote, mutate } from './disk';
+import { absent, getting, told } from './have';
+import { arrived, backIn, stays } from './keep';
 import { remember } from './history';
 import { addNotes, releaseFiles, setContent } from './notes';
 import { key, readSecret } from './vault';
@@ -142,8 +145,14 @@ export async function saveTune(t: Tune | null) {
   syncSoon();
 }
 
-const inflight = new Map<string, Promise<Blob>>();
-export async function rawFile(id: string): Promise<Blob> {
+/** auto: 저절로 받는 중이라 통신이 바뀌면 그만둔다 */
+const inflight = new Map<string, { got: Promise<Blob>; auto: boolean; ctrl: AbortController }>();
+/** 저절로 받던 것 가운데 이제 받지 않을 것을 그만둔다 */
+export const stopAuto = (still: (id: string) => boolean) => {
+  for (const [id, x] of inflight) if (x.auto && !still(id)) x.ctrl.abort(new DOMException('그만둠', 'AbortError'));
+};
+/** @param auto 사용자가 연 것이 아니라 저절로 받는다 */
+export async function rawFile(id: string, auto = false): Promise<Blob> {
   const f = await getFile(id);
   if (f) {
     if (Date.now() - (f.at ?? 0) > 86_400_000) void touchFile(id);
@@ -151,27 +160,47 @@ export async function rawFile(id: string): Promise<Blob> {
   }
   if (!dbx) throw new Error('이 첨부는 아직 이 기기에 없습니다. 드롭박스에 연결되면 받아옵니다');
   let p = inflight.get(id);
+  if (p && !auto) p.auto = false;
   if (!p) {
-    p = dbx.download(filePath(id)).then(async ({ blob }) => {
+    const ctrl = new AbortController();
+    getting.set(id, 0);
+    told();
+    const got = dbx.download(filePath(id), { signal: ctrl.signal, on: (n, all) => progress(id, all ? Math.min(99, Math.floor((n / all) * 100)) : 0) }).then(async ({ blob }) => {
       await putFile({ id, blob, uploaded: true });
+      arrived();
       return blob;
+    }, (e: unknown) => {
+      if (!(e instanceof DbxError && e.notFound)) throw e;
+      absent.set(id, Date.now());
+      throw Object.assign(e, { message: '아직 드롭박스에 없는 첨부입니다. 붙인 기기가 Wi-Fi에 연결되면 올라옵니다' });
     });
-    inflight.set(id, p);
-    void p.catch(() => {}).finally(() => inflight.delete(id));
+    inflight.set(id, (p = { got, auto, ctrl }));
+    void got.catch(() => {}).finally(() => {
+      inflight.delete(id);
+      getting.delete(id);
+      told();
+    });
   }
-  return p;
+  if (!auto) void backIn(id);
+  return p.got;
 }
+const progress = (id: string, n: number) => {
+  if (getting.get(id) === n) return;
+  getting.set(id, n);
+  told();
+};
 const UNUSED = 30 * 86_400_000;
 /**
  * 브라우저가 쓰는 저장 공간이 끝없이 늘지 않게, 오래 열지 않은 사진과 파일을 이 브라우저에서만 비운다. 글은 비우지 않는다.
- * 드롭박스에 그대로 있는지 하루에 한 번 확인하고, 있는 것만 비운다. 다시 열면 받아 온다.
+ * 드롭박스에 그대로 있는지 하루에 한 번 확인하고, 있는 것만 비운다. 다시 열면 받아 온다. 저절로 받아 두는 종류는 비우지 않는다.
  */
 export async function dropUnused(now = Date.now()): Promise<number> {
   if (isNative || !dbx || now - ((await kvGet<number>('filesSwept')) ?? 0) < 86_400_000) return 0;
   const from = (await kvGet<number>('filesFrom')) ?? now;
   await kvSet('filesFrom', from);
   await kvSet('filesSwept', now);
-  const old = await idleFiles(now - UNUSED, from);
+  const kept = stays();
+  const old = (await idleFiles(now - UNUSED, from)).filter((f) => !kept(f.id));
   if (!old.length) return 0;
   const there = new Map((await dbx.children(`${ROOT}/files`)).filter((e) => e['.tag'] === 'file').map((e) => [e.name, e.size]));
   const safe = old.filter((f) => there.has(f.id) && (f.size === null || there.get(f.id) === f.size));

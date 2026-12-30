@@ -98,6 +98,7 @@ function Ready({ st }: { st: ResidentState }) {
     <>
       <Line ok={st.live} good="일하고 있음" bad="멈춰 있습니다. 이 스위치를 껐다가 다시 켜 주세요" />
       <Line ok={st.wifi} good="Wi-Fi 연결됨" bad="Wi-Fi에 연결되어 있지 않아 쉬고 있습니다" />
+      {st.saver && <Line ok={false} good="" bad="절전 모드라 쉬고 있습니다. 상주 기기로 쓰는 동안에는 절전 모드를 꺼 두세요" />}
       <Line ok={st.plugged} good="충전기 연결됨" bad="충전기를 연결해 두세요. 배터리만으로는 5분에 한 번 일합니다" />
       <Line ok={n.batteryFree} good="배터리 제한 없음" bad="배터리 절약 때문에 멈출 수 있습니다" fix={() => void Native.askBattery()} />
       {!!st.thaws?.count && <Line ok={st.thaws.count <= OFTEN} good={thawed(st.thaws)} bad={`${thawed(st.thaws)}. 기기의 설정 앱 위쪽의 돋보기에서 ‘절전 예외 앱’을 찾아 Journal을 넣어 주세요`} />}

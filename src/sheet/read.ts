@@ -8,6 +8,7 @@ import { sheetKind } from './kind';
 import { inkSheets, known, loadTeacher, readRows, rowsOf, writeLines } from './learn';
 import { openSource } from './source';
 import { quietly } from '../core/errors';
+import { line } from '../core/line';
 
 /** 글자 인식은 안드로이드 앱에서만 한다. 읽은 글자는 메모와 함께 동기화되어 PC에서도 찾을 수 있다. */
 interface ReaderPlugin {
@@ -115,8 +116,14 @@ async function readPages(a: Attachment): Promise<string> {
   }
 }
 
-/** 아직 읽지 않은 필기와 사진, 스캔본을 하나씩 읽는다 */
+/** 배터리를 아끼려고 화면을 보고 있거나 충전 중일 때만 읽는다. 절전 모드에서는 쉰다 */
+const mayRead = () => !line().saver && (line().plugged || document.visibilityState === 'visible');
+
+/** '지금 받기'를 눌렀다. 이 기기에 없는 필기도 받아 읽는다 */
+let eager = false;
+/** 아직 읽지 않은 필기와 사진, 스캔본을 하나씩 읽는다. 이 기기에 있는 것만 읽고, 받는 것은 store/keep.ts에 맡긴다 */
 export async function readAll(): Promise<void> {
+  if (!mayRead()) return;
   if (!waiting(getState().notes).ink && !waiting(getState().notes).text) return;
   const st = await Reader.status();
   if (!st.ink && !st.metered && waiting(getState().notes).ink) {
@@ -129,9 +136,9 @@ export async function readAll(): Promise<void> {
       const n = now();
       if (!n || n.locked || n.trashed) break;
       const d = n.derived?.[a.id];
-      if (st.ink && inkWaits(a, d)) await attempt(a, () => readInk(id, a));
-      // 이 기기에 없는 큰 파일은 요금이 들지 않는 연결에서만 받는다
-      if (textWaits(a, d) && (!st.metered || (await hasFile(a.id))))
+      if (!mayRead()) return;
+      if (st.ink && inkWaits(a, d) && (eager || (await hasFile(a.ink!)))) await attempt(a, () => readInk(id, a));
+      if (textWaits(a, d) && (await hasFile(a.id)))
         await attempt(
           a,
           async () => setDerived(id, a.id, { text: [d?.text, await readPages(a)].filter(Boolean).join('\n'), scan: false }),
@@ -156,5 +163,10 @@ if (isNative) setAfterDerive(() => readAll().catch(quietly('글자 읽기')));
 /** 데이터 연결에서도 지금 바로 받아 읽는다 */
 export async function prepareNow() {
   await Reader.prepare();
-  await deriveAll();
+  eager = true;
+  try {
+    await deriveAll();
+  } finally {
+    eager = false;
+  }
 }

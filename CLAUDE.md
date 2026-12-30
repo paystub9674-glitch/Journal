@@ -63,6 +63,7 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 | `src/core/model.ts`, `db.ts`, `shape.ts` | 자료의 모양, 기기 저장소, 받은 자료의 모양 검사 |
 | `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 한꺼번에 없어진 메모를 묻는 것은 `sync/held.ts` |
 | `src/core/store/` | 화면이 부르는 일(메모, 폴더, 파일, 설정, 시작) |
+| `src/core/keep.ts`, `line.ts`, `store/keep.ts`, `store/have.ts` | 첨부를 언제 받고 올릴지의 셈, 지금의 통신과 절전 모드, 받기와 비우기, 파일이 이 기기에 있는지 |
 | `src/core/claude.ts`, `alerts.ts`, `routine.ts` | Claude용 글 사본과 지시, 프로그램 알림, 예약 정리 |
 | `src/core/room/`, `relay*.ts`, `pair.ts` | QR 1차 로그인 |
 | `src/ui/app/Journal.tsx`, `NoteList.tsx`, `SelectionBar.tsx` | 주 화면, 목록, 여러 개 고른 때의 막대 |
@@ -72,7 +73,7 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 | `src/web/` | 주소의 썸네일, 페이지 저장 |
 | `src/sheet/` | 스케치, 필기, 제도, PDF, DWG. `board.ts`가 중심이고 나누지 않는다. 원은 `circle.ts`, 제도의 명령은 `keys.ts` |
 | `src/ui/Calendar*.tsx`, `Months.tsx`, `EventSheet.tsx` | 캘린더 |
-| `android/app/src/main/java/` | 동기화 일꾼, 위젯, 알림, 상주 기기, 캘린더 |
+| `android/app/src/main/java/` | 동기화 일꾼, 위젯, 알림, 상주 기기, 캘린더. 통신과 전원은 `Line.java` |
 | `src/styles.css` | 모든 모양 |
 
 드롭박스 안의 자리는 `src/core/sync/paths.ts` 맨 위에 모두 적혀 있다.
@@ -97,4 +98,6 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 - 한 트랜잭션에서 표의 행과 열을 여러 번 고치면 자리를 두 번 옮겨 셈한다. `rows.ts`의 `once`를 쓴다.
 - 안드로이드에서 앱 화면과 상주 페이지는 그리는 프로세스 하나를 함께 쓴다. 화면이 꺼진 사이 통째로 얼 수 있고, 그때는 페이지만 새로 열어서는 풀리지 않는다. 알아채고 되살리는 것은 `Pulse.java`와 `ResidentService.java`의 `sure`.
 - 스케치 화면은 메모 창(`.modal`) 안에 그려진다. 글쇠를 받을지 가릴 때 `.modal`로 막지 않는다.
+- 상주 기기의 페이지는 하루 종일 열려 있다. 앱 화면에서 바꾼 설정과 비운 파일을 스스로 다시 읽지 않으므로, 상주 기기가 따라야 하는 것은 일할 때마다 저장소에서 읽는다.
+- 기기 저장소의 메모는 감싸여 있어 시험에서 바로 읽을 수 없다. 가짜 드롭박스의 `mock.json`으로 보고, 경로는 소문자로 묻는다.
 - `e2e web`은 여럿이 함께 돌 때 첫 화면이 늦어 떨어질 수 있다. 혼자 다시 돌려 본다.

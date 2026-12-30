@@ -1,6 +1,7 @@
 import type { Note, WebPage } from '../core/model';
 import { getState, savePage, setWeb } from '../core/store';
 import { isUrlOnly, urlsOf } from '../core/urls';
+import { line } from '../core/line';
 import { canGrab, Denied, get, snap, type Got } from './grab';
 import { biggestImage, pageText, parseMhtml, textOf, type Archive } from './mhtml';
 
@@ -228,6 +229,8 @@ let busy = false;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let current: Job | null = null;
+/** 절전 모드이거나 로밍 중이면 직접 시킨 '페이지 저장'만 한다 */
+const onlyAsked = () => line().saver || line().net === 'roam';
 const subs = new Set<() => void>();
 export const onCapture = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 export const capturing = () => current;
@@ -264,7 +267,8 @@ async function run() {
     for (;;) {
       again = false;
       if (!canGrab() || !navigator.onLine) return;
-      const { jobs, wait } = pickJobs(getState().notes, Date.now(), everything ? 0 : getState().settings.webFrom, opened);
+      const { jobs: every, wait } = pickJobs(getState().notes, Date.now(), everything ? 0 : getState().settings.webFrom, opened);
+      const jobs = onlyAsked() ? every.filter((j) => j.full && getState().notes.find((n) => n.id === j.id)?.web?.[j.url]?.want) : every;
       if (wait) webSoon();
       if (!jobs.length) {
         if (again) continue;

@@ -14,14 +14,14 @@ const DAY = 86_400_000;
 const LIVE = 'residentLive';
 interface Live { at: number; ids: string[] }
 
-/** 드롭박스에 없는 첨부. 다른 기기가 올리는 중일 수 있어, 두 번 이어서 없을 때만 문제로 본다 */
-async function lostFiles(was: string[]): Promise<{ now: string[]; both: Facts['lost'] }> {
+/** 드롭박스에 없는 첨부. 다른 기기가 올리는 중일 수 있어, 두 번 이어서 없을 때만 문제로 본다. @param held 다른 기기가 Wi-Fi를 기다린다고 적어 둔 것 */
+async function lostFiles(was: string[], held: string[]): Promise<{ now: string[]; both: Facts['lost'] }> {
   const [there, waiting] = await Promise.all([
     // 첨부를 올린 적이 없으면 폴더도 없다. 폴더가 통째로 지워졌으면 모두 없는 것이다
     online().children(FILES.slice(0, -1)).catch((e) => { if (e instanceof DbxError && e.notFound) return []; throw e; }),
     pendingFileIds()
   ]);
-  const have = new Set([...there.map((e) => e.path_lower.slice(FILES.length)), ...waiting.map((id) => id.toLowerCase())]);
+  const have = new Set([...there.map((e) => e.path_lower.slice(FILES.length)), ...[...waiting, ...held].map((id) => id.toLowerCase())]);
   const uses = getState().notes.filter((n) => !n.trashed).map((n) => noteFiles(n).filter((id) => !have.has(id.toLowerCase())));
   const now = [...new Set(uses.flat())];
   const old = new Set(was);
@@ -55,7 +55,7 @@ export async function watch(all = false): Promise<number> {
   let lost: Facts['lost'] = { files: 0, notes: 0 };
   let looked: string[] | null = null;
   if (linked && (all || now - (own.looked ?? 0) > DAY || (own.looked ?? 0) > now)) {
-    const r = await lostFiles(own.lost ?? []);
+    const r = await lostFiles(own.lost ?? [], logs.flatMap((l) => l.waits ?? []));
     [lost, looked] = [r.both, r.now];
   }
   const since = (await kvGet<Live>(LIVE))?.at ?? now;

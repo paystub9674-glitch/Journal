@@ -7,6 +7,7 @@ import type { Auth } from '../dropbox';
 import { about, report, tell, startFiling, quietly } from '../errors';
 import { mark, unbury } from '../gone';
 import { loadSafe } from '../keys';
+import { calm, watchLine } from '../line';
 import { log } from '../log';
 import { docText, newNote, isBlank, emptyMeta, type Note, type Meta } from '../model';
 import { isNative, isResident, nativeAuth, Native } from '../native';
@@ -22,6 +23,7 @@ import { readPhone } from './feeds';
 import { key, touchVault } from './vault';
 import { setBox, setUnfinished, syncNow, syncSoon } from './session';
 import { boxFor, showSafe } from './safe';
+import { loadKeep } from './keep';
 
 /* ---------- 시작 ---------- */
 /** 메모에 옮겨 적기 전에 앱이 꺼졌으면 치던 글을 되살린다 */
@@ -143,10 +145,12 @@ async function begin() {
   await soft('알림', settleAll);
   if (!isResident) await soft('휴대폰에서 온 일', takeNativeActions);
   if (!auth) await soft('오래된 것 비우기', async () => { await emptyOldTrash(); await sweepVersions(); });
+  await soft('이 기기에 있는 첨부', loadKeep);
   set({ ready: true });
   startFiling({ file: fileFault, full: toast });
   if (isNative) void takeNativeFaults().catch(quietly('화면 뒤의 오류 가져오기'));
   void navigator.storage?.persist?.();
+  await watchLine();
   if (auth) {
     setBox(await boxFor(auth));
     if (isNative) await soft('뒤쪽 동기화에 연결 넘기기', async () => nativeAuth(auth, await loadSafe()));
@@ -180,7 +184,9 @@ async function begin() {
   });
   window.addEventListener('online', () => void syncNow());
   // PC에서는 다른 창을 보고 있어도 프로그램이 보낸 알림을 받게 1분마다 확인한다. 앱은 화면을 떠나면 SyncWorker가 맡는다.
-  setInterval(() => (visible() || (!isNative && Date.now() - (state.sync.at ?? 0) > 50_000)) && void syncNow(), 25_000);
+  // 셀룰러이거나 절전 모드면 2분에 한 번만 한다. 글을 쓰거나 앱을 열거나 당겨서 새로 고치면 바로 한다.
+  const quiet = () => Date.now() - (state.sync.at ?? 0) > (calm() ? 115_000 : isNative || visible() ? 0 : 50_000);
+  setInterval(() => (visible() || !isNative) && quiet() && void syncNow(), 25_000);
   if (isNative) await Native.addListener('wake', () => { void takeNativeActions(); void syncNow(); });
   if (isNative) {
     await Native.addListener('calendar', () => void readPhone());

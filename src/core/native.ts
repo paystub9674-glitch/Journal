@@ -212,7 +212,7 @@ export interface BackupPlace {
 }
 /** 화면 뒤에서 얼어 상주 기기가 스스로 되살린 일. 지난 하루의 횟수와 마지막 때(없으면 0) */
 export interface Thaws { count: number; last: number }
-export interface ResidentState { on: boolean; live: boolean; wifi: boolean; plugged: boolean; thaws?: Thaws; folder: BackupPlace }
+export interface ResidentState { on: boolean; live: boolean; wifi: boolean; plugged: boolean; saver?: boolean; thaws?: Thaws; folder: BackupPlace }
 interface ResidentPlugin {
   /* 앱 화면이 부르는 것 */
   state(): Promise<ResidentState>;
@@ -240,6 +240,27 @@ interface ResidentPlugin {
 /** 화면 없이 상주 기기로 일하는 페이지인지(src/resident). 알림, 위젯, 로그인은 앱 화면이 맡고 여기서는 건드리지 않는다. */
 export const isResident = 'JournalResident' in globalThis;
 export const Resident = registerPlugin<ResidentPlugin>('Resident');
+/** 통신과 배터리를 쓴 양 */
+export interface Spent { cell: number; wifi: number }
+export interface Worked {
+  /** 충전기에서 뺀 때 */
+  since: number;
+  /** 그 뒤로 화면 뒤에서 동기화한 횟수와 걸린 시간 */
+  count: number;
+  ms: number;
+  /** 안드로이드가 어림한 배터리 사용량(mAh). 알려 주지 않는 기기에서는 0 */
+  mah: number;
+}
+interface LinePlugin {
+  state(): Promise<{ net: 'wifi' | 'cell' | 'roam' | 'none'; saver: boolean; plugged: boolean; free: number }>;
+  /** spans의 [시작, 끝]마다 Journal이 쓴 통신량(바이트) */
+  usage(o: { spans: [number, number][] }): Promise<{ list: Spent[] }>;
+  worked(): Promise<Worked>;
+  /** 휴대폰의 배터리 화면을 연다 */
+  openBattery(): Promise<void>;
+  addListener(name: 'line', f: (s: { net: 'wifi' | 'cell' | 'roam' | 'none'; saver: boolean; plugged: boolean; free: number }) => void): Promise<PluginListenerHandle>;
+}
+export const Power = registerPlugin<LinePlugin>('Line');
 export const Saver = registerPlugin<SaverPlugin>('Saver');
 export const Lock = registerPlugin<LockPlugin>('Lock');
 

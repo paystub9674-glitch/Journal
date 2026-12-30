@@ -173,6 +173,25 @@ public class SharedTest {
     }
 
     @Test
+    public void 셀룰러에서는_사진과_PDF만_올리고_나머지는_와이파이를_기다린다() throws Exception {
+        link();
+        LineTest.cell(c);
+        share(send("image/jpeg").putExtra(Intent.EXTRA_STREAM, file("a.jpg", "image/jpeg", new byte[] {1, 2, 3})));
+        assertTrue(Shared.send(c));
+        assertEquals("사진은 바로 올린다", 2, files.size());
+        share(send("application/zip").putExtra(Intent.EXTRA_STREAM, file("b.zip", "application/zip", new byte[] {4, 5})));
+        assertTrue(Shared.send(c));
+        assertEquals("나머지는 기다린다", 2, files.size());
+        share(send("image/jpeg").putExtra(Intent.EXTRA_STREAM, file("c.jpg", "image/jpeg", new byte[20 * 1024 * 1024 + 1])));
+        assertTrue(Shared.send(c));
+        assertEquals("20MB가 넘는 사진도 기다린다", 2, files.size());
+        LineTest.wifi(c);
+        assertTrue(Shared.send(c));
+        assertEquals(6, files.size());
+        assertEquals(0, take().length());
+    }
+
+    @Test
     public void 화면이_맡은_것은_올리지_않고_넣지_못하면_다시_넘긴다() throws Exception {
         link();
         share(send("text/plain").putExtra(Intent.EXTRA_TEXT, "메모"));

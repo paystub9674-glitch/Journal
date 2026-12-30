@@ -26,6 +26,8 @@ export interface Log {
   app?: string;
   /** 마지막으로 적은 때 */
   seen?: number;
+  /** Wi-Fi에 연결되면 올리려고 기다리는 첨부. 상주 기기가 없어진 파일로 보지 않게 한다 */
+  waits?: string[];
 }
 interface LogRec {
   list: Line[];
@@ -36,6 +38,7 @@ interface LogRec {
   now: boolean;
   /** 마지막으로 올릴 때의 버전 */
   app?: string;
+  waits?: string[];
 }
 const APP = typeof __APP__ === 'undefined' ? '' : __APP__;
 /** 바뀐 것이 없어도 이만큼 지나면 아직 쓰는 기기라고 알린다 */
@@ -86,11 +89,12 @@ export async function setDeviceName(name: string): Promise<void> {
 export async function pushLog(dbx: Dropbox): Promise<void> {
   const r = (await kvGet<LogRec>('log')) ?? none();
   // 암호화로 바꿀 때 모든 기기가 새 버전인지 확인할 수 있게, 버전이 바뀌면 바로 알린다
-  const due = r.app !== APP || Date.now() - r.sent > ALIVE;
+  const waits = (await kvGet<string[]>('filesHeld')) ?? [];
+  const due = r.app !== APP || waits.join() !== (r.waits ?? []).join() || Date.now() - r.sent > ALIVE;
   if (!due && (!r.dirty || (!r.now && Date.now() - r.sent < GAP))) return;
   const device = await deviceId();
-  await dbx.upload(`${LOGS}/${device}.json`, JSON.stringify({ v: 1, device, name: await deviceName(), app: APP, seen: Date.now(), list: r.list }), 'overwrite');
-  await kvUpdate<LogRec>('log', none(), (x) => ({ ...x, sent: Date.now(), app: APP, ...(x.list.length === r.list.length && x.list.at(-1)?.at === r.list.at(-1)?.at ? { dirty: false, now: false } : {}) }));
+  await dbx.upload(`${LOGS}/${device}.json`, JSON.stringify({ v: 1, device, name: await deviceName(), app: APP, seen: Date.now(), list: r.list, ...(waits.length && { waits }) }), 'overwrite');
+  await kvUpdate<LogRec>('log', none(), (x) => ({ ...x, sent: Date.now(), app: APP, waits, ...(x.list.length === r.list.length && x.list.at(-1)?.at === r.list.at(-1)?.at ? { dirty: false, now: false } : {}) }));
 }
 export const forgetLog = () => kvUpdate<LogRec>('log', none(), (r) => ({ ...r, dirty: r.list.length > 0, now: r.list.length > 0, app: undefined }));
 

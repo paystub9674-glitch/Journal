@@ -27,7 +27,7 @@ public class ResidentPlugin extends Plugin {
             try {
                 call.resolve(new JSObject()
                     .put("on", Resident.on(getContext())).put("live", ResidentService.running())
-                    .put("wifi", Resident.wifi(getContext())).put("plugged", Resident.plugged(getContext()))
+                    .put("wifi", Resident.wifi(getContext())).put("plugged", Resident.plugged(getContext())).put("saver", Line.saver(getContext()))
                     .put("thaws", Resident.thaws(getContext(), System.currentTimeMillis()))
                     .put("folder", BackupFolder.state(getContext())));
             } catch (JSONException | RuntimeException e) {

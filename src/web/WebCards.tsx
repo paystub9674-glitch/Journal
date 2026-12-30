@@ -3,7 +3,7 @@ import { useEffect, useReducer } from 'react';
 import type { Note, WebPage } from '../core/model';
 import { dropPage, setWeb, showWeb, toast, unlinked } from '../core/store';
 import { isUrlOnly, urlsOf } from '../core/urls';
-import { fileSize } from '../editor/nodeViews';
+import { fileSize, Whereis } from '../ui/FileMark';
 import { PopButton } from '../ui/Popover';
 import { openSpot, rightClick } from '../ui/spot';
 import { askFull, capturing, onCapture, webSoon } from './capture';
@@ -82,7 +82,7 @@ export function WebCards({ note, web, ...doing }: Doing & { note: Note; web: Not
             <span className="web-text">
               <b>{w?.title ?? hostOf(url)}</b>
               {w?.desc && <span className="dim web-desc">{w.desc}</span>}
-              <span className="dim web-site">{w?.site ?? hostOf(url)}{w?.file && ` · 저장됨 ${fileSize(w.file.size)}`}</span>
+              <span className="dim web-site">{w?.site ?? hostOf(url)}{w?.file && <> · 저장됨 {fileSize(w.file.size)} <Whereis ids={[w.file.id]} size="" /></>}</span>
               {say && <span className={w?.error && !busy ? 'error' : 'dim'}>{say}</span>}
             </span>
           </>

@@ -374,13 +374,31 @@ export const idleFiles = (before: number, from: number): Promise<{ id: string; s
   }
   return out;
 });
+/** 이 창에서 파일을 넣거나 뺀 것을 알린다 */
+let told: (id: string, here: boolean) => void = () => {};
+export const onFiles = (f: typeof told) => void (told = f);
+export const fileKeys = (): Promise<string[]> => run((d) => d.getAllKeys('files'));
+export interface FileInfo { id: string; size: number; uploaded: boolean; at?: number; /** 브라우저 잠금으로 감싸 두어 원래 크기와 조금 다르다 */ sealed: boolean }
+/** 파일의 내용은 읽지 않고 크기와 날짜만 본다 */
+export const allFiles = (): Promise<FileInfo[]> => run(async (d) => {
+  const out: FileInfo[] = [];
+  let c = await quiet(d.transaction('files')).store.openCursor();
+  while (c) {
+    const { id, blob, uploaded, at, sealed } = c.value;
+    out.push({ id, size: blob.size, uploaded, at, sealed: sealed !== undefined });
+    c = await c.continue();
+  }
+  return out;
+});
 export const hasFile = async (id: string) => (await run((d) => d.getKey('files', id))) !== undefined;
 export const putFile = async (f: FileRec) => {
   const rec: FileRec = { at: Date.now(), ...f, ...(shutting() ? { blob: await shutBlob(f.blob), sealed: f.blob.type } : {}) };
   await run((d) => d.put('files', rec));
+  told(f.id, true);
 };
 export const dropFile = async (id: string) => {
   await run((d) => d.delete('files', id));
+  told(id, false);
 };
 export const pendingFileIds = (): Promise<string[]> => run(async (d) => {
   const out: string[] = [];

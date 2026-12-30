@@ -2,7 +2,6 @@ package app.journal.personal;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.net.ConnectivityManager;
 import android.util.Base64;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -44,7 +43,7 @@ public class ReaderPlugin extends Plugin {
         RemoteModelManager.getInstance().isModelDownloaded(model)
             .addOnSuccessListener(on -> call.resolve(new JSObject()
                 .put("ink", (boolean) on)
-                .put("metered", getContext().getSystemService(ConnectivityManager.class).isActiveNetworkMetered())))
+                .put("metered", !Line.net(getContext()).equals(Line.WIFI))))
             .addOnFailureListener(e -> call.reject("글자 인식을 쓸 수 없습니다", e));
     }
 

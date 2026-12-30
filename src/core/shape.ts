@@ -3,6 +3,7 @@ import type { Sample, Hand, Tuned } from './hand';
 import type { VersionBody } from './db';
 import type { EventEdit } from './ics';
 import type { GoneMap } from './gone';
+import { choices, FIRST, type Kind, type Place, type When } from './keep';
 import type { VaultFile, Where } from './keys';
 import type { Log } from './log';
 import type { Bundle } from './pair';
@@ -157,7 +158,7 @@ const reminder: Fix = (v) => {
 };
 const later = one('text', 'thumb');
 const inkLine = shape({ k: opt(isText), t: text, r: (v) => (v === undefined ? v : texts(v)), fixed: one(true) }, ['k']);
-const derived = shape({ thumb: picture, thumbOf: optText, pages: optNum, text: optText, scan: flag, inkText: optText, inkOf: optText, inkLines: (v) => (v === undefined ? v : list(inkLine)(v)), later, at: time });
+const derived = shape({ thumb: picture, small: picture, px: opt((v) => Array.isArray(v) && v.length === 2 && v.every((x) => isNum(x) && x > 0)), thumbOf: optText, pages: optNum, text: optText, scan: flag, inkText: optText, inkOf: optText, inkLines: (v) => (v === undefined ? v : list(inkLine)(v)), later, at: time });
 const page = shape({
   title: optText, desc: optText, site: optText, thumb: picture, text: optText, want: flag, error: optText, tries: optNum, refused: flag, hide: flag, later, at: time,
   file: (v) => (v === undefined ? v : shape({ id: opt(isId), size: or(isNum, 0), at: time, enc: flag }, ['id'])(v))
@@ -339,7 +340,7 @@ export const fixEdit = (v: unknown) =>
   (isObj(v) && isId(v.id) && isText(v.feed) && isText(v.uid) && ['add', 'set', 'del'].includes(v.op as string) && ['one', 'rest', 'all'].includes(v.scope as string) && (v.begin === undefined || isTime(v.begin)) && (v.set === undefined ? v.op === 'del' : isObj(v.set)) ? v : null) as EventEdit | null;
 
 const LOG = shape({
-  name: (v) => (isText(v) && v ? v : '다른 기기'), app: optText, seen: opt(isTime),
+  name: (v) => (isText(v) && v ? v : '다른 기기'), app: optText, seen: opt(isTime), waits: some(texts),
   list: list(shape({ at: opt(isTime), id: opt(isText), what: opt(isText), title: text, why: optText }, ['at', 'id', 'what']))
 }, ['list']);
 /** 다른 기기가 메모에 한 일의 기록 */
@@ -358,6 +359,8 @@ export function fixSettings<T extends object>(v: unknown, first: T): T {
   delete out.hide;
   const pair = out.pair as Obj | undefined;
   if (pair !== undefined && !(isObj(pair) && Array.isArray(pair.ids) && pair.ids.length === 2 && pair.ids.every((x) => x === null || isId(x)))) delete out.pair;
+  const keep = out.keep;
+  if (keep !== undefined) out.keep = isObj(keep) ? Object.fromEntries(Object.entries(keep).flatMap(([at, r]) => (at in FIRST && isObj(r) ? [[at, Object.fromEntries(Object.entries(r).filter(([k, w]) => k in FIRST.pc && choices(at as Place, k as Kind).includes(w as When)))]] : []))) : undefined;
   // 없앤 테마(터미널)를 쓰던 기기는 기기 설정을 따른다
   if ('theme' in out && !['system', 'light', 'dark'].includes(out.theme as string)) out.theme = 'system';
   return out as T;

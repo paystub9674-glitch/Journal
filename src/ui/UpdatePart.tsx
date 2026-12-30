@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isNative, Saver } from '../core/native';
 import { useStore } from '../core/store';
 import { findUpdate, getUpdate, VERSION, type Update } from '../core/update';
-import { fileSize } from '../editor/nodeViews';
+import { fileSize } from './FileMark';
 import { Backdrop } from './Modal';
 import { pickTarget } from './saveStream';
 import { tell } from '../core/errors';

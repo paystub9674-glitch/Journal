@@ -1,8 +1,11 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { Copy, Download, FileText, FolderOpen, PenLine, Ruler, Trash2, X } from 'lucide-react';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
+import { useLine } from '../core/line';
 import type { Attachment, Derived } from '../core/model';
+import { opens, useStore, useWhere } from '../core/store';
 import { sheetKind } from '../sheet/kind';
+import { FileMark } from '../ui/FileMark';
 import { carryPress, prepare } from '../ui/carry';
 import { clickSuppressed } from '../ui/dnd';
 import { copyPicture, openAttachment, useAttachmentUrl } from '../ui/files';
@@ -53,16 +56,35 @@ const attMenu = (d: Doing) => (e: React.MouseEvent) => {
 export function PhotoView({ node, deleteNode, getPos, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
-  const { url, error } = useAttachmentUrl(a);
+  const ids = a ? [a.id] : [];
+  const where = useWhere(ids);
+  useLine();
+  useStore((s) => s.settings.keep);
+  /** '원할 때' 받는 사진을 눌렀다 */
+  const [asked, setAsked] = useState(false);
+  const mine = !!a && (asked || where === 'here' || where === 'held' || opens(a));
+  const { url, error } = useAttachmentUrl(mine ? a : undefined);
   const strokesId: string | null = node.attrs.strokesId as string | null;
   // 사진 위에 쓴 것이 있으면 함께 그려 둔 그림을 보여 준다
   const inked = a?.ink ? ctx.derived[a.id]?.thumb : '';
+  const d = a && ctx.derived[a.id];
+  const small = url ? '' : inked || d?.small;
+  const [w, h] = d?.px ?? [];
   const open = () => clickSuppressed() ? undefined : (strokesId && !ctx.fixed ? ctx.editDrawing(getPos() ?? 0, strokesId) : a && ctx.open(a));
   return (
     <NodeViewWrapper className={`photo${selected ? ' selected' : ''}`} data-drag-handle {...grip(ctx, a, !!strokesId)}
       onContextMenu={attMenu({ name: '사진', open: a || strokesId ? [strokesId ? '그림 고치기' : '열기', open] : undefined, copy: url ? () => void copyPicture(inked || url) : undefined, save: a && !strokesId ? () => void openAttachment(a) : undefined, drop: ctx.fixed ? undefined : deleteNode })}>
       {url ? (
-        <img src={inked || url} alt={strokesId ? '그림' : (a?.name ?? '사진')} onClick={open} />
+        <>
+          <img src={inked || url} alt={strokesId ? '그림' : (a?.name ?? '사진')} onClick={open} />
+          {a && where === 'held' && <span className="photo-at" contentEditable={false}><FileMark a={{ ...a, ink: undefined }} /></span>}
+        </>
+      ) : a && (small || !mine) ? (
+        // 원본을 받기 전에는 작은 그림을 보이고, 누르면 그 자리에서 원본으로 바꾼다
+        <button type="button" data-drag-ok className={`photo-small${small ? '' : ' blank'}`} contentEditable={false} onClick={() => !clickSuppressed() && setAsked(true)} disabled={mine && !error} aria-label={`${a.name} 원본 받기`} title={mine ? undefined : '누르면 원본을 받습니다'}>
+          {small ? <img src={small} alt="" draggable={false} style={w && h ? { width: `min(${w}px, ${((60 * w) / h).toFixed(1)}vh)`, aspectRatio: `${w} / ${h}` } : undefined} /> : <span>눌러서 사진 받기</span>}
+          {(error || where !== 'here') && <span className="photo-at">{error ?? <FileMark a={{ ...a, ink: undefined }} />}</span>}
+        </button>
       ) : (
         <div className="photo-wait">{error ?? '사진을 불러오는 중…'}</div>
       )}
@@ -80,9 +102,6 @@ export function PhotoView({ node, deleteNode, getPos, selected }: NodeViewProps)
   );
 }
 
-export const fileSize = (n: number) =>
-  n < 1024 ? `${n}B` : n < 1048576 ? `${Math.round(n / 1024)}KB` : `${(n / 1048576).toFixed(1)}MB`;
-
 export function FileChipView({ node, deleteNode, selected }: NodeViewProps) {
   const ctx = useContext(EditorContext);
   const a = ctx.attachments.find((x) => x.id === node.attrs.attId);
@@ -95,7 +114,7 @@ export function FileChipView({ node, deleteNode, selected }: NodeViewProps) {
       ) : (
         <span className="file-name">{a?.name ?? node.attrs.name}</span>
       )}
-      {a && <span className="file-size">{fileSize(a.size)}</span>}
+      {a && <FileMark a={a} />}
       {a && (
         <button type="button" onClick={() => void openAttachment(a)} aria-label="파일 열기" title="파일 열기">
           <Download size={16} />
@@ -131,7 +150,7 @@ export function SheetBox({ node, deleteNode, selected }: NodeViewProps) {
       <div className="sheet-foot" contentEditable={false}>
         <span className="file-name">{label}</span>
         {(d?.pages ?? 1) > 1 && <span className="file-size">{d!.pages}쪽</span>}
-        {a && !paper && <span className="file-size">{fileSize(a.size)}</span>}
+        {a && <FileMark a={a} />}
         <span className="grow" />
         {a && !paper && <button type="button" onClick={() => void openAttachment(a)} aria-label="원본 파일 저장" title="원본 파일 저장"><Download size={16} /></button>}
         {!ctx.fixed && <button type="button" onClick={deleteNode} aria-label="빼기" title="빼기"><X size={16} /></button>}
