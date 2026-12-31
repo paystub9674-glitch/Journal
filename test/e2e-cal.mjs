@@ -168,6 +168,7 @@ await step('일 년 넘은 일정과 찾기', async () => {
   ok('찾은 날로 간다', (await title(P)).includes('2025') && await chip(P, '작년 준공 검사').isVisible(), await title(P));
   await P.getByRole('button', { name: '일정 찾기' }).click();
   await q.fill('하자');
+  await P.locator('.cal-hit', { hasText: '내년 하자 점검' }).waitFor();
   ok('내년 일정도 찾는다', await P.locator('.cal-hit', { hasText: '내년 하자 점검' }).count() === 1);
   await q.fill('주간 공정');
   await P.waitForTimeout(200);

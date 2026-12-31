@@ -75,7 +75,7 @@ await step('달력에서 길게 누르기', async () => {
   await P.mouse.down();
   await P.waitForTimeout(700);
   await P.mouse.up();
-  await P.locator('.editor').waitFor();
+  await P.locator('.ProseMirror-focused').waitFor();
   await P.keyboard.type('안전 교육');
   await P.waitForTimeout(500);
   await pc.shot('303-held');
