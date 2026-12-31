@@ -1,4 +1,5 @@
 // 설정의 탭, 중복 메모, 사라진 메모, 메모 기록, 건너뛴 파일, 알림 연결 값 시험: node test/e2e-settings.mjs [스크린샷 폴더]
+import { strToU8, zipSync } from 'fflate';
 import { devices, seed, setting, start } from './e2e-lib.mjs';
 const { mock, ok, step, device, connect, synced, finish } = await start('settings', 9051);
 const LONG = '준공 전 점검에서 확인할 것. 방화문 자동 폐쇄 장치와 유도등의 점등 상태를 층마다 확인하고 사진으로 남긴다. 기계실 배수 펌프는 두 대 모두 자동으로 돌려 본다.';
@@ -197,6 +198,40 @@ await step('알림 연결 값', async () => {
   ok('화면에는 값이 그대로 보이지 않는다', !(await d.innerText()).includes('refresh-ok'));
   await d.locator('.alert-key').evaluate((e) => e.scrollIntoView());
   await shot(P, 'set-6');
+  await P.keyboard.press('Escape');
+});
+/** 안드로이드 앱의 꾸러미를 흉내 낸 것. more: 크기를 늘리는 바이트 */
+const apk = (version, more = 10) => Buffer.from(zipSync({ 'AndroidManifest.xml': strToU8('x'), 'assets/public/version.json': strToU8(JSON.stringify({ version })), 'classes.dex': [new Uint8Array(more).map((_, i) => i * 7), { level: 0 }] }));
+const APP = '/Journal/app/';
+await step('설치 파일을 드롭박스에 넣기', async () => {
+  mock.put(`${APP}second.json`, '{"그대로":1}');
+  const d = await setting(P, '일반');
+  const box = d.getByRole('group', { name: '설치 파일 넣기' });
+  await box.getByText('지금은 설치 파일이 들어 있지 않습니다').waitFor();
+  const drop = async (name, bytes) => {
+    const dt = await P.evaluateHandle(([n, b]) => { const t = new DataTransfer(); t.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], n)); return t; }, [name, bytes.toString('base64')]);
+    await box.dispatchEvent('dragover', { dataTransfer: dt });
+    await box.dispatchEvent('drop', { dataTransfer: dt });
+  };
+  const files = () => [...mock.files.values()].map((f) => f.path).filter((p) => p.toLowerCase().startsWith(APP.toLowerCase())).sort();
+  await drop('사진.apk', Buffer.from('설치 파일이 아니다'));
+  await box.getByRole('alert').waitFor();
+  ok('설치 파일이 아니면 올리지 않고 알린다', (await box.getByRole('alert').innerText()).includes('설치 파일이 아니거나') && files().length === 1, files().join());
+  await drop('다른 앱.apk', Buffer.from(zipSync({ 'AndroidManifest.xml': strToU8('x') })));
+  await box.getByText('Journal의 설치 파일이 아닙니다').waitFor();
+  ok('다른 앱의 설치 파일도 올리지 않는다', files().length === 1);
+  const one = apk('99.1.0', 5_000_000);
+  await drop('journal-9 (1).apk', one);
+  await box.getByText('99.1.0을 넣었습니다').waitFor();
+  ok('안에 적힌 버전의 이름으로 온전히 올라간다', files().join() === `${APP}journal-99.1.0.apk,${APP}second.json` && mock.files.get(`${APP}journal-99.1.0.apk`.toLowerCase()).data.equals(one), files().join());
+  ok('들어 있는 것을 알려 준다', (await box.innerText()).includes('지금 들어 있는 것: 99.1.0'));
+  await box.scrollIntoViewIfNeeded();
+  await shot(P, 'set-7');
+  const [fc] = await Promise.all([P.waitForEvent('filechooser'), box.getByRole('button', { name: '파일 고르기' }).click()]);
+  await fc.setFiles({ name: 'journal-99.1.0.apk', mimeType: 'application/vnd.android.package-archive', buffer: one });
+  await box.getByText('99.1.0은 이미 들어 있습니다').waitFor();
+  ok('같은 파일은 다시 올리지 않는다', files().length === 2);
+  ok('다른 파일은 그대로 둔다', mock.text(`${APP}second.json`) === '{"그대로":1}');
   await P.keyboard.press('Escape');
 });
 await finish();

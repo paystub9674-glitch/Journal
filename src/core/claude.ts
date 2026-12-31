@@ -2,7 +2,7 @@ import { morningOf } from './bells';
 import { kvGet, kvSet, kvUpdate } from './db';
 import { filler, isLedger, LEDGER_KIND, money, monthLedger, totals } from './diary';
 import { claim, type Claimed } from './alerts';
-import { pool, type Dropbox, type Entry } from './dropbox';
+import { contentHash, pool, type Dropbox, type Entry } from './dropbox';
 import { isBlank, type Ledger, type Meta, type Note, type Repeat, type Rule } from './model';
 import { categoryOf, hash, kst, recordBody } from './records';
 import { parseRepeat, repeatLabel } from './reminders';
@@ -179,12 +179,6 @@ export function claudeFiles(every: Note[], meta: Meta): Map<string, string> {
   return files;
 }
 
-/** 드롭박스가 파일마다 알려 주는 content_hash와 같은 값. 4MB보다 작은 파일에만 맞는다. */
-async function contentHash(text: string): Promise<string> {
-  const once = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', once))].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** 드롭박스에 지금 있는 파일과 그 content_hash */
 type Seen = Record<string, string>;
 export async function seeClaude(entries: Iterable<Entry>, whole: boolean) {
@@ -222,7 +216,7 @@ export async function pushClaude(dbx: Dropbox, notes: Note[], meta: Meta, now = 
   const seen = (await kvGet<Seen>('claudeSeen')) ?? {};
   const files = claudeFiles(notes, meta);
   await pool([...files], 4, async ([name, text]) => {
-    const h = await contentHash(text);
+    const h = await contentHash(new Blob([text]));
     if (seen[name.toLowerCase()] === h) return;
     await dbx.upload(SHOWN + name, text, 'overwrite');
     seen[name.toLowerCase()] = h;

@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -5,7 +6,7 @@ import type { Entry } from '../src/core/dropbox';
 import { mergeMeta } from '../src/core/merge';
 import { emptyMeta, sortOf, type Meta } from '../src/core/model';
 import * as store from '../src/core/store';
-import { newest, noFile, VERSION } from '../src/core/update';
+import { apkVersion, newest, noFile, NotApk, VERSION } from '../src/core/update';
 import { newer } from '../src/core/version';
 
 const noteOf = (id: string) => store.getState().notes.find((n) => n.id === id)!;
@@ -70,6 +71,13 @@ describe('새 버전', () => {
     const list = [file('journal-7.3.0.apk'), file('journal-7.10.1.apk'), file('journal-7.9.0.apk'), file('journal-9.0.0.apk', 'folder'), file('journal-8.0.0.apk.tmp'), file('다른 파일.apk')];
     expect(newest(list, '7.3.0')).toEqual({ version: '7.10.1', path: '/Journal/app/journal-7.10.1.apk', size: 5 });
     expect(newest(list, '7.10.1')).toBeNull();
+  });
+  it('설치 파일 안에 적힌 버전을 읽고, 다른 파일은 가려낸다', async () => {
+    const pack = (o: Record<string, string>) => new Blob([zipSync(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, strToU8(v)])))]);
+    const at = 'assets/public/version.json';
+    expect(await apkVersion(pack({ 'AndroidManifest.xml': 'x', [at]: '{"version":"9.5.0"}' }))).toBe('9.5.0');
+    for (const bad of [new Blob(['글']), pack({ [at]: '{"version":"9.5.0"}' }), pack({ 'AndroidManifest.xml': 'x' }), pack({ 'AndroidManifest.xml': 'x', [at]: '{"version":"../x"}' }), pack({ 'AndroidManifest.xml': 'x', [at]: '깨짐' })])
+      await expect(apkVersion(bad)).rejects.toBeInstanceOf(NotApk);
   });
   it('설치 파일이 없을 때 최신인 것과 아직 넣지 않은 것을 나눠 말한다', () => {
     expect(noFile('9.4.2', '9.3.0')).toContain('journal-9.4.2.apk');

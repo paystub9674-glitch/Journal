@@ -2,8 +2,9 @@ import { App as CapApp } from '@capacitor/app';
 import { useEffect, useRef, useState } from 'react';
 import { isNative, Saver } from '../core/native';
 import { useStore } from '../core/store';
-import { findUpdate, getUpdate, noFile, published, VERSION, type Update } from '../core/update';
+import { apkVersion, findUpdate, getUpdate, noFile, NotApk, placed, published, putApk, VERSION, type Update } from '../core/update';
 import { fileSize } from './FileMark';
+import { pickFiles } from './files';
 import { Backdrop } from './Modal';
 import { pickTarget } from './saveStream';
 import { tell } from '../core/errors';
@@ -86,6 +87,47 @@ export function UpdateAsk() {
   );
 }
 
+/** 웹에서 휴대폰의 설치 파일을 드롭박스에 넣는 칸. 넣으면 휴대폰과 태블릿의 앱이 새 버전을 알아본다. */
+function PutApk() {
+  const [there, setThere] = useState<Update | null | undefined>();
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void placed().then((u) => live && setThere(u), () => {});
+    return () => { live = false; };
+  }, []);
+  const take = async (f?: File) => {
+    if (!f || busy) return;
+    setMsg(null);
+    setBusy('파일을 살펴보는 중…');
+    try {
+      const version = await apkVersion(f);
+      setBusy(`${version} (${fileSize(f.size)})을 올리는 중… 창을 닫지 마세요`);
+      const how = await putApk(f, version);
+      setThere(await placed());
+      setMsg({ text: how === 'same' ? `${version}은 이미 들어 있습니다` : `${version}을 넣었습니다. 휴대폰과 태블릿의 앱에서 설정 → 일반 → ‘새 버전 확인’을 누르면 설치할 수 있습니다` });
+    } catch (e) {
+      setMsg({ bad: true, text: e instanceof NotApk ? e.message : tell(e, '설치 파일 올리기', '인터넷에 연결되어 있지 않습니다') });
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className={`apk-drop${over ? ' over' : ''}`} role="group" aria-label="설치 파일 넣기"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); void take(e.dataTransfer.files[0]); }}>
+      <b>휴대폰과 태블릿의 설치 파일</b>
+      <p className="dim">대화에서 받은 APK 파일을 여기에 끌어다 놓으면 드롭박스의 Journal / app 폴더에 알맞은 이름으로 넣습니다.</p>
+      {there !== undefined && <p className="dim">{there ? `지금 들어 있는 것: ${there.version} (${fileSize(there.size)})` : '지금은 설치 파일이 들어 있지 않습니다'}</p>}
+      <button type="button" className="btn" disabled={!!busy} onClick={() => void pickFiles('.apk').then((l) => take(l[0]))}>{busy || '파일 고르기'}</button>
+      {msg && <p className={msg.bad ? 'error' : 'dim'} role={msg.bad ? 'alert' : 'status'}>{msg.text}</p>}
+    </div>
+  );
+}
+
 export function VersionPart() {
   const linked = useStore((s) => !!s.auth);
   const [u, setU] = useState<Update | null>(null);
@@ -104,7 +146,7 @@ export function VersionPart() {
     <section>
       <h3>버전</h3>
       <p>Journal {VERSION}</p>
-      {!isNative ? <p className="dim">웹에서는 새 버전이 나오면 저절로 바뀝니다. 화면을 한 번 새로 고치면 됩니다.</p> : (
+      {!isNative ? <><p className="dim">웹에서는 새 버전이 나오면 저절로 바뀝니다. 화면을 한 번 새로 고치면 됩니다.</p>{linked && <PutApk />}</> : (
         <>
           <p className="dim">드롭박스의 Journal / app 폴더에 새 설치 파일이 들어오면 알리고, 여기서 바로 설치합니다.</p>
           <div className="field-row">

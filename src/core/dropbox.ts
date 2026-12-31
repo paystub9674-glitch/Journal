@@ -442,6 +442,14 @@ function metaOf(r: Reply): { rev?: string; size?: number } | null {
   }
 }
 
+/** 드롭박스가 파일마다 알려 주는 content_hash와 같은 값. 4MB씩 끊어 구한 값을 이어 다시 구한다. */
+export async function contentHash(b: Blob): Promise<string> {
+  const SIZE = 4 * 1024 * 1024;
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  for (let i = 0; i < b.size; i += SIZE) parts.push(new Uint8Array(await crypto.subtle.digest('SHA-256', await b.slice(i, i + SIZE).arrayBuffer())));
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await new Blob(parts).arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 /** 동시에 n개씩 처리하고 결과는 원래 순서로 돌려준다 */
 export async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
