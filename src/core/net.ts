@@ -29,6 +29,11 @@ export class NetError extends TypeError {
 export const isOffline = (e: unknown): boolean =>
   e instanceof NetError || (e instanceof TypeError && /dynamically imported module|importing a module script|failed to fetch|networkerror|load failed/i.test(e.message));
 
+/** 저절로 풀릴 수 있는 통신 문제의 까닭. away 이 기기가 인터넷에 이어져 있지 않다, cut 끊긴다, slow 답이 없다, blocked 다른 것이 막는다 */
+export type Hitch = 'away' | 'cut' | 'slow' | 'blocked';
+export const hitchOf = (e: unknown): Hitch | undefined =>
+  e instanceof BlockedError ? 'blocked' : !isOffline(e) ? undefined : globalThis.navigator?.onLine === false ? 'away' : e instanceof NetError && e.why === 'slow' ? 'slow' : 'cut';
+
 /** 서버가 아닌 것이 대신 답했다. 회사 네트워크의 차단 화면이나 로그인해야 쓸 수 있는 와이파이다. */
 export class BlockedError extends Error {
   override name = 'BlockedError';

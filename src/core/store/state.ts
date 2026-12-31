@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { kvUpdate, type FeedRec, type WikiFile } from '../db';
 import type { Auth } from '../dropbox';
 import type { Place, Rules } from '../keep';
+import type { Hitch } from '../net';
 import { hideAway } from '../phonecal';
 import type { Where } from '../keys';
 import { allowed, emptyMeta, folderTree, inReach, insideOf, type SortKey, type Note, type Meta } from '../model';
@@ -68,6 +69,9 @@ export interface SyncState {
   status: 'off' | 'idle' | 'busy' | 'offline' | 'error' | 'lost' | 'locked' | 'wait';
   at: number | null;
   message: string;
+  /** 통신 문제로 되지 않는 까닭과 그 일이 시작된 때. 한 번이라도 되면 없어진다 */
+  why?: Hitch;
+  since?: number;
   /** 1차 로그인한 화면을 다른 기기에서 닫았다. 다시 로그인할 때까지 그대로다 */
   shut?: boolean;
 }

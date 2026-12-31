@@ -7,7 +7,7 @@ import { loadSafe } from '../keys';
 import type { Note } from '../model';
 import { setCarry } from '../room/bridge';
 import { SafeBox, OffError, RoomLostError } from '../safe';
-import { isOffline } from '../net';
+import { hitchOf, isOffline } from '../net';
 import { isNative, nativeAuth } from '../native';
 import { loadMeta, syncOnce, loadBad, loadHeld, answerHeld, MovedError, MovingError, type Follow } from '../sync';
 import { set, shape, state, toast, type State } from './state';
@@ -84,10 +84,26 @@ export async function settleHeld(answer: 'keep' | 'drop') {
   await syncNow();
 }
 
+/**
+ * 잠깐 끊긴 것이면 다음 차례(25초)를 기다리지 않고 바로 다시 한다. 회사 네트워크는 쉬고 있던 연결을 말없이 끊는 일이 잦아,
+ * 처음 한 번이 실패하고 다음은 된다. 저장하지 않는 1차 로그인한 화면은 될 때까지 10초마다 한다.
+ */
+const QUICK = [1000, 3000, 6000];
+const ROOM_WAIT = 10_000;
+let tries = 0;
+let next: ReturnType<typeof setTimeout> | undefined;
+function retry(client: Dropbox) {
+  const wait = QUICK[tries++] ?? (state.safe.room ? ROOM_WAIT : 0);
+  clearTimeout(next);
+  if (wait) next = setTimeout(() => dbx === client && void syncNow(), wait);
+}
+
 export async function runSync() {
   const client = dbx;
   if (!client) return;
   clearTimeout(soon);
+  clearTimeout(next);
+  const began = Date.now();
   set({ sync: { ...state.sync, status: 'busy', message: '' } });
   const started = version;
   await checkFinished();
@@ -99,10 +115,11 @@ export async function runSync() {
     const go = async () => ((await kvGet<Auth>('auth'))?.refreshToken === client.auth.refreshToken ? syncOnce(client, all, firstLook) : null);
     const got = await (locks ? locks.request('journal-sync', go) : go());
     if (!got) {
-      set({ sync: { ...state.sync, status: 'idle' } });
+      set({ sync: { ...state.sync, status: 'idle', why: undefined, since: undefined } });
       return void resafe();
     }
     const { wiki, alerted, orders, mailed } = got;
+    tries = 0;
     if (started === version) unsent.clear();
     await Promise.all([reload(), loadFeeds()]);
     if (mailed) toast(`메일의 PDF를 Inbox에 넣었습니다. 새 메모 ${mailed}개`);
@@ -153,6 +170,9 @@ export async function runSync() {
     } catch (x) {
       report(x, '동기화가 멈춘 뒤 메모 다시 읽기');
     }
-    set({ sync: { ...state.sync, status, message, ...(e instanceof RoomLostError && { shut: true }) }, first: null });
+    const why = status === 'offline' || status === 'error' ? hitchOf(e) : undefined;
+    set({ sync: { ...state.sync, status, message, why, since: why && (state.sync.since ?? began), ...(e instanceof RoomLostError && { shut: true }) }, first: null });
+    // 이 기기가 인터넷에 이어져 있지 않으면 다시 이어질 때 한다(start.ts)
+    if (why && why !== 'away' && dbx === client) retry(client);
   }
 }

@@ -253,6 +253,30 @@ await step('캘린더의 일정을 보고 고친다', async () => {
   await go('Inbox');
 });
 
+await step('회사 네트워크가 잠깐 끊었다', async () => {
+  expected.push('ERR_EMPTY_RESPONSE', 'ERR_CONNECTION');
+  const line = W.locator('.room-line');
+  await go('Inbox');
+  await openOn(W, 'Inbox의 메모');
+  // 쉬던 연결을 말없이 끊는 네트워크: 몇 번은 되지 않고 그 뒤로는 된다
+  let n = 0;
+  mock.state.cut = () => (n++ < 6 ? 'before' : null);
+  await type(W, ' 끊긴 사이에 쓴 글');
+  let seen = 0;
+  for (let i = 0; i < 40; i++) { seen += await line.count(); await W.waitForTimeout(200); }
+  ok('잠깐 끊긴 것은 알리지 않고 바로 다시 한다', !seen && n > 6 && [...mock.files.values()].length > 0, `${seen} ${n}`);
+  mock.state.cut = () => 'before';
+  await type(W, ' 더 쓴 글');
+  await line.waitFor({ timeout: 40000 });
+  const t = await line.innerText();
+  ok('오래 되지 않으면 까닭과 올리지 못한 수를 알린다', /연결이 자꾸 끊깁니다/.test(t) && /올리지 못한 것이 \d+개/.test(t) && /창을 닫지 마세요/.test(t), t);
+  await w.shot('room-05-stuck');
+  mock.state.cut = null;
+  await line.waitFor({ state: 'detached', timeout: 15000 });
+  ok('풀리면 10초 안에 저절로 이어지고 알림이 사라진다', true);
+  await W.keyboard.press('Escape');
+});
+
 await step('이 브라우저에 아무것도 남지 않는다', async () => {
   const s = await stored(W);
   ok('저장소를 만들지 않는다', s.names.length === 0, s.names.join());
