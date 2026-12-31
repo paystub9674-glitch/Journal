@@ -1,12 +1,14 @@
-import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react';
+import { Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Found } from '../core/lost';
+import { pool } from '../core/dropbox';
 import type { Line, Log, What } from '../core/log';
+import { MISSING_DAYS, type Fate, type Missing } from '../core/missing';
 import { folderPath, keepDays, keepText, type Note } from '../core/model';
-import { allLogs, bringBack, searchLost, setTrashed, toast, useStore } from '../core/store';
+import { allLogs, bringBack, lookMissing, peekLost, searchLost, setTrashed, settleHeld, takeOut, toast, useStore } from '../core/store';
 import { findTwins, keepAll, loadOk, onlyHere, pickKeep, type Twins } from '../core/twins';
 import { nameOf } from '../core/calendar';
 import { tell } from '../core/errors';
+import { Body, Wide } from './Wide';
 
 const n = (x: number) => x.toLocaleString('ko-KR');
 const day = (t: number) => new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
@@ -22,23 +24,42 @@ const Bar = ({ done, all, what }: { done: number; all: number; what: string }) =
 );
 
 /* ---------- 중복 메모 ---------- */
-/** 중복이거나 중복으로 보이는 메모를 묶어 보여 주고, 무엇을 남길지 고르게 한다 */
 export function TwinPart({ open }: { open: (id: string) => void }) {
+  const [on, setOn] = useState(false);
+  return (
+    <section>
+      <h3>중복 메모 찾기</h3>
+      <p>글과 첨부가 같으면 <b>중복</b>, 본문만 같거나 주소가 같거나 글이 90% 넘게 비슷하면 <b>의심</b>으로 묶어 넓은 창에 나란히 보여 드립니다. 고르기 전에는 아무것도 지우지 않습니다. 잠겨진 메모는 읽을 수 없어 뺍니다.</p>
+      <div className="field-row"><button type="button" className="btn" onClick={() => setOn(true)}>중복 메모 찾기</button></div>
+      {on && <TwinWindow open={open} close={() => setOn(false)} />}
+    </section>
+  );
+}
+/** 한 번에 보여 줄 묶음 */
+const PAGE = 30;
+/** 중복이거나 중복으로 보이는 메모를 묶어 나란히 보여 주고, 무엇을 남길지 고르게 한다 */
+function TwinWindow({ open, close }: { open: (id: string) => void; close: () => void }) {
   const notes = useStore((s) => s.shown);
   const days = useStore((s) => keepDays(s.meta));
   const [found, setFound] = useState<Twins[] | null>(null);
   const [at, setAt] = useState<[number, number] | null>(null);
+  const [most, setMost] = useState(PAGE);
   const job = useRef<AbortController | null>(null);
-  useEffect(() => () => job.current?.abort(), []);
   const run = async () => {
     const c = (job.current = new AbortController());
     setFound(null);
+    setMost(PAGE);
     setAt([0, 0]);
     const l = await findTwins(notes, await loadOk(), (a, b) => setAt([a, b]), c.signal);
     if (c.signal.aborted) return;
     setFound(l);
     setAt(null);
   };
+  useEffect(() => {
+    void run();
+    return () => job.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const live = new Map(notes.map((x) => [x.id, x]));
   const list = found?.map((g) => ({ ...g, notes: g.notes.flatMap((x) => { const y = live.get(x.id); return y && !y.trashed ? [y] : []; }) })).filter((g) => g.notes.length > 1);
   const same = list?.filter((g) => g.same) ?? [];
@@ -48,18 +69,16 @@ export function TwinPart({ open }: { open: (id: string) => void }) {
     await setTrashed(drop, true, '중복 메모를 정리했습니다');
   };
   return (
-    <section>
-      <h3>중복 메모 찾기</h3>
-      <p>글과 첨부가 같으면 <b>중복</b>, 본문만 같거나 주소가 같거나 글이 90% 넘게 비슷하면 <b>의심</b>으로 묶어 보여 드립니다. 고르기 전에는 아무것도 지우지 않습니다. 잠겨진 메모는 읽을 수 없어 빼고 찾습니다.</p>
-      {at ? <Bar done={at[0]} all={at[1]} what="견주는 중" /> : <div className="field-row"><button type="button" className="btn" onClick={() => void run()}>{found ? '다시 찾기' : '중복 메모 찾기'}</button></div>}
+    <Wide title="중복 메모" close={close} tools={<button type="button" className="btn ghost" disabled={!!at} onClick={() => void run()}>다시 찾기</button>}>
+      {at && <Bar done={at[0]} all={at[1]} what="견주는 중" />}
       {list && (list.length ? (
         <>
-          <div className="check-row"><span className="grow" role="status">중복 {n(same.length)}묶음, 의심 {n(list.length - same.length)}묶음을 찾았습니다</span>{same.length > 1 && <button type="button" className="btn ghost" onClick={() => void clean()}>중복은 하나씩만 남기기</button>}</div>
-          {list.slice(0, 100).map((g) => <TwinRow key={g.notes.map((x) => x.id).join()} g={g} open={open} skip={() => { void keepAll(g.notes.map((x) => x.id)); setFound(found!.filter((x) => !g.notes.every((y) => x.notes.some((z) => z.id === y.id)))); }} />)}
-          {list.length > 100 && <p className="dim">나머지 {n(list.length - 100)}묶음은 위의 것을 정리한 뒤 다시 찾으면 나옵니다.</p>}
+          <div className="broad-bar"><span className="grow" role="status">중복 {n(same.length)}묶음, 의심 {n(list.length - same.length)}묶음을 찾았습니다</span>{same.length > 1 && <button type="button" className="btn ghost" onClick={() => void clean()}>중복은 하나씩만 남기기</button>}</div>
+          {list.slice(0, most).map((g) => <TwinRow key={g.notes.map((x) => x.id).join()} g={g} open={open} skip={() => { void keepAll(g.notes.map((x) => x.id)); setFound(found!.filter((x) => !g.notes.every((y) => x.notes.some((z) => z.id === y.id)))); }} />)}
+          {list.length > most && <button type="button" className="btn ghost broad-more" onClick={() => setMost(most + PAGE)}>더 보기 ({n(list.length - most)}묶음)</button>}
         </>
-      ) : <p role="status"><b>중복된 메모가 없습니다.</b></p>)}
-    </section>
+      ) : <p className="broad-none" role="status">중복된 메모가 없습니다.</p>)}
+    </Wide>
   );
 }
 
@@ -67,33 +86,37 @@ function TwinRow({ g, open, skip }: { g: Twins; open: (id: string) => void; skip
   const folders = useStore((s) => s.meta.folders);
   /** 똑같은 것은 하나만 남기고 나머지를 골라 두고, 의심은 모두 남긴 채로 시작한다 */
   const [drop, setDrop] = useState(() => { const keep = pickKeep(g.notes); return new Set(g.same ? g.notes.filter((x) => x.id !== keep).map((x) => x.id) : []); });
-  const [wide, setWide] = useState(false);
   const flip = (id: string) => setDrop((s) => { const t = new Set(s); if (!t.delete(id)) t.add(id); return t; });
   const gone = g.notes.filter((x) => drop.has(x.id));
+  const marks = useMemo(() => g.notes.map((x) => onlyHere(x, g.notes.filter((y) => y !== x))), [g.notes]);
   const run = async () => {
     if (gone.length === g.notes.length && !window.confirm('남기는 메모가 하나도 없습니다. 모두 Deleted로 옮길까요?')) return;
     await setTrashed(gone.map((x) => x.id), true, '중복 메모를 정리했습니다');
   };
   return (
     <div className="twins" role="group" aria-label={`${g.same ? '중복' : '의심'} ${nameOf(g.notes[0])}`}>
-      <div className="twins-head"><b className={g.same ? 'tag same' : 'tag'}>{g.same ? '중복' : '의심'}</b><span className="grow dim">{g.why.join(', ')}</span>
-        <button type="button" className="doc-link" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? '접기' : '글 견주기'}{wide ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></div>
-      {g.notes.map((x) => {
-        const off = drop.has(x.id);
-        return (
-          <div key={x.id} className={`twin${off ? ' off' : ''}`}>
-            <div className="twin-line">
-              <button type="button" className="grow twin-name" onClick={() => open(x.id)} title="이 메모 열기"><b>{nameOf(x)}</b>
-                <small className="dim">{[folderPath(folders, x.folderId) || (x.archived ? 'Archive' : 'Inbox'), `만든 때 ${when(x.createdAt)}`, `고친 때 ${when(x.editedAt)}`, x.attachments.length ? `첨부 ${x.attachments.length}` : '', x.reminder ? '리마인더' : '', x.pinned ? '고정' : ''].filter(Boolean).join(' · ')}</small></button>
+      <div className="twins-head"><b className={g.same ? 'tag same' : 'tag'}>{g.same ? '중복' : '의심'}</b><span className="grow dim">{g.why.join(', ')}{marks.some((m) => m.size) && '. 색칠한 줄은 그 메모에만 있습니다'}</span></div>
+      <div className="twins-cols">
+        {g.notes.map((x, i) => {
+          const off = drop.has(x.id);
+          return (
+            <div key={x.id} className={`twin${off ? ' off' : ''}`}>
+              <button type="button" className="twin-name" onClick={() => open(x.id)} title="이 메모 열기"><b>{nameOf(x)}</b></button>
+              <dl className="twin-facts">
+                <dt>있는 곳</dt><dd>{folderPath(folders, x.folderId) || (x.archived ? 'Archive' : 'Inbox')}</dd>
+                <dt>만든 때</dt><dd>{when(x.createdAt)}</dd>
+                <dt>고친 때</dt><dd>{when(x.editedAt)}</dd>
+                {(x.attachments.length > 0 || x.reminder) && <><dt>딸린 것</dt><dd>{[x.attachments.length ? `첨부 ${x.attachments.length}개` : '', x.reminder ? '리마인더' : ''].filter(Boolean).join(', ')}</dd></>}
+              </dl>
               <div className="seg" role="group" aria-label={`${nameOf(x)} 남기거나 지우기`}>
                 <button type="button" className={off ? '' : 'on'} aria-pressed={!off} onClick={() => off && flip(x.id)}>남김</button>
                 <button type="button" className={off ? 'on' : ''} aria-pressed={off} onClick={() => !off && flip(x.id)}>삭제</button>
               </div>
+              <Body note={x} marks={marks[i]} />
             </div>
-            {wide && <Text note={x} others={g.notes.filter((y) => y !== x)} />}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
       <div className="field-row end">
         <button type="button" className="btn ghost" onClick={skip}>모두 남기기</button>
         <button type="button" className="btn" disabled={!gone.length} onClick={() => void run()}>{gone.length ? `${gone.length}개 삭제` : '삭제할 것을 고르세요'}</button>
@@ -101,83 +124,171 @@ function TwinRow({ g, open, skip }: { g: Twins; open: (id: string) => void; skip
     </div>
   );
 }
-/** 다른 메모에 없는 줄을 짙게 보여 준다 */
-function Text({ note, others }: { note: Note; others: Note[] }) {
-  const mine = useMemo(() => onlyHere(note, others), [note, others]);
-  const lines = note.text.split('\n').slice(0, 400);
-  return <div className="twin-text">{lines.map((l, i) => (mine.has(l) ? <mark key={i}>{l}</mark> : <span key={i}>{l || ' '}</span>))}{mine.size > 0 && <small className="dim">색칠한 줄은 이 메모에만 있습니다</small>}</div>;
-}
 
-/* ---------- 사라진 메모 ---------- */
+/* ---------- 사라진 메모와 메모 기록 ---------- */
+type Side = 'lost' | 'log';
 export function LostPart({ open }: { open: (id: string) => void }) {
-  const linked = useStore((s) => !!s.auth);
-  const [list, setList] = useState<Found[] | null>(null);
-  const [at, setAt] = useState<[number, number] | null>(null);
-  const [q, setQ] = useState('');
-  const [msg, setMsg] = useState('');
-  const [names, setNames] = useState<Map<string, string>>(new Map());
-  const [back, setBack] = useState<Set<string>>(new Set());
-  const job = useRef<AbortController | null>(null);
-  useEffect(() => () => job.current?.abort(), []);
-  const run = async () => {
-    const c = (job.current = new AbortController());
-    setMsg('');
-    setList([]);
-    setBack(new Set());
-    setAt([0, 0]);
-    try {
-      void allLogs().then((l) => setNames(new Map(l.map((x) => [x.device, x.name]))), () => {});
-      await searchLost((f, done, all) => {
-        setAt([done, all]);
-        if (f) setList((l) => [...l!, f].sort((a, b) => b.at - a.at));
-      }, c.signal);
-    } catch (e) {
-      setMsg(why(e));
-    } finally {
-      if (!c.signal.aborted) setAt(null);
-    }
-  };
-  const revive = async (f: Found) => {
-    setBack((s) => new Set(s).add(f.id));
-    try {
-      const lack = await bringBack(f.note);
-      toast(lack ? `메모를 되살렸습니다. 첨부 ${lack}개는 드롭박스에도 남아 있지 않습니다` : '메모를 되살렸습니다', { label: '열기', run: () => open(f.id) });
-    } catch (e) {
-      setBack((s) => { const t = new Set(s); t.delete(f.id); return t; });
-      setMsg(`되살리지 못했습니다: ${why(e)}`);
-    }
-  };
-  const need = q.trim().toLowerCase();
-  const seen = list?.filter((f) => !need || `${f.note.title}\n${f.note.text}`.toLowerCase().includes(need)) ?? [];
+  const [on, setOn] = useState<Side | null>(null);
   return (
     <section>
-      <h3>사라진 메모 찾기</h3>
-      <p>완전히 지웠거나 다른 기기 때문에 없어진 메모를 드롭박스가 남겨 둔 지운 파일에서 찾습니다. 드롭박스는 지운 파일을 30일(유료 요금제는 180일이나 그 이상) 동안 남겨 둡니다. Deleted에 있는 메모는 왼쪽 메뉴의 Deleted에서 되살리면 됩니다.</p>
-      {!linked && <p className="warn">드롭박스에 연결하지 않아 이 기기에 남은 것만 찾습니다.</p>}
-      {at ? <Bar done={at[0]} all={at[1]} what="살펴보는 중" /> : <div className="field-row"><button type="button" className="btn" onClick={() => void run()}>{list ? '다시 찾기' : '사라진 메모 찾기'}</button></div>}
-      {msg && <p className="error">{msg}</p>}
-      {list && (list.length > 0 || !at) && (
-        <>
-          {list.length > 5 && <div className="field-row"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="찾은 메모에서 검색" aria-label="찾은 메모에서 검색" /></div>}
-          <p role="status">{list.length ? <><b>{n(seen.length)}개</b>를 찾았습니다</> : <b>되찾을 수 있는 메모가 없습니다.</b>}</p>
-          <ul className="lost">
-            {seen.slice(0, 200).map((f) => (
-              <li key={f.id}>
-                <details>
-                  <summary><b>{nameOf(f.note)}</b><small className="dim">{[f.at ? `${when(f.at)}에 없어짐` : '', f.by ? (names.get(f.by) ?? '다른 기기') : '', f.note.attachments.length ? `첨부 ${f.note.attachments.length}` : '', f.note.locked ? '잠겨진 메모' : ''].filter(Boolean).join(' · ')}</small></summary>
-                  <div className="twin-text">{f.note.locked ? '잠겨진 메모라 되살린 뒤 비밀번호로 열 수 있습니다' : f.note.text.slice(0, 5000) || '글 없이 첨부만 있습니다'}</div>
-                </details>
-                <button type="button" className="btn ghost" disabled={back.has(f.id)} aria-label={`${nameOf(f.note)} 되살리기`} onClick={() => void revive(f)}><Undo2 size={16} /> {back.has(f.id) ? '되살림' : '되살리기'}</button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <h3>사라진 메모와 메모 기록</h3>
+      <p>메모가 보이지 않으면 먼저 여기를 여세요. 지난 {MISSING_DAYS}일 동안 지웠거나, 보관했거나, 폴더로 옮겼거나, 까닭 없이 없어진 메모를 한 줄로 모아 언제 어느 기기에서 그랬는지와 글을 함께 보여 주고, 그 자리에서 되살립니다.</p>
+      <div className="field-row">
+        <button type="button" className="btn" onClick={() => setOn('lost')}>사라진 메모 보기</button>
+        <button type="button" className="btn ghost" onClick={() => setOn('log')}>메모 기록 보기</button>
+      </div>
+      {on && <LostWindow first={on} open={open} close={() => setOn(null)} />}
     </section>
   );
 }
+export function LostWindow({ first, open, close }: { first: Side; open: (id: string) => void; close: () => void }) {
+  const [at, setAt] = useState(first);
+  return (
+    <Wide title="사라진 메모와 메모 기록" close={close}>
+      <div className="broad-bar">
+        <div className="seg" role="group" aria-label="볼 것">
+          <button type="button" className={at === 'lost' ? 'on' : ''} aria-pressed={at === 'lost'} onClick={() => setAt('lost')}>사라진 메모</button>
+          <button type="button" className={at === 'log' ? 'on' : ''} aria-pressed={at === 'log'} onClick={() => setAt('log')}>메모 기록</button>
+        </div>
+      </div>
+      {at === 'lost' ? <LostList open={open} /> : <LogList open={open} />}
+    </Wide>
+  );
+}
 
-/* ---------- 메모 기록 ---------- */
+const FATES: [Fate | 'all', string][] = [['all', '모두'], ['gone', '없어짐'], ['trash', 'Deleted'], ['away', '보관과 이동']];
+function LostList({ open }: { open: (id: string) => void }) {
+  const linked = useStore((s) => !!s.auth);
+  const notes = useStore((s) => s.shown);
+  const [list, setList] = useState<Missing[] | null>(null);
+  /** 드롭박스가 남겨 둔 지운 파일에서 더 찾은 것 */
+  const [more, setMore] = useState<Missing[]>([]);
+  /** 없어진 메모의 글. null은 드롭박스에도 남아 있지 않은 것 */
+  const [texts, setTexts] = useState<ReadonlyMap<string, Note | null>>(new Map());
+  const [kind, setKind] = useState<Fate | 'all'>('all');
+  const [q, setQ] = useState('');
+  const [most, setMost] = useState(40);
+  const [at, setAt] = useState<[number, number] | 'done' | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const job = useRef<AbortController | null>(null);
+  const asked = useRef(new Set<string>());
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; job.current?.abort(); }; }, []);
+  // 되살리거나 옮긴 것은 곧 목록에서 빠진다
+  const wait = useRef(0);
+  useEffect(() => {
+    const t = setTimeout(() => void lookMissing().then((l) => live.current && setList(l), (e: unknown) => live.current && setMsg(why(e))), wait.current);
+    wait.current = 300;
+    return () => clearTimeout(t);
+  }, [notes]);
+
+  const need = q.trim().toLowerCase();
+  const all = useMemo(() => {
+    const has = new Set([...notes.map((x) => x.id), ...(list ?? []).map((x) => x.id)]);
+    return [...(list ?? []), ...more.filter((x) => !has.has(x.id))].sort((a, b) => Number(!!b.asked) - Number(!!a.asked) || b.at - a.at);
+  }, [list, more, notes]);
+  const noteOf = (m: Missing) => m.note ?? texts.get(m.id) ?? undefined;
+  const seen = all.filter((m) => (kind === 'all' || m.fate === kind) && (!need || `${m.title}\n${noteOf(m)?.text ?? ''}\n${m.by}`.toLowerCase().includes(need)));
+  const page = seen.slice(0, most);
+
+  // 이 기기에 글이 남아 있지 않은 것은 보이는 만큼만 드롭박스에서 읽는다
+  const lack = page.filter((m) => !m.note && !asked.current.has(m.id)).map((m) => m.id).join();
+  useEffect(() => {
+    if (!linked || !lack) return;
+    const ids = lack.split(',').filter((id) => !asked.current.has(id));
+    for (const id of ids) asked.current.add(id);
+    void pool(ids, 4, async (id) => {
+      if (!live.current) return;
+      const got = await peekLost(id).catch(() => undefined);
+      if (got === undefined) asked.current.delete(id);
+      else if (live.current) setTexts((m) => new Map(m).set(id, got));
+    });
+  }, [lack, linked]);
+
+  const search = async () => {
+    const c = (job.current = new AbortController());
+    setMsg('');
+    setAt([0, 0]);
+    try {
+      const names = new Map((await allLogs()).map((x) => [x.device, x.name]));
+      await searchLost((f, done, total) => {
+        setAt([done, total]);
+        if (f) setMore((l) => [...l.filter((x) => x.id !== f.id), { id: f.id, title: nameOf(f.note), fate: 'gone', at: f.at, by: f.by ? (names.get(f.by) ?? '다른 기기') : '', why: '', meant: true, note: f.note }]);
+      }, c.signal);
+      if (!c.signal.aborted) setAt('done');
+    } catch (e) {
+      if (c.signal.aborted) return;
+      setMsg(why(e));
+      setAt(null);
+    }
+  };
+  const act = async (m: Missing, fn: () => Promise<unknown>) => {
+    setBusy((s) => new Set(s).add(m.id));
+    try {
+      await fn();
+    } catch (e) {
+      setMsg(`되살리지 못했습니다: ${why(e)}`);
+    } finally {
+      if (live.current) setBusy((s) => { const t = new Set(s); t.delete(m.id); return t; });
+    }
+  };
+  const revive = async (m: Missing) => {
+    const got = noteOf(m) ?? (await peekLost(m.id));
+    if (!got) return toast('드롭박스에도 이 메모의 글이 남아 있지 않습니다');
+    const miss = await bringBack(got);
+    toast(miss ? `메모를 되살렸습니다. 첨부 ${miss}개는 드롭박스에도 남아 있지 않습니다` : '메모를 되살렸습니다', { label: '열기', run: () => open(m.id) });
+  };
+  const count = (k: Fate | 'all') => (k === 'all' ? all.length : all.filter((m) => m.fate === k).length);
+  return (
+    <>
+      <div className="broad-bar">
+        <div className="seg" role="group" aria-label="사라진 까닭">{FATES.map(([k, l]) => <button type="button" key={k} className={kind === k ? 'on' : ''} aria-pressed={kind === k} onClick={() => { setKind(k); setMost(40); }}>{l} {n(count(k))}</button>)}</div>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목, 글, 기기" aria-label="사라진 메모에서 검색" />
+      </div>
+      {!linked && <p className="warn">드롭박스에 연결하지 않아 이 기기에 남은 것만 보입니다.</p>}
+      {msg && <p className="error">{msg}</p>}
+      {!list ? <p className="broad-none dim" role="status">모으는 중…</p> : !page.length && <p className="broad-none" role="status">{need || kind !== 'all' ? '해당하는 메모가 없습니다.' : `지난 ${MISSING_DAYS}일 동안 사라진 메모가 없습니다.`}</p>}
+      <ul className="lost">{page.map((m) => (
+        <LostRow key={m.id} m={m} note={noteOf(m)} none={!linked || texts.get(m.id) === null} busy={busy.has(m.id)} open={open}
+          back={() => void act(m, () => (m.asked ? settleHeld('keep') : m.fate === 'trash' ? setTrashed([m.id], false) : m.fate === 'away' ? takeOut([m.id]) : revive(m)))} />
+      ))}</ul>
+      {seen.length > most && <button type="button" className="btn ghost broad-more" onClick={() => setMost(most + 100)}>더 보기 ({n(seen.length - most)})</button>}
+      {linked && list && (
+        <div className="lost-more">
+          <p className="dim">찾는 메모가 없으면 드롭박스가 남겨 둔 지운 파일을 모두 살펴봅니다. 드롭박스는 지운 파일을 30일(유료 요금제는 180일이나 그 이상) 동안 남겨 둡니다.</p>
+          {Array.isArray(at) ? <Bar done={at[0]} all={at[1]} what="살펴보는 중" /> : <button type="button" className="btn ghost" onClick={() => void search()}>{at ? '다시 살펴보기' : '드롭박스에서 더 찾기'}</button>}
+          {at === 'done' && <p role="status">{more.length ? `지운 파일에서 메모 ${n(more.length)}개를 찾아 위에 넣었습니다` : '지운 파일에 남은 메모가 없습니다'}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+function LostRow({ m, note, none, busy, open, back }: { m: Missing; note?: Note; /** 글을 구할 곳이 없다 */ none: boolean; busy: boolean; open: (id: string) => void; back: () => void }) {
+  const folders = useStore((s) => s.meta.folders);
+  const where = m.fate === 'away' && note ? folderPath(folders, note.folderId) : '';
+  const how = m.asked ? '드롭박스에서 없어짐' : m.fate === 'trash' ? 'Deleted로 옮김' : m.fate === 'away' ? (where ? `폴더 ‘${where}’로 옮김` : 'Archive로 옮김') : m.meant ? '완전히 지움' : '까닭 없이 없어짐';
+  const title = note ? nameOf(note) : m.title;
+  return (
+    <li className={m.fate}>
+      <div className="lost-facts">
+        <b>{how}</b>
+        {!m.asked && m.at > 0 && <time dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+        {m.by && <span>{m.by}</span>}
+        {m.why && <span className="dim">{m.why}</span>}
+      </div>
+      <div className="lost-note">
+        <h3>{title}</h3>
+        {note ? <Body note={note} /> : <p className="broad-text dim">{none ? '글이 남아 있지 않습니다' : '글을 읽는 중…'}</p>}
+      </div>
+      <div className="lost-act">
+        {(m.fate !== 'gone' || note) && <button type="button" className="btn" disabled={busy} aria-label={`${title} ${m.fate === 'away' ? 'Inbox로 꺼내기' : '되살리기'}`} onClick={back}><Undo2 size={16} /> {m.asked ? '남기기' : m.fate === 'away' ? 'Inbox로 꺼내기' : '되살리기'}</button>}
+        {(m.fate !== 'gone' || m.asked) && <button type="button" className="btn ghost" onClick={() => open(m.id)}>열기</button>}
+      </div>
+    </li>
+  );
+}
+
 const SAY: Record<What, string> = {
   new: '새로 씀', edit: '고침', trash: 'Deleted로 옮김', back: '되살림', erase: '완전히 지움', gone: '이 기기에서도 없앰', kept: '지우지 않고 남김', copy: '겹친 수정본을 남김', move: '폴더를 옮김', lock: '잠금을 바꿈', claude: 'Claude가 고침', bad: '읽지 못함'
 };
@@ -189,7 +300,7 @@ const KINDS: [string, string, What[]][] = [
 ];
 interface Row extends Line { by: string }
 /** 언제 어느 기기에서 왜 바꾸거나 지웠는지 */
-export function LogPart({ open }: { open: (id: string) => void }) {
+function LogList({ open }: { open: (id: string) => void }) {
   const [logs, setLogs] = useState<Log[] | null>(null);
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
@@ -223,10 +334,9 @@ export function LogPart({ open }: { open: (id: string) => void }) {
   const seen = rows.filter((x) => (!only.length || only.includes(x.what)) && (!need || `${x.title}\n${x.by}`.toLowerCase().includes(need)));
   let last = '';
   return (
-    <section>
-      <h3>메모 기록</h3>
-      <p>어느 기기에서 언제 메모를 쓰고, 고치고, 지웠는지 90일 동안 남깁니다. 제목만 적고 글은 적지 않습니다. 8.0부터 적기 시작했습니다.</p>
-      <div className="log-bar">
+    <>
+      <p className="dim">어느 기기에서 언제 메모를 쓰고, 고치고, 지웠는지 90일 동안 남깁니다. 제목만 적고 글은 적지 않습니다.</p>
+      <div className="broad-bar">
         <div className="seg" role="group" aria-label="기록의 종류">{KINDS.map(([k, l]) => <button type="button" key={k} className={kind === k ? 'on' : ''} aria-pressed={kind === k} onClick={() => { setKind(k); setMost(100); }}>{l}</button>)}</div>
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목이나 기기" aria-label="기록에서 검색" />
       </div>
@@ -245,7 +355,7 @@ export function LogPart({ open }: { open: (id: string) => void }) {
           })}
         </ol>
       )}
-      {seen.length > most && <button type="button" className="btn ghost" onClick={() => setMost(most + 300)}>더 보기 ({n(seen.length - most)})</button>}
-    </section>
+      {seen.length > most && <button type="button" className="btn ghost broad-more" onClick={() => setMost(most + 300)}>더 보기 ({n(seen.length - most)})</button>}
+    </>
   );
 }

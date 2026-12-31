@@ -46,6 +46,7 @@ final class Calendars {
     static final String EDITS = "/journal/calendar/edits/";
     private static final String[] NEEDS = {Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR};
     private static final long DAY = 86_400_000L;
+    private static final String LOCAL = "휴대폰에만 있는 캘린더";
     /** 메모가 아주 긴 일정(화상 회의 안내 등)은 여기까지만 나눈다 */
     private static final int NOTE_MAX = 2000;
     private static final Pattern LENGTH = Pattern.compile("([+-]?)P(?:(\\d+)W)?(?:(\\d+)D)?T?(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?");
@@ -73,6 +74,11 @@ final class Calendars {
     }
 
     static List<Cal> list(Context c) {
+        return list(c, Set.of());
+    }
+
+    /** @param off 설정에서 감춘 계정. 두 계정이 함께 쓰는 캘린더는 감추지 않은 계정의 것으로 나온다 */
+    static List<Cal> list(Context c, Collection<String> off) {
         List<Cal> out = new ArrayList<>();
         String[] cols = {
             CalendarContract.Calendars._ID, CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.OWNER_ACCOUNT,
@@ -83,6 +89,7 @@ final class Calendars {
             while (q != null && q.moveToNext()) {
                 String type = text(q, 1), account = text(q, 2), owner = text(q, 3), name = text(q, 4);
                 boolean local = CalendarContract.ACCOUNT_TYPE_LOCAL.equals(type);
+                if (off.contains(local ? "" : account)) continue;
                 // 동기화를 끈 캘린더에는 옛 일정만 남아 있다
                 if (!local && q.getInt(8) == 0) continue;
                 Cal x = new Cal();
@@ -269,12 +276,13 @@ final class Calendars {
     /**
      * 화면에 넘길 캘린더들. have의 표시와 같으면 일정은 빼고 넘긴다.
      * @param drop 목록에서 뺀 캘린더. 읽지도 나누지도 않는다.
+     * @param off 감춘 계정. 그 계정의 캘린더는 읽지도 나누지도 않는다.
      */
-    static JSONArray read(Context c, JSONObject have, Collection<String> drop) throws JSONException {
+    static JSONArray read(Context c, JSONObject have, Collection<String> drop, Collection<String> off) throws JSONException {
         JSONArray out = new JSONArray();
         JSONObject marks = new JSONObject();
         Map<Long, String> bells = bells(c);
-        for (Cal x : list(c)) {
+        for (Cal x : list(c, off)) {
             if (drop.contains(x.id)) continue;
             String text = ics(c, x, bells);
             String mark = sha(text);
@@ -282,7 +290,7 @@ final class Calendars {
             out.put(new JSONObject().put("id", x.id).put("name", x.name).put("owner", x.owner).put("account", x.account).put("edit", x.edit).put("color", x.color).put("shown", x.shown)
                 .put("mark", mark).put("text", mark.equals(have.optString(x.id)) ? null : text));
         }
-        Reminders.prefs(c).edit().putString("calMarks", marks.toString()).commit();
+        Reminders.prefs(c).edit().putString("calMarks", marks.toString()).putStringSet("calOff", new HashSet<>(off)).commit();
         return out;
     }
 
@@ -536,6 +544,26 @@ final class Calendars {
         p.edit().putString("calMine", new JSONArray(mine.values()).toString()).commit();
     }
 
+    /**
+     * 다른 기기에서 계정을 감추거나 다시 켰으면 앱을 열지 않아도 따른다. 다시 켠 계정의 캘린더는 바뀌지 않았어도 올린다.
+     * 휴대폰에만 있는 캘린더의 계정은 빈 글이고, 나누는 자리에는 LOCAL로 적혀 있다(src/core/phonecal.ts).
+     */
+    static void away(Context c, JSONObject meta) throws JSONException {
+        SharedPreferences p = Reminders.prefs(c);
+        Set<String> was = p.getStringSet("calOff", Set.of()), off = new HashSet<>(), feeds = new HashSet<>();
+        JSONArray l = meta.optJSONArray("accounts");
+        for (int i = 0; l != null && i < l.length(); i++) {
+            JSONObject a = l.getJSONObject(i);
+            if (a.optBoolean("off")) off.add(a.optString("id").equals(LOCAL) ? "" : a.optString("id"));
+        }
+        if (off.equals(was) || !allowed(c)) return;
+        l = meta.optJSONArray("feeds");
+        for (int i = 0; l != null && i < l.length(); i++) if (!l.getJSONObject(i).optBoolean("deleted")) feeds.add(l.getJSONObject(i).optString("id"));
+        JSONObject marks = new JSONObject(p.getString("calMarks", "{}"));
+        for (Cal x : list(c, off)) if (was.contains(x.account) && feeds.contains(x.id)) marks.put(x.id, "");
+        p.edit().putString("calMarks", marks.toString()).putStringSet("calOff", off).commit();
+    }
+
     /** 이 휴대폰에서 바뀐 캘린더를 다른 기기도 보게 올린다. 화면이 한 번이라도 읽은 것만 나눈다. */
     static void push(Context c, SyncWorker.Box box) throws IOException, JSONException {
         if (!allowed(c)) return;
@@ -543,7 +571,7 @@ final class Calendars {
         JSONObject marks = new JSONObject(p.getString("calMarks", "{}"));
         if (marks.length() == 0) return;
         Map<Long, String> bells = bells(c);
-        for (Cal x : list(c)) {
+        for (Cal x : list(c, p.getStringSet("calOff", Set.of()))) {
             if (!marks.has(x.id)) continue;
             String text = ics(c, x, bells);
             String mark = sha(text);

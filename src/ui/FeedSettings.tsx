@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react';
 import { feedUrl } from '../core/ics';
 import { uid, type Feed } from '../core/model';
 import { isNative } from '../core/native';
+import { phoneAccounts } from '../core/phonecal';
 import { connectPhone, putFeed, removeFeed, useStore } from '../core/store';
 import { waitingEdits } from '../core/sync';
 import { live, refreshFeeds } from '../web/feeds';
 import { canGrab, useGrabber } from '../web/grab';
 import { PopButton } from './Popover';
+import { AccountSwitch } from './Presets';
 
 const COLORS = ['blue', 'green', 'orange', 'purple', 'teal', 'red'];
 const COLOR_NAMES: Record<string, string> = { blue: '파랑', green: '초록', orange: '주황', purple: '보라', teal: '청록', red: '빨강' };
@@ -18,6 +20,8 @@ const FeedDot = ({ color }: { color: string }) => <i className={`feed-dot ${colo
 export function FeedSettings() {
   const feeds = live(useStore((s) => s.meta.feeds));
   const recs = useStore((s) => s.feeds);
+  const meta = useStore((s) => s.meta);
+  const accounts = phoneAccounts(meta);
   useGrabber();
   const [raw, setRaw] = useState('');
   const [err, setErr] = useState('');
@@ -68,6 +72,13 @@ export function FeedSettings() {
           <button type="button" className="icon small" onClick={() => window.confirm(`‘${f.name || '이 캘린더'}’를 목록에서 뺄까요? 캘린더의 일정은 그대로 남습니다.`) && void removeFeed(f)} aria-label={`${f.name || '캘린더'} 목록에서 빼기`} title="목록에서 빼기"><Trash2 size={17} /></button>
         </div>
       ))}
+      {accounts.length > 0 && (
+        <div className="account-list" role="group" aria-label="계정">
+          <h4>계정</h4>
+          <p className="dim">쓰지 않는 계정을 끄면 모든 기기에서 그 계정의 캘린더를 감춥니다. 휴대폰이 읽지 않고 드롭박스에 둔 사본도 지웁니다. 구글의 일정은 그대로이고, 다시 켜면 돌아옵니다.</p>
+          {accounts.map((a) => <div className="check-row" key={a.id}><span className="grow">{a.id}<small className="dim">{a.on ? `캘린더 ${a.feeds.length}개` : '감춤'}</small></span><AccountSwitch id={a.id} on={a.on} /></div>)}
+        </div>
+      )}
       {isNative && <button type="button" className="btn ghost" onClick={() => void connectPhone()}><CalendarPlus size={17} /> {feeds.some((f) => f.phone) ? '휴대폰 캘린더 다시 찾기' : '휴대폰 캘린더 연결'}</button>}
       <details open={!feeds.length && !isNative}>
         <summary>비공개 주소로 보기만 하기</summary>

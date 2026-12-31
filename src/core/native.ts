@@ -135,7 +135,7 @@ interface RemindersPlugin {
   /** 캘린더 권한을 묻는다. asked가 false면 휴대폰이 더는 묻지 않으므로 앱 정보 화면을 열었다. */
   calAsk(): Promise<{ ok: boolean; asked: boolean }>;
   /** have는 전에 받은 것의 표시(mark). 바뀌지 않은 캘린더는 text가 없다. drop은 목록에서 뺀 캘린더 */
-  calRead(o: { have: Record<string, string>; drop: string[] }): Promise<{ list: PhoneCalendar[] }>;
+  calRead(o: { have: Record<string, string>; drop: string[]; /** 감춘 계정 */ off: string[] }): Promise<{ list: PhoneCalendar[] }>;
   /** 캘린더에 옮긴다. 그 캘린더가 이 기기에 없으면 ok가 false다. */
   calApply(o: { edit: EventEdit }): Promise<{ ok: boolean }>;
   /** 휴대폰의 캘린더에서 무엇인가 바뀌었다 */

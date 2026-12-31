@@ -2,7 +2,7 @@
 import { dropFeed, editFeed, inMemory, kvGet, kvSet } from '../db';
 import { uid, type Feed, type Preset, type Tidy } from '../model';
 import { editIcs, type EventEdit, type EventFields } from '../ics';
-import { presetsOf, canEdit } from '../phonecal';
+import { accountOf, awayAccounts, canEdit, dropped, presetsOf, rawAccount } from '../phonecal';
 import { isNative, Native } from '../native';
 import { queueDelete, feedPath, onEdits, queueEdit } from '../sync';
 import { setSettings, state, toast } from './state';
@@ -38,6 +38,26 @@ export async function removeFeed(f: Feed) {
   syncSoon();
   pushNativeSoon();
 }
+/** 계정 하나의 캘린더를 모든 기기에서 감추거나 다시 보인다. 감춘 계정은 휴대폰이 읽지 않고 드롭박스의 사본도 지운다. 구글의 일정은 그대로다. */
+export async function showAccount(id: string, on: boolean) {
+  const mine = state.meta.feeds.filter((f) => f.phone && accountOf(f) === id && !f.deleted).map((f) => f.id);
+  const at = Date.now();
+  await changeMeta((m) => ({
+    ...m,
+    accounts: [...(m.accounts ?? []).filter((a) => a.id !== id), { id, ...(on ? {} : { off: true }), updatedAt: at }],
+    // 이름과 색은 남겨 두어, 다시 켜면 프리셋과 색이 그대로 돌아온다
+    feeds: (m.feeds ?? []).map((f) => (f.phone && !f.deleted === !on && accountOf(f) === id ? { ...f, deleted: on ? undefined : true, updatedAt: at } : f))
+  }));
+  if (!on && mine.length) {
+    for (const f of mine) await dropFeed(f);
+    await queueDelete(mine.map(feedPath));
+    await loadFeeds();
+    channel?.postMessage('feeds');
+  }
+  syncSoon();
+  pushNativeSoon();
+  if (isNative && on) await readPhone();
+}
 /** 달력에서 새로 받은 일정이나 받지 못한 까닭을 적는다 */
 export async function saveFeed(id: string, got: { text: string } | { error: string }) {
   await editFeed(id, (r) => ('error' in got ? { ...r, at: Date.now(), error: got.error } : { ...r, at: Date.now(), error: undefined, text: got.text, dirty: r.dirty || r.text !== got.text }));
@@ -61,19 +81,30 @@ async function readNow(all: boolean) {
   if (!isNative || inMemory() || !(await Native.calState()).ok) return;
   const have = (await kvGet<Record<string, string>>('calMarks')) ?? {};
   const known = new Map(state.meta.feeds.map((f) => [f.id, f]));
-  const { list } = await Native.calRead({ have: all ? {} : have, drop: all ? [] : state.meta.feeds.filter((f) => f.deleted).map((f) => f.id) });
+  const off = awayAccounts(state.meta);
+  // 다시 켠 계정의 캘린더는 바뀌지 않았어도 처음부터 읽어 올린다. 드롭박스의 사본은 감출 때 지웠다
+  const seen = (await kvGet<Record<string, number>>('calAccounts')) ?? {};
+  const turned = Object.fromEntries((state.meta.accounts ?? []).map((a) => [a.id, a.updatedAt]));
+  for (const f of known.values()) {
+    const a = accountOf(f);
+    if (!f.phone || off.has(a) || seen[a] === turned[a]) continue;
+    delete have[f.id];
+    await dropFeed(f.id);
+  }
+  const { list } = await Native.calRead({ have: all ? {} : have, drop: all ? [] : state.meta.feeds.filter(dropped).map((f) => f.id), off: [...off].map(rawAccount) });
   const marks = { ...have };
   for (const c of list) {
     const f = known.get(c.id);
     onPhone.add(c.id);
     // 휴대폰의 캘린더 앱에서 꺼 둔 것은 여기에서도 꺼 둔 채로 넣는다
-    if ((!f || f.deleted) && !c.shown && !state.settings.calOff.includes(c.id)) await setSettings({ calOff: [...state.settings.calOff, c.id] });
+    if ((!f || (f.deleted && !f.phone)) && !c.shown && !state.settings.calOff.includes(c.id)) await setSettings({ calOff: [...state.settings.calOff, c.id] });
     if (!f || f.deleted || f.name !== c.name || f.phone?.owner !== c.owner || f.phone.edit !== c.edit || f.phone.account !== c.account)
-      await putFeed({ id: c.id, name: c.name, url: '', color: f && !f.deleted ? f.color : c.color, phone: { owner: c.owner, edit: c.edit, ...(c.account !== undefined ? { account: c.account } : {}) } });
+      await putFeed({ id: c.id, name: c.name, url: '', color: f && (!f.deleted || f.phone) ? f.color : c.color, phone: { owner: c.owner, edit: c.edit, ...(c.account !== undefined ? { account: c.account } : {}) } });
     if (c.text !== undefined) await saveFeed(c.id, { text: c.text });
     marks[c.id] = c.mark;
   }
   await kvSet('calMarks', marks);
+  await kvSet('calAccounts', turned);
 }
 /** 캘린더 권한을 묻고 읽는다. */
 export async function connectPhone(): Promise<boolean> {

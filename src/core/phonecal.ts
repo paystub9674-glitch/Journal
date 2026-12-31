@@ -51,11 +51,31 @@ export function unplaced(meta: Pick<Meta, 'feeds' | 'presets'>, calOff: string[]
   const all = new Set(presetsOf(meta, calOff).flatMap((p) => p.has));
   return [BELLS, OWN, ...liveFeeds(meta.feeds).map((f) => f.id)].filter((x) => !all.has(x));
 }
+const LOCAL = '휴대폰에만 있는 캘린더';
 /** 캘린더를 묶어 보여 줄 계정의 이름. 예전 판이 읽은 것에는 계정이 없어 주인의 이름으로 짐작한다. */
 export function accountOf(f: Feed): string {
   if (!f.phone) return '비공개 주소로 보는 캘린더';
   const a = f.phone.account ?? (/^[^@\s]+@(?!group\.)[^@\s]+$/.test(f.phone.owner) ? f.phone.owner : null);
-  return a === null ? '휴대폰의 다른 캘린더' : a || '휴대폰에만 있는 캘린더';
+  return a === null ? '휴대폰의 다른 캘린더' : a || LOCAL;
+}
+
+/** 휴대폰에만 있는 캘린더의 계정은 휴대폰에서 빈 글이다. Calendars.java의 LOCAL과 같은 말이다 */
+export const rawAccount = (id: string) => (id === LOCAL ? '' : id);
+/** 감춘 계정 */
+export const awayAccounts = (m: Pick<Meta, 'accounts'>): Set<string> => new Set((m.accounts ?? []).filter((a) => a.off).map((a) => a.id));
+/** 감춘 계정의 캘린더는 지운 것으로 본다. 감추기 전에 휴대폰이 적어 둔 것이 늦게 오는 때가 있다 */
+export function hideAway(feeds: Feed[], m: Pick<Meta, 'accounts'>): Feed[] {
+  const off = awayAccounts(m);
+  return off.size ? feeds.map((f) => (f.phone && !f.deleted && off.has(accountOf(f)) ? { ...f, deleted: true } : f)) : feeds;
+}
+/** 목록에서 직접 뺀 캘린더. 계정을 감춘 것에는 phone이 남아 있다 */
+export const dropped = (f: Feed) => !!f.deleted && !f.phone;
+/** 휴대폰의 계정마다 그 캘린더들. 감춘 계정도 나온다 */
+export function phoneAccounts(m: Pick<Meta, 'feeds' | 'accounts'>): { id: string; on: boolean; feeds: Feed[] }[] {
+  const off = awayAccounts(m);
+  const out = new Map<string, Feed[]>([...off].map((id) => [id, []]));
+  for (const f of m.feeds) if (f.phone && (!f.deleted || off.has(accountOf(f)))) out.set(accountOf(f), [...(out.get(accountOf(f)) ?? []), f]);
+  return [...out].map(([id, feeds]) => ({ id, on: !off.has(id), feeds })).sort((a, b) => Number(b.id.includes('@')) - Number(a.id.includes('@')) || a.id.localeCompare(b.id));
 }
 
 /* ---------- 일정의 알림 ---------- */

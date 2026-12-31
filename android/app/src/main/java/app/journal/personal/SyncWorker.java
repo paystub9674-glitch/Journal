@@ -154,14 +154,16 @@ public class SyncWorker extends Worker {
                 Faults.keep(c, "화면 뒤에서 프로그램 알림 띄우기", x);
             }
         }
-        // PC에서 정리 주기를 바꿨으면 앱을 열지 않아도 따른다
+        // PC에서 정리 주기나 감출 계정을 바꿨으면 앱을 열지 않아도 따른다
         if (meta) {
             try {
                 Reply r = download(box, META);
                 if (r.code != 409) {
                     r.check();
-                    JSONObject tidy = new JSONObject(r.body).optJSONObject("tidy");
+                    JSONObject m = new JSONObject(r.body);
+                    JSONObject tidy = m.optJSONObject("tidy");
                     if (tidy != null) Tidy.change(c, tidy);
+                    Calendars.away(c, m);
                 }
             } catch (Safe.Broken x) {
                 // 앱 화면이 고친다

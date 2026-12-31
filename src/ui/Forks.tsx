@@ -1,6 +1,7 @@
 /* 겹친 글: 두 기기에서 함께 고쳐 따로 남은 글을 나란히 놓고 고른다 */
 import { Check, FileText, Files, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { nameOf } from '../core/calendar';
 import { tell } from '../core/errors';
 import { chosenOf, compare, firstTake, marked, piecesOf, plainTitle, type Fork, type Piece, type Row, type Side, type Take } from '../core/forks';
@@ -8,17 +9,21 @@ import { mark } from '../core/gone';
 import { folderPath, type Note } from '../core/model';
 import { formatWhen } from '../core/reminders';
 import { bring, settleFork, sideOf, toast, useStore, type Settle } from '../core/store';
+import { onlyHere } from '../core/twins';
+import { BadList } from './BadList';
 import { useDevice } from './device';
 import { useAttachmentUrl } from './files';
 import { Backdrop, useKeep } from './Modal';
 import { useForks } from './useForks';
 import { VaultForm } from './VaultForm';
+import { Body, Wide } from './Wide';
 
 /* ---------- 설정 ---------- */
 export function ForkPart({ open }: { open: (id: string) => void }) {
   const forks = useForks();
   const folders = useStore((s) => s.meta.folders);
   const [at, setAt] = useState<[string, string] | null>(null);
+  const [wide, setWide] = useState(false);
   return (
     <section>
       <h3>겹친 글{forks.length > 0 && ` ${forks.length}개`}</h3>
@@ -31,8 +36,61 @@ export function ForkPart({ open }: { open: (id: string) => void }) {
           <button type="button" className="btn" aria-label={`${nameOf(f.note)} 견주기`} onClick={() => setAt([f.note.id, f.copy.id])}>견주기</button>
         </div>
       ))}
+      {forks.length > 0 && <div className="field-row"><button type="button" className="btn ghost" onClick={() => setWide(true)}>넓은 창에서 모두 보기</button></div>}
       {at && <Compare at={at} close={() => setAt(null)} />}
+      {wide && <TroubleWindow open={open} close={() => setWide(false)} />}
     </section>
+  );
+}
+
+/* ---------- 넓은 창 ---------- */
+/** 겹친 글을 모두 나란히 펼치고, 건너뛴 파일도 함께 보여 준다 */
+export function TroubleWindow({ open, close }: { open: (id: string) => void; close: () => void }) {
+  const forks = useForks();
+  const bad = useStore((s) => s.bad.length);
+  const [at, setAt] = useState<[string, string] | null>(null);
+  return (
+    <>
+      <Wide title="겹친 글과 문제 있는 파일" close={close}>
+        {!forks.length && !bad && <p className="broad-none" role="status">겹친 글도, 문제 있는 파일도 없습니다.</p>}
+        {bad > 0 && <BadList />}
+        {forks.length > 0 && <div className="broad-bar"><span className="grow" role="status">겹친 글 {forks.length}개. 색칠한 줄은 그쪽에만 있습니다.</span></div>}
+        {forks.map((f) => <ForkCard key={f.copy.id} fork={f} open={open} compare={() => setAt([f.note.id, f.copy.id])} />)}
+      </Wide>
+      {at && createPortal(<Compare at={at} close={() => setAt(null)} />, document.body)}
+    </>
+  );
+}
+function ForkCard({ fork, open, compare: pick }: { fork: Fork; open: (id: string) => void; compare: () => void }) {
+  const folders = useStore((s) => s.meta.folders);
+  const [busy, setBusy] = useState(false);
+  const sides = [fork.note, fork.copy];
+  const marks = useMemo(() => [onlyHere(fork.note, [fork.copy]), onlyHere(fork.copy, [fork.note])], [fork.note, fork.copy]);
+  const locked = fork.note.locked || fork.copy.locked;
+  const run = (how: Settle) => {
+    setBusy(true);
+    void settleFork(fork, how).catch((e: unknown) => toast(tell(e, '겹친 글 견주기', '인터넷 연결을 확인해 주세요'))).finally(() => setBusy(false));
+  };
+  return (
+    <div className="twins" role="group" aria-label={`겹친 글 ${nameOf(fork.note)}`}>
+      <div className="twins-cols">
+        {sides.map((x, i) => (
+          <div className="twin" key={x.id}>
+            <button type="button" className="twin-name" onClick={() => open(x.id)} title="이 메모 열기"><b>{nameOf(x)}</b></button>
+            <dl className="twin-facts">
+              <dt>{i ? '겹친 수정본' : '메모'}</dt><dd>{folderPath(folders, x.folderId) || (x.archived ? 'Archive' : 'Inbox')}</dd>
+              <dt>고친 때</dt><dd>{formatWhen(x.editedAt)}</dd>
+            </dl>
+            <button type="button" className="btn ghost" disabled={busy || locked || (i === 1 && !!fork.note.readOnly)} onClick={() => run(i ? 'copy' : 'note')}>{i ? '이 글로 바꾸기' : '이 글만 남기기'}</button>
+            <Body note={x} marks={marks[i]} />
+          </div>
+        ))}
+      </div>
+      <div className="field-row end">
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => run('both')}>둘 다 남기기</button>
+        <button type="button" className="btn" disabled={busy} onClick={pick}>줄마다 골라 합치기</button>
+      </div>
+    </div>
   );
 }
 

@@ -336,7 +336,8 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const back = useRef<(esc: boolean) => boolean>(() => false);
   back.current = (esc) => {
     if (document.querySelector('.popover')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    else if (document.querySelector('[data-close]')) document.querySelector<HTMLElement>('[data-close]')!.click();
+    // 창 위에 뜬 창부터 닫는다
+    else if (document.querySelector('[data-close]')) ([...document.querySelectorAll<HTMLElement>('.modal [data-close]')].at(-1) ?? document.querySelector<HTMLElement>('[data-close]')!).click();
     else if (document.querySelector('.sheet')) document.querySelector<HTMLElement>('.sheet-bar .icon, .sheet .kit button')!.click();
     else if (document.querySelector('.versions')) document.querySelector<HTMLElement>('.versions .editor-top .icon')!.click();
     else if (document.querySelector('.find-bar')) document.querySelector<HTMLElement>('.find-bar .icon:last-child')!.click();

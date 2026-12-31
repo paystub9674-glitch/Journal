@@ -385,6 +385,8 @@ export interface Meta {
   answered: { id: string; updatedAt: number }[];
   feeds: Feed[];
   presets?: Preset[];
+  /** 캘린더를 감춘 계정. 휴대폰이 읽지도 올리지도 않는다. id는 phonecal.ts의 accountOf */
+  accounts?: { id: string; off?: boolean; updatedAt: number }[];
   /** 자리마다 고른 정렬. 모든 기기가 나눈다. */
   sorts?: Sorting[];
   keep?: Keep;

@@ -5,7 +5,7 @@ import { isNative } from '../../core/native';
 import { useStore, setSettings, type Theme } from '../../core/store';
 import { BackupPart } from '../BackupPart';
 import { useDevice } from '../device';
-import { TwinPart, LostPart, LogPart } from '../FindPart';
+import { TwinPart, LostPart } from '../FindPart';
 import { ForkPart } from '../Forks';
 import { useForks } from '../useForks';
 import { TrashPart } from './trash';
@@ -112,13 +112,13 @@ export function Settings({ part, inner, open, close }: { part?: SettingPart; inn
                   <VersionPart />
                 </>
               )}
-              {at === 'sync' && <>{first.current && <ForkPart open={open} />}<DropboxPart /><BadPart />{!first.current && <ForkPart open={open} />}<DevicePart /></>}
+              {at === 'sync' && <>{first.current && <ForkPart open={open} />}<DropboxPart /><BadPart open={open} />{!first.current && <ForkPart open={open} />}<DevicePart /></>}
               {at === 'files' && <><RulesPart /><SpacePart />{isNative && <SpentPart />}</>}
               {at === 'notes' && <><MailPart /><WebPart /><ReadPart /></>}
               {at === 'cal' && <FeedSettings />}
               {at === 'bell' && <><NotifyPart />{isNative && <HeardPart />}<AlertPart /></>}
               {at === 'safe' && <><SafePart toBackup={() => setTab('backup')} /><VaultPart />{!isNative && <WebLockPart />}{isNative && <FingerPart />}</>}
-              {at === 'find' && <><TrashPart /><TwinPart open={open} /><LostPart open={open} /><LogPart open={open} /></>}
+              {at === 'find' && <><LostPart open={open} /><TwinPart open={open} /><TrashPart /></>}
               {at === 'backup' && <><BackupPart /><GooglePart /><KeepPart /><SamsungPart /></>}
               {at === 'claude' && <><AiPart /><ClaudePart /><TidySettings /></>}
               {at === 'phone' && <><QuickPart /><WidgetPart /><FinderPart /></>}

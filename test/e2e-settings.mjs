@@ -70,15 +70,15 @@ await step('이 기기의 이름', async () => {
 });
 
 await step('중복 메모', async () => {
-  const d = await setting(P, '찾기와 복구');
-  await d.getByRole('button', { name: '중복 메모 찾기' }).click();
+  await (await setting(P, '찾기와 복구')).getByRole('button', { name: '중복 메모 찾기' }).click();
+  const d = P.getByRole('dialog', { name: '중복 메모' });
   await d.getByText('중복 1묶음, 의심 1묶음을 찾았습니다').waitFor();
   const [same, near] = [d.getByRole('group', { name: /^중복/ }), d.getByRole('group', { name: /^의심/ })];
   ok('똑같은 것은 원래 것을 남기도록 골라 둔다', await same.locator('.twin.off').innerText().then((t) => t.includes('겹친 수정본')) && await same.getByRole('button', { name: '1개 삭제' }).isEnabled());
   ok('의심은 아무것도 고르지 않고 까닭을 적는다', await near.locator('.twin.off').count() === 0 && /비슷합니다|들어 있습니다/.test(await near.locator('.twins-head').innerText()), await near.locator('.twins-head').innerText());
-  await near.getByRole('button', { name: '글 견주기' }).click();
+  const [a, b] = await Promise.all([0, 1].map((i) => near.locator('.twin').nth(i).boundingBox()));
+  ok('두 글을 나란히 놓고 창만 위아래로 넘긴다', Math.abs(a.y - b.y) < 2 && b.x >= a.x + a.width && await d.evaluate((e) => [...e.querySelectorAll('.broad-scroll *')].every((x) => x.scrollHeight <= x.clientHeight + 2 || getComputedStyle(x).overflowY === 'visible')), JSON.stringify([a, b]));
   ok('한쪽에만 있는 줄을 색칠한다', (await near.locator('mark').allInnerTexts()).join() === '승강기도 본다');
-  await d.getByRole('heading', { name: '중복 메모 찾기' }).evaluate((e) => e.scrollIntoView());
   await shot(P, 'set-2');
   await same.getByRole('button', { name: '1개 삭제' }).click();
   await same.waitFor({ state: 'detached' });
@@ -89,6 +89,8 @@ await step('중복 메모', async () => {
   await d.getByRole('button', { name: '다시 찾기' }).click();
   await d.getByText('중복된 메모가 없습니다').waitFor();
   ok('모두 남긴 것은 다시 나오지 않는다', !note('점검').trashed && !note('점검 새로 쓴 것').trashed);
+  await P.keyboard.press('Escape');
+  ok('Esc는 넓은 창부터 닫는다', await d.count() === 0 && await P.getByRole('dialog', { name: 'Setting' }).count() === 1);
   await P.keyboard.press('Escape');
 });
 
@@ -105,17 +107,38 @@ await step('완전히 지운 메모를 되찾는다', async () => {
   await synced(M);
   ok('휴대폰에서도 없어진다', await M.locator('article', { hasText: '지울 것' }).count() === 0);
 
-  const d = await setting(P, '찾기와 복구');
-  await d.getByRole('button', { name: '사라진 메모 찾기' }).click();
-  await d.getByText('2개를 찾았습니다').waitFor();
+  // 버린 것과 보관한 것도 한 줄에 모인다
+  await P.locator('.side-item', { hasText: 'Inbox' }).locator('.side-link').click();
+  for (const [name, key] of [['점검 새로 쓴 것', 'Control+d'], ['남길 것', 'Control+e']]) {
+    await P.locator('article', { hasText: name }).first().click({ modifiers: ['Control'] });
+    await P.keyboard.press(key);
+    await P.locator('article', { hasText: name }).waitFor({ state: 'detached' });
+  }
+  await (await setting(P, '찾기와 복구')).getByRole('button', { name: '사라진 메모 보기' }).click();
+  const d = P.getByRole('dialog', { name: '사라진 메모와 메모 기록' });
   const row = d.locator('.lost li', { hasText: '지울 것' });
-  ok('언제 어느 기기가 지웠는지 나온다', (await row.innerText()).includes('회사 PC') && (await row.innerText()).includes('없어짐'), await row.innerText());
-  await row.locator('summary').click();
-  ok('되살리기 전에 글을 볼 수 있다', (await row.innerText()).includes('곧 지울 글이지만'));
-  await row.evaluate((e) => e.closest('section').scrollIntoView());
+  await row.getByText('곧 지울 글이지만').waitFor();
+  const say = await row.innerText();
+  ok('언제 어느 기기가 지웠는지와 글이 함께 나온다', say.includes('회사 PC') && say.includes('완전히 지움'), say);
+  const [bin, away] = [d.locator('.lost li.trash'), d.locator('.lost li.away')];
+  ok('버린 것과 보관한 것도 함께 나온다', /점검 새로 쓴 것/.test(await bin.innerText()) && /Deleted로 옮김/.test(await bin.innerText()) && /남길 것/.test(await away.innerText()) && /Archive로 옮김/.test(await away.innerText()), `${await bin.allInnerTexts()} / ${await away.allInnerTexts()}`);
+  await shot(P, 'set-3a');
+  await d.getByRole('button', { name: /^Deleted \d/ }).click();
+  ok('까닭으로 골라 본다', await row.count() === 0 && await d.locator('.lost li').count() === 1);
+  await bin.getByRole('button', { name: /되살리기/ }).click();
+  await bin.waitFor({ state: 'detached' });
+  await d.getByRole('button', { name: /^보관과 이동 \d/ }).click();
+  await away.getByRole('button', { name: /Inbox로 꺼내기/ }).click();
+  await away.waitFor({ state: 'detached' });
+  ok('그 자리에서 되돌린다', await d.getByText('해당하는 메모가 없습니다').count() === 1);
+  await d.getByRole('button', { name: /^모두 \d/ }).click();
+  await d.getByRole('button', { name: '드롭박스에서 더 찾기' }).click();
+  await d.getByText(/지운 파일에서 메모 \d+개를 찾아/).waitFor();
+  await d.getByLabel('사라진 메모에서 검색').fill('곧 지울');
+  ok('글로도 찾는다', await d.locator('.lost li').count() === 1, String(await d.locator('.lost li').count()));
   await shot(P, 'set-3');
   await row.getByRole('button', { name: /되살리기/ }).click();
-  await d.getByRole('button', { name: '지울 것 되살리기' }).filter({ hasText: '되살림' }).waitFor();
+  await row.waitFor({ state: 'detached' });
   await synced(P);
   await P.waitForTimeout(200);
   ok('드롭박스에 돌아온다', note('지울 것')?.trashed === false);
@@ -125,14 +148,14 @@ await step('완전히 지운 메모를 되찾는다', async () => {
 });
 
 await step('메모 기록', async () => {
-  const d = await setting(P, '찾기와 복구');
+  const d = P.getByRole('dialog', { name: '사라진 메모와 메모 기록' });
+  await d.getByRole('button', { name: '메모 기록' }).click();
   await d.getByRole('button', { name: '지움과 되살림' }).click();
   await d.locator('.log li', { hasText: '되살림' }).first().waitFor();
   const rows = await d.locator('.log li:not(.log-day)').allInnerTexts();
   const flat = rows.map((r) => r.replace(/\s+/g, ' '));
   ok('지우고 되살린 일이 새것부터 나온다', /지울 것 되살림 사라진 메모 찾기에서 되살렸습니다/.test(flat[0]) && flat.some((r) => /지울 것 완전히 지움/.test(r) && r.includes('회사 PC')) && flat.some((r) => /회의 \(겹친 수정본\) Deleted로 옮김 중복 메모를 정리했습니다/.test(r)), flat.join(' / '));
   ok('지운 기기의 기록이 있으면 다른 기기에서 없어진 줄은 되풀이하지 않는다', !flat.some((r) => r.includes('이 기기에서도 없앰')), flat.join(' / '));
-  await d.getByRole('heading', { name: '메모 기록' }).evaluate((e) => e.scrollIntoView());
   await shot(P, 'set-4');
   await d.locator('.log').getByRole('button', { name: '지울 것' }).first().click();
   ok('제목을 누르면 그 메모가 열린다', await P.locator('.editor').getByLabel('제목', { exact: true }).inputValue() === '지울 것' && await P.getByRole('dialog', { name: 'Setting' }).count() === 0);

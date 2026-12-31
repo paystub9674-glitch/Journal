@@ -1,10 +1,11 @@
 /* 이전 버전과 메모 기록 */
 import { editVersions, versionsOf, kvGet, dropFile, getFile, type Version, type VersionBody } from '../db';
 import { pool } from '../dropbox';
-import { dropLost } from '../gone';
+import { allLost, dropLost, isDead, loadGone } from '../gone';
 import { snapshot, versionPath, loadBody, sweep } from '../history';
-import { findLost, undelete, type Found } from '../lost';
+import { findLost, findOne, undelete, type Found } from '../lost';
 import { log, readLogs, setDeviceName as nameDevice } from '../log';
+import { missingOf, type Missing } from '../missing';
 import { isBlank, noteFiles, type Note } from '../model';
 import { queueDelete, filePath } from '../sync';
 import { unseal } from '../vault';
@@ -114,6 +115,14 @@ export async function setDeviceName(name: string) {
   await nameDevice(name);
   syncSoon();
 }
+/** 요즘 눈앞에서 없어진 메모를 까닭과 함께 모은다 */
+export async function lookMissing(): Promise<Missing[]> {
+  const [logs, { gone }, lost] = await Promise.all([allLogs(), loadGone(), allLost()]);
+  const dead = Object.entries(gone).flatMap(([id, g]) => (isDead(g) ? [{ id, at: g.at, by: g.by }] : []));
+  return missingOf({ notes: state.notes, logs, dead, lost, held: state.held?.ids ?? [] });
+}
+/** 없어진 메모의 글을 드롭박스에 남은 지난 판에서 읽는다 */
+export const peekLost = (id: string): Promise<Note | null> => (dbx ? findOne(dbx, id) : Promise.resolve(null));
 export const searchLost = (on: (f: Found | null, done: number, all: number) => void, signal: AbortSignal) => findLost(dbx, new Set(state.notes.map((n) => n.id)), on, signal);
 /** 찾은 메모를 되살린다. 첨부도 드롭박스에 남아 있으면 함께 되살린다. @returns 되살리지 못한 첨부의 수 */
 export async function bringBack(n: Note): Promise<number> {

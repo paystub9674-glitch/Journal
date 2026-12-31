@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CalItem } from '../src/core/calendar';
 import { addDays } from '../src/core/dates';
 import type { FeedEvent } from '../src/core/ics';
-import { daysOfWeek, planWeek, spread, Track, weekNumber, weekOf, WEEKS } from '../src/core/weeks';
+import { daysOfWeek, planWeek, stack, Track, weekNumber, weekOf, WEEKS } from '../src/core/weeks';
 
 const days = daysOfWeek(weekOf('2026-12-24'));
 const one = (key: string, date: string, title = key): CalItem => ({ key, kind: 'reminder', date, title });
@@ -33,7 +33,6 @@ describe('달력의 주', () => {
     const p = plan(...long('출장', '2026-12-19', '2026-12-22'), ...long('휴가', '2026-12-22', '2026-12-24'), ...long('연휴', '2026-12-24', '2026-12-30'), one('a', '2026-12-22'));
     expect(p.bars.map((b) => [b.x.title, b.col, b.span, b.line, !!b.before, !!b.after])).toEqual([['출장', 0, 2, 0, true, false], ['휴가', 1, 3, 1, false, false], ['연휴', 3, 4, 0, false, true]]);
     expect(p.days[1].map((s) => s.line)).toEqual([2]);
-    expect(p.need).toBe(3);
   });
   it('막대가 비운 줄에 하루짜리를 채운다', () => {
     const p = plan(...long('가', '2026-12-21', '2026-12-22'), ...long('나', '2026-12-22', '2026-12-23'), one('a', '2026-12-23'), one('b', '2026-12-23'));
@@ -53,12 +52,23 @@ describe('달력의 주', () => {
     const p = plan(...long('야간', '2026-12-23', '2026-12-24', '22:00'));
     expect([p.bars.length, p.days[2].length, p.days[3].length]).toEqual([0, 1, 0]);
   });
-  it('남는 줄을 긴 글에 나눠 준다', () => {
-    const p = plan(one('a', days[0], '12'), one('b', days[0], '1234567890'), one('c', days[0], '123456'));
-    const got = spread(p.days[0], 5, (x) => Math.ceil(x.title.length / 3));
-    expect(got.map((s) => [s.line, s.lines])).toEqual([[0, 1], [1, 2], [3, 2]]);
-    expect(spread(p.days[0], 3, () => 9)).toEqual(p.days[0]);
-    expect(spread(p.days[0].slice(0, 1), 5, () => 9)[0].lines).toBe(5);
+  it('긴 글은 자르지 않고 줄을 늘리며 아래 것을 민다', () => {
+    const fits = (x: CalItem, span: number) => Math.ceil(x.title.length / (3 * span));
+    const p = planWeek(days, (d) => [one('a', days[0], '12'), one('b', days[0], '1234567890'), one('c', days[0], '123456'), one('d', days[1], '1')].filter((x) => x.date === d), fits);
+    const got = stack(p, { line: 10, gap: 2, bar: 3 });
+    expect(got.days[0].map((s) => [s.top, s.tall])).toEqual([[0, 10], [12, 40], [54, 20]]);
+    expect(got.days[1].map((s) => [s.top, s.tall])).toEqual([[0, 10]]);
+    expect(got.need).toBe(76);
+    expect(stack(planWeek(days, () => []), { line: 10, gap: 2, bar: 3 }).need).toBe(0);
+  });
+  it('막대는 걸친 날 가운데 가장 낮은 곳에 놓이고, 긴 글은 막대 사이에 끼우지 않는다', () => {
+    const items = [...long('가', '2026-12-21', '2026-12-22'), ...long('나', '2026-12-22', '2026-12-23'), one('짧', '2026-12-23'), one('긴글이라두줄', '2026-12-23')];
+    const p = planWeek(days, (d) => items.filter((x) => x.date === d), (x) => (x.title.length > 3 ? 2 : 1));
+    const got = stack(p, { line: 10, gap: 2, bar: 3 });
+    expect(got.bars.map((b) => [b.x.title, b.top, b.tall])).toEqual([['가', 0, 13], ['나', 15, 13]]);
+    // 한 줄짜리는 막대가 비운 자리에, 두 줄짜리는 막대 아래에
+    expect(got.days[2].map((s) => [s.x.title, s.top, s.tall])).toEqual([['짧', 0, 10], ['긴글이라두줄', 30, 20]]);
+    expect(got.need).toBe(52);
   });
   it('줄이 많은 주가 있어도 자리를 맞게 찾는다', () => {
     const t = new Track(100, new Map([[10, 50], [12, 30], [11, 0]]));

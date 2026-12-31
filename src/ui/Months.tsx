@@ -4,9 +4,9 @@ import type { CalItem } from '../core/calendar';
 import { addDays, DAY_LETTERS, dayOf } from '../core/dates';
 import type { FeedEvent } from '../core/ics';
 import { isHoliday } from '../core/phonecal';
-import { daysOfWeek, MIN_LINES, planWeek, spread, Track, weekNumber, weekOf, WEEKS, type Placed, type WeekPlan } from '../core/weeks';
+import { daysOfWeek, MIN_LINES, planWeek, stack, Track, weekNumber, weekOf, WEEKS, type Boxed, type WeekShape } from '../core/weeks';
 import { canvasScale, useDevice } from './device';
-import { clickSuppressed, holdStart, installTouchGuard } from './dnd';
+import { clickSuppressed, installTouchGuard, pullDays } from './dnd';
 import type { Busy } from './busyPng';
 
 export interface Calendar {
@@ -14,7 +14,7 @@ export interface Calendar {
   /** 화면 밖에 있을 때만 보이게 굴린다 */
   reveal?: (day: string) => void;
 }
-const EMPTY: WeekPlan = { bars: [], days: [[], [], [], [], [], [], []], need: 0 };
+const EMPTY: WeekShape = { bars: [], days: [[], [], [], [], [], [], []], need: 0 };
 const ICON = { reminder: Bell, event: null, diary: BookHeart };
 /** 화면 위아래로 이만큼의 주를 미리 그려 둔다 */
 const AHEAD = 4;
@@ -32,28 +32,34 @@ interface Metrics {
   col: number;
   /** 글자 크기. 화면에는 시스템 글자 크기만큼 더 크게 그려진다. */
   size: number;
-  /** 화면에 그려지는 글자 크기 */
-  real: number;
-  unit: number;
+  /** 한 줄의 높이와 일정 사이의 틈 */
+  line: number;
+  gap: number;
+  /** 날짜가 차지하는 높이 */
   head: number;
-  rows: number;
   /** 주 하나의 기본 높이 */
   base: number;
   wide: boolean;
+  /** 칸의 폭이 좁아 여백을 아끼는지 */
+  tight: boolean;
   font: string;
-  /** 일정 왼쪽에 그리는 색 줄의 너비 */
 }
-const GAP = 2;
+/** 여러 날 막대의 밑줄 */
+const RULE = 3;
+/** 끝없이 긴 제목이 달력을 다 차지하지 않게 */
+const MOST = 24;
 function metrics(w: number, h: number, face: string, z: number): Metrics {
   const gutter = w < 560 ? Math.round(18 * Math.min(z, 1.35)) : Math.max(30, Math.round(22 * z));
-  const col = (w - gutter - (w < 560 ? 4 : 12)) / 7;
+  const col = (w - gutter) / 7;
   const size = col < 64 * z ? 12.5 : col < 110 * z ? 13.5 : 14.5;
-  const real = size * z;
-  const unit = Math.round(real * 1.3) + 1 + GAP;
-  const head = Math.round((col < 64 * z ? 25 : 30) * z);
-  // 화면이 크면 한 달이 화면을 채우게 줄을 늘린다
-  const rows = Math.max(MIN_LINES, Math.floor((h / 6 - head - 5) / unit));
-  return { gutter, col, size, real, unit, head, rows, base: head + rows * unit + 5, wide: col >= 96 * z, font: `${size}px ${face}` };
+  const tight = col < 64 * z;
+  // 휴대폰에서는 글줄을 읽을 수 있는 데까지 붙인다(12.5px 글자에 13.5px)
+  const line = Math.round(size * z * (tight ? 1.08 : 1.2) * 2) / 2;
+  const gap = tight ? 2 : 3;
+  const head = Math.round((tight ? 23 : 28) * z);
+  // 화면이 크면 한 달이 화면을 채운다. 글이 많은 주는 그만큼 길어진다
+  const base = Math.max(head + MIN_LINES * (line + gap) + 5, Math.floor(h / 6));
+  return { gutter, col, size, line, gap, head, base, wide: col >= 96 * z, tight, font: `${size}px ${face}` };
 }
 
 let pen: CanvasRenderingContext2D | null | undefined;
@@ -72,15 +78,17 @@ function widthOf(text: string, font: string): number {
 /** 줄 맨 앞에 올 수 없어 앞 글자를 데리고 내려가는 부호 */
 const TAIL = /[)\]}〉》」』】’”,.!?%:;…]/;
 /** 글이 몇 줄이 되는지 글자마다 채워 보며 센다. 칸에서는 낱말 가운데에서도 줄이 바뀐다. */
-const linesFor = (m: Metrics) => (x: CalItem) => {
-  const room = m.col - 11;
+const linesFor = (m: Metrics) => (x: CalItem, span: number, bar: boolean) => {
+  // 여백은 styles.css의 .cal-item과 같다
+  const room = m.col * span - (bar ? (m.tight ? 5 : 11) : m.tight ? 7 : 17) - 0.5;
   const scale = canvasScale();
+  const font = bar ? `bold ${m.font}` : m.font;
   let at = m.wide && !x.event ? 15 : 0;
-  if (at + widthOf(x.title, m.font) * scale <= room) return 1;
   let [lines, was] = [1, 0];
   for (const c of x.title) {
-    const w = widthOf(c, m.font) * scale;
+    const w = widthOf(c, font) * scale;
     if (at + w > room && c !== ' ') {
+      if (lines === MOST) break;
       lines++;
       at = TAIL.test(c) ? was : 0;
     }
@@ -113,6 +121,8 @@ export interface MonthsProps {
   openNote: (id: string) => void;
   pick: (day: string) => void;
   remind?: (day: string) => void;
+  /** 끌어서 고른 여러 날의 일정을 본다 */
+  range: (from: string, to: string) => void;
   view: (e: FeedEvent) => void;
   write?: (day: string) => void;
   /** 일정이나 날짜를 우클릭했을 때 */
@@ -149,14 +159,16 @@ export function Months(p: MonthsProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const m = useMemo(() => size && metrics(size.w, size.h, getComputedStyle(box.current!).fontFamily, zoom), [size, fonts, zoom]);
   const plans = useMemo(() => {
-    const out = new Map<number, WeekPlan>();
+    const out = new Map<number, WeekShape>();
+    if (!m) return out;
+    const fits = linesFor(m);
     for (const d of byDay.keys()) {
       const w = weekOf(d);
-      if (!out.has(w)) out.set(w, planWeek(daysOfWeek(w), (k) => byDay.get(k) ?? []));
+      if (!out.has(w)) out.set(w, stack(planWeek(daysOfWeek(w), (k) => byDay.get(k) ?? [], fits), { line: m.line, gap: m.gap, bar: RULE }));
     }
     return out;
-  }, [byDay]);
-  const track = useMemo(() => m && new Track(m.base, new Map([...plans].map(([w, x]) => [w, Math.max(0, x.need - m.rows) * m.unit]))), [m, plans]);
+  }, [byDay, m]);
+  const track = useMemo(() => m && new Track(m.base, new Map([...plans].map(([w, x]) => [w, Math.max(0, Math.ceil(m.head + x.need + 5 - m.base))]))), [m, plans]);
 
   /** 그달의 첫 주를 맨 위에 둔다. 화면이 낮아 고른 날이 보이지 않으면 그 날이 보이게 한다. */
   const placeOf = (key: string, t: Track, h: number) => {
@@ -253,16 +265,29 @@ export function Months(p: MonthsProps) {
     onPointerUp: () => { sweep.current = null; }
   } : {};
 
+  /** 길게 누른 뒤 끌어 고르고 있는 첫날과 끝날 */
+  const [pull, setPull] = useState<[string, string] | null>(null);
+  const hold = (e: React.PointerEvent) => {
+    const el = e.target as HTMLElement;
+    if (p.busy || el.closest('.cal-item') || !el.closest('.cal-day')) return;
+    pullDays(e, box.current!, {
+      see: setPull,
+      done: (a, b) => (a === b ? act.current.pick(a) : act.current.range(a, b)),
+      still: (d) => { act.current.setDay(d); (act.current.remind ?? act.current.write)?.(d); }
+    });
+  };
+
   const rows = [];
   if (m && track)
     for (let w = range[0]; w <= range[1]; w++)
       rows.push(<Week key={w} week={w} top={track.top(w)} height={track.height(w)} plan={plans.get(w) ?? EMPTY} m={m} month={month}
-        today={weekOf(today) === w ? today : ''} day={weekOf(day) === w ? day : ''} over={over && weekOf(over) === w ? over : ''} busy={p.busy ? daysOfWeek(w).map((d, i) => (d < today ? '-' : off.has(d) || (p.busy!.weekend && i > 4) ? 'x' : 'o')).join('') : ''} act={act} />);
+        today={weekOf(today) === w ? today : ''} day={weekOf(day) === w ? day : ''} over={over && weekOf(over) === w ? over : ''} busy={p.busy ? daysOfWeek(w).map((d, i) => (d < today ? '-' : off.has(d) || (p.busy!.weekend && i > 4) ? 'x' : 'o')).join('') : ''} pull={pull && daysOfWeek(w)[0] <= pull[1] && daysOfWeek(w)[6] >= pull[0] ? daysOfWeek(w).map((d) => +(d >= pull[0] && d <= pull[1])).join('') : ''} act={act} />);
   return (
     <>
       <div className="cal-week" style={m ? { paddingLeft: m.gutter } : undefined} aria-hidden="true">{DAY_LETTERS.map((w, i) => <span key={i}>{w}</span>)}</div>
-      <div className={`cal-grid${p.busy ? ' marking' : ''}`} {...brush} ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={p.menu}
+      <div className={`cal-grid${p.busy ? ' marking' : ''}${m?.tight ? ' tight' : ''}`} onPointerDown={hold} {...brush} ref={box} tabIndex={0} aria-label="달력" data-drag-scroll onScroll={read} onKeyDown={keys} onContextMenu={p.menu}
         style={m ? { '--gut': `${m.gutter}px`, '--fs': `${m.size}px`, '--num': `${m.head}px` } as CSSProperties : undefined}>
+        {pull && <p className="cal-pull" role="status">{pull[0] === pull[1] ? dayTitle(pull[0]) : `${Number(pull[0].slice(5, 7))}월 ${Number(pull[0].slice(8))}일 – ${Number(pull[1].slice(5, 7))}월 ${Number(pull[1].slice(8))}일, ${Math.round((Date.parse(pull[1]) - Date.parse(pull[0])) / 86_400_000) + 1}일`}</p>}
         <div className="cal-long" style={{ height: track?.top(WEEKS) }}>{rows}</div>
       </div>
     </>
@@ -273,25 +298,22 @@ interface WeekProps {
   week: number;
   top: number;
   height: number;
-  plan: WeekPlan;
+  plan: WeekShape;
   m: Metrics;
   month: string;
   today: string;
   day: string;
   over: string;
+  /** 끌어 고르는 중인 요일마다 1. 없으면 빈 글 */
+  pull: string;
   /** 미팅 불가 날짜를 고르는 중의 요일마다: x 불가, o 가능, - 지난 날. 고르는 중이 아니면 빈 글 */
   busy: string;
   act: React.RefObject<MonthsProps>;
 }
-const Week = memo(function Week({ week, top, height, plan, m, month, today, day, over, busy, act }: WeekProps) {
+const Week = memo(function Week({ week, top, height, plan, m, month, today, day, over, pull, busy, act }: WeekProps) {
   const days = daysOfWeek(week);
-  const rows = Math.max(m.rows, plan.need);
-  const fits = linesFor(m);
-  const box = (b: Placed): CSSProperties => {
-    const h = b.lines * m.unit - GAP;
-    return { top: m.head + b.line * m.unit, height: h, lineHeight: `${(h - 2) / b.lines}px` };
-  };
-  const chip = (b: Placed, bar: boolean) => {
+  const box = (b: Boxed): CSSProperties => ({ top: m.head + b.top, height: b.tall, lineHeight: `${m.line}px` });
+  const chip = (b: Boxed, bar: boolean) => {
     const { x } = b;
     const t = tone(x);
     const I = ICON[x.kind];
@@ -300,7 +322,7 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
     return (
       <button type="button" key={x.key} data-item={x.key} data-drag-ok data-drop={x.event && `event:${x.key}`} title={`${x.time ? `${x.time} ` : ''}${x.title}`}
         className={`cal-item ${x.kind} ${t.cls}${bar ? ' bar' : ''}${b.before ? ' before' : ''}${b.after ? ' after' : ''}${dim ? ' other' : ''}${x.event?.wait ? ' wait' : ''}`}
-        style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + 1px)`, width: `calc((100% - var(--gut)) / 7 * ${b.span} - 3px)` } : {}) }}
+        style={{ ...t.style, ...box(b), ...(bar ? { left: `calc(var(--gut) + (100% - var(--gut)) / 7 * ${b.col} + ${b.before ? 0 : m.tight ? 2 : 4}px)`, right: `calc((100% - var(--gut)) / 7 * ${7 - b.col - b.span} + ${b.after ? 0 : m.tight ? 1 : 4}px)` } : {}) }}
         onPointerDown={(e) => { if (drag) act.current!.grab(e, x); }}
         onClick={(e) => {
           e.stopPropagation();
@@ -319,22 +341,19 @@ const Week = memo(function Week({ week, top, height, plan, m, month, today, day,
       {days.map((d, i) => {
         const list = plan.days[i];
         const bars = plan.bars.filter((b) => b.col <= i && b.col + b.span > i);
-        const first = [...bars, ...list].sort((a, b) => a.line - b.line)[0];
-        const t = first && tone(first.x);
         const n = Number(d.slice(8));
         const red = i === 6 || [...bars, ...list].some((b) => b.x.event && isHoliday(b.x.event));
-        const cls = ['cal-day', t?.cls, first && 'some', i === 5 && 'sat', red && 'red', d === today && 'today', d === day && 'on', d === over && 'over', d.slice(0, 7) !== month && 'other', bars.some((b) => b.col + b.span - 1 > i) && 'join', bars.some((b) => b.col < i) && 'joined', busy[i] === 'x' && 'busy', busy[i] === '-' && 'gone'];
+        const cls = ['cal-day', pull[i] === '1' && 'pull', i === 5 && 'sat', red && 'red', d === today && 'today', d === day && 'on', d === over && 'over', d.slice(0, 7) !== month && 'other', busy[i] === 'x' && 'busy', busy[i] === '-' && 'gone'];
         return (
-          <div key={d} data-day={d} data-drop={`day:${d}`} className={cls.filter(Boolean).join(' ')} style={t?.style}
-            title={act.current!.phone || busy ? undefined : '누르면 그날의 일정을 봅니다. 길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
-            onClick={(e) => { if (busy) { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') act.current!.mark([d], !act.current!.busy?.days.includes(d)); } else if (!clickSuppressed()) act.current!.pick(d); }}
-            onPointerDown={(e) => { if (!busy && !(e.target as HTMLElement).closest('.cal-item')) holdStart(e, () => { act.current!.setDay(d); (act.current!.remind ?? act.current!.write)?.(d); }); }}>
+          <div key={d} data-day={d} data-drop={`day:${d}`} className={cls.filter(Boolean).join(' ')}
+            title={act.current!.phone || busy ? undefined : '누르면 그날의 일정을 봅니다. 끌면 여러 날의 일정을 한꺼번에 봅니다. 길게 누르면 그날 08시에 알림이 울리는 메모를 씁니다'}
+            onClick={(e) => { if (busy) { if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') act.current!.mark([d], !act.current!.busy?.days.includes(d)); } else if (!clickSuppressed()) act.current!.pick(d); }}>
             <button type="button" className="cal-num" data-drag-ok tabIndex={-1} aria-label={`${dayTitle(d)}, ${bars.length + list.length}건${busy[i] === 'x' ? ', 미팅 불가' : ''}`} aria-pressed={busy ? busy[i] === 'x' : d === day}><span>{n === 1 ? `${Number(d.slice(5, 7))}/1` : n}</span></button>
-            {spread(list, rows, fits).map((b) => chip(b, false))}
+            {list.map((b) => chip(b, false))}
           </div>
         );
       })}
       {plan.bars.map((b) => chip(b, true))}
     </div>
   );
-}, (a, b) => a.week === b.week && a.top === b.top && a.height === b.height && a.plan === b.plan && a.m === b.m && a.month === b.month && a.today === b.today && a.day === b.day && a.over === b.over && a.busy === b.busy);
+}, (a, b) => a.week === b.week && a.top === b.top && a.height === b.height && a.plan === b.plan && a.m === b.m && a.month === b.month && a.today === b.today && a.day === b.day && a.over === b.over && a.pull === b.pull && a.busy === b.busy);

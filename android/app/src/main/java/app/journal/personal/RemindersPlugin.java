@@ -157,8 +157,9 @@ public class RemindersPlugin extends Plugin {
         try {
             JSObject have = call.getObject("have", new JSObject());
             JSArray drop = call.getArray("drop", new JSArray());
+            JSArray off = call.getArray("off", new JSArray());
             watchCalendar();
-            call.resolve(new JSObject().put("list", Calendars.read(getContext(), have, drop.<String>toList())));
+            call.resolve(new JSObject().put("list", Calendars.read(getContext(), have, drop.<String>toList(), off.<String>toList())));
         } catch (JSONException | RuntimeException e) {
             call.reject("휴대폰의 캘린더를 읽지 못했습니다", new Exception(e));
         }

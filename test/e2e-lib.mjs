@@ -286,7 +286,7 @@ export function fakeAndroid() {
       lie: async (o) => { (C.lie ??= []).push(o.on); },
       calState: async () => ({ ok: P.cal.ok }),
       calAsk: async () => { P.cal.ok = P.cal.answer; return { ok: P.cal.ok, asked: true }; },
-      calRead: async (o) => ({ list: P.cal.list.filter((x) => !o.drop.includes(x.id)).map(({ text, ...x }) => ({ ...x, mark: text, ...(o.have[x.id] === text ? {} : { text }) })) }),
+      calRead: async (o) => ({ list: P.cal.list.filter((x) => !o.drop.includes(x.id) && !o.off.includes(x.account ?? '-')).map(({ text, ...x }) => ({ ...x, mark: text, ...(o.have[x.id] === text ? {} : { text }) })) }),
       // 고친 뒤의 달력은 시험이 미리 정해 둔다
       calApply: async (o) => { P.cal.done.push(o.edit); const x = P.cal.list.find((y) => y.id === o.edit.feed); if (!x || P.cal.lost) return { ok: false }; if (P.cal.next) { x.text = P.cal.next; P.cal.next = null; } return { ok: true }; }
     },

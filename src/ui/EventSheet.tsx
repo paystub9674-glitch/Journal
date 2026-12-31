@@ -147,6 +147,8 @@ export interface Draft {
   /** 새 일정에 미리 채워 둘 일정 */
   from?: FeedEvent;
   date: string;
+  /** 여러 날을 끌어 골라 쓰는 새 일정의 마지막 날. 하루 종일로 시작한다 */
+  last?: string;
   feed: string;
 }
 function TimeField({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
@@ -174,9 +176,9 @@ export function EventEditor({ draft, feeds, close, page }: { draft: Draft; feeds
   const hour = Math.min(22, Math.max(8, draft.date === dayKey(new Date()) ? new Date().getHours() + 1 : 9));
   const [title, setTitle] = useState(e && e.title !== NONE ? e.title : '');
   const [feed, setFeed] = useState(draft.feed);
-  const [allDay, setAllDay] = useState(e ? !e.time : false);
+  const [allDay, setAllDay] = useState(e ? !e.time : !!draft.last);
   const [a, setA] = useState(e ? (e.time ? e.date : utcKey(e.start)) : draft.date);
-  const [b, setB] = useState(e ? (e.time ? dayKey(new Date(e.end)) : utcKey(e.end - DAY)) : draft.date);
+  const [b, setB] = useState(e ? (e.time ? dayKey(new Date(e.end)) : utcKey(e.end - DAY)) : (draft.last ?? draft.date));
   const [ta, setTa] = useState(e?.time ?? `${pad(hour)}:00`);
   const [tb, setTb] = useState(e?.time ? clockOf(e.end) : `${pad(hour + 1)}:00`);
   const [where, setWhere] = useState(e?.where ?? '');

@@ -233,6 +233,7 @@ const META = shape({
     phone: (p) => (p === undefined ? p : shape({ owner: text, edit: flag, account: optText })(p))
   }, ['id']))(v) ?? [],
   presets: some(list(shape({ id: opt(isText), name: or(isText, '이름 없는 프리셋'), has: (v) => texts(v) ?? [], rank: or(isNum, 0), updatedAt: time, deleted: flag }, ['id']))),
+  accounts: some(list(shape({ id: opt(isText), off: flag, updatedAt: time }, ['id']))),
   sorts: some(list(shape({ id: opt(isText), by: opt(isText), updatedAt: time }, ['id', 'by']))),
   keep: some(shape({ days: opt((d) => Number.isInteger(d) && (d as number) >= 0), updatedAt: time }, ['days'])),
   allow: some(list(shape({ id: opt(isText), on: flag, updatedAt: time }, ['id']))),

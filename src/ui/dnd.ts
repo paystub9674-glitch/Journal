@@ -185,6 +185,78 @@ export function holdStart(e: React.PointerEvent, run: () => void) {
   for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, stop);
 }
 
+/**
+ * 날짜 칸을 길게 누른 뒤 끌어 여러 날을 고른다. 마우스는 누르자마자 다른 날로 끌어도 된다.
+ * see: 지금까지 고른 첫날과 끝날(그만두면 null), done: 손을 뗐을 때, still: 길게 누르기만 하고 끌지 않았을 때
+ */
+export function pullDays(e: React.PointerEvent, box: HTMLElement, o: { see: (d: [string, string] | null) => void; done: (from: string, to: string) => void; still: (day: string) => void }) {
+  const from = dayAt(e.clientX, e.clientY)?.dataset.day;
+  if (e.button !== 0 || drag || !from) return;
+  const { clientX: x0, clientY: y0, pointerId } = e;
+  const mouse = e.pointerType === 'mouse';
+  let [x, y, at, on, moved, raf] = [x0, y0, from, false, false, 0];
+  const span = (): [string, string] => (at < from ? [at, from] : [from, at]);
+  const look = () => {
+    const d = dayAt(x, y)?.dataset.day;
+    if (!d || d === at) return;
+    at = d;
+    moved = true;
+    o.see(span());
+  };
+  // 위아래 끝으로 끌면 달력이 넘어가며 이어서 고른다
+  const frame = () => {
+    const r = box.getBoundingClientRect();
+    const by = moved ? (y < r.top + 36 ? -7 : y > r.bottom - 36 ? 7 : 0) : 0;
+    if (by) { box.scrollTop += by; look(); }
+    raf = requestAnimationFrame(frame);
+  };
+  const begin = () => {
+    on = armed = true;
+    clearTimeout(t);
+    if (!mouse) buzz('lift');
+    // 손을 뗄 때 따라오는 클릭으로 그날이 열리지 않게 한다
+    suppressUntil = Infinity;
+    o.see(span());
+    raf = requestAnimationFrame(frame);
+  };
+  const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    [x, y] = [ev.clientX, ev.clientY];
+    if (!on) {
+      if (Math.hypot(x - x0, y - y0) <= 10) return;
+      if (!mouse) return end();
+      clearTimeout(t);
+      const d = dayAt(x, y)?.dataset.day;
+      if (!d || d === from) return;
+      begin();
+    }
+    look();
+  };
+  const end = () => {
+    clearTimeout(t);
+    cancelAnimationFrame(raf);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('keydown', stop, true);
+    for (const k of ['pointerup', 'pointercancel']) window.removeEventListener(k, stop);
+    if (!on) return;
+    on = armed = false;
+    suppressUntil = performance.now() + 400;
+    o.see(null);
+  };
+  const stop = (ev: Event) => {
+    if (ev instanceof PointerEvent && ev.pointerId !== pointerId) return;
+    if (ev instanceof KeyboardEvent && (ev.key !== 'Escape' || !on)) return;
+    if (ev instanceof KeyboardEvent) { ev.preventDefault(); ev.stopPropagation(); }
+    const go = on && ev.type === 'pointerup';
+    end();
+    if (go) { if (moved) o.done(...span()); else o.still(from); }
+  };
+  const t = setTimeout(begin, 550);
+  window.addEventListener('pointermove', move);
+  window.addEventListener('keydown', stop, true);
+  for (const k of ['pointerup', 'pointercancel']) window.addEventListener(k, stop);
+}
+
 /** 옆으로 밀어서 하는 일. 밀리면서 드러나는 자리에 그림과 이름을 보인다. icon은 그림을 이루는 선(24×24) */
 export interface Slide { label: string; icon: string[]; run: () => void }
 function drawing(paths: string[]) {

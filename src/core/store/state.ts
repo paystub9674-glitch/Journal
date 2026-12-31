@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { kvUpdate, type FeedRec, type WikiFile } from '../db';
 import type { Auth } from '../dropbox';
 import type { Place, Rules } from '../keep';
+import { hideAway } from '../phonecal';
 import type { Where } from '../keys';
 import { allowed, emptyMeta, folderTree, inReach, insideOf, type SortKey, type Note, type Meta } from '../model';
 import type { Step } from '../move';
@@ -130,7 +131,7 @@ export interface State {
 }
 
 /** 저장된 폴더 목록을 To do와 Notes 아래로 맞춰 보여 준다 */
-export const shape = (m: Meta): Meta => ({ ...m, feeds: m.feeds ?? [], tidy: m.tidy ?? null, folders: folderTree(m.folders) });
+export const shape = (m: Meta): Meta => ({ ...m, feeds: hideAway(m.feeds ?? [], m), tidy: m.tidy ?? null, folders: folderTree(m.folders) });
 
 export const noSafe: SafeState = { on: false, lite: false, guest: false, need: null, next: false, step: null, root: '', left: false, undo: null, rest: false, room: null, lent: null };
 export let state: State = {

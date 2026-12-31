@@ -74,6 +74,26 @@ async function readRev(dbx: Dropbox, id: string, rev: string): Promise<Note | nu
   }
 }
 
+/** 지운 메모 파일의 마지막 글. 남겨 두는 기간이 지났거나, 새 메모를 열었다가 그냥 닫은 빈 메모면 null */
+async function lastOf(box: Dropbox, id: string): Promise<Found | null> {
+  try {
+    const r = await box.revisions(`${NOTES}/${id}.json`, 1);
+    const note = r.gone !== null && r.entries[0]?.rev ? await readRev(box, id, r.entries[0].rev) : null;
+    return note && !isBlank(note) ? { id, note, at: r.gone || 0 } : null;
+  } catch (e) {
+    if (!missing(e)) throw e;
+    return null;
+  }
+}
+/** 없어진 메모 하나의 글을 드롭박스에서 찾는다 */
+export async function findOne(dbx: Dropbox, id: string): Promise<Note | null> {
+  for (const box of [dbx, await before(dbx)]) {
+    const f = box && (await lastOf(box, id));
+    if (f) return f.note;
+  }
+  return null;
+}
+
 /**
  * @param have 지금 있는 메모
  * @param on 찾는 대로 부른다. done은 살펴본 수
@@ -98,16 +118,7 @@ export async function findLost(dbx: Dropbox | null, have: Set<string>, on: (f: F
   for (const l of here) on({ id: l.id, note: l.note, at: gone[l.id]?.at ?? l.at, by: gone[l.id]?.by }, ++done, all);
   await pool(list, 6, async ({ id, box }) => {
     if (signal?.aborted) return;
-    let f: Found | null = null;
-    try {
-      const r = await box.revisions(`${NOTES}/${id}.json`, 1);
-      const note = r.gone !== null && r.entries[0]?.rev ? await readRev(box, id, r.entries[0].rev) : null;
-      // 새 메모를 열었다가 그냥 닫은 빈 메모는 보여 주지 않는다
-      if (note && !isBlank(note)) f = { id, note, at: r.gone || gone[id]?.at || 0, by: gone[id]?.by };
-    } catch (e) {
-      // 남겨 두는 기간이 지났다
-      if (!missing(e)) throw e;
-    }
-    if (!signal?.aborted) on(f, ++done, all);
+    const f = await lastOf(box, id);
+    if (!signal?.aborted) on(f && { ...f, at: f.at || gone[id]?.at || 0, by: gone[id]?.by }, ++done, all);
   });
 }

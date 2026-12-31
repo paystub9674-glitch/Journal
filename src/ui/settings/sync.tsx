@@ -2,26 +2,24 @@
 import { Check } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { isNative } from '../../core/native';
-import { nameOf } from '../../core/calendar';
 import { deviceName } from '../../core/log';
 import { useStore, syncNow, setDeviceName, toast, setSettings, disconnect, connect } from '../../core/store';
+import { BadList } from '../BadList';
 import { DropboxLogin } from '../DropboxLogin';
+import { TroubleWindow } from '../Forks';
 import { askLogout } from '../logout';
 
 /** 읽거나 올리지 못해 건너뛴 파일. 나머지는 계속 동기화한다. */
-export function BadPart() {
-  const bad = useStore((s) => s.bad);
-  const notes = useStore((s) => s.shown);
-  const busy = useStore((s) => s.sync.status === 'busy');
-  if (!bad.length) return null;
-  const nameIt = (path: string) => { const id = /\/notes\/([^/]+)\.json$/.exec(path)?.[1]; const x = id && notes.find((y) => y.id === id); return x ? `메모 ‘${nameOf(x)}’` : id ? '읽을 수 없는 메모 파일' : path.replace(/^\/journal\//, ''); };
+export function BadPart({ open }: { open: (id: string) => void }) {
+  const any = useStore((s) => s.bad.length > 0);
+  const [wide, setWide] = useState(false);
+  // 보고 있는 동안 모두 풀려도 창은 닫지 않는다
+  if (!any && !wide) return null;
   return (
     <section>
-      <h3>건너뛴 파일 {bad.length}개</h3>
-      <p className="warn">아래 파일만 동기화하지 못했고 나머지는 모두 동기화했습니다. 동기화할 때마다 다시 해 보고, 되면 이 목록에서 사라집니다.</p>
-      <ul className="bads">{bad.map((b) => <li key={b.path}><b>{nameIt(b.path)}</b><small className="dim">{b.path}</small><span>{b.why}</span></li>)}</ul>
-      <p className="dim">파일이 깨졌으면 드롭박스 웹사이트에서 그 파일의 <b>버전 기록</b>을 열어 이전 것으로 되돌릴 수 있습니다.</p>
-      <div className="field-row"><button type="button" className="btn ghost" disabled={busy} onClick={() => void syncNow()}>다시 해 보기</button></div>
+      <BadList />
+      <div className="field-row"><button type="button" className="btn ghost" onClick={() => setWide(true)}>넓은 창에서 보기</button></div>
+      {wide && <TroubleWindow open={open} close={() => setWide(false)} />}
     </section>
   );
 }

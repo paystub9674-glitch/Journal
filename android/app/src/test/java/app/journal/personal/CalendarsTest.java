@@ -271,11 +271,11 @@ public class CalendarsTest {
         assertTrue(s.contains("-" + mine + "\r\n"));
         assertFalse(s.contains("지운 것") || s.contains("취소한 것"));
         // 바뀌지 않았으면 일정은 다시 넘기지 않는다
-        JSONArray first = Calendars.read(c, new JSONObject(), Set.of());
+        JSONArray first = Calendars.read(c, new JSONObject(), Set.of(), Set.of());
         JSONObject have = new JSONObject();
         for (int i = 0; i < first.length(); i++) have.put(first.getJSONObject(i).getString("id"), first.getJSONObject(i).getString("mark"));
-        assertFalse(Calendars.read(c, have, Set.of()).getJSONObject(0).has("text"));
-        assertEquals(2, Calendars.read(c, have, Set.of(cal(1).id)).length());
+        assertFalse(Calendars.read(c, have, Set.of(), Set.of()).getJSONObject(0).has("text"));
+        assertEquals(2, Calendars.read(c, have, Set.of(cal(1).id), Set.of()).length());
         assertEquals(5400_000, Calendars.length("PT1H30M", false));
         assertEquals(7 * 86_400_000L, Calendars.length("P1W", true));
     }
@@ -383,7 +383,7 @@ public class CalendarsTest {
     @Test
     public void 앱이_닫혀_있어도_PC에서_고친_것을_옮기고_사본을_올린다() throws Exception {
         event("_sync_id", "a", "title", "견적", "dtstart", at("2026-12-24 14:00"), "dtend", at("2026-12-24 15:00"));
-        Calendars.read(c, new JSONObject(), Set.of());
+        Calendars.read(c, new JSONObject(), Set.of(), Set.of());
         Map<String, String> files = new HashMap<>();
         files.put("/journal/calendar/edits/1.json", edit("set", "all", "a", 0, set("견적 확정", at("2026-12-24 16:00"), at("2026-12-24 17:00"), false, null)).put("id", "1").put("at", 1).toString());
         files.put("/journal/calendar/edits/2.json", edit("set", "all", "없는 일정", 0, set("사라진 것", at("2026-12-24 16:00"), at("2026-12-24 17:00"), false, null)).put("id", "2").put("at", 2).toString());
@@ -444,5 +444,38 @@ public class CalendarsTest {
         assertNotEquals(was, Calendars.sha(ics()));
         SyncWorker.pull(c);
         assertEquals(1, up.size());
+    }
+
+    @Test
+    public void 감춘_계정의_캘린더는_읽지도_올리지도_않는다() throws Exception {
+        event("_sync_id", "a", "title", "견적", "dtstart", at("2026-12-24 14:00"), "dtend", at("2026-12-24 15:00"));
+        String id = cal(1).id;
+        assertEquals(3, Calendars.read(c, new JSONObject(), Set.of(), Set.of()).length());
+        // 두 계정이 함께 쓰는 캘린더는 남은 계정의 것으로 나온다
+        cal(9, "com.google", "you@example.com", "me@example.com", "함께 쓰는 것", 0xff4a7fd4, 700, 1);
+        assertEquals("me@example.com", cal(1).account);
+        assertEquals("you@example.com", Calendars.list(c, Set.of("me@example.com")).stream().filter(x -> x.id.equals(id)).findFirst().get().account);
+        assertEquals(1, db.delete("calendars", "_id=?", new String[] {"9"}));
+        // 휴일 캘린더는 두 계정이 함께 보므로 남은 계정의 것으로 나온다
+        assertEquals(List.of("", "you@example.com"), Calendars.list(c, Set.of("me@example.com")).stream().map(x -> x.account).toList());
+        assertEquals(2, Calendars.list(c, Set.of("")).size());
+
+        // PC에서 감추면 앱을 열지 않아도 그만 올리고, 다시 켜면 바뀌지 않았어도 올린다
+        JSONObject feed = new JSONObject().put("id", id);
+        JSONObject off = new JSONObject().put("accounts", new JSONArray().put(new JSONObject().put("id", "me@example.com").put("off", true))).put("feeds", new JSONArray().put(feed.put("deleted", true)));
+        Calendars.away(c, off);
+        assertEquals(Set.of("me@example.com"), Reminders.prefs(c).getStringSet("calOff", null));
+        assertNotEquals("", new JSONObject(Reminders.prefs(c).getString("calMarks", "")).getString(id));
+        feed.remove("deleted");
+        Calendars.away(c, new JSONObject().put("accounts", new JSONArray().put(new JSONObject().put("id", "me@example.com"))).put("feeds", new JSONArray().put(feed)));
+        assertEquals(Set.of(), Reminders.prefs(c).getStringSet("calOff", null));
+        JSONObject marks = new JSONObject(Reminders.prefs(c).getString("calMarks", ""));
+        assertEquals("", marks.getString(id));
+        // 목록에서 직접 뺀 캘린더는 계정을 다시 켜도 올리지 않는다
+        assertFalse(marks.has(cal(2).id) && marks.getString(cal(2).id).isEmpty());
+        // 휴대폰에만 있는 캘린더의 계정은 나누는 자리에 말로 적혀 있다
+        Calendars.away(c, new JSONObject().put("accounts", new JSONArray().put(new JSONObject().put("id", "휴대폰에만 있는 캘린더").put("off", true))));
+        assertEquals(Set.of(""), Reminders.prefs(c).getStringSet("calOff", null));
+        assertEquals(2, Calendars.read(c, new JSONObject(), Set.of(), Set.of("")).length());
     }
 }

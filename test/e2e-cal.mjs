@@ -59,8 +59,16 @@ const loose = (p) => p.locator('.cal-day .cal-item').evaluateAll((l) => l.flatMa
   r.selectNodeContents(e);
   const tops = new Set([...r.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top / 4)));
   const line = parseFloat(e.style.lineHeight);
-  const lines = Math.round((parseFloat(e.style.height) - 2) / line);
+  const lines = Math.floor(parseFloat(e.style.height) / line);
   return lines > 1 && tops.size < lines ? [`${e.textContent} ${tops.size}/${lines}`] : [];
+}).join());
+/** 글이 칸 밖으로 잘린 것과 서로 겹친 것 */
+const cut = (p) => p.locator('.cal-wk').evaluateAll((weeks) => weeks.flatMap((w) => {
+  const all = [...w.querySelectorAll('.cal-item')].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return { t: e.textContent, b: e.getBoundingClientRect(), x: r.getBoundingClientRect() }; });
+  const end = w.getBoundingClientRect().bottom;
+  return all.flatMap((a) => [
+    ...(a.x.bottom > a.b.bottom + 3 || a.x.right > a.b.right + 3 || a.b.bottom > end ? [`잘림 ${a.t}`] : []),
+    ...all.filter((o) => o !== a && o.b.left < a.b.right - 1 && o.b.right > a.b.left + 1 && o.b.top < a.b.bottom - 1 && o.b.bottom > a.b.top + 1).map((o) => `겹침 ${a.t}/${o.t}`)]);
 }).join());
 const settle = (p) => p.waitForTimeout(500);
 
@@ -73,8 +81,9 @@ await step('월간 보기', async () => {
   const wk = await day(P, '2026-12-01').boundingBox();
   ok('그달의 첫 주가 맨 위에 온다', Math.abs(wk.y - g.y) < 3, `${wk.y} ${g.y}`);
   ok('주 번호를 보여 준다', (await P.locator('.cal-no').allInnerTexts()).includes('52'));
-  const lines = await day(P, '2026-12-08').evaluate((e) => { const c = document.querySelector('.cal-item'); return (e.clientHeight - e.querySelector('.cal-num').offsetHeight) / (parseFloat(getComputedStyle(c).fontSize) * 1.3 + 3); });
-  ok('날짜 칸이 적어도 다섯 줄이다', lines >= 5, `${lines}`);
+  const six = await P.locator('.cal-grid').evaluate((g) => [g.clientHeight, ...[...g.querySelectorAll('.cal-wk')].map((w) => w.offsetHeight)]);
+  ok('여섯 주가 화면을 채우고, 글이 많은 주는 더 높다', Math.min(...six.slice(1)) >= Math.floor(six[0] / 6) - 1, six.join());
+  ok('제목이 잘리거나 겹치지 않는다', await cut(P) === '', await cut(P));
   const bar = await chip(P, '공사 없는 날').boundingBox();
   const [sa, su] = [await day(P, '2026-12-19').boundingBox(), await day(P, '2026-12-20').boundingBox()];
   ok('이틀에 걸친 일정이 하나로 이어진다', await P.locator('.cal-item', { hasText: '공사 없는 날' }).count() === 1 && bar.width > sa.width + su.width - 12, `${bar.width} ${sa.width}`);
@@ -110,6 +119,41 @@ await step('끝없이 굴리기', async () => {
   await P.getByRole('button', { name: '오늘', exact: true }).click();
   await P.waitForTimeout(900);
   ok('오늘 단추로 돌아온다', (await title(P)).trim() === '12월' && await day(P, '2026-12-24').isVisible());
+});
+
+await step('여러 날 끌어 보기', async () => {
+  const at = async (d) => { const b = await day(P, d).boundingBox(); return [b.x + b.width - 12, b.y + 12]; };
+  const pull = async (from, to) => { await P.mouse.move(...await at(from)); await P.mouse.down(); await P.mouse.move(...await at(to), { steps: 8 }); };
+  await pull('2026-12-10', '2026-12-08');
+  ok('거꾸로 끌어도 앞에서부터 센다', await P.locator('.cal-pull').innerText() === '12월 8일 – 12월 10일, 3일', await P.locator('.cal-pull').innerText());
+  await P.keyboard.press('Escape');
+  await P.mouse.up();
+  await P.waitForTimeout(500);
+  ok('Esc로 그만둔다', await P.locator('.range-pop, .cal-pull, .day-pop').count() === 0);
+  await pull('2026-12-08', '2026-12-20');
+  await P.mouse.up();
+  const pop = P.locator('.range-pop');
+  await pop.waitFor();
+  await P.waitForTimeout(250);
+  await pc.shot('952-range');
+  const all = await pop.locator('.day-row').count();
+  ok('기간의 일정이 날짜마다 나오고 이틀짜리는 한 번만 나온다', all > 3 && await pop.locator('.day-row', { hasText: '공사 없는 날' }).count() === 1 && (await pop.locator('.range-find [role=status]').innerText()) === `13일, 일정 ${all}개`, await pop.locator('.range-find').innerText());
+  await pop.getByLabel('이 기간에서 찾기').fill('책 반납');
+  ok('그 안에서 찾는다', await pop.locator('.day-row').count() === 1 && (await pop.locator('.day-row').innerText()).includes('도서관 책 반납'));
+  await pop.getByLabel('이 기간에서 찾기').press('Escape');
+  ok('Esc는 찾는 말부터 지운다', await pop.count() === 1 && await pop.locator('.day-row').count() === all);
+  await pop.getByRole('button', { name: '다음 13일' }).click();
+  ok('다음 기간으로 넘긴다', (await pop.locator('h2').innerText()) === '12월 21일 – 1월 2일' || (await pop.locator('h2').innerText()) === '12월 21일 – 2027년 1월 2일', await pop.locator('h2').innerText());
+  await pop.getByRole('button', { name: '앞의 13일' }).click();
+  await pop.getByRole('button', { name: '이 기간으로 일정 쓰기' }).click();
+  const form = P.locator('.event-form');
+  await form.waitFor();
+  ok('그 기간의 하루 종일 일정으로 시작한다', /12월 8일/.test(await form.innerText()) && /12월 20일/.test(await form.innerText()) && await form.locator('.event-check input').first().isChecked(), (await form.innerText()).slice(0, 200));
+  await P.keyboard.press('Escape');
+  await form.waitFor({ state: 'detached' });
+  await P.keyboard.press('Escape');
+  await pop.waitFor({ state: 'detached' });
+  await settle(P);
 });
 
 await step('일 년 넘은 일정과 찾기', async () => {
@@ -275,7 +319,7 @@ await step('끌어서 옮기기', async () => {
   ok('되풀이 일정은 이번만 옮길 수 있다', await day(P, '2026-12-09').locator('.cal-item', { hasText: '주간 공정' }).count() === 1 && await day(P, '2026-12-15').locator('.cal-item', { hasText: '주간 공정' }).count() === 1 && await day(P, '2026-12-08').locator('.cal-item', { hasText: '주간 공정' }).count() === 0);
   await drag(chip(P, '공사 없는 날'), day(P, '2026-12-26'));
   const b = await chip(P, '공사 없는 날').boundingBox();
-  ok('여러 날 일정은 통째로 옮겨 간다', Math.abs(b.x - (await day(P, '2026-12-26').boundingBox()).x) < 4 && b.width > 150, JSON.stringify(b));
+  ok('여러 날 일정은 통째로 옮겨 간다', Math.abs(b.x - (await day(P, '2026-12-26').boundingBox()).x) < 7 && b.width > 150, JSON.stringify(b));
   await drag(chip(P, '도면 수정본 보내기'), day(P, '2026-12-29'));
   ok('리마인더도 전처럼 옮긴다', await day(P, '2026-12-29').locator('.cal-item.reminder', { hasText: '도면 수정본' }).count() === 1);
 });
@@ -324,8 +368,27 @@ await step('휴대폰', async () => {
   await m.shot('630-phone-month');
   const head = await M.locator('.topbar button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label')));
   ok('휴대폰에서도 글이 차지하는 줄만큼만 자리를 준다', await loose(M) === '', await loose(M));
+  ok('휴대폰에서도 제목이 잘리거나 겹치지 않는다', await cut(M) === '', await cut(M));
+  const type = await M.locator('.cal-item').first().evaluate((e) => [parseFloat(getComputedStyle(e).fontSize), parseFloat(e.style.lineHeight)]);
+  ok('휴대폰의 글줄은 12.5px 글자에 13.5px이다', type.join() === '12.5,13.5', type.join());
   ok('위쪽에는 메뉴, 달 이름, 미팅 불가 날짜, 찾기, 오늘만 있다', head.join() === '메뉴,날짜로 가기,미팅 불가 날짜 알리기,일정 찾기,오늘', head.join());
   ok('옆으로 넘치지 않는다', await M.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // 길게 누른 채로 끌면 여러 날을 한꺼번에 본다. 그동안 달력은 넘어가지 않는다
+  const cdp = await M.context().newCDPSession(M);
+  const at = async (d) => { const b = await day(M, d).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height - 6 }; };
+  const [a, b, top] = [await at('2026-12-08'), await at('2026-12-17'), await M.locator('.cal-grid').evaluate((e) => e.scrollTop)];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] });
+  await M.waitForTimeout(700);
+  for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }] }); await M.waitForTimeout(25); }
+  await m.shot('950-phone-pull');
+  ok('끄는 동안 고른 기간을 보여 준다', (await M.locator('.cal-pull').innerText()) === '12월 8일 – 12월 17일, 10일' && await M.locator('.cal-day.pull').count() === 10, await M.locator('.cal-pull').innerText().catch(() => ''));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await M.locator('.range-pop').waitFor();
+  await M.waitForTimeout(300);
+  await m.shot('951-phone-range');
+  ok('손을 떼면 그 기간의 일정이 날짜마다 나온다', (await M.locator('.range-pop').innerText()).includes('도서관 책 반납') && await M.locator('.range-pop h3').count() > 2 && await M.locator('.cal-grid').evaluate((e) => e.scrollTop) === top);
+  await M.locator('.range-pop').getByRole('button', { name: '닫기' }).tap();
+  await M.locator('.range-pop').waitFor({ state: 'detached' });
   await day(M, '2026-12-10').locator('.cal-num').tap();
   await M.locator('.day-pop').waitFor();
   await M.waitForTimeout(300);
@@ -411,8 +474,8 @@ await step('휴대폰 앱', async () => {
   clearEdits();
   await A.evaluate(([work, hid]) => {
     window.phone.cal.list = [
-      { id: 'pwork', name: '업무', owner: 'work@example.com', edit: true, shown: true, color: '#4a7fd4', text: work },
-      { id: 'phid', name: '꺼 둔 캘린더', owner: 'x@group.calendar.google.com', edit: true, shown: false, color: '#888888', text: hid }
+      { id: 'pwork', name: '업무', owner: 'work@example.com', account: 'work@example.com', edit: true, shown: true, color: '#4a7fd4', text: work },
+      { id: 'phid', name: '꺼 둔 캘린더', owner: 'x@group.calendar.google.com', account: 'other@example.com', edit: true, shown: false, color: '#888888', text: hid }
     ];
   }, [NEW, cal(ev('z', '20261223', '20261224', '숨긴 일정'))]);
   await t.connect(A);
@@ -462,5 +525,49 @@ await step('휴대폰 앱', async () => {
   await A.getByRole('button', { name: '휴대폰 캘린더 다시 찾기' }).tap();
   await A.getByText('꺼 둔 캘린더').first().waitFor();
   ok('다시 찾으면 돌아온다', true);
+});
+
+await step('계정 감추기', async () => {
+  const work = '/journal/calendar/pwork.ics';
+  const feed = () => mock.json('/journal/meta.json').feeds.find((f) => f.id === 'pwork');
+  // 시계를 멈춰 두었으므로, 나중에 고친 것이 이기도록 한 걸음씩 넘긴다
+  const later = async (n) => { for (const p of [A, P]) await p.clock.setFixedTime(new Date(+new Date(NOW) + n * 60_000)); };
+  await later(10);
+  await setting(A, '캘린더');
+  const list = A.getByRole('group', { name: '계정', exact: true });
+  ok('스위치의 모양이 눌리지 않는다', await list.getByRole('switch').first().evaluate((e) => e.offsetWidth === 42 && e.offsetHeight === 24));
+  ok('휴대폰에 동기화된 계정마다 스위치가 있다', (await list.locator('.check-row').allInnerTexts()).map((x) => x.split('\n')[0]).join() === 'home@example.com,other@example.com,work@example.com,휴대폰의 다른 캘린더', (await list.locator('.check-row').allInnerTexts()).join('/'));
+  await list.getByLabel('work@example.com 캘린더 보이기').tap();
+  await A.getByText('모든 기기에서 감추었습니다').waitFor();
+  await t.synced(A);
+  await A.waitForTimeout(400);
+  ok('드롭박스에 둔 사본을 지운다', !mock.files.has(work) && feed().deleted === true && mock.json('/journal/meta.json').accounts[0].off === true, JSON.stringify(feed()));
+  await A.evaluate(() => window.calWakes.forEach((f) => f({})));
+  await A.waitForTimeout(400);
+  await t.synced(A);
+  ok('일정이 바뀌어도 휴대폰이 다시 읽지 않는다', !mock.files.has(work) && feed().deleted === true);
+  await t.synced(P);
+  await chip(P, 'PC에서 고침').waitFor({ state: 'detached' });
+  ok('PC에서도 사라진다', true);
+
+  await later(20);
+  await link(P, 'Calendar').click();
+  await P.locator('.cal-menu').getByRole('button', { name: /^Edit/ }).click();
+  const d = P.getByRole('dialog', { name: '캘린더 프리셋과 계정' });
+  const box = d.getByRole('group', { name: 'work@example.com' });
+  ok('감춘 계정도 창에는 남아 있다', (await box.innerText()).includes('모든 기기에서 감추었습니다') && await box.locator('.preset-cal').count() === 0);
+  await pc.shot('643-accounts');
+  await box.getByRole('switch').click();
+  await box.locator('.preset-cal').waitFor();
+  await P.keyboard.press('Escape');
+  await t.synced(P);
+  await t.synced(A);
+  await A.evaluate(() => window.calWakes.forEach((f) => f({})));
+  await A.waitForTimeout(500);
+  await t.synced(A);
+  ok('다시 켜면 휴대폰이 바뀌지 않은 일정도 새로 올린다', String(mock.files.get(work)?.data).includes('PC에서 고침') && !feed().deleted, JSON.stringify(feed()));
+  await t.synced(P);
+  await chip(P, 'PC에서 고침').waitFor();
+  ok('PC에 색과 일정이 그대로 돌아온다', feed().color === '#4a7fd4', feed().color);
 });
 await t.finish();

@@ -94,6 +94,8 @@ await step('휴대폰', async () => {
   await m.shot('busy-phone-head');
   await Q.getByRole('button', { name: '미팅 불가 날짜 알리기' }).tap();
   await Q.locator('.busy-bar').waitFor();
+  // '드롭박스에 연결했습니다'가 아래쪽 날짜를 가리지 않을 때까지 기다린다
+  await Q.locator('.toast').first().waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
   const top = async () => (await day(Q, '2026-12-28').boundingBox()).y;
   const was = await top();
   for (const k of ['2026-12-28', '2026-12-30', '2026-12-31']) await Q.touchscreen.tap(...await mid(day(Q, k)));

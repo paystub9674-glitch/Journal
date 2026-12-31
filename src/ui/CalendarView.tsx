@@ -1,7 +1,7 @@
 import {
   BellPlus, CalendarDays, CalendarPlus, CalendarRange, CalendarX2, ClipboardList, CopyPlus, FileText, PanelRightClose, PanelRightOpen, Pencil, Search, Trash2, X, type LucideIcon
 } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { calendarItems, daysBetween, type CalItem } from '../core/calendar';
 import { addDays, dayKey, sameTime } from '../core/dates';
@@ -23,6 +23,7 @@ import { EventEditor, EventView, type Draft } from './EventSheet';
 import { moveEvent } from './events';
 import { dayTitle, Months, type Calendar } from './Months';
 import { Popover, PopButton } from './Popover';
+import { RangePop } from './RangePop';
 import { eventItem, noteItem, onCalendar, shelve } from './shelf';
 import { openSpot, rightClick, type At } from './spot';
 import { Years } from './Years';
@@ -79,6 +80,8 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   const [day, setDay] = useState(today);
   /** 고른 날의 일을 창으로 보여 주는지 */
   const [sheet, setSheet] = useState(false);
+  /** 끌어서 고른 여러 날의 일정을 창으로 보여 주는 중이면 그 첫날과 끝날 */
+  const [spanOf, setSpanOf] = useState<[string, string] | null>(null);
   const [month, setMonth] = useState(today.slice(0, 7));
   /** 일정을 셈해 둔 기간. 굴려서 끝에 가까워지면 넓힌다. */
   const [span, setSpan] = useState(() => ({ from: addDays(today, -400), to: addDays(today, 800) }));
@@ -167,7 +170,8 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
   };
   /** 새 일정을 넣을 캘린더. 지난번에 고른 것, 없으면 보이는 것부터 */
   const target = () => (writable.find((f) => f.id === last) ?? writable.find((f) => on(f.id)) ?? writable[0]).id;
-  const write = (date: string) => writable.length > 0 && setDraft({ date, feed: target() });
+  const write = (date: string, last?: string) => writable.length > 0 && setDraft({ date, last, feed: target() });
+  const itemsOf = useCallback((d: string) => byDay.get(d) ?? [], [byDay]);
   const edit = (e: FeedEvent) => { setCard(null); setDraft({ event: e, date: e.date, feed: e.feed.id }); };
   const copy = (e: FeedEvent) => { setCard(null); setDraft({ from: e, date: e.date, feed: canEdit(e.feed) ? e.feed.id : target() }); };
   const look = (e: FeedEvent) => setCard(e);
@@ -271,6 +275,7 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
     else if (card) setCard(null);
     else if (q !== null) setQ(null);
     else if (sheet) setSheet(false);
+    else if (spanOf) setSpanOf(null);
     else if (marking) busyDays.stop();
     else return false;
     return true;
@@ -326,11 +331,12 @@ export function CalendarView({ phone, bar, openNote, remind, findNotes, writeFor
         ) : view === 'year' ? (
           <Years ref={cal} start={month} today={today} byDay={byDay} onYear={(y) => setMonth((m) => `${y}-${m.slice(5)}`)} pick={(m) => { setMonth(m); void setSettings({ calView: 'month' }); setDay(m === today.slice(0, 7) ? today : `${m}-01`); }} />
         ) : (
-          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, busy: marking && q === null ? busyDays.busy : null, mark: busyDays.mark, setMonth, span, setSpan, phone, grab, canDrag, openNote, pick, remind }} view={look} keys={free && !card && !sheet} write={writable.length ? write : undefined} setDay={setDay} menu={menu} />
+          <Months ref={cal} start={month === day.slice(0, 7) ? day : `${month}-01`} {...{ byDay, today, day, month, over, busy: marking && q === null ? busyDays.busy : null, mark: busyDays.mark, setMonth, span, setSpan, phone, grab, canDrag, openNote, pick, remind, range: (a: string, b: string) => { setDay(a); setSpanOf([a, b]); } }} view={look} keys={free && !card && !sheet && !spanOf} write={writable.length ? write : undefined} setDay={setDay} menu={menu} />
         )}
       </div>
       {side && <section className="cal-side" aria-label="고른 날" onContextMenu={menu}>{panel}</section>}
       {sheet && q === null && <DayPop day={day} today={today} items={byDay.get(day) ?? []} page={full} keys={free && !card} go={(d) => { setDay(d); cal.current?.reveal?.(d); }} openNote={openNote} view={look} edit={edit} add={writable.length ? write : undefined} remind={remind} menu={menu} close={() => smooth('fade', () => setSheet(false))} />}
+      {spanOf && q === null && <RangePop range={spanOf} today={today} of={itemsOf} page={full} go={(a, b) => { setDay(a); setSpanOf([a, b]); cal.current?.reveal?.(a); }} view={look} openNote={openNote} add={writable.length ? write : undefined} remind={remind} menu={menu} close={() => smooth('fade', () => setSpanOf(null))} />}
       {asking && <Popover anchor={asking.el} label="되풀이되는 것 옮기기" onClose={() => setAsking(null)}>{asking.menu(() => setAsking(null))}</Popover>}
       {card && <EventView e={card} edit={edit} copy={writable.length ? copy : undefined} close={() => smooth('fade', () => setCard(null))} page={full} keys={free} openNote={openNote} write={writeFor} />}
       {making && marking && <BusySheet days={busyDays} today={today} close={() => setMaking(false)} />}

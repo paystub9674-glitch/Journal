@@ -7,7 +7,7 @@ export {
   type State, type Toast
 } from './store/state';
 export { bring, complete } from './store/disk';
-export { beginEditing, listVersions, readVersion, restoreVersion, allLogs, setDeviceName, searchLost, bringBack } from './store/history';
+export { beginEditing, listVersions, readVersion, restoreVersion, allLogs, setDeviceName, searchLost, bringBack, lookMissing, peekLost } from './store/history';
 export {
   addNote, addNotes, keepTagged, keepTagsToFolders, patchNotes, setTitle, setContent, setReadOnly, forkCopy, placeNotes, setColor, setPinned, placeIn, moveToFolder, isAway,
   awayFolder, putAway, takeOut, setFav, setUnseen, setNoWeb, setTrashed, deleteForever, holdNote, finishEditing, openDiary, putLedger
@@ -15,7 +15,7 @@ export {
 export { setReminder, remindNotes, clearReminder, acknowledge, snooze, moveBell, setFiredHandler } from './store/bells';
 export { setFinder, setOpenHandler, setSearchHandler, setGoHandler, setPairHandler } from './store/phone';
 export { setSort, addFolder, ensureFolder, labelFolder, renameFolder, canNest, nestFolder, nestFolders, orderFolder, removeFolders, mergeFolders, keptIn, allowFolders, setKeep, addTag, renameTag, removeTag, tagNotes } from './store/folders';
-export { putFeed, editPresets, removeFeed, saveFeed, readPhone, connectPhone, changeEvent, setTidy } from './store/feeds';
+export { putFeed, editPresets, removeFeed, saveFeed, readPhone, connectPhone, showAccount, changeEvent, setTidy } from './store/feeds';
 export { attach, addPaper, giveAttachment, saveInk, rescueInk, readInk, setDerived, learnHand, clearHand, saveSymbols, removeSymbols, saveTune, dropUnused, readAttachment } from './store/files';
 export { setWeb, savePage, dropPage, readPage, hideWeb, showWeb, unlinked, dropUnlinked, addKeywords, removeKeyword, addAutoKeywords, linkNotes, unlinkNotes, tieEvent, untieEvent, healTie, moveTies, answer, mergeNotes } from './store/links';
 export { clearAsked, acceptAsked, denyAsked, undoAsked, askedList, isLight } from './store/asked';
