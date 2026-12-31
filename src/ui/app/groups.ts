@@ -109,11 +109,9 @@ export function foldersIn(folders: FolderDef[], notes: Note[], section: Section)
     .map((f) => ({ f, n: notes.filter((x) => x.folderId === f.id && placeOf(x, new Set([f.id])) === 'folder').length }));
 }
 
-/** 목록의 제목. page: 업무위키의 쪽 이름까지 적는다 */
-export function titleOf({ meta, section, needle, filters, within }: Pick<Seen, 'meta' | 'section' | 'needle' | 'filters' | 'within'>, page: boolean): string {
-  return within ? `고른 메모 ${within.length}개에서 ${needle ? `‘${needle}’ ` : ''}찾기`
-    : needle ? `‘${needle}’ 찾기`
-    : filters.length ? '찾은 메모'
+/** 목록의 제목. 찾는 동안에도 그대로 두어 찾기 칸의 너비가 글자를 칠 때마다 달라지지 않게 한다. page: 업무위키의 쪽 이름까지 적는다 */
+export function titleOf({ meta, section, within }: Pick<Seen, 'meta' | 'section' | 'within'>, page: boolean): string {
+  return within ? `고른 메모 ${within.length}개에서 찾기`
     : section.k === 'folder' ? (meta.folders.find((f) => f.id === section.id)?.name ?? '폴더')
     : section.k === 'tag' ? `#${meta.tags.find((t) => t.id === section.id)?.name ?? ''}`
     : page && section.k === 'wiki' ? (TABS.find((t) => t.id === section.id)?.name ?? 'Wiki')

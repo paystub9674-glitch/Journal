@@ -65,7 +65,7 @@ await step('새 기기의 첫 동기화', async () => {
   mock.state.delay = slow();
   const q = await device({ viewport: { width: 1360, height: 860 } });
   const Q = q.page;
-  const status = Q.locator('.pane-note[role=status]');
+  const status = Q.locator('.pane-note[role=status]:not(.found-n)');
   const files = () => log.filter((p) => p.includes('/files/'));
   const single = () => log.filter((p) => p.includes('/notes/'));
   const at = Date.now();
@@ -169,8 +169,8 @@ await step('폴더 추가', async () => {
   ok('Inbox에는 폴더 추가가 없다', await P.locator('.topbar').getByRole('button', { name: '새 폴더' }).count() === 0);
   await P.locator('.side-head.root', { hasText: 'Notes' }).locator('.side-fold').click();
   const add = P.locator('.topbar').getByRole('button', { name: '새 폴더' });
-  const [a, b, c] = [await add.boundingBox(), await P.locator('.topbar').getByRole('button', { name: '새 메모' }).boundingBox(), await P.getByRole('button', { name: '정렬', exact: true }).boundingBox()];
-  ok('정렬 단추와 크기가 같고, 새 메모는 맨 오른쪽에 있다', a.x < c.x && b.x >= c.x + c.width - 1 && 1280 - b.x - b.width < 16 && a.width === c.width && a.height === c.height, JSON.stringify([a, b, c]));
+  const [a, b, c] = [await add.boundingBox(), await P.locator('.fab').boundingBox(), await P.getByRole('button', { name: '정렬', exact: true }).boundingBox()];
+  ok('정렬 단추와 크기가 같고, 새 메모는 오른쪽 아래에 있다', a.x < c.x && b.y > 600 && 1280 - b.x - b.width < 24 && a.width === c.width && a.height === c.height, JSON.stringify([a, b, c]));
   await add.click();
   await P.keyboard.type('2층 공사');
   await pc.shot('f3-folder');

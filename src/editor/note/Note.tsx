@@ -16,6 +16,7 @@ import {
   readPage, dropUnlinked, setTrashed, setSettings, awayFolder
 } from '../../core/store';
 import { Fence } from '../../ui/Fence';
+import { ScrollThumb } from '../../ui/ScrollThumb';
 import { deriveAll } from '../../sheet/derive';
 import { fromDrawing, type OldDrawing } from '../../sheet/ink';
 import { AskSketch } from '../../sheet/AskSketch';
@@ -155,6 +156,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
   /** 손가락으로 긴 글을 고르는 중 */
   const [choosing, setChoosing] = useState<Choosing | null>(null);
   /** 여백에서 누르기 시작한 자리. 글을 끌어 고르다가 여백에서 손을 떼면 여백을 누른 것으로 알려 오므로 가려낸다 */
+  const scroller = useRef<HTMLDivElement>(null);
   const margin = useRef<{ x: number; y: number } | null>(null);
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
   const [past, setPast] = useState(false);
@@ -519,7 +521,8 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
         {editor && fingers && !choosing && (fixed || !tools) && <div className="picked-tools" role="toolbar" aria-label="고른 글"><PickedTools editor={editor} more={() => setChoosing('from')} /></div>}
         {editor && choosing && <ChooseBar key={choosing} editor={editor} how={choosing} close={() => setChoosing(null)} />}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} swap={swapping && !fixed} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
-        <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onPointerDown={(e) => { margin.current = e.target === e.currentTarget ? { x: e.clientX, y: e.clientY } : null; }}
+        <ScrollThumb of={scroller} />
+        <div className="editor-scroll" ref={scroller} data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onPointerDown={(e) => { margin.current = e.target === e.currentTarget ? { x: e.clientX, y: e.clientY } : null; }}
           onClick={(e) => { const m = margin.current; if (m && e.target === e.currentTarget && !fixed && Math.hypot(e.clientX - m.x, e.clientY - m.y) < 6) editor?.commands.focus('end'); }}>
           {fork && !note.trashed && <ForkBar fork={fork} id={id} open={() => void flush().then(() => setComparing([fork.note.id, fork.copy.id]))} />}
           <Marks note={note} />

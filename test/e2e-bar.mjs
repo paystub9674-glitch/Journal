@@ -85,10 +85,10 @@ await step('PC', async () => {
   ok('계층형에서도 닫기는 왼쪽 화살표다', await top.getByRole('button', { name: '닫기' }).locator('.lucide-arrow-left').count() === 1 && await top.locator('.lucide-x').count() === 0);
   const place = top.locator('.place');
   const apart = await P.evaluate(() => {
-    const l = [...document.querySelectorAll('.bar-note button'), document.querySelector('.topbar .new-note')].map((e) => e.getBoundingClientRect());
+    const l = [...document.querySelectorAll('.bar-note button'), document.querySelector('.topbar > .view-switch button')].map((e) => e.getBoundingClientRect());
     return l.every((r, i) => !i || r.left >= l[i - 1].right - 0.5) && l.slice(0, -1).every((r) => r.width >= 30);
   });
-  ok('메모의 단추가 서로도, 새 메모와도 겹치지 않는다', apart);
+  ok('메모의 단추가 서로도, 보기 방식과도 겹치지 않는다', apart);
   await P.setViewportSize({ width: 1840, height: 800 });
   await P.waitForTimeout(200);
   ok('자리가 있으면 폴더 이름을 끝까지 적는다', (await place.innerText()).replace(/\s+/g, ' ') === 'Notes / 별관 8층 회의실 가벽 공사 / 아주 깊은 곳의 도면 모음' && !(await cut(place.locator('span').last())), await place.innerText());
@@ -136,7 +136,7 @@ await step('눕힌 휴대폰', async () => {
   const M = m.page;
   await t.connect(M); await t.synced(M);
   await M.waitForTimeout(200);
-  const at = await M.locator('.new-note').evaluate((e) => { const r = e.getBoundingClientRect(), s = e.querySelector('svg').getBoundingClientRect(); return [s.left + s.width / 2 - r.left - r.width / 2, s.top + s.height / 2 - r.top - r.height / 2, r.width]; });
+  const at = await M.locator('.fab').evaluate((e) => { const r = e.getBoundingClientRect(), s = e.querySelector('svg').getBoundingClientRect(); return [s.left + s.width / 2 - r.left - r.width / 2, s.top + s.height / 2 - r.top - r.height / 2, r.width]; });
   ok('새 메모의 +가 네모의 한가운데에 있다', Math.abs(at[0]) < 0.6 && Math.abs(at[1]) < 0.6, at.join());
   await m.shot('708-lying');
   await m.ctx.close();

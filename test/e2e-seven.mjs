@@ -61,7 +61,9 @@ await step('옆으로 밀기', async () => {
   await slide(ph, card('회의록'), 170);
   await t.synced(M);
   ok('오른쪽으로 밀어도 Archive로 간다', note('b').archived && await card('회의록').count() === 0);
-  ok('밀어서 옮긴 것은 알리지 않는다', await M.locator('.toast', { hasText: '되돌리기' }).count() === 0);
+  ok('밀어서 옮긴 것도 이름을 대고 되돌릴 수 있게 알린다', (await M.locator('.toast').last().innerText()).replace(/\s+/g, ' ') === '‘회의록’을 보관했습니다 되돌리기', await M.locator('.toast').last().innerText());
+  await slide(ph, M.locator('.toast').last(), -150);
+  await M.locator('.toast').waitFor({ state: 'detached' });
   await slide(ph, card('남는 메모'), 50);
   ok('조금만 밀면 제자리로 돌아오고 열리지 않는다', note('e').folderId === null && await card('남는 메모').count() === 1 && await editor.count() === 0 && await M.locator('.slide-under').count() === 0 && !(await card('남는 메모').getAttribute('style')));
 });

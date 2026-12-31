@@ -952,7 +952,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     }
   };
 
-  const heading = titleOf({ meta, section, needle, filters, within }, !!wiki && phone);
+  const heading = titleOf({ meta, section, within }, !!wiki && phone);
 
   const trash = section.k === 'trash';
   const canCreate = !trash && section.k !== 'archive' && section.k !== 'favourite' && !own;
@@ -960,7 +960,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const showFolder = section.k !== 'folder' || searching;
 
   const list = (
-    <NoteList groups={groups} view={view} plain={view === 'split' || stacked} picked={picked} active={dual ? panes[0]?.id : view === 'split' ? open?.id : undefined} click={click} press={press} openNote={openNote} menu={noteSpot} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
+    <NoteList groups={groups} view={view} plain={view === 'split' || stacked} picked={picked} active={dual ? panes[0]?.id : view === 'split' ? open?.id : undefined} click={click} press={press} openNote={openNote} menu={noteSpot} showFolder={showFolder} home={section.k === 'folder' && !searching ? section.id : undefined} sort={sorted} movable={movable} resetKey={`${JSON.stringify([section, filters, within])}${needle}`}
       extra={kids.length ? <FolderRows list={kids} go={(id) => go({ k: 'folder', id })} picks={room ? undefined : picksOf('list')} start={() => { if (!phone) setShowSide(true); else if (!halves) setDrawer(true); }} /> : found && <WikiHits hits={found.docs} records={found.recs} words={words} go={goWiki} openRecord={setRecord} />} />
   );
 
@@ -1007,9 +1007,6 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   const emptyTrash = trash && total > 0 && !searching && (
     <button type="button" className="btn ghost" onClick={() => window.confirm(`Deleted의 메모 ${total}개를 완전히 지울까요? 앱에서는 되돌릴 수 없습니다.`) && void deleteForever(groups[0].notes.map((n) => n.id))}>Deleted 비우기</button>
   );
-  const newNote = canCreate && !phone && !tablet && (
-    <button type="button" className="btn new-note" onClick={() => void create('text')} aria-label="새 메모" title={`새 메모 (${isNative || matchMedia('(display-mode: standalone)').matches ? 'Ctrl+N' : 'Alt+N'})`}><Plus size={18} />{!rail && <span className="wide">새 메모</span>}</button>
-  );
   /** 폴더를 열어 두었을 때 그 안에 폴더를 더한다 */
   const newFolder = section.k === 'folder' && !room && !searching && (!dual || listing) && (
     <PopButton label="새 폴더" icon={<FolderPlus size={19} />}>{(close) => <NewFolder done={(name) => { close(); if (name) void addFolder(name, section.id); }} />}</PopButton>
@@ -1030,11 +1027,11 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       <button type="button" key={v} className={`icon${view === v ? ' on' : ''}`} onClick={() => setView(v)} aria-pressed={view === v} aria-label={label} title={label}><I size={19} /></button>
     ))}
   </div>;
-  /** 오른쪽 아래의 새로 쓰기 단추. 태블릿에서는 늘 두고, 펜으로 그리기도 함께 둔다. */
-  const fab = canCreate && !picked.size && !chosenFolders && (tablet ? aside || !shown : phone && !shown) && (
+  /** 오른쪽 아래의 새로 쓰기 단추. 목록과 메모를 나란히 보면 목록 칸 안에 둔다. 태블릿에는 펜으로 그리기도 함께 둔다. */
+  const fab = canCreate && !picked.size && !chosenFolders && (aside || dual || !shown) && (
     <div className="fab-row">
       {tablet && <button type="button" className="fab small" onClick={() => void create('draw')} aria-label="새 스케치" title="펜으로 그리기"><Brush size={20} /></button>}
-      <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모" title="새 메모"><Plus size={26} /></button>
+      <button type="button" className="fab" onClick={() => void create('text')} aria-label="새 메모" title={phone || tablet ? '새 메모' : `새 메모 (${isNative || matchMedia('(display-mode: standalone)').matches ? 'Ctrl+N' : 'Alt+N'})`}><Plus size={26} /></button>
     </div>
   );
 
@@ -1067,7 +1064,6 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
           <h1>{heading}</h1>
           <span className="grow" />
           {emptyTrash}
-          {newNote}
         </div>
       )}
       {within && (
@@ -1075,13 +1071,14 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
           <span className="chip word">고른 메모 {within.length}개<button type="button" onClick={() => setWithin(null)} aria-label="고른 메모에서 찾기 끝내기" title="전체에서 찾기"><X size={14} /></button></span>
         </div>
       )}
+      {searching && !within && <p className="dim pane-note found-n" role="status">찾은 메모 {total.toLocaleString()}개</p>}
       {needle && !within && !trash && !lite && <button type="button" className="ask-row" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
       {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
       {trash && total > 0 && <p className="dim pane-note">{keepDays(meta) ? `Deleted에 넣은 지 ${keepText(keepDays(meta))}${josa(keepText(keepDays(meta)), '이')} 지난 메모는 완전히 지워집니다` : 'Deleted에 넣은 메모는 직접 지울 때까지 그대로 있습니다'}{!room && <button type="button" className="doc-link" onClick={() => setShowSettings('find')}>기간 바꾸기</button>}</p>}
       {held && <p className="pane-note" role="status">드롭박스에서 메모 {held.ids.length}개가 없어져 지우지 않고 두었습니다 <button type="button" className="doc-link" onClick={() => setHeldLater(0)}>정하기</button></p>}
       {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
       {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : list}
-      {aside && fab}
+      {(aside || dual) && fab}
       {view === 'list' && !phone && total > 0 && <OneGrip frame={frame} />}
     </div>
   );
@@ -1119,7 +1116,6 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
             {viewSwitch}
             {(!dual || listing) && sortMenu}
             <LoginButton openSettings={() => setShowSettings(true)} />
-            {topTitle && newNote}
           </>
         ) : (
           <>

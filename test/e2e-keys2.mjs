@@ -44,9 +44,9 @@ await step('준비', async () => {
 });
 
 await step('새 메모 단추', async () => {
-  const [b, w] = [await P.locator('.topbar .new-note').boundingBox(), 1360];
-  const right = await P.locator('.topbar button').evaluateAll((l) => Math.max(...l.filter((e) => !e.matches('.new-note')).map((e) => e.getBoundingClientRect().right)));
-  ok('새 메모 단추가 창의 오른쪽 위 구석에 있다', b.x >= right && w - b.x - b.width < 20, `${JSON.stringify(b)} ${right}`);
+  const one = P.getByRole('button', { name: '새 메모', exact: true });
+  const [b, v] = [await one.boundingBox(), P.viewportSize()];
+  ok('새 메모 단추는 오른쪽 아래 구석에 하나만 있다', await one.count() === 1 && v.width - b.x - b.width < 24 && v.height - b.y - b.height < 26, JSON.stringify(b));
   await pc.shot('910-top');
 });
 

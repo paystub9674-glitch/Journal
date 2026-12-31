@@ -226,18 +226,20 @@ export function headline(note: Note) {
 
 export const NoteRow = memo(function NoteRow({ note, showFolder, dense }: { note: Note; showFolder: boolean; dense: boolean }) {
   const { title, lines, photo, web } = headline(note);
+  /** 제목을 쓰지 않은 메모는 첫 줄을 제목처럼 꾸미지 않고 글만 보통 굵기로 두 줄까지 보인다 */
+  const bare = !note.title.trim();
   return (
     <>
       <div className="row-main">
-        <h3>
+        <h3 className={bare ? 'bare' : undefined}>
           {note.fav && <Star size={14} className="fav" aria-label="Favourite" />}
           {note.pinned && <Pin size={14} aria-label="고정됨" />}
           {note.readOnly && <BookOpenText size={14} aria-label="읽기 모드" />}
           {note.locked && <Lock size={14} aria-label="잠김" />}
-          <span>{title}</span>
+          <span>{bare && !note.locked ? [title, ...lines].join(' ') : title}</span>
         </h3>
         <CameBy note={note} />
-        {!note.locked && lines.length > 0 && <p className="snippet">{lines.join(' ')}</p>}
+        {!bare && !note.locked && lines.length > 0 && <p className="snippet">{lines.join(' ')}</p>}
         <Chips note={note} showFolder={showFolder && !dense} />
       </div>
       {photo ? <div className="row-thumb"><Thumb note={note} attId={photo} /></div> : (web?.thumb || awaits(web)) && <div className="row-thumb">{web!.thumb ? <img src={web!.thumb} alt="" draggable={false} /> : <Waiting id={note.id} />}</div>}

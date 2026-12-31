@@ -66,9 +66,9 @@ describe('폴더와 제목', () => {
     expect([foldersIn(meta.folders, l, { k: 'inbox' }), foldersIn([], [], { k: 'folder', id: '없음' })]).toEqual([[], []]);
   });
   it('지운 폴더나 태그를 보고 있어도 제목이 나온다', () => {
-    const t = (section: Section, o = {}, page = false) => titleOf({ meta, section, needle: '', filters: [], within: null, ...o }, page);
+    const t = (section: Section, o = {}, page = false) => titleOf({ meta, section, within: null, ...o }, page);
     expect([t({ k: 'folder', id: '현장' }), t({ k: 'folder', id: '없음' }), t({ k: 'tag', id: '없음' }), t({ k: 'trash' })]).toEqual(['현장', '폴더', '#', 'Deleted']);
-    expect([t({ k: 'inbox' }, { needle: '펌프' }), t({ k: 'inbox' }, { within: ['a'], needle: '펌프' }), t({ k: 'inbox' }, { filters: [{ k: 'list' }] })]).toEqual(['‘펌프’ 찾기', '고른 메모 1개에서 ‘펌프’ 찾기', '찾은 메모']);
+    expect(t({ k: 'inbox' }, { within: ['a'] })).toBe('고른 메모 1개에서 찾기');
     expect([t({ k: 'wiki', id: 'manual' }), t({ k: 'wiki', id: 'manual' }, {}, true)]).toEqual(['Wiki', '매뉴얼']);
   });
 });

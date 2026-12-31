@@ -71,3 +71,4 @@ fetch|node test/e2e-fetch.mjs $OUT
 mail|node test/e2e-mail.mjs $OUT
 twin|node test/e2e-twin.mjs $OUT
 aim|node test/e2e-aim.mjs $OUT
+scroll|node test/e2e-scroll.mjs $OUT

@@ -2,13 +2,14 @@
 import { Bell, Folder } from 'lucide-react';
 import { useRef, useState, useLayoutEffect, useEffect } from 'react';
 import { Fence } from '../Fence';
-import type { Note } from '../../core/model';
+import type { Note, SortKey } from '../../core/model';
 import type { ViewMode } from '../../core/store';
 import { useDrag, installTouchGuard, clickSuppressed } from '../dnd';
 import { pickFolder, pressFolder, type FolderPicks } from '../folderPick';
 import { rise, still, spots, glide, type Spots } from '../motion';
 import { PickBadge, HoverTools } from '../HoverTools';
 import { NoteCard, NoteRow } from '../NoteView';
+import { ScrollThumb } from '../ScrollThumb';
 import { useClip } from '../clip';
 import { rightClick, type At } from '../spot';
 import { folderSpot } from './FolderItems';
@@ -41,6 +42,8 @@ interface ListProps {
   home?: string;
   /** 끌어서 순서를 바꿀 수 있는지 */
   movable: boolean;
+  /** 굴림 막대를 잡고 있는 동안 옆에 보여 줄 때를 정한다 */
+  sort: SortKey;
   resetKey: string;
   /** 계층형이면 고정한 메모와 그 밖의 메모에 제목을 붙이지 않고 조금만 띄운다 */
   plain?: boolean;
@@ -51,7 +54,7 @@ interface ListProps {
   menu: (id: string, at: At, keyboard: boolean) => void;
 }
 
-export function NoteList({ groups, view, picked, active, click, press, openNote, menu, showFolder: always, home, movable, resetKey, plain, extra }: ListProps) {
+export function NoteList({ groups, view, picked, active, click, press, openNote, menu, showFolder: always, home, movable, sort, resetKey, plain, extra }: ListProps) {
   /** 목록형은 카드를 한 줄에 하나씩, 계층형은 납작한 줄로 늘어놓는다 */
   const cards = view === 'cards' || view === 'list';
   const box = useRef<HTMLDivElement>(null);
@@ -104,6 +107,18 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
     return () => io.disconnect();
   }, [limit, total]);
 
+  /** 막대를 잡고 있는 동안 맨 위에 보이는 메모가 언제 것인지 */
+  const say = () => {
+    const el = box.current!;
+    const top = el.getBoundingClientRect().top;
+    const at = [...el.querySelectorAll<HTMLElement>('article[data-id]')].find((a) => a.getBoundingClientRect().bottom > top + 24)?.dataset.id;
+    const n = at && groups.flatMap((g) => g.notes).find((x) => x.id === at);
+    if (!n) return '';
+    if (sort === 'title') return (n.title || n.text).trim().slice(0, 8);
+    const d = new Date(sort === 'edited' ? n.editedAt : n.createdAt);
+    return `${d.getFullYear()}년 ${d.getMonth() + 1}월${sort === 'manual' ? '' : ` ${d.getDate()}일`}`;
+  };
+
   let left = limit;
   const render = (n: Note) => {
     const showFolder = always || (!!home && n.folderId !== home);
@@ -123,6 +138,7 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
   };
 
   return (
+    <>
     <div className={`notes ${view}${view === 'list' ? ' one' : ''}`} ref={box} data-drag-scroll={movable || undefined}>
       {extra}
       {groups.map((g) => {
@@ -147,6 +163,8 @@ export function NoteList({ groups, view, picked, active, click, press, openNote,
       })}
       {total > limit && <div ref={more} className="more" />}
     </div>
+    <ScrollThumb of={box} part={() => (total ? Math.min(1, limit / total) : 1)} need={(f) => setLimit((n) => Math.max(n, Math.ceil(f * total)))} say={say} />
+    </>
   );
 }
 
