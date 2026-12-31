@@ -40,7 +40,7 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 
 - 이 저장소는 공개다. 메모 내용, 이름, 이메일, 직장, 계정, 비공개 주소, 토큰, 예약 작업 id, 다른 비공개 저장소의 이름을 코드, 시험, 커밋, 문서에 넣지 않는다. 시험에는 `example.com`과 지어낸 값만 쓴다.
 - 서명 열쇠(`android/app/journal.keystore`, `android/keystore.properties`)는 올리지 않고, 내용을 화면에 찍지 않는다. 열쇠가 바뀌면 지금 앱 위에 설치할 수 없다. `apk.sh`가 지문을 확인한다.
-- APK는 대화로만 전달한다. GitHub 릴리스에는 올리지 않는다.
+- APK는 대화로 전달하고 드롭박스 `/Journal/app`에 `journal-버전.apk`로도 넣는다(앱의 '새 버전 확인'이 거기서 찾는다). GitHub 릴리스에는 올리지 않는다.
 - 저장된 자료는 사용자만 볼 수 있어야 한다. 드롭박스 말고 다른 곳으로 보내지 않는다. 오류 기록과 `/Journal/claude` 사본에 제목, 토큰, 주소, 캘린더 계정, 필기 표본이 새지 않게 한다.
 - 돈이 드는 기능(Claude API 등)을 넣지 않는다.
 - AI가 있던 메모를 바꾸는 일은 모두 Proposal에서 확인받는다. 바로 하는 것은 새 메모 만들기뿐이다.
@@ -90,7 +90,7 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 4. 새 루트 파일이나 시험이 읽는 안드로이드 파일을 더했으면 `.dockerignore`에 `!`로 적는다. GitHub는 거기 적은 것만 가지고 만든다.
 5. 비밀값이 섞이지 않았는지 `git diff origin/main`을 훑고 `main`에 바로 푸시한다. 다른 가지와 태그는 올리지 않는다(태그는 403).
 6. `gh api repos/paystub9674-glitch/Journal/actions/runs`로 pages가 끝난 것을 보고 `e2e.sh live`.
-7. APK를 대화로 보내고, GitHub에서 릴리스를 만드는 링크를 안내한다.
+7. APK를 대화로 보내고 드롭박스 `/Journal/app`에 넣는다. 그 폴더의 다른 파일(`second.json`)은 건드리지 않는다. GitHub에서 릴리스를 만드는 링크를 안내한다.
 
 ## 겪은 실수
 

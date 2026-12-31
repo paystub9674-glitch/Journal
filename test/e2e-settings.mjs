@@ -46,6 +46,13 @@ await step('휴대폰의 설정', async () => {
   await M.keyboard.press('Escape');
   await d.locator('.settings-tabs').waitFor();
   await shot(M, 'set-m1');
+  // 이름과 그 설명은 한 덩어리로, 다른 갈래와는 떨어져 보여야 한다
+  const gap = await d.locator('.settings-tabs').evaluate((l) => {
+    const box = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+    const all = [...l.querySelectorAll('button .grow')].map((s) => [box([...s.childNodes].find((n) => n.nodeType === 3)), box(s.querySelector('small'))]);
+    return { near: Math.max(...all.map(([n, w]) => w.top - n.bottom)), far: Math.min(...all.slice(1).map(([n], i) => n.top - all[i][1].bottom)), lines: [...l.querySelectorAll('button')].filter((b) => parseFloat(getComputedStyle(b).borderBottomWidth) > 0).length, n: all.length };
+  });
+  ok('이름과 설명은 붙고, 갈래 사이는 넓게 벌어져 가는 줄로 나뉜다', gap.near <= 6 && gap.far >= 26 && gap.lines === gap.n - 1, JSON.stringify(gap));
   ok('뒤로 가면 목록이고, 한 번 더 뒤로 가면 닫힌다', await d.locator('.settings-tabs button').count() >= 10);
   await M.keyboard.press('Escape');
   await M.waitForTimeout(300);

@@ -1,4 +1,5 @@
 import { inMemory } from './db';
+import { HOME } from './home';
 import { isNative } from './native';
 
 /*
@@ -6,7 +7,6 @@ import { isNative } from './native';
  * id는 메모를 만들 때 무작위로 정해지고 지운 뒤에도 다시 쓰이지 않는다. 일기만 날짜로 정한다.
  * # 뒤의 글은 브라우저가 서버로 보내지 않으므로 어떤 메모를 열었는지 웹 서버에 남지 않는다.
  */
-const HOME = 'https://paystub9674-glitch.github.io/Journal/';
 /** 휴대폰 앱과 파일로 연 PC판에서는 웹 주소로 알려 준다 */
 const web = !isNative && typeof location !== 'undefined' && location.protocol.startsWith('http');
 const here = () => (web ? new URL('./', location.href).href : HOME);

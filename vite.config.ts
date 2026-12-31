@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync, zipSync } from 'fflate';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { HOME, VERSION_FILE } from './src/core/home.ts';
 import { PROJECT, relayUrl } from './src/core/relayApp.ts';
 import { driveUrls, GOOGLE_ID } from './src/google/app.ts';
 
@@ -65,6 +66,17 @@ const alerts = (): Plugin => ({
   generateBundle() {
     const files = Object.fromEntries(readdirSync(new URL('./tools/alert', import.meta.url)).filter((n) => /\.(py|ps1|cmd|txt)$/.test(n)).map((n) => [n, new Uint8Array(readFileSync(new URL(`./tools/alert/${n}`, import.meta.url)))]));
     this.emitFile({ type: 'asset', fileName: 'journal-alert.zip', source: zipSync({ 'journal-alert': files }, { level: 9, mtime: '1980-01-02' }) });
+  }
+});
+
+const APP = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
+/** 휴대폰 앱이 자기 버전과 견줄 수 있게, 게시한 버전을 작은 파일로 둔다(core/update.ts) */
+const version = (): Plugin => ({
+  name: 'version',
+  apply: 'build',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: VERSION_FILE, source: JSON.stringify({ version: APP }) });
   }
 });
 
@@ -134,7 +146,7 @@ const offline = (): Plugin => ({
 });
 
 /**
- * 화면이 드롭박스, QR 로그인의 전달함(relayApp.ts), 구글 드라이브(google/app.ts) 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
+ * 화면이 드롭박스, QR 로그인의 전달함(relayApp.ts), 구글 드라이브(google/app.ts), 게시한 버전을 적은 파일 하나(home.ts) 말고 다른 곳으로는 데이터를 보내거나 코드를 받아 오지 못하게 막는다.
  * 메모나 가져온 파일에 나쁜 내용이 섞여 있어도 밖으로 새지 않게 하는 마지막 울타리다.
  */
 const guard = (pages: string[]): Plugin => ({
@@ -159,7 +171,7 @@ const guard = (pages: string[]): Plugin => ({
         "media-src 'self' blob: data:",
         // 저장한 웹페이지를 펼치는 자리. 그 안에도 이 규칙이 그대로 걸린다.
         'frame-src blob:',
-        ["connect-src 'self' blob: data:", ...new Set(dropbox), ...(relay ? [relay] : []), ...google].join(' '),
+        ["connect-src 'self' blob: data:", ...new Set(dropbox), ...(relay ? [relay] : []), ...google, HOME + VERSION_FILE].join(' '),
         "manifest-src 'self'",
         "base-uri 'none'",
         "form-action 'none'"
@@ -179,8 +191,8 @@ const guard = (pages: string[]): Plugin => ({
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  define: { __APP__: JSON.stringify(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
-  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts()]), guard(['index.html'])],
+  define: { __APP__: JSON.stringify(APP) },
+  plugins: [react(), heavy(mode === 'single'), ...(mode === 'single' ? [viteSingleFile()] : [places(), offline(), extension(), alerts(), version()]), guard(['index.html'])],
   worker: { plugins: () => [noWasmUrl()] },
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist', sourcemap: mode === 'single' ? false : 'hidden', chunkSizeWarningLimit: 4000 }
 }));

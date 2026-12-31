@@ -5,7 +5,7 @@ import type { Entry } from '../src/core/dropbox';
 import { mergeMeta } from '../src/core/merge';
 import { emptyMeta, sortOf, type Meta } from '../src/core/model';
 import * as store from '../src/core/store';
-import { newest, VERSION } from '../src/core/update';
+import { newest, noFile, VERSION } from '../src/core/update';
 import { newer } from '../src/core/version';
 
 const noteOf = (id: string) => store.getState().notes.find((n) => n.id === id)!;
@@ -70,6 +70,11 @@ describe('새 버전', () => {
     const list = [file('journal-7.3.0.apk'), file('journal-7.10.1.apk'), file('journal-7.9.0.apk'), file('journal-9.0.0.apk', 'folder'), file('journal-8.0.0.apk.tmp'), file('다른 파일.apk')];
     expect(newest(list, '7.3.0')).toEqual({ version: '7.10.1', path: '/Journal/app/journal-7.10.1.apk', size: 5 });
     expect(newest(list, '7.10.1')).toBeNull();
+  });
+  it('설치 파일이 없을 때 최신인 것과 아직 넣지 않은 것을 나눠 말한다', () => {
+    expect(noFile('9.4.2', '9.3.0')).toContain('journal-9.4.2.apk');
+    expect([noFile('9.4.2', '9.4.2'), noFile('9.4.1', '9.4.2')]).toEqual(['최신 버전을 쓰고 있습니다', '최신 버전을 쓰고 있습니다']);
+    expect(noFile(null, '9.4.2')).toContain('확인하지 못했습니다');
   });
   it('웹과 안드로이드의 버전이 같다', () => {
     expect(readFileSync('android/app/build.gradle', 'utf8')).toContain(`versionName "${VERSION}"`);

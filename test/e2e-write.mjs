@@ -1,6 +1,6 @@
 // 메모 하나를 다루는 것: 서식 없는 글로 복사하고 붙여넣기, PDF로 내보내기, 자판이 올라왔을 때, J와 K, 사본의 이름
 import { readFileSync } from 'node:fs';
-import { devices, fakeAndroid, seed, start } from './e2e-lib.mjs';
+import { devices, fakeAndroid, seed, setting, start } from './e2e-lib.mjs';
 
 const t = await start('write', 9041);
 const { mock, ok, step } = t;
@@ -170,6 +170,38 @@ await step('화면 자판이 올라왔을 때', async () => {
   await M.evaluate(() => { window.journalKeys = 0; dispatchEvent(new Event('journal-keys')); });
   await M.waitForTimeout(150);
   ok('자판이 내려가면 제자리로 온다', JSON.stringify(await bar()) === JSON.stringify(before));
+});
+
+await step('새 버전 확인', async () => {
+  const now = JSON.parse(readFileSync('package.json', 'utf8')).version;
+  const a = await t.device({ ...devices['Galaxy S9+'], init: fakeAndroid });
+  const A = a.page;
+  // 게시한 버전을 적은 파일. 보안 규칙(CSP)이 막으면 여기까지 오지 못한다
+  let web = '99.0.0';
+  await a.ctx.route('https://paystub9674-glitch.github.io/**', (r) => (r.request().url().endsWith('/Journal/version.json') && web
+    ? r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ version: web }) }) : r.fulfill({ status: 404, body: '' })));
+  await t.connect(A);
+  const d = await setting(A, '일반');
+  const say = async () => {
+    await d.getByRole('button', { name: '새 버전 확인' }).click();
+    const s = d.locator('[role=status]').filter({ hasNotText: '찾는 중' });
+    await s.waitFor();
+    return s.innerText();
+  };
+  const none = await say();
+  ok('새 버전이 나왔는데 설치 파일이 없으면 그렇다고 알린다', none.includes('99.0.0') && none.includes('설치 파일이 아직 없습니다') && none.includes('journal-99.0.0.apk'), none);
+  web = now;
+  const same = await say();
+  ok('게시한 것과 같으면 최신이라고 한다', same === '최신 버전을 쓰고 있습니다', same);
+  web = '';
+  const lost = await say();
+  ok('게시한 버전을 알 수 없으면 최신이라고 하지 않는다', lost.includes('확인하지 못했습니다'), lost);
+  mock.put('/Journal/app/journal-98.0.0.apk', '설치 파일');
+  await d.getByRole('button', { name: '새 버전 확인' }).click();
+  await d.getByRole('button', { name: '98.0.0 설치' }).waitFor();
+  ok('드롭박스에 넣으면 바로 설치할 수 있다', await d.locator('[role=status]').count() === 0);
+  mock.files.delete('/journal/app/journal-98.0.0.apk');
+  await a.ctx.close();
 });
 
 await step('드롭박스에 넣은 새 버전', async () => {

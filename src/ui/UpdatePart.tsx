@@ -2,7 +2,7 @@ import { App as CapApp } from '@capacitor/app';
 import { useEffect, useRef, useState } from 'react';
 import { isNative, Saver } from '../core/native';
 import { useStore } from '../core/store';
-import { findUpdate, getUpdate, VERSION, type Update } from '../core/update';
+import { findUpdate, getUpdate, noFile, published, VERSION, type Update } from '../core/update';
 import { fileSize } from './FileMark';
 import { Backdrop } from './Modal';
 import { pickTarget } from './saveStream';
@@ -95,7 +95,7 @@ export function VersionPart() {
     try {
       const x = await findUpdate();
       setU(x);
-      setMsg(x ? '' : '새 버전이 없습니다');
+      setMsg(x ? '' : noFile(await published()));
     } catch (e) {
       setMsg(why(e));
     }
