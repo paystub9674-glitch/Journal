@@ -63,19 +63,19 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 | 곳 | 하는 일 |
 |---|---|
 | `src/core/model.ts`, `db.ts`, `shape.ts` | 자료의 모양, 기기 저장소, 받은 자료의 모양 검사 |
-| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 까닭 없이 없어진 메모를 묻고 되살리는 것은 `sync/held.ts` |
+| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 까닭 없이 없어진 메모를 묻고 되살리는 것은 `sync/held.ts`, 최근에 사라진 메모를 모아 보이는 것은 `missing.ts` |
 | `src/core/store/` | 화면이 부르는 일(메모, 폴더, 파일, 설정, 시작) |
 | `src/core/keep.ts`, `line.ts`, `store/keep.ts`, `store/have.ts` | 첨부를 언제 받고 올릴지의 셈, 지금의 통신과 절전 모드, 받기와 비우기, 파일이 이 기기에 있는지 |
 | `src/core/claude.ts`, `alerts.ts`, `routine.ts` | AI용 글 사본, 새 메모와 지시, 프로그램 알림, 예약 정리. 시킨 일을 하는 것은 `store/asked.ts` |
 | `src/core/mail.ts`, `store/mail.ts`, `tools/mail/` | 메일의 PDF. 구글 스크립트가 드롭박스에 놓고 `mail.ts`가 메모로 만든다 |
 | `src/core/room/`, `relay*.ts`, `pair.ts` | QR 1차 로그인 |
 | `src/ui/app/Journal.tsx`, `NoteList.tsx`, `SelectionBar.tsx` | 주 화면, 목록, 여러 개 고른 때의 막대 |
-| `src/ui/HoverTools.tsx`, `Sidebar.tsx`, `Popover.tsx` | 메모의 단추와 더보기, 폴더 메뉴, 작은 창 |
+| `src/ui/HoverTools.tsx`, `Sidebar.tsx`, `Popover.tsx`, `Wide.tsx`, `ScrollThumb.tsx` | 메모의 단추와 더보기, 폴더 메뉴, 작은 창, 넓은 창, 굴림 막대 |
 | `src/ui/keys.ts`, `spot.tsx`, `clip.ts`, `app/NoteSpot.tsx`, `app/FolderItems.tsx` | 단축키, 우클릭 메뉴, 메모 잘라 내기와 복사 |
-| `src/editor/` | 메모 편집기(TipTap), 메모 메뉴, 서식 도구. 표는 `table.tsx`(화면)와 `rows.ts`(셈) |
+| `src/editor/` | 메모 편집기(TipTap), 메모 메뉴, 서식 도구. 표는 `table.tsx`(화면)와 `rows.ts`(셈), 받은 글로 바꾸면서 고른 자리를 지키는 것은 `renew.ts` |
 | `src/web/` | 주소의 썸네일, 페이지 저장 |
 | `src/sheet/` | 스케치, 필기, 제도, PDF, DWG. `board.ts`가 중심이고 나누지 않는다. 원은 `circle.ts`, 제도의 명령은 `keys.ts`, 두 곳에서 고친 필기를 합치는 것은 `over.ts`의 `meld`, 두 창을 바로 맞추는 것은 `twin.ts` |
-| `src/ui/Calendar*.tsx`, `Months.tsx`, `EventSheet.tsx` | 캘린더 |
+| `src/ui/Calendar*.tsx`, `Months.tsx`, `RangePop.tsx`, `EventSheet.tsx` | 캘린더, 여러 날의 일정을 모은 창 |
 | `android/app/src/main/java/` | 동기화 일꾼, 위젯, 알림, 캘린더. 통신과 전원은 `Line.java`, 새 창은 `WindowActivity.java` |
 | `src/styles.css` | 모든 모양 |
 | `tools/font/` | 앱과 PDF의 글꼴 만들기 |
@@ -90,7 +90,7 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 4. 새 루트 파일이나 시험이 읽는 안드로이드 파일을 더했으면 `.dockerignore`에 `!`로 적는다. GitHub는 거기 적은 것만 가지고 만든다.
 5. 비밀값이 섞이지 않았는지 `git diff origin/main`을 훑고 `main`에 바로 푸시한다. 다른 가지와 태그는 올리지 않는다(태그는 403).
 6. `gh api repos/paystub9674-glitch/Journal/actions/runs`로 pages가 끝난 것을 보고 `e2e.sh live`.
-7. APK를 대화로 보내고 드롭박스 `/Journal/app`에 넣는다. 클라우드 대화의 드롭박스 커넥터는 글 파일만 만들 수 있어 APK를 올리지 못하므로(-32021), 그때는 사용자에게 넣는 순서를 안내한다. 그 폴더의 `second.json`은 건드리지 않는다. GitHub에서 릴리스를 만드는 링크를 안내한다.
+7. APK를 대화로 보내고 드롭박스 `/Journal/app`에 넣는다. 클라우드 대화의 드롭박스 커넥터는 글 파일만 만들 수 있어 APK를 올리지 못하므로(-32021), 그때는 사용자에게 PC 웹의 설정 > 일반에 있는 '설치 파일 넣기' 칸에 끌어 놓게 안내한다. 그 폴더의 `second.json`은 건드리지 않는다. GitHub에서 릴리스를 만드는 링크를 안내한다.
 
 ## 겪은 실수
 
@@ -110,3 +110,5 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 - 받은 자료의 모양 검사(`shape.ts`)를 조이면 멀쩡한 자료가 소리 없이 버려진다. 9.3까지 이름에 빗금이 든 블록이 그렇게 사라졌다. id의 규칙은 만드는 쪽을 먼저 보고 정한다.
 - Robolectric에서 멈춘 화면은 `restart()`로 되돌린다. `start()`로 되돌리면 다음 `stop()`에 `onStop`이 오지 않는다.
 - 글꼴이나 글자 크기를 바꾸면 휴대폰(360, 384, 393)에서 짧은 이름표가 꺾이지 않는지 본다. 나눔스퀘어 네오는 예전 글꼴보다 한글이 4%, 숫자가 11% 넓다.
+- `styles.css`는 한 파일이라 `.wide`, `.held`처럼 흔한 이름은 다른 화면의 모양과 겹친다(9.5에서 두 번). 새 이름은 먼저 `grep -n`으로 있는지 보고, 시험이 통과해도 그림으로 자리를 한 번 본다.
+- 열린 메모의 글을 받은 글로 바꿀 때 `setContent`를 바로 쓰면 고른 자리가 풀린다. `renew.ts`를 쓴다.
