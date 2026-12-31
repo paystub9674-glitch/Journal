@@ -107,7 +107,6 @@ export async function forgetRemote() {
   await updateGone((r) => ({ ...r, rev: null, dirty: Object.keys(r.gone).length > 0 }));
   await kvSet('bad', {});
   await kvSet('held', null);
-  await kvSet('wiped', []);
   await forgetLog();
   await kvSet('claudeSeen', {});
   await kvSet('packs', null);

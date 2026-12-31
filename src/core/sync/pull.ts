@@ -1,5 +1,5 @@
 /* 바뀐 것 받기 */
-import { kvGet, allRecs, markFilesPending, kvUpdate, getFeed, editFeed, getRec, kvSet, type Rec } from '../db';
+import { kvGet, allRecs, markFilesPending, kvUpdate, getFeed, editFeed, getRec, kvSet, updateRec, type Rec } from '../db';
 import { takeAlerts } from '../alerts';
 import { seeClaude, takeOrders, type OrderFile } from '../claude';
 import { Dropbox, DbxError, pool, type Entry } from '../dropbox';
@@ -18,7 +18,7 @@ import { freshGone, needFiles, vanished } from './gone';
 import { SHARED, takeShared } from './shared';
 import { replay, seeEdits, takeEdits } from './events';
 import { checkMoved } from './moved';
-import { heldIds, holdBack } from './held';
+import { heldIds, holdBack, rescue, tear } from './held';
 import { forgetRemote } from './round';
 
 /** 받는 동안 화면에 바로 보여 줄 수 있게 알린다 */
@@ -97,6 +97,12 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
       if (![...latest.keys()].some(noteIdOf) && (await allRecs()).some((r) => r.rev && !isDead(gone[r.id]))) {
         await forgetRemote();
         await markFilesPending();
+        // 드롭박스가 남겨 둔 마지막 판을 먼저 되살린다. 이 기기의 글로 바로 올리면 다른 기기가 나중에 쓴 글을 덮는다
+        await pool((await allRecs()).filter((r) => r.was && !isDead(gone[r.id])), 8, async (r) => {
+          const rev = await rescue(dbx, r.id);
+          if (rev) latest.set(notePath(r.id), { '.tag': 'file', path_lower: notePath(r.id), rev } as Entry);
+          else await updateRec(r.id, (x) => x && tear(x));
+        });
       }
       // 처음 받다가 끊겼던 기기
       const recs = await allRecs();
@@ -112,7 +118,7 @@ export async function pull(dbx: Dropbox, on: Follow): Promise<{ alerted: string[
     }
     await kvUpdate<Record<string, Bad>>('bad', {}, (b) => Object.fromEntries(Object.entries(b).filter(([p]) => !p.startsWith(`${ROOT}/`) || latest.has(p))));
   }
-  // 지웠다는 기록 없이 한꺼번에 없어진 메모는 지우지 않고 묻는다. 1차 로그인한 화면에서는 볼 수 없는 자리로 옮긴 것일 뿐이다
+  // 지웠다는 기록 없이 없어진 메모는 하나라도 지우지 않고 묻는다. 1차 로그인한 화면에서는 볼 수 없는 자리로 옮긴 것일 뿐이다
   const agreed = fresh || isRoom(dbx) ? [] : await holdBack(dbx, latest, gone, home);
   gone = (await loadGone()).gone;
   await seePacks(latest.values(), !cursor);

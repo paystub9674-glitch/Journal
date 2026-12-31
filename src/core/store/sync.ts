@@ -77,7 +77,7 @@ setCarry((carry) => set({ carry }));
 /** 휴대폰의 뒤쪽 동기화가 열쇠를 기다리고 있었으면 이제 기다리지 않아도 된다고 한 번 알린다 */
 let freed: Dropbox | null = null;
 
-/** 한꺼번에 없어진 메모를 남길지 지울지 답한다. 끊겨 있으면 다음에 동기화할 때 한다 */
+/** 까닭 없이 없어진 메모를 남길지 지울지 답한다. 끊겨 있으면 다음에 동기화할 때 한다 */
 export async function settleHeld(answer: 'keep' | 'drop') {
   await answerHeld(answer);
   set({ held: await loadHeld() });

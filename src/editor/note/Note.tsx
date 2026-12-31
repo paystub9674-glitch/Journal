@@ -38,12 +38,13 @@ import { WebMenu, WebCards } from '../../web/WebCards';
 import { editors, type EditorHandle } from '../current';
 import { extensions } from '../extensions';
 import { EMPTY, isOdd, shown } from '../fit';
+import { renew } from '../renew';
 import { NoteMenu, FindBar } from '../NoteMenu';
 import { EditorContext, type EditorCtx } from '../nodeViews';
 import { findState, setFind, stepFind } from '../find';
 import { toPlain, fromPlain } from '../plain';
 import { Versions } from '../Versions';
-import { ChooseBar, type Choosing } from './Choose';
+import { ChooseBar, PickedTools, useFingers, type Choosing } from './Choose';
 import { LedgerBar, Marks, Place, Related, TopActions } from './parts';
 import { TableMenu, TableTools } from '../table';
 import { Toolbar } from './Toolbar';
@@ -153,6 +154,8 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
   const toTitle = () => { titleBox.current?.focus(); titleBox.current?.select(); };
   /** 손가락으로 긴 글을 고르는 중 */
   const [choosing, setChoosing] = useState<Choosing | null>(null);
+  /** 여백에서 누르기 시작한 자리. 글을 끌어 고르다가 여백에서 손을 떼면 여백을 누른 것으로 알려 오므로 가려낸다 */
+  const margin = useRef<{ x: number; y: number } | null>(null);
   const tools = useStore((s) => s.settings.tools) ?? !isNative;
   const [past, setPast] = useState(false);
   /** 두 기기에서 함께 고쳐 겹친 글과, 그것을 견주는 중인 짝 */
@@ -295,6 +298,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
     }
   });
   editorRef.current = editor;
+  const fingers = useFingers(editor);
 
   // 다른 기기에서 고친 내용이 도착하면, 입력 중이 아닐 때 화면에 반영한다
   const stored = storedOf(note);
@@ -303,7 +307,7 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
     seen.current = stored;
     const show = (c: JSONContent | null) => {
       setOdd(isOdd(c));
-      editor.commands.setContent(shown(c), { emitUpdate: false });
+      renew(editor, shown(c));
     };
     if (note.locked) void readSecret(note).then((c) => c && show(c.content));
     else if (JSON.stringify(editor.getJSON()) !== stored) show(note.content);
@@ -510,11 +514,13 @@ function Body({ note, isNew, startWith, find, rename: naming1st, top, onClose, i
         {top && !sheet && !page && !past ? createPortal(head, top) : head}
         {note.ledger && !note.trashed && <LedgerBar note={note} ledger={note.ledger} />}
         {editor && !fixed && (tools
-          ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} />
+          ? <Toolbar editor={editor} busy={busy} addFiles={addFiles} draw={() => setSketching(true)} fold={() => void setSettings({ tools: false })} picked={fingers && !choosing ? <PickedTools editor={editor} more={() => setChoosing('from')} /> : undefined} />
           : <div className="tool-shut"><button type="button" className="icon tool-open" onMouseDown={(e) => e.preventDefault()} onClick={() => void setSettings({ tools: true })} aria-label="서식 도구 펼치기" title="서식 도구 펼치기"><Type size={19} /></button></div>)}
+        {editor && fingers && !choosing && (fixed || !tools) && <div className="picked-tools" role="toolbar" aria-label="고른 글"><PickedTools editor={editor} more={() => setChoosing('from')} /></div>}
         {editor && choosing && <ChooseBar key={choosing} editor={editor} how={choosing} close={() => setChoosing(null)} />}
         {editor && finding > 0 && <FindBar editor={editor} again={finding} swap={swapping && !fixed} close={() => { setFinding(0); if (!fixed) editor.commands.focus(); }} />}
-        <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onClick={(e) => e.target === e.currentTarget && !fixed && editor?.commands.focus('end')}>
+        <div className="editor-scroll" data-drop={fixed ? undefined : `body:${id}`} data-drag-scroll onPointerDown={(e) => { margin.current = e.target === e.currentTarget ? { x: e.clientX, y: e.clientY } : null; }}
+          onClick={(e) => { const m = margin.current; if (m && e.target === e.currentTarget && !fixed && Math.hypot(e.clientX - m.x, e.clientY - m.y) < 6) editor?.commands.focus('end'); }}>
           {fork && !note.trashed && <ForkBar fork={fork} id={id} open={() => void flush().then(() => setComparing([fork.note.id, fork.copy.id]))} />}
           <Marks note={note} />
           {odd && !note.trashed && <p className="notice">더 새로운 Journal에서 쓴 서식이 있어 글자만 보입니다. 이 기기의 Journal을 새 버전으로 바꾸면 고칠 수 있습니다.</p>}

@@ -16,6 +16,8 @@ export interface Rec {
   sent?: string[];
   /** 1차 로그인에 쓰는 방(room/info.ts)에서 가져온 그대로라 이 기기에서 쓴 것이 아닌 글을 줄인 값과, 그 방 */
   lent?: { m: string; room: string };
+  /** 드롭박스에서 파일이 기록 없이 없어졌던 메모. 다른 기기가 제 글로 다시 올렸으면 이 글 위에 이어 쓴 것이 아닐 수 있다 */
+  torn?: true;
 }
 
 export interface FileRec {

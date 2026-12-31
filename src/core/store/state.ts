@@ -117,7 +117,7 @@ export interface State {
   sync: SyncState;
   /** 읽거나 올리지 못해 건너뛴 것 */
   bad: Bad[];
-  /** 드롭박스에서 한꺼번에 없어져, 이 기기에서도 지울지 묻고 있는 메모 */
+  /** 드롭박스에서 지웠다는 기록 없이 없어져, 이 기기에서도 지울지 묻고 있는 메모 */
   held: Held | null;
   unlocked: boolean;
   /** 구독하는 달력에서 받아 둔 일정 */

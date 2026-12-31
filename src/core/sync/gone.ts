@@ -15,7 +15,6 @@ import { WIKI, INBOX } from '../wiki';
 import { GONE, filePath, noteIdOf, notePath } from './paths';
 import { queueDelete } from './meta';
 import { apart, parse, parseNote } from './bad';
-import { countLost } from './held';
 import { modeFor, take } from './notes';
 
 /* ---------- 지운 메모 ---------- */
@@ -66,7 +65,7 @@ export const needFiles = (dbx: Dropbox, ids: string[]) =>
  * 드롭박스에 없는 메모를 이 기기에서도 지울지, 이 기기의 글을 살려 다시 올릴지 정한다.
  * 사람이 고친 글이 없으면 지운다. 프로그램이 바꾼 것만으로는 살리지 않는다.
  * quiet: 처음 받는 중이라 묶음에 남아 있던 옛 메모를 치우는 것이다
- * agreed: 한꺼번에 없어진 것을 지워도 된다고 사용자가 답했다
+ * agreed: 까닭 없이 없어진 것을 지워도 된다고 사용자가 답했다
  * @returns 지웠으면 지운 것
  */
 export async function vanished(dbx: Dropbox, id: string, { quiet = false, agreed = false } = {}): Promise<Rec | null> {
@@ -84,7 +83,7 @@ export async function vanished(dbx: Dropbox, id: string, { quiet = false, agreed
     const own = from ? r.dirty && !known && wrote(r.note, from) : !isDead(g) || unsaid || isRisen(r.note, g);
     if (own) {
       if (r.rev || isDead(g)) kept = r.note;
-      return { id, note: r.note, base: null, rev: null, dirty: true, ...(from ? { was: from } : {}), ...(r.sent ? { sent: r.sent } : {}) };
+      return { id, note: r.note, base: null, rev: null, dirty: true, ...(from ? { was: from } : {}), ...(r.sent ? { sent: r.sent } : {}), ...(isDead(g) || isRoom(dbx) ? {} : { torn: true as const }) };
     }
     gone = r;
     return null;
@@ -100,7 +99,6 @@ export async function vanished(dbx: Dropbox, id: string, { quiet = false, agreed
   if (!quiet && !isRoom(dbx)) {
     // 7.3까지의 앱이나 드롭박스에서 직접 지운 것도 다시 나타나지 않게 적어 둔다
     if (!g || agreed) await putGone(id, [lost.note, ...(lost.base ? [lost.base] : [])], [], !!lost.base?.trashed, agreed);
-    if (!agreed) await countLost(g, lost);
     await keepLost(lost);
     await log('gone', [lost.note], g ? `by:${g.by}` : '드롭박스에서 파일이 없어졌습니다');
   }
@@ -137,6 +135,11 @@ export async function pushGraves(dbx: Dropbox): Promise<void> {
   const graves = Object.values(await loadGraves());
   if (!graves.length) return;
   await mustRedo();
+  // 두 기기가 같은 메모를 완전히 지울 때, 덜 본 기기가 되살려 놓은 기록이 남아 있으면 지웠다고 다시 적는다. 그대로 지우면 다른 기기는 까닭을 모른다
+  const { gone } = await loadGone();
+  const risen = graves.filter((g) => !isDead(gone[g.id]));
+  for (const g of risen) await putGone(g.id, [g.note, ...(g.base ? [g.base] : [])], g.mine, !!g.base?.trashed, true);
+  if (risen.length) await pushGone(dbx);
   const done: Note[] = [];
   await pool(graves, 4, (g) => apart(notePath(g.id), async () => {
     let rev = g.rev;

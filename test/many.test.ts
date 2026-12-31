@@ -17,6 +17,8 @@ import { startMock } from './mock-dropbox.mjs';
  *   5. 한 기기에서만 고쳤으면 인터넷이 끊겨도 겹친 수정본이 생기지 않는다.
  *   6. 암호화한 뒤에는 옛 자리에 암호화하지 않은 메모가 남지 않는다.
  *   7. 암호화를 끈 뒤에는 암호화한 폴더에 아무것도 남지 않고, 모든 기기가 묻지 않고 원래 자리로 돌아온다.
+ *   8. 앱이 아닌 곳에서 메모 파일을 지우면, 어느 기기도 말없이 지우지 않고 묻는다. 남기기로 하면 모두 돌아온다.
+ *   9. 앱에서 지운 것만으로는 묻지 않는다.
  * 넷 가운데 하나는 처음부터 암호화한 채로, 하나는 도중에 어느 기기가 암호화하면서, 하나는 암호화한 것을 도중에 끄면서 한다. 다른 기기는 제멋대로 늦게 암호를 넣는다.
  * MANY로 횟수를, SEED로 첫 씨앗을 정한다. 틀린 씨앗은 SEED=그 번호 SAME=1로 되풀이할 수 있다. TRACE=1이면 한 일을 모두 보여 준다.
  */
@@ -86,7 +88,7 @@ async function clean() {
 
 interface Seen { id: string; words: Set<string>; what: 'erase' | 'trash' }
 type Seal = 'never' | 'before' | 'during' | 'undo';
-async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal }) {
+async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal; thief: boolean }) {
   const r = dice(seed);
   await clean();
   mock.state.pageSize = 3 + r.int(40);
@@ -96,6 +98,16 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
   const restored = new Set<string>();
   const trace: string[] = [];
   const shown = (d: Device) => d.store.getState().notes;
+  /** 앱이 아닌 곳에서 지운 메모 파일의 수와, 까닭 없이 물은 기기 */
+  let stolen = 0;
+  const asked = new Set<string>();
+  const settle = async () => {
+    for (const d of devices) if ((await d.sync.loadHeld())?.ids.length) {
+      if (!stolen) asked.add(`${d.name}: ${(await d.sync.loadHeld())!.ids.map((x) => x.slice(0, 4)).join(' ')}`);
+      trace.push(`${d.name} 남기기로 답함`);
+      await d.store.settleHeld('keep').catch(() => {});
+    }
+  };
   let n = 0;
   const word = () => `w${++n}`;
   if (process.env.TRACE) mock.state.trace = (l: string) => void trace.push(`  ${l}`);
@@ -178,8 +190,13 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
       const now = shown(d).find((y) => y.id === x.id);
       if (a && now) await d.store.setContent(x.id, doc([...wordsOf(now)], now.attachments.map((y) => y.id)));
     } else if (p < 0.66) {
-      say('색 바꾸기');
-      await d.store.setColor([r.pick(live).id], r.pick(['red', 'blue', 'default']));
+      // 글이 아닌 것만 바꾼다
+      const x = r.pick(live);
+      const how = r.pick(['색', '고정', '보관']);
+      say(`${how} 바꾸기 ${x.id.slice(0, 4)}`);
+      if (how === '색') await d.store.setColor([x.id], r.pick(['red', 'blue', 'default']));
+      else if (how === '고정') await d.store.setPinned([x.id], !x.pinned);
+      else await (x.archived ? d.store.takeOut([x.id]) : d.store.putAway([x.id]));
     } else if (p < 0.78) {
       const x = r.pick(live);
       say(`버리기 ${x.id.slice(0, 4)}`);
@@ -228,7 +245,17 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
         if (r.next() < 0.5) await new Promise((q) => setTimeout(q, r.int(6)));
       } else await act(d);
     }
+    // 끊어 둔 기기가 있을 때나 모두 지웠을 때는 새 계정에 이은 것과 가릴 수 없다
+    if (o.thief && r.next() < 0.25 && devices.every((d) => d.on && !safeOf(d).need)) {
+      const files = [...mock.files.keys()].filter((k) => /\/notes\/[^/]+$/.test(k)).slice(1);
+      for (const k of files.filter(() => r.next() < 0.5)) {
+        trace.push(`밖에서 지움 ${k.split('/').pop()!.slice(0, 4)}`);
+        mock.removePath(k);
+        stolen++;
+      }
+    }
     await Promise.all(jobs);
+    if (!o.thief || r.next() < 0.3) await settle();
   }
   mock.state.cut = undefined;
   for (const d of devices) if (!d.on) await d.store.connect({ ...auth, appKey: ['PC', 'PHONE', 'TAB'][devices.indexOf(d)] }), (d.on = true);
@@ -246,9 +273,12 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
   if (sealer && !safeOf(sealer).on && !safeOf(sealer).need) { await (sealer as Device).store.syncNow(); if (!safeOf(sealer).need) await move(sealer); }
   if (sealer) for (const d of devices) { if (!safeOf(d).on) await d.store.syncNow(); if (safeOf(d).need) await enter(d); }
   // 서로 주고받은 것이 가라앉을 때까지
-  for (let i = 0; i < 4; i++) for (const d of devices) await d.store.syncNow();
+  for (let i = 0; i < 4; i++) { for (const d of devices) await d.store.syncNow(); await settle(); }
+  if (o.thief) for (let i = 0; i < 2; i++) for (const d of devices) await d.store.syncNow();
 
   const fail: string[] = [];
+  for (const x of asked) fail.push(`앱에서 지웠을 뿐인데 묻는다 ${x}`);
+  for (const d of devices) if ((await d.sync.loadHeld())?.ids.length) fail.push(`${d.name}이(가) 답한 뒤에도 묻는다`);
   const root = sealer ? SAFE.toLowerCase() : '/journal';
   const keys = sealer && keysOf(fromB64((await devices[0].db.kvGet<{ raw: string }>('safe'))!.raw));
   const inside = [...mock.files.values()].filter((f) => f.path.toLowerCase().startsWith(`${root}/notes/`));
@@ -264,7 +294,7 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     if (rest.length) fail.push(`암호화한 폴더에 남은 것이 있다: ${rest.slice(0, 5).join(', ')}`);
     for (const d of devices) if (safeOf(d).rest) fail.push(`${d.name}이(가) 아직 비우는 중이라고 한다`);
   }
-  const plain = (l: Note[]) => JSON.stringify(l.map((x) => [x.id, x.title, x.content, x.trashed, x.color, x.autoKeywords, x.attachments]).sort((a, b) => (a[0] as string).localeCompare(b[0] as string)));
+  const plain = (l: Note[]) => JSON.stringify(l.map((x) => [x.id, x.title, x.content, x.trashed, x.color, x.pinned, x.archived, x.autoKeywords, x.attachments]).sort((a, b) => (a[0] as string).localeCompare(b[0] as string)));
   for (const d of devices) {
     if (d.store.getState().sync.status !== 'idle') fail.push(`${d.name}: ${d.store.getState().sync.message}`);
     const recs = await d.db.allRecs();
@@ -275,6 +305,8 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
     if (Object.keys(await d.sync.loadBad()).length) fail.push(`${d.name}에 건너뛴 파일이 있다`);
   }
   const all = new Set(json.flatMap((x) => [...wordsOf(x)]));
+  // 한 기기가 완전히 지우는 바로 그때 밖에서도 지워지면 덮어쓴 글인지 가릴 수 없다. 그래도 '사라진 메모 찾기'에는 남아 있어야 한다
+  if (o.thief) for (const d of devices) for (const l of await d.gone.allLost()) for (const w of wordsOf(l.note)) all.add(w);
   for (const w of written) if (!all.has(w) && !killed.has(w)) fail.push(`글 ${w}이(가) 사라졌다`);
   for (const e of events) {
     const x = json.find((y) => y.id === e.id);
@@ -288,21 +320,25 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal 
   if (fail.length && process.env.TRACE) for (const l of await devices[0].store.allLogs()) for (const x of l.list) trace.push(`기록 ${x.at % 1e6} ${l.name}/${l.device} ${x.what} ${x.id.slice(0, 4)} ${x.title} ${x.why ?? ''}`);
   if (fail.length && process.env.TRACE) trace.push(JSON.stringify(json.map((x) => [x.id.slice(0, 4), [...wordsOf(x)], x.trashed, x.title])));
   if (process.env.COUNT) console.log(['암호화 끝', '암호화 멈춤', '복구 열쇠 넣기', '넣기 실패', '끄기 끝', '끄기 멈춤', '끄기를 그만둠'].map((w) => `${w} ${trace.filter((t) => t.includes(w)).length}`).join(', '), sealer && !devices.every((d) => safeOf(d).on) ? '덜 됨' : '');
-  return { fail, trace, count: json.length };
+  return { fail, trace, count: json.length, stolen };
 }
 
 describe('무작위로 겹친 동기화', () => {
   it(`여러 기기가 함께 고쳐도 글을 잃지 않고 지운 것이 되살아나지 않는다 (${MANY}번)`, async () => {
     const wrong: string[] = [];
-    let notes = 0;
+    let [notes, stolen] = [0, 0];
     for (let i = 0; i < MANY && wrong.length < 3; i++) {
       const seed = process.env.SAME ? SEED : SEED + i;
-      const { fail, trace, count } = await play(seed, { steps: 12 + (seed % 20), solo: seed % 5 === 0, seal: (process.env.SEAL as Seal | undefined) ?? (['never', 'before', 'during', 'undo'] as const)[seed % 4] });
+      const seal = (process.env.SEAL as Seal | undefined) ?? (['never', 'before', 'during', 'undo'] as const)[seed % 4];
+      const got = await play(seed, { steps: 12 + (seed % 20), solo: seed % 5 === 0, seal, thief: seed % 3 === 0 && (seal === 'never' || seal === 'before') });
+      const { fail, trace, count } = got;
       notes += count;
+      stolen += got.stolen;
       if (fail.length) wrong.push(`씨앗 ${seed}\n  ${[...new Set(fail)].slice(0, 8).join('\n  ')}\n  ${process.env.TRACE ? trace.join('\n  ') : ''}`);
     }
     expect(wrong.join('\n')).toBe('');
     // 시험이 헛돌지 않았는지
     expect(notes).toBeGreaterThan(MANY);
+    if (MANY >= 60) expect(stolen).toBeGreaterThan(5);
   }, 3_600_000);
 });

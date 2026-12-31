@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { newNote, type Note } from '../src/core/model';
 import { startMock } from './mock-dropbox.mjs';
 
-/* 지웠다는 기록 없이 메모가 한꺼번에 없어지려 하면 멈추고 묻는다 */
+/* 지웠다는 기록 없이 메모가 없어지면 하나라도 멈추고 묻는다 */
 let mock: Awaited<ReturnType<typeof startMock>>;
 beforeEach(async () => {
   mock = await startMock();
@@ -53,27 +53,41 @@ async function both(notes: Note[]): Promise<[Dev, Dev]> {
 }
 const wipe = async (d: Dev, l: Note[]) => { for (const n of l) await d.dbx.remove(path(n)); };
 
-describe('메모가 한꺼번에 없어지려 할 때', () => {
-  it('10개까지는 전처럼 지우고, 11개부터는 지우지 않고 묻는다', async () => {
+describe('메모가 기록 없이 없어졌을 때', () => {
+  it('하나만 없어져도 지우지 않고 묻는다', async () => {
     const notes = make(25);
     const [pc] = await both(notes);
-    await wipe(pc, notes.slice(0, 10));
+    await wipe(pc, notes.slice(0, 1));
     await pc.run();
-    expect([await pc.count(), await pc.held(), await pc.lost()]).toEqual([15, 0, 10]);
-    await pc.db.kvSet('wiped', []);
-    await wipe(pc, notes.slice(10, 21));
+    expect([await pc.count(), await pc.held(), await pc.lost()]).toEqual([25, 1, 0]);
+    // 묻는 사이에 더 없어지면 함께 묻는다
+    await wipe(pc, notes.slice(1, 12));
     await pc.run();
-    expect([await pc.count(), await pc.held(), await pc.lost()]).toEqual([15, 11, 10]);
+    expect([await pc.count(), await pc.held(), await pc.lost()]).toEqual([25, 12, 0]);
   });
 
-  it('조금씩 나누어 없어져도 묻는다', async () => {
-    const notes = make(20);
+  it('올리려다 파일이 없는 것을 알아도, 글을 고치지 않았으면 지우지 않고 묻는다', async () => {
+    const notes = make(8);
     const [pc] = await both(notes);
-    for (let i = 0; i < 4; i++) {
-      await wipe(pc, notes.slice(i * 4, i * 4 + 4));
+    // 목록을 받은 뒤, 고정한 것을 올리기 전에 파일이 없어진다. 하나씩 올릴 때와 묶어서 올릴 때를 모두 본다
+    for (const [from, to] of [[0, 1], [1, 7]]) {
+      const part = notes.slice(from, to);
+      for (const n of part) await pc.edit(n.id, { pinned: true });
+      const real = globalThis.fetch;
+      let done = false;
+      globalThis.fetch = async (u, o) => {
+        if (!done && /upload/.test(String(u))) { done = true; for (const n of part) mock.removePath(path(n)); }
+        return real(u, o);
+      };
       await pc.run();
+      globalThis.fetch = real;
+      expect([done, await pc.count(), await pc.lost(), await pc.held()]).toEqual([true, 8, 0, to]);
     }
-    expect([await pc.count(), await pc.held()]).toEqual([12, 8]);
+    await pc.sync.answerHeld('keep');
+    await pc.run();
+    await pc.run();
+    expect([await pc.held(), await pc.count(), onServer()]).toEqual([0, 8, 8]);
+    expect((await pc.db.getRec(notes[0].id))?.note.pinned).toBe(true);
   });
 
   it('묻는 동안 다른 메모는 계속 동기화하고, 프로그램이 바꾼 것으로는 다시 올리지 않는다', async () => {
@@ -161,10 +175,10 @@ describe('메모가 한꺼번에 없어지려 할 때', () => {
     await pc.sync.answerHeld('keep');
     const real = globalThis.fetch;
     let cut = 0;
-    globalThis.fetch = (u, o) => (/upload/.test(u as string) ? (cut++, Promise.reject(new TypeError('끊김'))) : real(u, o));
+    globalThis.fetch = (u, o) => (/restore/.test(u as string) && cut++ > 3 ? Promise.reject(new TypeError('끊김')) : real(u, o));
     await pc.run().catch(() => {});
     globalThis.fetch = real;
-    expect([cut > 0, await pc.count(), onServer()]).toEqual([true, 14, 2]);
+    expect([cut > 0, await pc.count(), onServer()]).toEqual([true, 14, 6]);
     await pc.run();
     expect([await pc.held(), await pc.count(), onServer()]).toEqual([0, 14, 14]);
   });

@@ -3,7 +3,12 @@ import { isNative } from '../core/native';
 /** 고르던 끝이 이 안쪽까지 오면 화면을 넘긴다(px) */
 const ZONE = 56;
 /** 1초에 넘기는 줄 수. 끝에 막 닿았을 때와 맨 끝까지 끌었을 때. 휴대폰에서 읽으며 따라갈 수 있는 빠르기다 */
-const LINES = [1.5, 6] as const;
+const LINES = [2.5, 10] as const;
+/**
+ * 손가락이 멈춘 뒤에도 이만큼은 같은 빠르기로 넘긴다(ms). 본문이 넘어가면 고른 끝도 함께 올라가 끝에서 멀어진 것처럼 보이므로,
+ * 끝의 지금 자리만 보면 손가락이 가만히 있을 때마다 느려지다가 멈춘다. 떨림이 한 번만 와도 이어진다.
+ */
+const STILL = 450;
 /**
  * 손가락이 멈춘 뒤에도 이만큼은 더 넘긴다(ms). 손을 떼는 것은 알 수 없다.
  * 넘기면 고른 끝도 안쪽 자리를 벗어나 저절로 멈추므로 넉넉히 둔다. 짧으면 줄 가운데에서 멈춰 손가락이 떨려도 이어지지 않는다.
@@ -24,6 +29,8 @@ export function stretchSelection() {
   /** 움직인 쪽이 앞인지 */
   let front = false;
   let last = -HOLD;
+  /** 끝이 마지막으로 움직인 때의 자리. 손가락이 거기에 있다고 본다. */
+  let spot: DOMRect | null = null;
   let typed = 0;
   let frame = 0;
   /** 앞서 그린 때. 화면을 초에 몇 번 그리든 같은 빠르기로 넘긴다. */
@@ -59,7 +66,7 @@ export function stretchSelection() {
   };
   /** 끝에 다가간 만큼 빨리 넘긴다(1초에 넘길 px). 위로 넘길 때는 음수다. */
   const pace = () => {
-    const at = box?.isConnected ? edge() : null;
+    const at = !box?.isConnected ? null : spot && performance.now() - last < STILL ? spot : edge();
     if (!at || !box) return 0;
     const b = box.getBoundingClientRect();
     const foot = Math.min(b.bottom, window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : b.bottom);
@@ -121,7 +128,10 @@ export function stretchSelection() {
     if (!past && same(true) === same(false)) return;
     front = past ? past === 'start' : same(false);
     if (!on) return;
+    // 웹 엔진이 건너뛴 채로 재면 끝이 엉뚱한 곳에 있는 것으로 보인다
+    if (dragging()) settle();
     last = performance.now();
+    spot = edge();
     frame ||= requestAnimationFrame(roll);
   });
 }

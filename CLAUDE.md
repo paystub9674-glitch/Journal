@@ -63,7 +63,7 @@ tools/dev/apk.sh                   웹판 둘, 서명한 APK, 자바 시험, 만
 | 곳 | 하는 일 |
 |---|---|
 | `src/core/model.ts`, `db.ts`, `shape.ts` | 자료의 모양, 기기 저장소, 받은 자료의 모양 검사 |
-| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 한꺼번에 없어진 메모를 묻는 것은 `sync/held.ts` |
+| `src/core/sync/`, `dropbox.ts`, `safe.ts`, `move.ts` | 동기화, 드롭박스, 암호화 폴더. 까닭 없이 없어진 메모를 묻고 되살리는 것은 `sync/held.ts` |
 | `src/core/store/` | 화면이 부르는 일(메모, 폴더, 파일, 설정, 시작) |
 | `src/core/keep.ts`, `line.ts`, `store/keep.ts`, `store/have.ts` | 첨부를 언제 받고 올릴지의 셈, 지금의 통신과 절전 모드, 받기와 비우기, 파일이 이 기기에 있는지 |
 | `src/core/claude.ts`, `alerts.ts`, `routine.ts` | AI용 글 사본, 새 메모와 지시, 프로그램 알림, 예약 정리. 시킨 일을 하는 것은 `store/asked.ts` |

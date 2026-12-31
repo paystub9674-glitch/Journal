@@ -116,8 +116,15 @@ export const setColor = (ids: string[], color: ColorId) => patchNotes(ids, { col
 
 /** 메모가 놓인 자리를 이루는 값. 옮기기를 되돌릴 때 한꺼번에 되돌린다. */
 export const PLACE = ['folderId', 'archived', 'archivedAt', 'surfaced', 'filedAt', 'pinned', 'firedAt'] as const;
-/** @param quiet 옆으로 밀어 옮긴 것처럼 알림을 띄우지 않는다 */
-async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: string | ((n: Note[]) => string), quiet = false) {
+/** 알림의 앞에 붙일 말. 엉뚱한 메모를 옮겼으면 바로 알아차릴 수 있게 이름을 적는다 */
+const whom = (list: Note[]) => {
+  const [n] = list;
+  if (list.length !== 1) return `메모 ${list.length}개를 `;
+  const full = n.title.trim() || (n.locked ? '' : (n.text.trim().split('\n')[0] ?? '').trim());
+  const name = [...full].length > 18 ? `${[...full].slice(0, 18).join('')}…` : full;
+  return name ? `‘${name}’${josa(name, '을')} ` : '제목 없는 메모를 ';
+};
+async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: string | ((n: Note[]) => string)) {
   const before = ids.flatMap((id) => {
     const n = findNote(id);
     return n ? [[id, Object.fromEntries(PLACE.map((k) => [k, n[k] ?? null])) as Partial<Note>] as const] : [];
@@ -126,7 +133,7 @@ async function relocate(ids: string[], to: (n: Note) => Partial<Note>, text: str
   const now = ids.map(findNote).filter((n) => !!n);
   const what = typeof text === 'string' ? text : text(now);
   await log('move', now, what);
-  if (!quiet) toast(what, {
+  toast(`${what.startsWith('고정을') ? '' : whom(now)}${what}`, {
     label: '되돌리기',
     run: () => before.forEach(([id, p]) => void patchNotes([id], p))
   });
@@ -184,7 +191,7 @@ export const awayFolder = (n: Note) => (!n.archived && (n.surfaced || n.pinned) 
  * 보관. 고정했거나 알림이 울려 폴더에서 나온 메모는 그 폴더로 돌아가고, 그 밖의 메모는 Archive로 간다.
  * @param archive Archive에 직접 끌어다 놓았을 때. 폴더에서 빼서 보관한다.
  */
-export const putAway = (list: string[], archive: boolean | void = false, quiet = false): Promise<void> => {
+export const putAway = (list: string[], archive: boolean | void = false): Promise<void> => {
   // 고정했거나 알림이 울려 Inbox에 나온 일기는 Diary로 돌려놓는다
   const out = list.filter((id) => { const n = findNote(id); return n && inDiary(n) && (n.pinned || n.firedAt); });
   const ids = out.length ? list.filter((id) => out.includes(id) || !inDiary(findNote(id)!)) : notDiary(list);
@@ -200,13 +207,12 @@ export const putAway = (list: string[], archive: boolean | void = false, quiet =
         : back.length ? '원래 있던 곳으로 돌려놓았습니다'
         : '보관했습니다';
       return now.some((n) => nextDue(n) !== null) ? `${where}. 알림이 울리면 Inbox에 다시 나타납니다` : where;
-    },
-    quiet
+    }
   ) : Promise.resolve();
 };
 /** Inbox로 꺼낸다. 폴더에 있던 메모는 그 폴더를 기억해 두어 다시 보관하면 돌아간다. */
-export const takeOut = (ids: string[], quiet = false) =>
-  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다', quiet);
+export const takeOut = (ids: string[]) =>
+  relocate(ids, (n) => ({ archived: false, archivedAt: null, surfaced: liveFolder(n.folderId) ? 'folder' : null, filedAt: Date.now() }), () => 'Inbox로 꺼냈습니다');
 export const setFav = (ids: string[], fav: boolean) => patchNotes(ids, { fav });
 /** AI에게 보이지 않게 하거나 다시 보이게 한다 */
 export async function setUnseen(ids: string[], unseen: boolean) {
@@ -231,9 +237,10 @@ export async function setTrashed(ids: string[], trashed: boolean, why?: string, 
     ids = ids.filter((id) => !blank.includes(id));
     if (!ids.length) return void (blank.length && !quiet && toast(kept ? 'Deleted로 옮겼습니다' : '빈 메모를 지웠습니다'));
   }
+  const said = whom(ids.map(findNote).filter((n) => !!n));
   await binned(ids, trashed, why);
   await patchNotes(ids, { trashed, trashedAt: trashed ? Date.now() : null, ...(trashed ? { firedAt: null } : {}) });
-  if (!quiet) toast(trashed ? 'Deleted로 옮겼습니다' : '메모를 되살렸습니다', {
+  if (!quiet) toast(`${said}${trashed ? 'Deleted로 옮겼습니다' : '되살렸습니다'}`, {
     label: '되돌리기',
     run: () => { void binned(ids, !trashed); void patchNotes(ids, { trashed: !trashed, trashedAt: trashed ? null : Date.now() }); }
   });

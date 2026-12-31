@@ -573,11 +573,11 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     // Ctrl이나 Shift를 누르고 끌면 옮기기가 아니라 영역 고르기다
     if (e.pointerType === 'mouse' && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
     const ids = () => (picked.has(n.id) ? [...picked] : [n.id]);
-    // Inbox의 메모는 어느 쪽으로 밀어도 보관하고, 폴더나 Archive의 메모는 Inbox로 꺼낸다. 옮겼다는 알림은 띄우지 않는다
+    // Inbox의 메모는 어느 쪽으로 밀어도 보관하고, 폴더나 Archive의 메모는 Inbox로 꺼낸다. 살짝 튕겨도 옮겨지므로 무엇을 옮겼는지 알린다
     if (!searching && !picked.size) {
       const el = e.currentTarget as HTMLElement;
-      if (section.k === 'inbox') slideStart(e, el, { label: inDiary(n) ? 'Diary' : awayFolder(n)?.name ?? 'Archive', icon: SLIDES.away, run: () => void putAway([n.id], false, true) });
-      else if ((section.k === 'folder' || section.k === 'archive') && isAway(n)) slideStart(e, el, { label: '꺼내기', icon: SLIDES.out, run: () => void takeOut([n.id], true) });
+      if (section.k === 'inbox') slideStart(e, el, { label: inDiary(n) ? 'Diary' : awayFolder(n)?.name ?? 'Archive', icon: SLIDES.away, run: () => void putAway([n.id]) });
+      else if ((section.k === 'folder' || section.k === 'archive') && isAway(n)) slideStart(e, el, { label: '꺼내기', icon: SLIDES.out, run: () => void takeOut([n.id]) });
     }
     pressStart(e, {
       kind: 'note',
@@ -651,6 +651,17 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
   /** 연 메모의 단추. 계층형에서는 맨 위 줄에 있다 */
   const noteButton = (name: string) => document.querySelector<HTMLElement>(`${dual ? '.edit-pane.on' : ':is(.editor, .bar-note)'} .top-actions [aria-label="${name}"]`);
   const rowAt = (id: string) => document.querySelector<HTMLElement>(`article[data-id="${id}"]`);
+  /** 보던 메모를 지우거나 보관했을 때 그 자리에 온 메모 */
+  const leftAt = useRef<string | null>(null);
+  // 목록의 네모(커서)는 연 메모를 따라간다. 앞의 줄에 남아 있으면 삭제나 보관이 그 줄에 쓰인다
+  useEffect(() => {
+    const at = document.activeElement?.closest<HTMLElement>('article[data-id]');
+    if (!here || !(aside || dual) || !at || at.dataset.id === here.id) return;
+    const row = rowAt(here.id);
+    if (row) row.focus({ preventScroll: true });
+    else at.blur();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [here?.id]);
   /** 목록의 메모에 할 일을 그 자리에 연다. 고른 것 가운데 하나면 고른 것 모두에 하는 일이다. */
   const noteSpot = (id: string, at: At, keyboard: boolean) => {
     if (picked.size > 1 && picked.has(id))
@@ -692,11 +703,18 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     if (own) return;
     const order = groups.flatMap((g) => g.notes.map((n) => n.id)).filter((id) => !open || !dual || panes[1]?.id !== id);
     const at = order.indexOf((open ? (dual ? panes[0] : here)?.id : document.activeElement?.closest<HTMLElement>('article[data-id]')?.dataset.id) ?? '');
-    const id = order[at < 0 ? (d > 0 ? 0 : order.length - 1) : at + d];
+    // 보던 메모를 지우거나 보관한 뒤에는 그 자리에서 이어 간다
+    const left = at < 0 ? order.indexOf(leftAt.current ?? '') : -1;
+    const id = order[left >= 0 ? (d > 0 ? left : Math.max(0, left - 1)) : at < 0 ? (d > 0 ? 0 : order.length - 1) : at + d];
     if (!id) return;
-    const row = document.querySelector<HTMLElement>(`article[data-id="${id}"]`);
-    if (open) show(id);
-    else row?.focus();
+    leftAt.current = null;
+    const row = rowAt(id);
+    if (open) {
+      // 넘겨 가며 보는 메모가 단축키의 대상이다. 앞서 골라 둔 것이 남아 있으면 보지 않는 메모가 지워진다
+      if (picked.size) setPicked(new Set());
+      if (folders.ids.size) setFolders({ ...folders, ids: NONE });
+      show(id);
+    } else row?.focus();
     row?.scrollIntoView({ block: 'nearest' });
   };
   /** 단축키가 하는 일 */
@@ -835,8 +853,10 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
     const leaving = c === 'trash' || c === 'archive';
     const mine = here && ids.includes(here.id) ? editors.get(here.id) : undefined;
     /** 지운 줄에 커서가 있었으면 다음 줄로 옮긴다 */
-    const order = row && !chosen && leaving ? groups.flatMap((g) => g.notes.map((n) => n.id)) : [];
-    const beyond = order[order.indexOf(ids[0]) + 1] ?? order[order.indexOf(ids[0]) - 1];
+    const order = !chosen && leaving ? groups.flatMap((g) => g.notes.map((n) => n.id)) : [];
+    const next = order[order.indexOf(ids[0]) + 1] ?? order[order.indexOf(ids[0]) - 1];
+    const beyond = row ? next : undefined;
+    if (!row && leaving) leftAt.current = next ?? null;
     void (async () => {
       if (mine) await (leaving ? mine.leave(act) : mine.flush().then(act));
       else {
@@ -1057,7 +1077,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       {needle && !within && !trash && !lite && <button type="button" className="ask-row" onClick={() => sendAsk(needle)}><MessageCircleQuestion size={18} /><span className="grow">Claude에게 묻기: ‘{needle}’</span>{!phone && <kbd>Ctrl+Enter</kbd>}</button>}
       {filters.length > 0 && <FilterChips meta={meta} filters={filters} remove={(f) => setFilters(filters.filter((x) => !sameFilter(x, f)))} more={() => { setQ(''); setFinding(true); }} />}
       {trash && total > 0 && <p className="dim pane-note">{keepDays(meta) ? `Deleted에 넣은 지 ${keepText(keepDays(meta))}${josa(keepText(keepDays(meta)), '이')} 지난 메모는 완전히 지워집니다` : 'Deleted에 넣은 메모는 직접 지울 때까지 그대로 있습니다'}{!room && <button type="button" className="doc-link" onClick={() => setShowSettings('find')}>기간 바꾸기</button>}</p>}
-      {held && <p className="pane-note" role="status">메모 {held.ids.length}개가 한꺼번에 없어지려 해서 멈췄습니다 <button type="button" className="doc-link" onClick={() => setHeldLater(0)}>정하기</button></p>}
+      {held && <p className="pane-note" role="status">드롭박스에서 메모 {held.ids.length}개가 없어져 지우지 않고 두었습니다 <button type="button" className="doc-link" onClick={() => setHeldLater(0)}>정하기</button></p>}
       {s.first && <p className="dim pane-note" role="status">{s.first.all ? `메모를 받는 중입니다 (${s.first.done.toLocaleString()} / ${s.first.all.toLocaleString()}). 받은 메모는 지금 찾고 고칠 수 있습니다` : `글을 받았습니다 (${s.first.done.toLocaleString()}개). 찾기와 고치기는 지금 됩니다. 사진과 파일은 이어서 받습니다`}</p>}
       {s.ready && total === 0 && !found && !kids.length ? <Empty section={section} q={searching} none={!s.first && !notes.some((n) => !n.trashed)} /> : list}
       {aside && fab}
@@ -1176,7 +1196,7 @@ export function Journal({ asker, answered }: { asker: string | null; answered: (
       {toUpload && <Fence where="Drive 폴더 고르기" close={() => setToUpload(null)}><MoveBox name={toUpload.name} what={toUpload.what} close={() => setToUpload(null)} done={(dir) => { setToUpload(null); toUpload.done(dir); }} /></Fence>}
       <Fence where="새 버전 알림" hide><UpdateAsk /></Fence>
       <Fence where="암호화 안내" hide><SafeAsk /></Fence>
-      {held && held.at !== heldLater && <Fence where="한꺼번에 없어진 메모" close={() => setHeldLater(held.at)}><HeldAsk held={held} close={() => setHeldLater(held.at)} /></Fence>}
+      {held && held.at !== heldLater && <Fence where="없어진 메모" close={() => setHeldLater(held.at)}><HeldAsk held={held} close={() => setHeldLater(held.at)} /></Fence>}
       {showSettings && <Fence where="설정" close={() => setShowSettings(false)}><Settings part={showSettings === true ? undefined : showSettings} inner={settingBack} open={(id) => { setShowSettings(false); openNote(id); }} close={() => smooth('fade', () => setShowSettings(false))} /></Fence>}
       <DragGhost />
       <SpotHost />

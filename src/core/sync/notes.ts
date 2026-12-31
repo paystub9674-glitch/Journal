@@ -7,7 +7,7 @@ import { log } from '../log';
 import { sameNote, mergeNote } from '../merge';
 import { uid, webFiles, type Note } from '../model';
 import { mustRedo, noteChanged } from '../pack';
-import { takeAgain } from '../room/info';
+import { isRoom, takeAgain } from '../room/info';
 import { settle } from '../reminders';
 import { SealError, SafeBox } from '../safe';
 import { isThin, fill } from '../thin';
@@ -18,7 +18,7 @@ import { FOLDER, OLD, ROOT, filePath, notePath } from './paths';
 import { queueDelete } from './meta';
 import { apart, markBad, onlyThis, parseNote } from './bad';
 import { freshGone, pushGone, takeStray, vanished } from './gone';
-import { heldIds } from './held';
+import { heldIds, holdOne, rescue } from './held';
 import { forgetRemote } from './round';
 
 /** 풀리지 않는 파일은 글이 깨진 파일처럼 다룬다. 이 기기에 멀쩡한 것이 있으면 그것으로 고쳐 쓴다. */
@@ -60,7 +60,7 @@ export async function leaveCopy(l: Note, web: Note['web'], id: string = uid(), w
  */
 async function landed(dbx: Dropbox, id: string, remote: Note, rev: string): Promise<string | null> {
   const r = await getRec(id);
-  if (!r?.dirty || r.rev === rev || (!r.rev && r.was)) return null;
+  if (!r?.dirty || r.torn || r.rev === rev || (!r.rev && r.was)) return null;
   const mine = mark(r.note);
   if (!r.sent?.includes(mine) || mark(remote) === mine || (r.base && mark(r.base) === mine)) return null;
   try {
@@ -76,6 +76,11 @@ async function landed(dbx: Dropbox, id: string, remote: Note, rev: string): Prom
   }
   return null;
 }
+
+/** a에 b의 글과 첨부가 모두 들어 있는지. 잠겨진 메모는 알 수 없다 */
+const covers = (a: Note, b: Note) =>
+  !a.locked && !b.locked && (!b.title.trim() || a.title === b.title) &&
+  b.text.split('\n').every((l) => !l.trim() || a.text.includes(l.trim())) && b.attachments.every((x) => a.attachments.some((y) => y.id === x.id));
 
 /**
  * 원격에서 받은 메모를 이 기기의 상태와 합친다. 밀려난 글은 사본으로 남긴다.
@@ -104,8 +109,10 @@ async function absorb(id: string, remote: Note, rev: string, sent: string | null
     }
     if (!r.dirty) return { id, note: remote, base: remote, rev, dirty: false };
     // 연결을 끊었다가 다시 이은 기기는 끊기 전의 내용을 기준으로 삼는다. 그보다 옛것이 있는 다른 계정이면 기준이 될 수 없다.
-    const base = r.base ?? (r.was && remote.updatedAt >= r.was.updatedAt ? r.was : null);
-    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)), (erased(r.note) && !erased(remote)) || [sent, lent?.m].includes(mark(r.note)));
+    // 파일이 없어졌다가 다른 기기의 글로 돌아온 것이면 기준이 없다. 한쪽에 다른 쪽의 글이 다 들어 있을 때만 이어 쓴 것으로 본다.
+    const base = r.torn ? null : (r.base ?? (r.was && remote.updatedAt >= r.was.updatedAt ? r.was : null));
+    const inside = !!r.torn && covers(remote, r.note);
+    const m = mergeNote(base && fill(base, remote), fill(r.note, remote), remote, !!r.sent?.includes(mark(remote)) || (!inside && !!r.torn && covers(r.note, remote)), inside || (erased(r.note) && !erased(remote)) || [sent, lent?.m].includes(mark(r.note)));
     loser = m.loser;
     web = m.note.web;
     // 두 기기가 같은 웹페이지를 저장했으면 하나만 남긴다
@@ -222,6 +229,12 @@ export async function pushNotes(dbx: Dropbox) {
         if (!(e instanceof DbxError && e.notFound)) throw e;
         // 올리는 사이 다른 기기가 지웠다
         await freshGone(dbx);
+        // 지웠다는 기록이 없으면 지우지 않고 묻는다
+        const g = (await loadGone()).gone[id];
+        if (!isRoom(dbx) && !isDead(g)) {
+          if (await holdOne(id, g)) return void held.add(id);
+          if (await rescue(dbx, id)) return fetchNote(dbx, id);
+        }
         await vanished(dbx, id);
         await pushGone(dbx);
         return;

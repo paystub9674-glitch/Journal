@@ -49,8 +49,8 @@ await step('손잡이를 끝으로 끌기', async () => {
   await drag(-20, 1800);
   const [y, words] = [await top(), await said()];
   ok('아래 끝으로 끌면 본문이 넘어가며 더 고른다', y > 80 && words.length > 15 && words[0] === '2번째 문단입니다', `${y} ${words.length}`);
-  // 1초에 6줄(글줄 하나가 27px)보다 빨리 넘어가면 따라 읽을 수 없다. 처음 자리를 잡는 만큼은 봐준다
-  ok('따라 읽을 수 있는 빠르기로 넘어간다', y <= 6 * 27.2 * 1.8 * 1.1, String(y));
+  // 1초에 10줄(글줄 하나가 27px)보다 빨리 넘어가면 따라 읽을 수 없다. 처음 자리를 잡는 만큼은 봐준다
+  ok('따라 읽을 수 있는 빠르기로 넘어간다', y <= 10 * 27.2 * 1.8 * 1.1, String(y));
   await M.waitForTimeout(800);
   const rest = await top();
   await M.waitForTimeout(400);
@@ -59,7 +59,62 @@ await step('손잡이를 끝으로 끌기', async () => {
   const high = await top();
   ok('위 끝으로 끌면 거꾸로 넘어간다', high < rest - 80, `${rest} ${high}`);
   await drag(-20, 1200, 82);
-  ok('웹 엔진이 스스로 건너뛰어도 같은 빠르기로 넘어간다', await top() > high && await top() - high <= 6 * 27.2 * 1.2 * 1.2, `${high} ${await top()}`);
+  ok('웹 엔진이 스스로 건너뛰어도 같은 빠르기로 넘어간다', await top() > high && await top() - high <= 10 * 27.2 * 1.2 * 1.2, `${high} ${await top()}`);
+  // 손가락이 가만히 있으면 선택이 바뀌지 않는다. 한 번씩만 떨려도 멈추지 않아야 한다
+  await M.evaluate(() => { document.querySelector('.editor-scroll').scrollTop = 0; getSelection().removeAllRanges(); });
+  await M.waitForTimeout(1600);
+  const still = await M.evaluate(async () => {
+    const el = document.querySelector('.editor-scroll');
+    const box = el.getBoundingClientRect();
+    const p = document.querySelectorAll('.ProseMirror p')[1].firstChild;
+    getSelection().setBaseAndExtent(p, 0, p, 3);
+    await new Promise((r) => setTimeout(r, 60));
+    const out = [];
+    for (let i = 0; i < 6; i++) {
+      const c = document.caretRangeFromPoint(box.left + 120 + (i % 2) * 14, box.bottom - 20);
+      getSelection().extend(c.startContainer, c.startOffset);
+      await new Promise((r) => setTimeout(r, 400));
+      out.push(Math.round(el.scrollTop));
+    }
+    return out;
+  });
+  ok('가만히 대고 있어도 멈추지 않고 고르게 넘어간다', still.every((y, i) => y - (still[i - 1] ?? 0) > 40), still.join());
+  await shut();
+});
+
+await step('손가락으로 고르면 도구 줄에', async () => {
+  await open('긴 메모');
+  const tools = M.locator('.toolbar');
+  const at = async () => [(await tools.boundingBox()).y, (await tools.boundingBox()).height, (await line(4).boundingBox()).y].join();
+  await line(4).tap();
+  await M.waitForTimeout(200);
+  const before = await at();
+  ok('고르지 않았을 때는 넣기 단추', await tools.getByRole('button', { name: '체크리스트' }).count() === 1);
+  await M.evaluate(() => { const p = document.querySelectorAll('.ProseMirror p')[3].firstChild; getSelection().setBaseAndExtent(p, 0, p, 3); });
+  await tools.getByRole('button', { name: '잘라내기' }).waitFor();
+  ok('고르면 그 자리에 복사와 잘라내기가 나오고 글은 움직이지 않는다', await tools.getByRole('button', { name: '체크리스트' }).count() === 0 && await at() === before, `${before} / ${await at()}`);
+  await ph.shot('950-picked');
+  await tools.getByRole('button', { name: '아래 문단까지' }).tap();
+  ok('한 문단씩 넓힌다', (await said()).join() === '4번째 문단입니다', (await said()).join());
+  await tools.getByRole('button', { name: '끝을 눌러 고르기' }).tap();
+  await bar.waitFor();
+  await line(9).tap();
+  await M.waitForTimeout(150);
+  ok('고른 곳에서 이어 누른 곳까지 고른다', (await said())[0] === '4번째 문단입니다' && (await said()).length >= 5, (await said()).join());
+  await bar.getByRole('button', { name: '고르기 끝내기' }).tap();
+  // 다른 기기가 같은 메모의 다른 줄을 고쳐도 고른 것은 그대로다
+  await M.evaluate(() => { const p = document.querySelectorAll('.ProseMirror p'); getSelection().setBaseAndExtent(p[3].firstChild, 0, p[5].firstChild, 3); });
+  await M.waitForTimeout(200);
+  const [had, note] = [await M.evaluate(() => getSelection().toString()), JSON.parse(mock.files.get('/journal/notes/a.json').data)];
+  note.content.content.at(-1).content[0].text = '다른 기기에서 고친 끝줄';
+  note.content.content.unshift({ type: 'paragraph', content: [{ type: 'text', text: '다른 기기에서 넣은 첫 줄' }] });
+  mock.put('/Journal/notes/a.json', JSON.stringify({ ...note, editedAt: NOW + 60_000, updatedAt: NOW + 60_000 }));
+  await M.evaluate(() => window.dispatchEvent(new Event('online')));
+  await line(1).filter({ hasText: '다른 기기에서 넣은 첫 줄' }).waitFor({ timeout: 40_000 });
+  ok('다른 기기에서 고친 글이 와도 고른 것이 풀리지 않는다', had.length > 10 && await M.evaluate(() => getSelection().toString()) === had && await M.locator('.ProseMirror').getByText('다른 기기에서 고친 끝줄').count() === 1, JSON.stringify([had, await M.evaluate(() => getSelection().toString())]));
+  mock.put('/Journal/notes/a.json', JSON.stringify({ ...note, content: { type: 'doc', content: note.content.content.slice(1) }, editedAt: NOW + 120_000, updatedAt: NOW + 120_000 }));
+  await M.evaluate(() => window.dispatchEvent(new Event('online')));
+  await line(1).filter({ hasText: '1번째 문단입니다' }).waitFor({ timeout: 40_000 });
   await shut();
 });
 
@@ -73,7 +128,15 @@ await step('여기부터 선택', async () => {
   await M.waitForTimeout(200);
   const words = await said();
   ok('누른 곳까지 모두 고른다', words.length >= 57 && words.length <= 58 && words.at(-1).startsWith('60'.slice(0, 1)), `${words.length} ${words[0]} ${words.at(-1)}`);
-  ok('고른 글자 수를 보여 준다', /^\d+자$/.test((await bar.locator('[role="status"]').innerText()).trim()));
+  ok('고른 글자 수를 보여 준다', /^\d+자\s*누르는 곳까지 고릅니다$/.test((await bar.locator('[role="status"]').innerText()).trim()), await bar.locator('[role="status"]').innerText());
+  await line(50).scrollIntoViewIfNeeded();
+  await line(50).tap();
+  await M.waitForTimeout(200);
+  ok('두 번째로 누르면 끝이 그 자리로 바뀐다', (await said()).length >= 47 && (await said()).length <= 48, `${(await said()).length}`);
+  await line(60).scrollIntoViewIfNeeded();
+  await line(60).tap();
+  await M.waitForTimeout(200);
+  ok('세 번째에도 바뀐다', (await said()).length === words.length, `${(await said()).length}`);
   await ph.shot('910-choose');
   await M.evaluate(() => { window.copied = ''; document.addEventListener('copy', (e) => { window.copied = e.clipboardData.getData('text/plain'); }); });
   await bar.getByRole('button', { name: '복사' }).tap();

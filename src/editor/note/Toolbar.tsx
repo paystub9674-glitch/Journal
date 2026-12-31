@@ -9,7 +9,7 @@ import { pickFiles } from '../../ui/files';
 import { PopButton } from '../../ui/Popover';
 import { TableMenu } from '../table';
 
-export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor; busy: boolean; addFiles: (f: File[]) => Promise<void>; draw: () => void; fold: () => void }) {
+export function Toolbar({ editor, busy, addFiles, draw, fold, picked }: { editor: Editor; busy: boolean; addFiles: (f: File[]) => Promise<void>; draw: () => void; fold: () => void; /** 손가락으로 글을 골라 둔 동안 넣기 단추의 자리에 둘 것 */ picked?: React.ReactNode }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -40,6 +40,7 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
   return (
     <div className="toolbar" role="toolbar" aria-label="서식">
       <div className="tool-row">
+      {picked ?? <>
       {B('체크리스트', <ListChecks size={z} />, () => run().toggleTaskList().run(), s.task)}
       {B('사진', <ImagePlus size={z} />, () => void pickFiles('image/*').then(addFiles), false, busy)}
       {B('스케치', <Brush size={z} />, draw)}
@@ -47,6 +48,7 @@ export function Toolbar({ editor, busy, addFiles, draw, fold }: { editor: Editor
       <PopButton label="표" className={`icon${s.table ? ' on' : ''}`} icon={<TableIcon size={z} />}>
         {(close) => <TableMenu editor={editor} close={close} />}
       </PopButton>
+      </>}
       <span className="sep" />
       {B('굵게', <Bold size={z} />, () => run().toggleBold().run(), s.bold)}
       {B('제목 크기', <Heading size={z} />, () => run().toggleHeading({ level: 2 }).run(), s.heading)}
