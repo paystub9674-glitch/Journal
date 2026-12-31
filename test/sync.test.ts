@@ -21,12 +21,16 @@ async function device() {
   const db = await import('../src/core/db');
   const sync = await import('../src/core/sync');
   const { Dropbox } = await import('../src/core/dropbox');
+  const gone = await import('../src/core/gone');
   await db.db();
   const dbx = new Dropbox({ appKey: 'k', refreshToken: 'refresh-ok', account: '' });
   return {
     db,
     sync,
     dbx,
+    gone,
+    /** 앱에서 완전히 지운다. 지웠다는 기록이 남는다 */
+    kill: async (id: string) => { await gone.bury(id, null); },
     run: () => sync.syncOnce(dbx),
     add: (n: Note) => db.updateRec(n.id, () => ({ id: n.id, note: n, base: null, rev: null, dirty: true })),
     edit: (id: string, p: Partial<Note>, at = Date.now()) => db.updateRec(id, (r) => r && { ...r, note: { ...r.note, ...p, updatedAt: at }, dirty: true }),
@@ -46,8 +50,7 @@ describe('여러 기기 동기화', () => {
     await phone.run();
     expect(await phone.note(n.id)).toEqual(n);
 
-    await phone.db.updateRec(n.id, () => null);
-    await phone.sync.queueDelete([`/journal/notes/${n.id}.json`]);
+    await phone.kill(n.id);
     await phone.run();
     await pc.run();
     expect(await pc.all()).toEqual([]);
@@ -153,8 +156,7 @@ describe('여러 기기 동기화', () => {
     mock.state.failNext = 2;
     await pc.run();
     await phone.run();
-    await pc.db.updateRec(a.id, () => null);
-    await pc.sync.queueDelete([`/journal/notes/${a.id}.json`]);
+    await pc.kill(a.id);
     await pc.run();
     mock.state.resetCursor = true;
     await phone.run();
@@ -168,8 +170,7 @@ describe('여러 기기 동기화', () => {
     await pc.add(n);
     await pc.run();
     await phone.run();
-    await pc.db.updateRec(n.id, () => null);
-    await pc.sync.queueDelete([`/journal/notes/${n.id}.json`]);
+    await pc.kill(n.id);
     await pc.run();
     await phone.edit(n.id, { title: '고침' });
     await phone.run();
@@ -444,6 +445,7 @@ describe('앱 이름이 바뀌기 전의 드롭박스 폴더', () => {
     await before(pc, phone);
     // 아직 올리지 못한 수정과 삭제도 이어진다
     await phone.edit(a.id, { title: '가-휴대폰' });
+    await phone.gone.putGone(b.id, [b], [], true, true);
     await phone.db.updateRec(b.id, () => null);
     await phone.sync.queueDelete([`/리메모/notes/${b.id}.json`]);
     await pc.run();

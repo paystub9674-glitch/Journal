@@ -76,7 +76,7 @@ describe('메모가 기록 없이 없어졌을 때', () => {
       const real = globalThis.fetch;
       let done = false;
       globalThis.fetch = async (u, o) => {
-        if (!done && /upload/.test(String(u))) { done = true; for (const n of part) mock.removePath(path(n)); }
+        if (!done && /upload/.test(u as string)) { done = true; for (const n of part) mock.removePath(path(n)); }
         return real(u, o);
       };
       await pc.run();
