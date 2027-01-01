@@ -47,6 +47,18 @@ const titles = async (d: Awaited<ReturnType<typeof device>>) => (await d.all()).
 const says = async (d: Awaited<ReturnType<typeof device>>) => (await d.store.allLogs()).flatMap((l) => l.list.map((x) => `${x.what} ${x.title}`));
 
 describe('지운 메모가 되살아나지 않는다', () => {
+  it.each([true, false])('목록을 여러 쪽으로 받는 사이에 다른 기기가 지워도 남은 메모를 모두 받는다 (폴더 전체 %s)', async (all) => {
+    const d = await device();
+    const names = ['a', 'b', 'c', 'd', 'e'].map((x) => `/journal/notes/${x}.json`);
+    for (const x of names) mock.put(x, '{}');
+    mock.state.pageSize = 2;
+    // 둘째 쪽을 달라고 할 때 첫째 쪽에 있던 것을 지운다
+    let once = false;
+    mock.state.cut = (url: string) => { if (url.endsWith('/continue') && !once) { once = true; mock.removePath(names[0]); } return null; };
+    const got = all ? (await d.dbx.list('/Journal/notes', null)).entries : await d.dbx.children('/Journal/notes');
+    expect(once).toBe(true);
+    expect(got.map((e) => e.path_lower)).toEqual(expect.arrayContaining(names.slice(1)));
+  });
   it('다른 기기가 키워드처럼 저절로 바꾼 것은 완전히 지운 메모를 되살리지 못한다', async () => {
     const { pc, phone, n } = await pair();
     await phone.kill(n.id); await phone.run();

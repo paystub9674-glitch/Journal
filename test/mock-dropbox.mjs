@@ -15,6 +15,8 @@ export async function startMock(port = 0) {
   let n = 0;
   /** 가짜 전달함(Firestore). README의 규칙대로 받는다 */
   const relay = new Map();
+  /** 여러 쪽으로 나눠 주는 목록 */
+  const lists = [];
   const state = { failNext: 0, pageSize: 7, token: 'refresh-ok', revoked: 0 };
   const rev = () => (++n).toString(16).padStart(9, '0');
   const entry = (f) => ({ '.tag': 'file', id: f.id, name: f.path.split('/').pop(), path_lower: f.path.toLowerCase(), path_display: f.path, rev: f.rev, size: f.data.length, server_modified: f.at, content_hash: contentHash(f.data) });
@@ -184,22 +186,25 @@ export async function startMock(port = 0) {
       return send(res, 200, null);
     }
     if (url === '/2/files/list_folder' || url === '/2/files/list_folder/continue') {
+      // 드롭박스는 쪽을 나눠 받는 사이에 다른 파일이 지워져도 남은 것을 건너뛰지 않는다. 처음의 목록을 두고 잘라 준다
+      const turn = (all, kept, skip, end) => {
+        const [id, list] = kept ? [Number(kept), lists[Number(kept) - 1]] : [0, all()];
+        const next = Number(skip) + state.pageSize;
+        const more = list.length > next;
+        return send(res, 200, { entries: list.slice(Number(skip), next), cursor: end(more, next, more && !id ? lists.push(list) : id), has_more: more });
+      };
       if (arg.recursive === false || arg.cursor?.startsWith('C|')) {
-        const [, dir, skip, dead] = arg.cursor ? arg.cursor.split('|') : ['C', arg.path, 0, arg.include_deleted ? 'D' : ''];
+        const [, dir, skip, dead, kept] = arg.cursor ? arg.cursor.split('|') : ['C', arg.path, 0, arg.include_deleted ? 'D' : ''];
         const low = `${dir.toLowerCase()}/`;
         // 안의 파일을 모두 지워도 폴더는 남는다
         if (dir && !exists(dir) && ![...died.keys()].some((k) => k.startsWith(low))) return err(res, 409, 'path/not_found/..');
-        const all = [...children(dir), ...(dead ? [...died.keys()].filter((k) => k.startsWith(low) && !k.slice(low.length).includes('/')).map((k) => ({ '.tag': 'deleted', name: k.slice(low.length), path_lower: k, path_display: k })) : [])];
-        const next = Number(skip) + state.pageSize;
-        return send(res, 200, { entries: all.slice(Number(skip), next), cursor: `C|${dir}|${next}|${dead}`, has_more: all.length > next });
+        const all = () => [...children(dir), ...(dead ? [...died.keys()].filter((k) => k.startsWith(low) && !k.slice(low.length).includes('/')).map((k) => ({ '.tag': 'deleted', name: k.slice(low.length), path_lower: k, path_display: k })) : [])];
+        return turn(all, kept, skip, (_, next, id) => `C|${dir}|${next}|${dead}|${id || ''}`);
       }
-      const [kind, dir, at, skip] = arg.cursor ? arg.cursor.split('|') : ['P', arg.path, log.length, 0];
+      const [kind, dir, at, skip, kept] = arg.cursor ? arg.cursor.split('|') : ['P', arg.path, log.length, 0];
       if (!arg.cursor && dir && !exists(dir)) return err(res, 409, 'path/not_found/..');
       if (kind === 'P') {
-        const all = [...files.values()].map(entry).filter(under(dir));
-        const next = Number(skip) + state.pageSize;
-        const more = all.length > next;
-        return send(res, 200, { entries: all.slice(Number(skip), next), cursor: more ? `P|${dir}|${at}|${next}` : `L|${dir}|${at}`, has_more: more });
+        return turn(() => [...files.values()].map(entry).filter(under(dir)), kept, skip, (more, next, id) => (more ? `P|${dir}|${at}|${next}|${id}` : `L|${dir}|${at}`));
       }
       if (state.resetCursor) {
         state.resetCursor = false;

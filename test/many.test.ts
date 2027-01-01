@@ -298,7 +298,8 @@ async function play(seed: number, o: { steps: number; solo: boolean; seal: Seal;
   for (const d of devices) {
     if (d.store.getState().sync.status !== 'idle') fail.push(`${d.name}: ${d.store.getState().sync.message}`);
     const recs = await d.db.allRecs();
-    if (plain(recs.map((x) => x.note)) !== plain(json)) fail.push(`${d.name}의 메모가 드롭박스와 다르다`);
+    const other = [...recs.map((x) => x.note), ...json].filter((x, i, l) => l.findIndex((y) => y.id === x.id) === i).filter((x) => plain(recs.map((y) => y.note).filter((y) => y.id === x.id)) !== plain(json.filter((y) => y.id === x.id)));
+    if (other.length) fail.push(`${d.name}의 메모가 드롭박스와 다르다: ${other.map((x) => `${x.id.slice(0, 4)} ${plain(recs.map((y) => y.note).filter((y) => y.id === x.id))} ↔ ${plain(json.filter((y) => y.id === x.id))}`).join(', ')}`);
     if (plain(shown(d)) !== plain(recs.map((x) => x.note))) fail.push(`${d.name}의 화면이 저장소와 다르다`);
     if (recs.some((x) => x.dirty)) fail.push(`${d.name}에 올리지 못한 메모가 남았다`);
     if (Object.keys(await d.gone.loadGraves()).length) fail.push(`${d.name}에 지우지 못한 메모가 남았다`);
