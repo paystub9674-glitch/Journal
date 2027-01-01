@@ -49,7 +49,7 @@
 - 까닭 없이 없어지는 것 막기: 지웠다는 기록 없이 드롭박스에서 메모 파일이 하나라도 사라지면 이 기기의 메모를 지우지 않고 남길지 지울지 묻는다. 남기면 드롭박스가 남겨 둔 마지막 판부터 되살리므로 다른 기기가 나중에 쓴 글도 잃지 않는다. 정할 때까지 다른 메모는 계속 동기화한다. 완전히 지우기와 보관 기간이 지나 비운 것은 묻지 않는다.
 - 중복 메모 찾기: 설정에서 글이 같거나 90% 이상 비슷한 메모, 주소가 같은 메모를 넓은 창에 묶어 글 전체를 나란히 보여 주고, 고른 것을 Deleted로 옮긴다.
 - 끌어 놓기: 목록의 메모를 열어 둔 메모의 본문에 놓으면 그 메모의 주소를 적고, 본문의 오른쪽 끝에 놓으면 나란히 연다. 메모의 사진과 파일은 목록의 다른 메모, 나란히 연 메모, 왼쪽 메뉴의 Drive로 끌어 옮긴다. PC의 크롬과 엣지에서는 바탕 화면으로 끌어 저장한다. 바깥의 파일을 끌어 놓으면 열어 둔 메모에 붙이고, 목록에 놓으면 보고 있는 폴더의 새 메모에 넣는다.
-- 새 버전: 드롭박스의 `/Journal/app`에 `journal-7.4.0.apk`처럼 이름 지은 설치 파일을 넣으면 안드로이드 앱이 알리고, 앱에서 바로 받아 설치한다. 같은 열쇠로 서명한 파일만 설치된다. 설정의 '새 버전 확인'은 웹에 게시한 버전(`version.json`)과도 견주어, 새 버전이 나왔는데 설치 파일이 없으면 그렇다고 알린다. PC 웹의 설정 > 일반에 있는 **휴대폰과 태블릿의 설치 파일** 칸에 APK를 끌어다 놓으면, 안에 적힌 버전으로 이름을 지어 그 폴더에 넣고 온전히 올라갔는지 견주어 본다.
+- 새 버전: 드롭박스의 `/Journal/app`에 `journal-7.4.0.apk`처럼 이름 지은 설치 파일을 넣으면 안드로이드 앱이 알리고, 앱에서 바로 받아 설치한다. 같은 열쇠로 서명한 파일만 설치된다. 설정의 '새 버전 확인'은 웹에 게시한 버전(`version.json`)과도 견주어, 새 버전이 나왔는데 설치 파일이 없으면 그렇다고 알린다. PC 웹의 설정 > 일반에 있는 **휴대폰과 태블릿의 설치 파일** 칸에 APK를 끌어다 놓으면, 안에 적힌 버전으로 이름을 지어 그 폴더에 넣고 온전히 올라갔는지 견주어 본다. 아래의 [GitHub가 설치 파일을 넣게 하기](#github가-설치-파일을-넣게-하기)를 한 번 해 두면 게시할 때마다 저절로 들어간다.
 - 구글 캘린더: 안드로이드 앱이 휴대폰의 캘린더(구글, 삼성)를 읽고 고친다. PC에서 고친 일정은 드롭박스를 거쳐 휴대폰이 반영한다(아래 '캘린더 함께 쓰기').
 - Proposal: Claude 예약 작업이 메모를 견주어 리마인더, 이어진 메모, 되풀이되는 일, 알맞은 폴더를 제안한다. 받아들인 것만 메모에 반영한다. (키워드는 바로 붙이고, 빼면 다시 붙이지 않는다.)
 - 도면과 필기: PDF, DWG, DXF를 열고 그 위에 펜으로 쓴다. PDF는 스케치와 같은 화면에서 열려(아래 'PDF 위에 그리기') 펜은 바로 쓰고 손가락은 옮긴다. 그린 뒤 펜을 떼지 않고 잠깐 멈추면 직선, 곡선, 꺾인 선, 원, 사각형이 된다. 안드로이드 앱에서는 펜 옆 버튼을 누르고 있는 동안 지우개가 된다. 필기를 얹은 PDF로 내보낸다.
@@ -379,7 +379,7 @@ python journal_alert.py run --source 백업 -- python backup.py
 ## 저장소의 보안 설정
 
 - 올릴 때마다 타입, ESLint, 파이썬(ruff, mypy), 알려진 취약점(npm audit)을 살피고 단위 시험을 돌린다. 하나라도 걸리면 게시하지 않는다(`Dockerfile`, `.github/workflows/pages.yml`). 다른 사람이 보낸 요청에는 같은 검사만 하고 게시할 권한은 주지 않는다(`check.yml`).
-- 프로그램에 든 비밀값은 없다. 서명 열쇠와 `.env`는 `.gitignore`와 `.dockerignore`가 막는다.
+- 프로그램에 든 비밀값은 없다. 서명 열쇠와 `.env`는 `.gitignore`와 `.dockerignore`가 막는다. 설치 파일을 GitHub가 넣게 했으면 서명 열쇠와 드롭박스 연결 값이 GitHub의 `apk` 환경에도 있다. main의 작업만, 남의 꾸러미가 돌지 않는 마지막 단계에서만 꺼내 쓴다.
 - 올릴 때마다 CodeQL이 코드를 살피고(`.github/workflows/codeql.yml`), 라이브러리에 보안 문제가 알려지면 Dependabot이 고치는 요청을 올린다(`.github/dependabot.yml`).
 - 워크플로가 쓰는 동작은 커밋으로 고정하고, 의존성의 코드가 도는 작업에는 게시할 권한을 주지 않는다. 설치할 때 패키지의 스크립트는 실행하지 않는다.
 - 아래는 저장소 설정에서 한 번 켠다. Settings > Advanced Security의 Dependabot alerts와 security updates, Settings > Rules의 main 보호(지우기와 강제 푸시 막기).
@@ -439,6 +439,7 @@ python journal_alert.py run --source 백업 -- python backup.py
 - `tools/lint` ESLint와 파이썬 검사의 설정
 - `tools/tablet` PC에 연결한 태블릿에서 앱을 점검하는 순서와 스크립트
 - `tools/dev` 새 컴퓨터에 도구 마련하기, 화면 시험을 골라 나란히 돌리기, 서명한 APK 만들고 확인하기
+- `tools/apk` GitHub가 만든 APK에 서명해 드롭박스에 넣기(`.github/workflows/apk.yml`이 부른다)
 - `CLAUDE.md`, `docs` Claude와 이어서 만들 때 읽는 규칙과 앞으로의 계획
 
 드롭박스에는 `/Journal/notes/{id}.json`, `/Journal/meta.json`, 새 버전의 설치 파일을 넣는 `/Journal/app`, `/Journal/files/{첨부}`, `/Journal/calendar/{구독}.ics`, `/Journal/history/{메모}/{버전}.json`, 고쳐 준 필기에서 배운 `/Journal/hand.json`, 스케치의 블록 서랍 `/Journal/symbols.json`, 새 기기가 먼저 받는 글 묶음 `/Journal/pack/{때}-1.json.gz`와 `-2.json.gz`(잠겨진 메모는 암호화된 채로 넣는다)로 저장된다. 7.1이 만들던 `/Journal/index.json.gz`는 비운다. `/Journal/tidy.json`에는 정리를 맡은 기기가 다음 정리 시각을 적어 둔다. `/Journal/claude`는 AI가 읽는 사본, `/Journal/heard`는 어느 기기가 어느 알림을 맡았는지이며 며칠 뒤 지운다.
@@ -543,6 +544,22 @@ cd android && ./gradlew :app:testDebugUnitTest
 ```
 
 `test/e2e*.mjs`는 Playwright가 있어야 한다. APK를 새로 만들 때는 `android/app/build.gradle`의 `versionCode`를 올린다. 서명 열쇠(`android/app/journal.keystore`)와 비밀번호(`android/keystore.properties`)는 저장소에 없으며, 따로 보관한 것을 그 자리에 두어야 설치된 앱 위에 업데이트된다.
+
+### GitHub가 설치 파일을 넣게 하기
+
+`android/app/build.gradle`의 버전이 바뀌어 `main`에 올라오면 `.github/workflows/apk.yml`이 검사하고, APK를 만들고, 서명해 드롭박스 `/Journal/app`에 `journal-버전.apk`로 넣는다. 손으로 돌리려면 저장소의 **Actions → apk → Run workflow**를 누른다. 처음 한 번 이렇게 준비한다.
+
+1. 저장소의 **Settings → Environments → New environment**에서 이름을 `apk`로 만든다.
+2. **Deployment branches and tags**를 **Selected branches and tags**로 바꾸고 `main`만 더한다. 다른 가지에서는 비밀값을 꺼낼 수 없게 된다.
+3. **Environment secrets**에 둘을 넣는다. `JOURNAL_KEY_ZIP`에는 서명 열쇠 zip을 base64로 바꾼 것을, `JOURNAL_DROPBOX`에는 Journal 설정의 알림 탭 **GitHub에서 보내는 방법**에서 만든 연결 값을 넣는다.
+
+윈도우에서 zip을 base64로 바꾸는 PowerShell 명령(결과는 화면에 나오지 않고 클립보드에 담긴다):
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Read-Host 'zip의 경로').Trim('"'))) | Set-Clipboard
+```
+
+서명이 설치된 앱과 다르거나(`tools/apk/signer.txt`), 버전이 다르거나, 올라간 파일이 만든 것과 다르면 실패로 끝난다. 이 열쇠와 연결 값을 가진 사람은 내 앱으로 보이는 설치 파일을 드롭박스에 넣을 수 있으므로 GitHub 계정에 2단계 인증을 켜 둔다. 그만두려면 `apk` 환경을 지우고, 드롭박스의 연결된 앱에서 그 연결을 끊는다.
 
 ## 라이선스
 

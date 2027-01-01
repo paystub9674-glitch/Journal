@@ -1,0 +1,66 @@
+# 버전을 올려 main에 게시하면 안드로이드 설치 파일(APK)을 만들고 서명해 드롭박스 /Journal/app에 넣는다.
+# 손으로 돌리려면 저장소의 Actions > apk > Run workflow.
+#
+# 저장소 Settings > Environments에 apk를 만들고, 쓸 수 있는 가지를 main으로만 좁힌 뒤 비밀값 둘을 넣어 두어야 한다.
+#   JOURNAL_KEY_ZIP   서명 열쇠 zip을 base64로 바꾼 것
+#   JOURNAL_DROPBOX   Journal의 설정에서 만든 연결 값
+name: apk
+on:
+  push:
+    branches: [main]
+    paths: [android/app/build.gradle]
+  workflow_dispatch:
+  # 만드는 길을 고치는 요청에서는 만들어지는지만 본다. 서명하거나 넣지 않는다
+  pull_request:
+    paths: [.github/workflows/apk.yml, tools/apk/**, tools/dev/apk.sh, tools/dev/setup.sh, android/**]
+permissions: {}
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  # 의존성의 코드가 도는 곳에는 서명 열쇠와 드롭박스 연결을 주지 않는다
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      # 게시할 때와 똑같이 검사하고, 통과한 웹판을 그대로 앱에 넣는다
+      - run: docker build --output dist .
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          tools/dev/setup.sh
+          tools/dev/apk.sh plain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plain
+          path: release/plain.apk
+          if-no-files-found: error
+          retention-days: 1
+  put:
+    needs: make
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment: apk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plain
+          path: made
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" python3 tools/apk/put_apk.py made/plain.apk
+        env:
+          JOURNAL_KEY_ZIP: ${{ secrets.JOURNAL_KEY_ZIP }}
+          JOURNAL_DROPBOX: ${{ secrets.JOURNAL_DROPBOX }}

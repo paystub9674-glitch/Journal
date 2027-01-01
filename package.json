@@ -14,7 +14,7 @@
     "test": "vitest run",
     "types": "tsc --noEmit -p test",
     "lint": "node tools/lint/node_modules/eslint/bin/eslint.js --config tools/lint/eslint.config.mjs .",
-    "lint:py": "ruff check --config tools/lint/pyproject.toml tools/alert && mypy --config-file tools/lint/pyproject.toml tools/alert/journal_alert.py",
+    "lint:py": "ruff check --config tools/lint/pyproject.toml tools/alert tools/apk && mypy --config-file tools/lint/pyproject.toml tools/alert/journal_alert.py tools/apk/put_apk.py",
     "safe": "npm audit --audit-level=high && npm audit --audit-level=high --prefix tools/lint",
     "check": "npm run types && npm run lint && npm run lint:py && npm run safe && npm test"
   },
